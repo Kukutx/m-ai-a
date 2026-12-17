@@ -2885,6 +2885,8 @@
 "Send again to send it as typed.": "再次发送即按原样发出。",
 "A new link for {0}? The link given before stops working.": "为 {0} 生成新链接？之前给出的链接将失效。",
 "Being written…": "正在撰写…",
+"Remove the notice too": "同时删除提示",
+"Remove the notices too": "同时删除这些提示",
 "Team name people see": "对方看到的团队名称",
 "What people wrote": "对方的原话",
 "Knowledge gaps, top questions and rated answers quote what people wrote, so they are shown only to roles that can read conversations. The figures on this page include them.": "知识库缺口、热门问题和被评价的回答会引用对方的原话，因此只对可以查看对话的角色显示。本页的数字已包含这些内容。",

@@ -145,8 +145,19 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       onclick: safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
-        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
-        done(await api("POST", `/widgets/${w.id}/resume`));
+        // In the list it can go with the pause, when asked (kept by default: it may say more than the pause); in the form
+        // its fields are there to clear.
+        const stays = noticeAfterResume(w, inForm);
+        const many = Boolean((w.theme?.notice ?? "").trim()) + Object.values(w.texts ?? {}).filter((t) => t?.notice?.trim()).length > 1;
+        const remove = stays && !inForm ? h("input", { type: "checkbox", class: "resume-drop-notice" }) : null;
+        if (remove) stays.append(h("label", { class: "check" }, remove, many ? tx("Remove the notices too") : tx("Remove the notice too")));
+        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: stays }))) return;
+        const resumed = await api("POST", `/widgets/${w.id}/resume`);
+        if (!remove?.checked) return done(resumed);
+        // As read just now, with its revision: a form saved meanwhile is not overwritten (409, said as an error).
+        // As the form saves them: the main notice null, a language's left out (its visitors then read the main one, none).
+        const texts = Object.fromEntries(Object.entries(resumed.texts ?? {}).map(([code, t]) => [code, Object.fromEntries(Object.entries(t ?? {}).filter(([k]) => k !== "notice"))]));
+        done(await api("PATCH", `/widgets/${w.id}`, { theme: { ...resumed.theme, notice: null }, texts, revision: resumed.revision }));
       }),
     });
   }
