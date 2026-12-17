@@ -526,7 +526,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             null,
             field(tx("Feed of suggested questions"), f.feedSource, tx("Its questions come after the ones typed here."), tx("Add a feed under Knowledge, as Suggested questions (feed).")),
             h("label", { class: "check" }, f.verifiedAnswersSuggested, tx("The verified answers people use most (cited for at least 3 people in the last 30 days), as the team wrote their question")),
-            helpLine(tx("Only answers in sources everyone may read."), tx("Answers saved before version 1.0.43 are not marked as a visitor's words: before turning this on, check that the first question line of each reads as your team would ask it."), "muted small check-hint", "verified-answers-hint"),
+            helpLine(tx("Only answers in sources everyone may read."), tx("Answers saved before version 1.0.43 are not marked as a person's words: before turning this on, check that the first question line of each reads as your team would ask it."), "muted small check-hint", "verified-answers-hint"),
             h("p", { class: "muted small row-hint", style: "margin:0", text: tx("These show only when the sources answer them, up to 6 suggested questions in all.") }),
           ),
           a ? suggestionsSeen(a) : null,
