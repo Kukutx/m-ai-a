@@ -52,6 +52,10 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
   const codes = new Map<string, { nonce: string; challenge: string; claims: Record<string, unknown> }>();
   /** When set, the provider holds its discovery answer until `release` resolves (and calls `reached` first). */
   let hold: { reached: () => void; release: Promise<void> } | null = null;
+  /** The same for its answer to the token request (the code exchange). */
+  let holdToken: { reached: () => void; release: Promise<void> } | null = null;
+  /** The provider's metadata says it names itself (`iss`) in every answer to an authorization request (RFC 9207). */
+  let advertiseIss = false;
 
   const call = async (token: string, method: string, path: string, body?: unknown) => {
     const r = await app.request(`/v1/admin${path}`, {
@@ -107,6 +111,39 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     return j.token;
   }
 
+  let codeCount = 0;
+  /**
+   * A sign-in started now; `finish` comes back from the provider later with these claims and these `iss` values (or an
+   * `error` instead of a code). Returns the console fragment's parameters and the code, which the provider still holds
+   * when the server never exchanged it.
+   */
+  async function begin() {
+    const start = await app.request("/auth/oidc/start");
+    expect(start.status).toBe(302);
+    const loc = new URL(start.headers.get("location")!);
+    expect(loc.href.startsWith(issuer), loc.href).toBe(true);
+    const cookie = start.headers.get("set-cookie")!.split(";")[0]!;
+    return async (claims: Record<string, unknown>, o: { iss?: string[]; error?: string } = {}) => {
+      const code = `begun-${++codeCount}`;
+      codes.set(code, { nonce: loc.searchParams.get("nonce")!, challenge: loc.searchParams.get("code_challenge")!, claims });
+      const q = new URLSearchParams(o.error ? { error: o.error } : { code });
+      q.set("state", loc.searchParams.get("state")!);
+      for (const iss of o.iss ?? []) q.append("iss", iss);
+      const cb = await app.request(`/auth/oidc/callback?${q}`, { headers: { cookie } });
+      expect(cb.status).toBe(302);
+      const back = new URL(cb.headers.get("location")!);
+      return { ...Object.fromEntries(new URLSearchParams(back.hash.split("?")[1])), unused: codes.has(code) } as { code?: string; error?: string; unused: boolean };
+    };
+  }
+  const linked = async (email: string) =>
+    (await sql<{ oidc_subject: string | null }[]>`SELECT oidc_subject FROM console_users WHERE tenant_id = ${tenantId} AND email = ${email}`)[0]?.oidc_subject ?? null;
+  /** The saved single sign-on settings, sent again unchanged (a new revision). */
+  const saveAgain = async (change: Record<string, unknown> = {}) => {
+    const r = await admin("PUT", "/sso", { issuer, clientId: "console-app", ...change });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body;
+  };
+
   beforeAll(async () => {
     const keys = await generateKeyPair("RS256");
     privateKey = keys.privateKey;
@@ -115,7 +152,15 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
       const json = (status: number, body: unknown) => rs.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
       const url = new URL(rq.url!, issuer);
       if (url.pathname === "/.well-known/openid-configuration") {
-        const answer = () => json(200, { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, token_endpoint_auth_methods_supported: ["client_secret_basic"] });
+        const answer = () =>
+          json(200, {
+            issuer,
+            authorization_endpoint: `${issuer}/authorize`,
+            token_endpoint: `${issuer}/token`,
+            jwks_uri: `${issuer}/jwks`,
+            token_endpoint_auth_methods_supported: ["client_secret_basic"],
+            ...(advertiseIss ? { authorization_response_iss_parameter_supported: true } : {}),
+          });
         if (!hold) return answer();
         hold.reached();
         void hold.release.then(answer);
@@ -126,6 +171,10 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
         let raw = "";
         rq.on("data", (d) => (raw += d));
         rq.on("end", async () => {
+          if (holdToken) {
+            holdToken.reached();
+            await holdToken.release;
+          }
           const form = new URLSearchParams(raw);
           if (rq.headers.authorization !== `Basic ${Buffer.from("console-app:s3cret").toString("base64")}`) return json(401, { error: "invalid_client" });
           const entry = codes.get(form.get("code") ?? "");
@@ -398,5 +447,123 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await admin("DELETE", "/sso")).status).toBe(204);
     expect((await call(t, "GET", "/me")).status).toBe(401);
     expect((await admin("GET", "/me")).body).toMatchObject({ type: "api_key", role: "owner" });
+  });
+
+  it("links an invitation only through an address the provider says is verified, unless an owner says it never does", async () => {
+    const set = await admin("PUT", "/sso", { issuer, clientId: "console-app", clientSecret: "s3cret" });
+    expect(set.body).toMatchObject({ enabled: true, providerOmitsEmailVerified: false });
+    for (const email of ["quiet@acme.test", "denied@acme.test", "entra@acme.test"]) expect((await admin("POST", "/users", { email, role: "editor" })).status).toBe(201);
+    // The provider says nothing about the address: not verified, nothing linked, and no account made on first sign-in.
+    expect((await signIn({ sub: "q1", email: "quiet@acme.test" })).error).toMatch(/verified e-mail/);
+    expect(await linked("quiet@acme.test")).toBeNull();
+    await saveAgain({ autoProvisionRole: "viewer" });
+    expect((await signIn({ sub: "n1", email: "new@quiet.test" })).error).toMatch(/verified e-mail/);
+    expect(await linked("new@quiet.test")).toBeNull();
+    // Microsoft Entra ID's optional xms_edov says it.
+    expect((await signIn({ sub: "e1", email: "entra@acme.test", xms_edov: true })).error).toBeUndefined();
+    expect(await linked("entra@acme.test")).toBe("e1");
+
+    // Only an owner turns the switch on.
+    const user = await createUser(sql, tenantId, { email: "flag-admin@acme.test", name: null, role: "admin" });
+    const token = (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
+    const saved = (await admin("GET", "/sso")).body;
+    const unchanged = { enabled: saved.enabled, issuer: saved.issuer, clientId: saved.clientId, allowedDomains: saved.allowedDomains, autoProvisionRole: saved.autoProvisionRole };
+    const refused = await call(token, "PUT", "/sso", { ...unchanged, providerOmitsEmailVerified: true });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.details).toEqual({ role: "admin", reason: "owner_only", action: "sso.settings" });
+    expect((await call(token, "PUT", "/sso", { ...unchanged, providerOmitsEmailVerified: false })).status).toBe(200);
+    await sql`DELETE FROM console_users WHERE id = ${user!.id}`;
+    const on = await saveAgain({ providerOmitsEmailVerified: true });
+    expect(on).toMatchObject({ providerOmitsEmailVerified: true, ownerLinked: false });
+    // Saved without it (a console that does not know it yet): it stays as saved.
+    expect((await saveAgain({ autoProvisionRole: null })).providerOmitsEmailVerified).toBe(true);
+
+    // On: an address the provider says nothing about counts; one it says is not verified still does not.
+    expect((await signIn({ sub: "d1", email: "denied@acme.test", email_verified: false })).error).toMatch(/verified e-mail/);
+    expect((await signIn({ sub: "d1", email: "denied@acme.test", email_verified: "false" })).error).toMatch(/verified e-mail/);
+    expect((await signIn({ sub: "d1", email: "denied@acme.test", xms_edov: false })).error).toMatch(/verified e-mail/);
+    expect(await linked("denied@acme.test")).toBeNull();
+    const t = await session({ sub: "q1", email: "quiet@acme.test" });
+    expect((await call(t, "GET", "/me")).body).toMatchObject({ type: "user", email: "quiet@acme.test" });
+    expect(await linked("quiet@acme.test")).toBe("q1");
+
+    // Off again: who is linked signs in by their subject as before.
+    expect((await saveAgain({ providerOmitsEmailVerified: false })).providerOmitsEmailVerified).toBe(false);
+    expect((await signIn({ sub: "q1", email: "quiet@acme.test" })).error).toBeUndefined();
+  });
+
+  it("finishes a sign-in only with the settings it started with", async () => {
+    await saveAgain();
+    expect((await admin("POST", "/users", { email: "mid@acme.test", role: "editor" })).status).toBe(201);
+    const claims = { sub: "m1", email: "mid@acme.test", email_verified: true };
+
+    // Saved again between the start and the provider's answer: the code is not exchanged, nobody is linked.
+    let finish = await begin();
+    await saveAgain({ allowedDomains: ["acme.test"] });
+    expect(await finish(claims)).toEqual({ error: "the single sign-on settings changed while you were signing in; try again", unused: true });
+    expect(await linked("mid@acme.test")).toBeNull();
+
+    // Saved while the code is being exchanged: nobody is linked with the settings of before.
+    finish = await begin();
+    let release!: () => void;
+    const reached = new Promise<void>((r) => (holdToken = { reached: r, release: new Promise<void>((ok) => (release = ok)) }));
+    try {
+      const answer = finish(claims);
+      await reached;
+      await saveAgain({ allowedDomains: [] });
+      holdToken = null;
+      release();
+      expect(await answer).toEqual({ error: "the single sign-on settings changed while you were signing in; try again", unused: false });
+    } finally {
+      holdToken = null;
+      release?.();
+    }
+    expect(await linked("mid@acme.test")).toBeNull();
+    const denied = await sql<{ changes: { reason: string } }[]>`SELECT changes FROM audit_log WHERE action = 'auth.login-denied' ORDER BY at DESC, id DESC LIMIT 1`;
+    expect(denied[0]?.changes.reason).toMatch(/settings changed/);
+
+    // Unchanged: it goes through.
+    finish = await begin();
+    const ok = await finish(claims);
+    expect(ok.error, ok.error).toBeUndefined();
+    expect(await linked("mid@acme.test")).toBe("m1");
+  });
+
+  it("takes the provider's answer only from the provider the sign-in was sent to (iss)", async () => {
+    const claims = { sub: "m1", email: "mid@acme.test", email_verified: true };
+    const other = "https://login.example.org";
+    // A provider that does not say it names itself: an iss it sends must be its own, and come once.
+    expect((await (await begin())(claims, { iss: [issuer] })).error).toBeUndefined();
+    expect(await (await begin())(claims, { iss: [other] })).toEqual({ error: "the answer came from another identity provider than the one the sign-in started with; try again", unused: true });
+    expect((await (await begin())(claims, { iss: [`${issuer}/`] })).error).toMatch(/another identity provider/);
+    expect((await (await begin())(claims, { iss: [issuer, other] })).error).toMatch(/another identity provider/);
+    // An error from somewhere else is not shown as the provider's.
+    expect((await (await begin())(claims, { error: "access_denied", iss: [other] })).error).toMatch(/another identity provider/);
+    expect((await (await begin())(claims, { error: "access_denied", iss: [issuer] })).error).toMatch(/refused the sign-in: access_denied/);
+
+    // A provider that says it always names itself: an answer without iss is refused.
+    advertiseIss = true;
+    clearOidcCaches();
+    try {
+      expect(await (await begin())(claims)).toEqual({ error: "your identity provider did not say who it is (iss); try again", unused: true });
+      expect((await (await begin())(claims, { iss: [issuer] })).error).toBeUndefined();
+      expect((await (await begin())(claims, { iss: [other] })).error).toMatch(/another identity provider/);
+    } finally {
+      advertiseIss = false;
+      clearOidcCaches();
+    }
+  });
+
+  it("starts over a sign-in begun before its state held the provider and the settings", async () => {
+    const start = await app.request("/auth/oidc/start");
+    const loc = new URL(start.headers.get("location")!);
+    // The state as a server before 1.0.55 signed it: the organization alone.
+    const before = { state: loc.searchParams.get("state")!, nonce: loc.searchParams.get("nonce")!, verifier: "v".repeat(64), tenantId };
+    const jwt = await new SignJWT(before).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(new Uint8Array(deriveKey(s.cfg.SECRET_KEY, "oidc-state")));
+    codes.set("before-upgrade", { nonce: before.nonce, challenge: loc.searchParams.get("code_challenge")!, claims: { sub: "m1", email: "mid@acme.test", email_verified: true } });
+    const cb = await app.request(`/auth/oidc/callback?code=before-upgrade&state=${encodeURIComponent(before.state)}`, { headers: { cookie: `ga_oidc=${jwt}` } });
+    expect(Object.fromEntries(new URLSearchParams(new URL(cb.headers.get("location")!).hash.split("?")[1]))).toEqual({ error: "the sign-in expired; try again" });
+    expect(codes.has("before-upgrade")).toBe(true);
+    codes.delete("before-upgrade");
   });
 });
