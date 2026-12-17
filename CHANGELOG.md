@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### New
+
+- **A chat page of its own for each widget (`/c/{widget}`).** The widget's chat, already open and filling the window, at an address of its own on the assistant server: for a link in an e-mail or a newsletter, a QR code on a poster or at a counter, an app's help screen, or a frame in an intranet whose templates cannot take the script. It is off for every widget until turned on in **Widgets → Edit → Embed code → Chat page**, which then gives its address with **Copy** and **Open** (API: `features.chatPage`, and `chatPage: { url, framable }` from `GET /v1/admin/widgets/{id}/snippet`; website widgets only). On a phone it fills the screen inside the safe areas; on a laptop it is a column of readable width. Anyone with the address can use the chat, as on the widget's websites, within the same limits and budgets, with nobody signed in; search engines do not index it. By default it opens directly only, never in a frame, like every page of the console's host. For the widget's allowed websites to frame it, give the server a host name of its own for chat pages, `CHAT_PAGE_URL` (such as `https://chat.example.com`, sent to the same server, with the proxy passing `Host`): there the allowed websites listed by name or by a subdomain wildcard may frame it (`*` and wildcards on a public suffix never), that host answers nothing else, and `/c/…` on the console's address sends people there. An unknown widget, a channel widget or one with the page off answers `404` with "This chat is not available." in the installation's language. Going back to an earlier version leaves the setting unused, and the page's address answers `404`.
+
 ## 1.0.54 (Unreleased)
 
 ### Before you upgrade

@@ -2,7 +2,7 @@
 
 How to add the chat to a website, and test it before visitors see it. For whoever edits the site: a web team, a site editor with access to the templates, or the supplier who manages the site. Most of it is copy and paste; the parts that need a developer are marked.
 
-Contents: [What you need](#what-you-need) · [Add the code](#1-add-the-code) · [PHP sites](#php-sites) · [Options](#options-on-the-page) · [Page context](#page-context) · [Signed-in users](#signed-in-users) · [Content Security Policy](#content-security-policy) · [Cookie banner, stacking, position](#cookie-banner-stacking-and-position) · [Test before going live](#test-before-going-live) · [Older code](#pages-with-the-code-of-an-older-version) · [Removing it](#removing-it)
+Contents: [What you need](#what-you-need) · [Add the code](#1-add-the-code) · [PHP sites](#php-sites) · [Options](#options-on-the-page) · [Page context](#page-context) · [Signed-in users](#signed-in-users) · [A chat page of its own](#a-chat-page-of-its-own) · [Content Security Policy](#content-security-policy) · [Cookie banner, stacking, position](#cookie-banner-stacking-and-position) · [Test before going live](#test-before-going-live) · [Older code](#pages-with-the-code-of-an-older-version) · [Removing it](#removing-it)
 
 ## What you need
 
@@ -152,6 +152,25 @@ What visitors see with **Only people signed in to the site**:
 
 - signed in: the chat as usual;
 - not signed in: the button still shows; opening it shows "To use the assistant, sign in to the site." (or your own message) and, if the administrator set a sign-in page, a **Sign in** button that opens it in the same tab. There is no box to type in.
+
+## A chat page of its own
+
+The chat can also have a page of its own, at the assistant server's address: the chat already open, filling the window (on a laptop, a column of readable width). Use it where the code cannot go or there is no page to put it on: a link in an e-mail or a newsletter, a QR code on a poster or at a counter, an app's help screen, a frame in an intranet whose templates you cannot change.
+
+1. In **Widgets → Edit → Embed code**, turn on **Chat page** and save. It is off for every widget until then.
+2. **Embed code** then gives the page's address, `https://…/c/wgt_…`, with **Copy** and **Open**. A QR code made from that address works on any phone.
+
+Anyone with the address can use the chat, as on your website, within the same limits and budgets; search engines do not list the page. Look, language, start screen and features are the widget's. Nobody is signed in on the page: a widget set to **Only people signed in to the site** shows its sign-in message there, and the page reads only knowledge open to **Everyone**. With **Chat page** off again, the address says "This chat is not available." within a minute.
+
+**In a frame.** On a page of your own sites, such as an intranet or a portal:
+
+```html
+<iframe src="https://chat.example.com/c/wgt_…" title="Assistant" style="width:400px;height:640px;border:0"></iframe>
+```
+
+Only the widget's **Allowed websites** may show it in a frame, each listed by its address or as a subdomain wildcard (`https://*.example.com`); `*` alone lets no site frame it. Another site gets an empty frame: the browser refuses to show it. Frames need a host name of the server's own for chat pages (`CHAT_PAGE_URL`, set by whoever runs the server: [configuration](../../configuration.md#core)); without it the page opens on its own only, and **Embed code** says so.
+
+Where you can add the code to your pages, prefer it: the chat then knows the page the visitor is on ([page context](#page-context)) and who is signed in ([signed-in users](#signed-in-users)).
 
 ## Content Security Policy
 

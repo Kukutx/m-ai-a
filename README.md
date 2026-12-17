@@ -134,6 +134,8 @@ Single-page apps (React, Vue, Svelte, Angular…) can set `window.MAiAConfig = {
 
 `MAiAConfig.strings` replaces any of the widget's own texts, for a language it does not ship or for your own wording, e.g. `{ locale: "ar", strings: { askQuestion: "اطرح سؤالاً", searchHelp: "ابحث في المساعدة" } }`. The keys are those of the built-in English texts ([packages/widget/src/i18n/en.ts](packages/widget/src/i18n/en.ts)); missing ones come from the next built-in language in that order (`data-locale`, the widget's default, the page, the browser), else the language of the widget's texts, else English. The AI tag under each answer cannot be changed. Greeting, suggestions, placeholder and disclaimer are set per assistant in the console.
 
+Where no script can go (a link, a QR code, an app, an intranet frame), a widget can have a chat page of its own at `/c/{widget}`, turned on per widget; the widget's allowed websites may frame it when the server has a host name for chat pages, `CHAT_PAGE_URL` ([website integration](docs/guide/en/website-integration.md#a-chat-page-of-its-own)).
+
 ## Signed-in users
 
 Anonymous visitors only see knowledge tagged `public`. To recognise a user, your **backend** signs an HS256 JWT with the widget's identity secret:

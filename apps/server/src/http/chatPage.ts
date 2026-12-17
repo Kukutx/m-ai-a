@@ -80,13 +80,17 @@ function direction(lang: string): "rtl" | "ltr" {
 }
 
 /**
- * The page's style: the chat fills the window, square and without a frame, inside the phone's safe areas; the note
- * shows only when no chat came after 4 seconds (the assistant server unreachable, the widget switched off meanwhile).
+ * The page's style: the chat fills the window, square and without a frame, inside the phone's safe areas; on a wide
+ * screen (a laptop, not a frame in a side column) it is a column of readable width, the rest of the window a shade
+ * darker. The note shows only when no chat came after 4 seconds (the assistant server unreachable, the widget switched
+ * off meanwhile).
  */
 const PAGE_STYLE =
   ":root{color-scheme:light dark}html,body{height:100%;margin:0}body{background:Canvas;color:CanvasText;font:1rem/1.5 system-ui,sans-serif}" +
   "#chat{position:fixed;inset:0;box-sizing:border-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}" +
   "#chat>[data-m-ai-a]{--ga-inline-radius:0;--ga-inline-border:none}" +
+  "@media (min-width:60rem){body:has(>#chat){background:color-mix(in srgb,CanvasText 5%,Canvas)}" +
+  "#chat{max-width:52rem;margin-inline:auto;box-shadow:0 0 0 1px color-mix(in srgb,CanvasText 10%,Canvas)}}" +
   ".cp-note{position:fixed;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center;visibility:hidden}" +
   "#chat:empty+.cp-note{animation:cp-note 0s 4s forwards}@keyframes cp-note{to{visibility:visible}}.cp-note.cp-now{visibility:visible}";
 

@@ -55,9 +55,10 @@ test("opened directly, the chat fills the page and answers", async ({ page }) =>
   await expect(page).toHaveTitle("Town assistant");
   const panel = page.locator(".ga-panel.ga-inline");
   await expect(panel).toBeVisible();
-  // The whole window, square, without the inline frame's border; nothing scrolls sideways.
+  // On a laptop a column of readable width (52rem) in the middle, the window's whole height, square, without the inline
+  // frame's border; nothing scrolls sideways.
   const box = await panel.boundingBox();
-  expect(box).toMatchObject({ x: 0, y: 0, width: 1366, height: 768 });
+  expect(box).toMatchObject({ x: (1366 - 832) / 2, y: 0, width: 832, height: 768 });
   expect(await panel.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // No button: the chat is open, and has no × to close it.
