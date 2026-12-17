@@ -339,7 +339,7 @@ const FIELD_LABELS = () => ({
   "style.timeZone": tx("Time zone"),
   inputPricePerMillion: tx("Price per million input tokens"),
   outputPricePerMillion: tx("Price per million output tokens"),
-  contextTokens: tx("Context window (tokens)"),
+  contextTokens: tx("Context window"),
   model: tx("Model"),
   aliases: tx("Answers for these types"),
   question: tx("Question"),
@@ -347,9 +347,10 @@ const FIELD_LABELS = () => ({
   signInMessage: tx("Message for visitors who are not signed in"),
   "theme.links": tx("Links on the start screen"),
   apiKey: tx("API key"),
-  headers: tx("Headers (JSON, stored encrypted)"),
-  "config.headers": tx("Headers (JSON, stored encrypted)"),
-  "feed.headers": tx("Headers (JSON, stored encrypted)"),
+  // As the person sees the field, without its «(optional)» (an error names the field, WCAG 3.3.1).
+  headers: tx("Headers"),
+  "config.headers": tx("Headers"),
+  "feed.headers": tx("Headers"),
   clientSecret: tx("Client secret"),
   sourceIds: tx("Knowledge sources"),
   actionIds: tx("Actions"),
@@ -555,9 +556,19 @@ export function goneUnseen(err, form) {
 /** An error as one plain sentence (or a few lines) in the console's language. */
 export const errorText = (err) => errorParts(err).text;
 
-/** The server's own words, folded away under "Technical details" (for whoever runs the server). */
+/**
+ * The server's own words, folded away under "Technical details" (for whoever runs the server), with the console's one
+ * disclosure: the chevron line of «Advanced settings» (form.css), smaller and without its rule above.
+ */
 export const technicalDetails = (text) =>
-  text ? h("details", { class: "small", style: "margin-top:6px" }, h("summary", { text: tx("Technical details") }), h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere", text })) : null;
+  text
+    ? h(
+        "details",
+        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        h("summary", {}, h("span", { text: tx("Technical details") })),
+        h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
+      )
+    : null;
 
 /**
  * An error notice: the plain sentence, and the technical details when there are any. With `form`,

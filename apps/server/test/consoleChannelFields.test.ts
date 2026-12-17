@@ -1,7 +1,7 @@
 /**
  * Console, Channels (1.0.52): the connection form's settings, drawn from an adapter's real field list. A required
- * setting shows "*" after its name, and an error about it names the field without the marker («Provider address: …»,
- * not «Provider address *: …»); a field folded under «Advanced settings» is opened and focused. The console modules run
+ * setting says so on its control (1.0.55: no "*" in its label, as in every console form), and an error about it names
+ * the field by its name («Provider address: …»); a field folded under «Advanced settings» is opened and focused. The console modules run
  * on a small stand-in for the browser's DOM, in English.
  */
 import { beforeAll, describe, expect, it } from "vitest";
@@ -230,19 +230,24 @@ describe("console: channel settings", () => {
     expect(line.attrs["data-out"]).toBe("out_1 out_2");
   });
 
-  it("marks a required setting with * and names it without the mark in an error, opening the fold it is in", () => {
+  it("says a required setting on its control, not with * in its label, and names it in an error, opening the fold it is in", () => {
     // The Telegram form as the console draws it from GET /channels/adapters, for someone who may change it.
     const telegram = JSON.parse(JSON.stringify(adapterInfo(adapterOf("telegram")!)));
     const { rows, inputs } = settingRows(telegram, null, true);
     const form = new El("form");
     form.append(...rows.filter((r): r is El => r !== null));
     const input = (name: string) => [...inputs].find(([f]) => f.name === name)![1];
-    // Each control's name for error texts has no marker; the label people see has it where the field is required.
+    // Each control's name for error texts is the name alone; as in every console form (GOV.UK) a required setting has no
+    // mark in its label (its control says it) and only one that may be left empty says «(optional)».
     const named = form.all().filter((e) => e.dataset.label);
     expect(named.map((e) => e.dataset.label)).toEqual(expect.arrayContaining(["Bot token", "Provider address", "Answer in groups"]));
     for (const e of named) expect(e.dataset.label, e.attrs.name).not.toMatch(/\*\s*$/);
-    expect(input("apiBaseUrl").parentElement!.textContent).toMatch(/^Provider address \*/);
-    expect(input("botToken").parentElement!.textContent).toMatch(/^Bot token \*/);
+    for (const name of ["apiBaseUrl", "botToken"]) {
+      expect(input(name).parentElement!.textContent, name).not.toMatch(/\*|\(optional\)/);
+      expect(input(name).getAttribute("aria-required"), name).toBe("true");
+    }
+    // Nothing saved yet: the browser asks for the token on saving.
+    expect((input("botToken") as unknown as { required: boolean }).required).toBe(true);
     const fold = input("apiBaseUrl").closest("details")!;
     expect(fold.open).toBe(false);
     const err = new ApiError(400, {
