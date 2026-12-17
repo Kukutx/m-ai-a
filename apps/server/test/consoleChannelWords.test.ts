@@ -83,7 +83,15 @@ beforeAll(async () => {
 
 const dir = join(import.meta.dirname, "..", "static", "admin");
 const catalog = (lang: string) => JSON.parse(readFileSync(join(dir, "i18n", `${lang}.json`), "utf8")) as Record<string, string>;
-const texts = (file: string) => [...readFileSync(join(dir, file), "utf8").matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
+/**
+ * A page's source without its CSV export: the export's columns and values are a file format other programs read, kept
+ * as in 1.0.53 («Visitor»; conversations-csv.spec.js), not words the page shows.
+ */
+const shown = (source: string) => {
+  const at = source.indexOf("async function exportCsv(");
+  return at < 0 ? source : source.slice(0, at) + source.slice(source.indexOf("\n}\n", at));
+};
+const texts = (file: string) => [...shown(readFileSync(join(dir, file), "utf8")).matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
 
 describe("console: words for every channel, outside the Inbox", () => {
   const pages = ["views/replies.js", "views/conversations.js", "views/insights.js"];
