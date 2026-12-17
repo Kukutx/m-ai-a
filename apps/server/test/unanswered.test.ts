@@ -15,6 +15,7 @@ import type { Services } from "../src/http/env.js";
 import { overview } from "../src/insights/overview.js";
 import { analyzeTopicsJob, collectQuestions } from "../src/insights/topics.js";
 import { unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
+import { toolFacts } from "../src/runs/tools.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { addMemory } from "../src/memory/memories.js";
 import { createLogger } from "../src/lib/log.js";
@@ -51,6 +52,15 @@ describe("questions without an answer (unit)", () => {
     expect(unansweredAnswer(facts({ passages: 3, earlier: 2, searched: false }))).toBe(false);
     expect(unansweredAnswer(facts({ passages: 3, earlier: 3, guardrail: true }))).toBe(false);
   });
+  it("counts opening a page as searching, so a not found after it is still counted", () => {
+    const opened = toolFacts(["read_source_page"]);
+    expect(opened).toEqual({ searched: true, otherMaterial: false });
+    expect(unansweredAnswer(facts(opened))).toBe(true);
+    expect(toolFacts(["search_knowledge", "read_source_page", "handoff_to_human"])).toEqual({ searched: true, otherMaterial: false });
+    // Any other tool is material beside the sources, as before; so is an integration's tool that took a built-in's name.
+    expect(toolFacts(["open_playbook"])).toEqual({ searched: false, otherMaterial: true });
+    expect(toolFacts(["external:read_source_page"])).toEqual({ searched: false, otherMaterial: true });
+  });
   it("leaves questions a guardrail stopped to the guardrail counts", () => {
     expect(unansweredAnswer(facts({ guardrail: true }))).toBe(false);
     expect(unansweredAnswer(facts({ guardrail: true, passages: 0 }))).toBe(false);
@@ -77,6 +87,8 @@ class Scripted implements ChatModel {
     const can = (n: string) => req.tools?.some((t) => t.name === n);
     const call = (name: string, input: Record<string, unknown>) => ({ type: "tool_call" as const, call: { id: `tu_${name}_${tools}`, name, input } });
     if (/searchless/.test(q)) yield { type: "text", text: "The sources do not say when the results come out." };
+    else if (/opened/.test(q) && !tools && can("read_source_page")) yield call("read_source_page", { url: `${ORIGIN}/registry-results` });
+    else if (/opened/.test(q)) yield { type: "text", text: "The page does not say when the results come out. Ask the office." };
     else if (/(lacking|playbook|handed|searchcite|commalist|spaced)/.test(q) && !tools && can("search_knowledge")) yield call("search_knowledge", { query: "results registry" });
     else if (/playbook/.test(q) && tools === 1 && can("open_playbook")) yield call("open_playbook", { name: "results_request" });
     else if (/handed/.test(q) && tools === 1 && can("handoff_to_human")) yield call("handoff_to_human", { reason: "results" });
@@ -284,4 +296,13 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
     expect((await answer(spaced))[0]).toMatchObject({ content: "The registry office opens on Tuesday at 8 [1].", citations: [{ index: 1 }] });
     expect((await answer(loose))[0]).toMatchObject({ content: "The registry office opens on Tuesday at 8 [1, 2].", citations: [] });
   }, 300_000);
+  it("counts a not found after the model opened a page, as after a search", async () => {
+    const [src] = await sql<{ id: string }[]>`SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} ORDER BY created_at LIMIT 1`;
+    await admin("PUT", `/sources/${src!.id}/documents`, { title: "Registry results", url: `${ORIGIN}/registry-results`, content: "Results of the registry are posted at the office. The registry office opens on Tuesday at 8." }, 200);
+    const conv = await converse(widgets.grounded, "When do the registry results come out, opened?");
+    const [run] = await sql<{ unanswered: boolean | null; tool_calls: { name: string }[] | null }[]>`
+      SELECT r.unanswered, m.tool_calls FROM runs r JOIN messages m ON m.id = r.assistant_message_id WHERE r.conversation_id = ${conv}`;
+    expect(run!.tool_calls?.map((c) => c.name)).toEqual(["read_source_page"]);
+    expect(run!.unanswered).toBe(true);
+  }, 120_000);
 });
