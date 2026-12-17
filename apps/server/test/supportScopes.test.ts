@@ -118,7 +118,7 @@ describe("support scopes", () => {
       expect(actor.allows!("GET", "/v1/admin/keys")).toBe(false);
       expect(actor).toMatchObject({ type: "support", owner: false, grantId: "sgr_1", supportScope: scope, supportSessionId: "sps_1" });
       expect(actor.permissions.has("security:manage")).toBe(true);
-      expect(supportActor(row(scope, ["wgt_1"])).permissions.has("security:manage")).toBe(scope === "write");
+      expect(supportActor(row(scope, ["wgt_1"])).permissions.has("security:manage")).toBe(false);
     }
   });
 

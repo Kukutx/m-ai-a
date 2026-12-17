@@ -11,6 +11,7 @@ import { newTotpSecret } from "../src/auth/totp.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import { routeRegistry } from "../src/http/define.js";
 import { encrypt } from "../src/lib/crypto.js";
+import { createPlatformKey } from "../src/platform/keys.js";
 import { createOperator, removeOperator, updateOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { requestAllowed } from "../src/support/scopes.js";
@@ -345,7 +346,9 @@ describe.skipIf(!DB)("support access (postgres)", () => {
       ["the operator in a role without support access", (op) => t.sql`UPDATE console_users SET platform_role = 'billing' WHERE id = ${op.id}`, null],
       [
         "the organization's rule off",
-        () => t.sql`INSERT INTO support_policies (tenant_id, mode, updated_at) VALUES (${t.tenantId}, 'off', now())`,
+        () => t.sql`
+          INSERT INTO support_policies (tenant_id, mode, updated_at) VALUES (${t.tenantId}, 'off', now())
+          ON CONFLICT (tenant_id) DO UPDATE SET mode = 'off', standing_until = NULL`,
         () => t.sql`DELETE FROM support_policies WHERE tenant_id = ${t.tenantId}`,
       ],
       ["the organization suspended", () => t.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${t.tenantId}`, () => t.sql`UPDATE tenants SET status = 'active' WHERE id = ${t.tenantId}`],
@@ -364,10 +367,18 @@ describe.skipIf(!DB)("support access (postgres)", () => {
   });
 
   it("support access is a named operator's: the shared token and keys do not ask or enter", async () => {
-    const r = await platform(SHARED_TOKEN, "POST", `/tenants/${t.tenantId}/support-grants`, { reason: REASON });
-    expect([r.status, reasonOf(r)]).toEqual([403, "operator_required"]);
-    // Reading the list is open to every holder of the permission.
-    expect((await platform(SHARED_TOKEN, "GET", "/support-grants")).status).toBe(200);
+    // The shared token does not hold support access at all.
+    const shared = await platform(SHARED_TOKEN, "POST", `/tenants/${t.tenantId}/support-grants`, { reason: REASON });
+    expect([shared.status, reasonOf(shared)]).toEqual([403, "platform_permission"]);
+    // A key with a role that holds it reads the list, and neither asks nor enters.
+    const { key } = await createPlatformKey(t.sql, { name: "Automation", role: "operations", days: 1, createdBy: null });
+    const asked = await platform(key, "POST", `/tenants/${t.tenantId}/support-grants`, { reason: REASON });
+    expect([asked.status, reasonOf(asked)]).toEqual([403, "operator_required"]);
+    const op = await operator();
+    const grant = await ask(op);
+    expect(reasonOf(await platform(key, "POST", `/support-grants/${grant.body.id}/enter`))).toBe("operator_required");
+    expect(reasonOf(await platform(key, "POST", `/support-grants/${grant.body.id}/cancel`))).toBe("operator_required");
+    expect((await platform(key, "GET", "/support-grants")).status).toBe(200);
   });
 
   it("keeps the two sides apart: customers never reach /v1/platform, an operator's session never a customer's /v1/admin", async () => {
