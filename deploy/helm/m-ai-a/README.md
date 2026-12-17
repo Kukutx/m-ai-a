@@ -6,6 +6,12 @@ How to install it and its settings: [docs/operations.md](../../../docs/operation
 
 Before 1.0.45 the chart was named `embed-assistant`. That name is part of every resource name and of the Deployments' selector, which cannot change. Upgrade such a release with `--set nameOverride=embed-assistant`, and keep the value in its values file: its resources keep their names. Without it, `helm upgrade` stops before changing anything and says so. Tools that render the chart without a cluster (`helm template`, Argo CD) do not stop: add the value before the first sync.
 
+## Going back to an earlier version
+
+Ten minutes after they start, and once no pod of an earlier version uses the database, pods of a version that binds stored secrets to their row ([which versions](../../../docs/operations.md#upgrading)) write them again in a format earlier versions cannot read; before that, nothing has moved, so `helm upgrade --atomic` and a rollback within ten minutes need nothing. Going back later, write them back with the image that runs now while none of its pods runs: the steps of the next section, with that image in step 2 and `--unbind` in place of `--before-1.0.45`. Going below 1.0.45, `--before-1.0.45` does both.
+
+An earlier version started without this answers, but cannot use those secrets: its log and the console's *Overview → Health and forecast* list them, and nothing is lost. Do not rotate or re-enter them there: scale it to 0, do step 2, then start its pods again.
+
 ## Going back to a version before 1.0.45
 
 Ten minutes after they start, 1.0.45 pods move the stored secrets (model connection API keys, action, MCP server and knowledge source headers, webhook and widget identity secrets, the single sign-on client secret) to a key that earlier versions cannot read. Before going back, move them back with the 1.0.45 image while no 1.0.45 pod runs, in this order (add `-n <namespace>`; `<name>` is the release's full name, such as `ga-m-ai-a`):

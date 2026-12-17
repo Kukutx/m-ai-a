@@ -45,6 +45,20 @@ Servers installed before 1.0.45 (as embed-assistant) keep their data. Run `insta
 
 The old names keep working until 1.0.48 at the earliest: the database default, the path link, the version line `EMBED_ASSISTANT_VERSION` and the old deploy-gate actions.
 
+## Going back to an earlier version
+
+Ten minutes after it starts, and once no server of an earlier version uses the database, a server that binds stored secrets to their row ([which versions](../../docs/operations.md#upgrading)) writes them again in a format earlier versions cannot read; before that, nothing has moved. Before an earlier version starts, write them back with the image that runs now, while none of its servers runs:
+
+- **`upgrade.sh` of that version or later** (also through the Deploy workflow of [`../ssh-deploy`](../ssh-deploy/)): `./upgrade.sh <earlier version>` does it. It stops the server, writes the secrets back and starts the earlier version.
+- **Any other way** (`docker compose` by hand, Oracle Cloud), in the install folder, in this order:
+  1. `docker compose stop server`
+  2. `docker compose run --rm --no-deps server node dist/cli/rotateSecrets.js --unbind` (`.env` still names the version that runs now)
+  3. Set the version line in `.env` to the earlier version and run `docker compose up -d server`.
+
+  The order matters: a server of the newer version still running would move them forward again. Going below 1.0.45, follow [the next section](#going-back-to-a-version-before-1045) instead: its step does both.
+
+An earlier version started without this answers, but cannot use those secrets: its log and the console's *Overview → Health and forecast* list them, and nothing is lost. Do not rotate or re-enter them there. Set the version line back, then do steps 1 to 3.
+
 ## Going back to a version before 1.0.45
 
 Ten minutes after it starts, 1.0.45 moves the stored secrets (model connection API keys, action, MCP server and knowledge source headers, webhook and widget identity secrets, the single sign-on client secret) to a key that earlier versions cannot read, and logs a warning that says so. Before an earlier version starts, they must be moved back, with the 1.0.45 image and while no 1.0.45 server runs:

@@ -127,14 +127,22 @@ rollback() {
 trap '[ "$state" = upgrading ] && rollback "the upgrade stopped before it finished"' EXIT
 trap 'exit 1' INT TERM HUP
 
-# Back to a version before 1.0.45 from 1.0.45 or later: the stored secrets go back under the HKDF salt
-# that version reads, written by the version that runs now, stopped first so it cannot move them again.
+# Back to an earlier version: the stored secrets go back to the format that version reads, written by the
+# version that runs now, stopped first so it cannot move them again. Below 1.0.45 that is also the HKDF salt
+# that version reads. A running version that does not know --unbind (exit 2: an unknown option, nothing changed)
+# writes them in the format of earlier versions already.
 older() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
 now=$(probe healthz 2>/dev/null | sed -n 's/.*"version":"\([0-9][0-9.]*\)".*/\1/p' || true)
-if [ "$v" != latest ] && older "$v" 1.0.45 && [ -n "$now" ] && ! older "$now" 1.0.45; then
+if [ "$v" != latest ] && [ -n "$now" ] && older "$v" "$now" && ! older "$now" 1.0.45; then
   docker compose stop server
-  docker compose run -T --rm --no-deps server node dist/cli/rotateSecrets.js --before-1.0.45 ||
-    rollback "the stored secrets could not be moved back for $v"
+  if older "$v" 1.0.45; then
+    docker compose run -T --rm --no-deps server node dist/cli/rotateSecrets.js --before-1.0.45 ||
+      rollback "the stored secrets could not be moved back for $v"
+  else
+    back=0
+    docker compose run -T --rm --no-deps server node dist/cli/rotateSecrets.js --unbind || back=$?
+    [ "$back" = 0 ] || [ "$back" = 2 ] || rollback "the stored secrets could not be moved back for $v"
+  fi
 fi
 
 setversion "$v"

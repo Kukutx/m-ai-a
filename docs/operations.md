@@ -482,6 +482,12 @@ is edited. If the old key is still available, set it as
 `SECRET_KEY_PREVIOUS` instead: everything can be read again, and
 [rotating](#rotating-secret_key) moves it to the new key.
 
+Each stored secret is also bound to the row and column it was saved in. A value
+copied into another row or column (from another table, another organization, or a
+backup of another installation) does not open there: the log line says `not saved
+for the row that holds it` (`problem: not_here`), and it counts as missing like the
+ones above until it is entered again.
+
 ## Upgrading
 
 Within 1.x, upgrades are drop-in: the `/v1` API and the widget stay backward
@@ -505,12 +511,50 @@ indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
 maintenance window.
 
 Rolling back the image is safe after an additive migration; the database is
-not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,
-1.0.45 moves the stored secrets to a key that earlier versions cannot read. Move
-them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
-1.0.45 or later does it; otherwise follow the steps for
-[a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
-Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
+not rolled back. Two upgrades changed how stored secrets are written, and going
+back across one of them needs one step first, run with the newer image while no
+server of the newer version runs:
+
+- **The version that binds stored secrets to their row** (the first that names its
+  database connections `m-ai-a/2`): ten minutes after it starts, and once no server of
+  an earlier version uses the database, it writes every stored secret again bound to
+  its row and key, a format earlier versions cannot read. Until then both formats are
+  read, nothing has moved, and an automatic rollback goes back with nothing to do.
+  Going back afterwards: `node dist/cli/rotateSecrets.js --unbind`.
+- **1.0.45** moved the stored secrets to a key that earlier versions cannot read.
+  Going back below it: `node dist/cli/rotateSecrets.js --before-1.0.45` (it also
+  unbinds them).
+
+`upgrade.sh` does the step when it goes back to an earlier version; otherwise follow
+the steps for [a single server](../deploy/single-server/README.md#going-back-to-an-earlier-version)
+(also Docker Compose by hand, SSH deploy and Oracle Cloud) or
+[Helm](../deploy/helm/m-ai-a/README.md#going-back-to-an-earlier-version). A server of
+the newer version started again moves them forward again.
+
+The servers tell each other apart by the name of their database connections
+(`pg_stat_activity.application_name`): `m-ai-a/2` from the version that binds stored
+secrets, `m-ai-a` from 1.0.45 up to the one before it, `postgres.js` before 1.0.45. Keep those names: a
+`PGAPPNAME` set in the environment replaces them, and the move cannot then see an
+earlier server still running.
+
+### Migrations
+
+Each migration's checksum is recorded when it is applied
+(`schema_migrations.checksum`; a database that has none yet gets those of the
+migrations applied before at its next start, from their files as they are). A migration file
+changed after the database applied it means the database does not have the
+change, so the server stops at start with one line naming the file, before it
+applies anything:
+
+```
+Migration 064_revisions.sql was changed after this database applied it, so the database does not have the change. Nothing was changed: …
+```
+
+Put the file back as it was (the release that applied it has it) and make the
+change in a new migration. Only if the database already has the change (made
+by hand), clear that file's checksum so that the next start records the file
+as it is: `UPDATE schema_migrations SET checksum = NULL WHERE version = '064_revisions.sql';`.
+A file checked out with other line endings (CRLF) or a byte-order mark is not a change.
 
 ### The database image
 
@@ -641,7 +685,10 @@ schedule. No downtime, no lost sessions:
    ```
    It reports, per table, how many values were re-encrypted, and exits with
    code 2 if a value cannot be decrypted with any configured key (see
-   [restored under another key](#restored-under-another-key)).
+   [restored under another key](#restored-under-another-key)). Each value names
+   the key that wrote it, so a run again re-encrypts only what is left under an
+   older key (for example one a server still on the old key saved meanwhile);
+   it also binds to its row a value in the format of an earlier version.
 3. Recovery codes cannot be re-encrypted (only a keyed hash of each is
    stored). They keep working while the old key is in `SECRET_KEY_PREVIOUS`:
    ask the people who sign in with a password to make new ones in **My
