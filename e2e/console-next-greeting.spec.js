@@ -2,7 +2,7 @@
 // figures (Shopify's admin home, Stripe's dashboard); Getting started's card is not mostly empty (on a wide page its
 // steps sit side by side in even rows); and one gutter separates the page's blocks, as its tiles. Both with steps to
 // do and with every step done (the card is then left out).
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -34,20 +34,13 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-/** Every step done: a real model and a live website, as a set-up installation (the other steps are done in the seed). */
+/**
+ * No Getting started card, as once every step is done: the card shows nothing until all its reads have answered, so one
+ * read left unanswered gives the same page (the fresh test database has more steps to do than a real installation).
+ */
 async function allDone(page) {
-  await page.route("**/v1/admin/models", async (route) => {
-    const response = await route.fetch();
-    const aliases = await response.json();
-    const first = aliases.find((a) => a.deployments?.length) ?? aliases[0];
-    first.deployments = [{ ...first.deployments?.[0], id: "test-deployment", provider: "openai", model: "gpt-test", available: true }, ...(first.deployments ?? [])];
-    await route.fulfill({ response, json: aliases });
-  });
-  await page.route("**/v1/admin/widgets", async (route) => {
-    const response = await route.fetch();
-    const widgets = await response.json();
-    await route.fulfill({ response, json: widgets.map((w) => ({ ...w, allowedOrigins: [...(w.allowedOrigins ?? []), "https://www.comune.example.it"] })) });
-  });
+  allowConsoleError(page, /usage\?days=30|Failed to load resource|Failed to fetch/);
+  await page.route(/\/v1\/admin\/usage\?days=30$/, (route) => route.abort());
 }
 
 /** What is wrong with the page's blocks: the greeting in a card, a card mostly empty, gutters that differ. */
