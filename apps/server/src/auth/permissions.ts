@@ -57,7 +57,7 @@ export function routePermission(method: string, path: string): Permission | null
   if (ANALYTICS.has(first)) return "analytics:read";
   if (first === "conversations") {
     if (segs[1] === "export") return "conversations:export";
-    // Shows what saving a verified answer from the conversation masks (1.0.53): for those who may save one. Its answer
+    // Shows what saving a verified answer from the conversation masks (1.0.54): for those who may save one. Its answer
     // tells which details the assistant knows of the visitor, from every site (what is remembered).
     if (segs[2] === "without-visitor-data") return "knowledge:write";
     if (read) return "conversations:read";

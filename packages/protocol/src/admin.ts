@@ -1984,7 +1984,7 @@ export const VerifiedAnswerInput = z.object({
    */
   questionFromVisitor: z.boolean().optional(),
   /**
-   * The visitor's conversation the answer was corrected from (1.0.53): the e-mail addresses, phone numbers and other
+   * The visitor's conversation the answer was corrected from (1.0.54): the e-mail addresses, phone numbers and other
    * personal data the visitor wrote there (their messages, the contact they left) are masked in the question and the
    * answer before saving; anything else stays, such as an office's own phone number from the knowledge.
    */
@@ -3311,7 +3311,7 @@ export const Insights = z.object({
   /** Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. */
   knowledgeGaps: z.array(CountedQuestion),
   /**
-   * Answers rated down, most recent first. With the facts "Correct this answer" needs (1.0.53), so that it follows the
+   * Answers rated down, most recent first. With the facts "Correct this answer" needs (1.0.54), so that it follows the
    * rules of a conversation's replies: the conversation's assistant; `complete`: the reply was written to the end;
    * `byPerson`: a person of the team wrote it; `cited`: it cites the knowledge; `handoff`: its run handed the
    * conversation to a person; `handoffProposed`: it offered the visitor a person.
@@ -4212,14 +4212,14 @@ export const EvalCaseInput = z.object({
   /** The question was copied from what a visitor wrote: personal data in it is masked before saving. */
   fromVisitor: z.boolean().optional(),
   /**
-   * The visitor's conversation the case comes from (1.0.53): personal data the visitor wrote there is masked in every
+   * The visitor's conversation the case comes from (1.0.54): personal data the visitor wrote there is masked in every
    * text of the case (question, expected answer, phrases, history) before saving.
    */
   conversationId: Id.optional(),
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 
-/** The question and answer of a verified answer to save from a visitor's conversation (1.0.53). */
+/** The question and answer of a verified answer to save from a visitor's conversation (1.0.54). */
 export const VisitorDataInput = z.object({ texts: z.array(z.string().max(20_000)).min(1).max(2) });
 /** A kind of personal data, as masked: e-mail address, tax code, IBAN, VAT number, card number, phone number. */
 export const PiiKind = z.enum(["email", "taxId", "iban", "vat", "card", "phone"]);

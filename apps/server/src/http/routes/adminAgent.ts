@@ -532,7 +532,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/without-visitor-data", tag: A, summary: "Mask what the visitor wrote about themselves",
       description:
-        "Before saving a verified answer from a conversation (1.0.53): its question and answer (`texts`, at most 2) with the e-mail addresses, phone numbers " +
+        "Before saving a verified answer from a conversation (1.0.54): its question and answer (`texts`, at most 2) with the e-mail addresses, phone numbers " +
         "and other personal data the conversation's visitor wrote or the assistant read about them (their messages and files, the contact they left, the page, " +
         "what is remembered about them) masked as `[email]`, `[phone]`…, in any way they are written, and the kinds masked; a tax code or a card number is masked " +
         "whoever wrote it. The organisation's own public contacts stay, such as an office's phone number from the knowledge. `partial`: the conversation was too " +
@@ -799,7 +799,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM runs r JOIN messages m ON m.id = r.user_message_id
           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
-        // With what "Correct this answer" needs to follow the rules of a conversation's replies (1.0.53): the run's
+        // With what "Correct this answer" needs to follow the rules of a conversation's replies (1.0.54): the run's
         // handoff as its trace says it (a handoff.requested event), the offer of a person as the transcript marks it.
         !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string; status: string; by_person: boolean; cited: boolean; handoff: boolean; handoff_proposed: boolean }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,

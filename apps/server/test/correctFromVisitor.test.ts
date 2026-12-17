@@ -1,5 +1,5 @@
 /**
- * "Correct this answer" from a visitor's conversation (1.0.53): Insights' rated replies carry the facts the rules of a
+ * "Correct this answer" from a visitor's conversation (1.0.54): Insights' rated replies carry the facts the rules of a
  * conversation's replies need, and what the visitor wrote about themselves stays out of a verified answer or a test
  * case saved from it (masked on saving, and shown first through without-visitor-data); the office's own contacts stay.
  * Made-up details nobody can have: "+39 000…" numbers (no Italian number starts with 00), a tax code born on day 00,
@@ -490,7 +490,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
   });
 
   it("takes no detail for the organisation's own from its verified answers or suggested questions", async () => {
-    // A verified answer saved before 1.0.53, or without its conversation, may hold a visitor's phone: it is no office's.
+    // A verified answer saved before 1.0.54, or without its conversation, may hold a visitor's phone: it is no office's.
     const answers = (await admin("POST", "/sources", { name: "Old verified answers", type: "answers" }, 201)).id;
     await admin("PUT", `/sources/${answers}/answers`, { question: "Callback?", answer: "We called the resident on +39 000 123 4567." });
     const own = (await admin("POST", "/assistants", { name: "With answers" }, 201)).id;
