@@ -1545,6 +1545,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 return redraw("mine");
               }
               await draw();
+              // Sent: the focus back in the reply box for the next one, unless the person moved it meanwhile.
+              const active = document.activeElement;
+              if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
             } catch (err) {
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.

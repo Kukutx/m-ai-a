@@ -1623,3 +1623,30 @@ test("written, taken over, left without saving and opened again before the answe
     await drop([cid]);
   }
 });
+
+test("after «Invia» on a request taken over, the focus is back in the reply box for the next reply; on a phone at 20 px and on a laptop", async ({ page }) => {
+  const w = made.widgets[7];
+  const ids = [await withMessages(await oneRequest(w, 350 * MIN, "Risposta e poi un'altra 1"), [Q, A]), await withMessages(await oneRequest(w, 351 * MIN, "Risposta e poi un'altra 2"), [Q, A])];
+  try {
+    await phoneAt(page, 20);
+    for (const [size, cid] of [
+      [{ width: 390, height: 844 }, ids[0]],
+      [{ width: 1366, height: 768 }, ids[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+      await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+      const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&site=${w.id}&c=${cid}"]`);
+      await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta");
+      await mine.locator(".ib-input").fill("Le servono la foto e il documento scaduto.");
+      await mine.getByRole("button", { name: "Invia", exact: true }).click();
+      await expect(mine.locator(".ib-thread .ib-msg.person").last(), what).toContainText("Le servono la foto e il documento scaduto.");
+      await expect(mine.locator(".ib-input"), what).toBeFocused();
+      await expect(mine.locator(".ib-input"), what).toHaveValue("");
+    }
+  } finally {
+    await drop(ids);
+  }
+});
