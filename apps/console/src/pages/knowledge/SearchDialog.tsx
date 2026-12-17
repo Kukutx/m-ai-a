@@ -10,10 +10,10 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Info } from "lucide-react";
+import { AlertTriangle, ExternalLink } from "lucide-react";
 import { api } from "../../session/api";
 import { ErrorNotice } from "../../shell/ErrorNotice";
-import { SelectField, TextField } from "./fields";
+import { SelectField, TextField } from "../../shell/formFields";
 
 interface Found {
   results: { title: string; url: string | null; snippet: string }[];
@@ -51,7 +51,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             {t("The passages the assistant would read for this question.")}
           </DialogDescription>
         </DialogHeader>
-        <form id="search-form" className="flex flex-col gap-4" onSubmit={run}>
+        <form id="search-form" className="flex flex-col gap-6" onSubmit={run}>
           <SelectField
             form={FORM}
             path="assistant"
@@ -76,8 +76,8 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
         </form>
         <div aria-live="polite" className="flex flex-col gap-3">
           {noSources && chosen ? (
-            <Alert>
-              <Info />
+            <Alert variant="warning" id="search-no-sources">
+              <AlertTriangle aria-hidden="true" />
               <AlertDescription>{t("“{0}” has no knowledge sources, so it finds nothing. Choose its sources in Assistants (Knowledge).", chosen.name)}</AlertDescription>
             </Alert>
           ) : null}
@@ -110,7 +110,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
           <Button variant="outline" onClick={onClose}>
             {t("Close")}
           </Button>
-          <Button type="submit" form="search-form" disabled={search.isPending || noSources}>
+          <Button type="submit" form="search-form" disabled={search.isPending || noSources} aria-describedby={noSources ? "search-no-sources" : undefined}>
             {search.isPending ? <Spinner aria-hidden="true" /> : null}
             {t("Search")}
           </Button>
