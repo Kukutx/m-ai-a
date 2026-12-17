@@ -1,4 +1,4 @@
-import { expect, expectAccessible, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 // Channels (1.0.52) in the console, with the simulator: no outside account and no model (extractive answers).
 // A channel starts off, is switched on from its form, answers what is written in Try it with its sources, and a
@@ -201,6 +201,7 @@ test("the overview's lines for a channel open the channel, its readiness items a
     // The check cannot be read: its error stays under the heading, which does not move down.
     const check = `**/v1/admin/widgets/${id}/readiness?*`;
     await page.route(check, (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "Internal error" } } }));
+    allowConsoleError(page, /status of 500 .*\/readiness\?/);
     await (await line(`readiness items to complete for the channel ${name}`)).getByRole("link").click();
     await expect(heading).toBeFocused();
     await expect(form.locator(".rd-box")).not.toHaveAttribute("aria-busy");
