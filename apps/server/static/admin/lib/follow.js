@@ -1,0 +1,118 @@
+// Following a stream of the admin API (Server-Sent Events) for whoever is signed in: the inbox's open conversation.
+import { authHeaders } from "./ui.js";
+import { identitySignal } from "./session.js";
+
+/** Waits after a failed or refused opening: 1 s, 2 s, 4 s … up to 30 s, a little apart for each tab. */
+const backoff = (failures) => Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)) * (0.8 + Math.random() * 0.4);
+
+/**
+ * One frame of the stream: its `id`, `event` and `data` (JSON, joined lines); comments (": ready") give nothing but
+ * an id on the same frame.
+ */
+function parseFrame(text) {
+  const frame = { id: null, event: null, data: null };
+  const data = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith(":")) continue;
+    const at = line.indexOf(":");
+    const field = at < 0 ? line : line.slice(0, at);
+    const value = at < 0 ? "" : line.slice(at + 1).replace(/^ /, "");
+    if (field === "id" && /^\d+$/.test(value)) frame.id = Number(value);
+    else if (field === "event") frame.event = value;
+    else if (field === "data") data.push(value);
+  }
+  if (data.length) {
+    try {
+      frame.data = JSON.parse(data.join("\n"));
+    } catch {
+      frame.data = null;
+    }
+  }
+  return frame;
+}
+
+/**
+ * Follows `/v1/admin<path>`: `onOpen()` each time the stream opens (what came before it is read then), `onEvent(event)`
+ * for each event once, in the order of its id. After a drop or the server's close it opens again from the last id read
+ * (Last-Event-ID), at once after a close and after a growing wait after a failure. It stops for good on stop(), on
+ * signing out or in as someone else, and on 401, 403 or 404 (not this person's, or a server without the stream).
+ * `live()`: open now.
+ */
+export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {}) {
+  const stopper = new AbortController();
+  const identity = identitySignal();
+  const stop = () => stopper.abort();
+  identity.addEventListener("abort", stop, { once: true });
+  let last = null;
+  let open = false;
+  let failures = 0;
+  const read = async (res) => {
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    const cancel = () => reader.cancel().catch(() => {});
+    stopper.signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await frames(reader);
+    } finally {
+      stopper.signal.removeEventListener("abort", cancel);
+    }
+  };
+  const frames = async (reader) => {
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || stopper.signal.aborted) return;
+      buf += value;
+      for (let end = buf.search(/\r?\n\r?\n/); end >= 0; end = buf.search(/\r?\n\r?\n/)) {
+        const text = buf.slice(0, end);
+        buf = buf.slice(end).replace(/^\r?\n\r?\n/, "");
+        const frame = parseFrame(text);
+        if (frame.id === null) continue;
+        // Each event once: one read again after a reconnect, or older than the last, is left out.
+        if (last !== null && frame.id <= last) continue;
+        last = frame.id;
+        if (frame.event && frame.data && !stopper.signal.aborted) onEvent(frame.data);
+      }
+    }
+  };
+  (async () => {
+    while (!stopper.signal.aborted) {
+      let res = null;
+      try {
+        res = await fetch(`/v1/admin${path}`, {
+          headers: { ...authHeaders(), accept: "text/event-stream", ...(last !== null ? { "last-event-id": String(last) } : {}) },
+          cache: "no-store",
+          signal: stopper.signal,
+        });
+      } catch {
+        res = null;
+      }
+      if (stopper.signal.aborted) break;
+      if (res && [401, 403, 404].includes(res.status)) break;
+      // Closed by the server after a while (its minute): opened again at once. Closed at once, or dropped: after a wait.
+      let closedByServer = false;
+      if (res?.ok && res.body) {
+        const since = Date.now();
+        open = true;
+        onOpen();
+        try {
+          await read(res);
+          closedByServer = !stopper.signal.aborted && Date.now() - since >= 1000;
+        } catch {
+          // Dropped: opened again below.
+        }
+        // Open for a while: the waits start again from the shortest.
+        if (Date.now() - since >= 1000) failures = 0;
+      }
+      open = false;
+      if (stopper.signal.aborted) break;
+      if (!closedByServer) failures++;
+      await new Promise((resolve) => {
+        const t = setTimeout(resolve, closedByServer ? 0 : backoff(failures - 1));
+        stopper.signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
+      });
+    }
+    open = false;
+    identity.removeEventListener("abort", stop);
+  })();
+  return { stop, live: () => open };
+}

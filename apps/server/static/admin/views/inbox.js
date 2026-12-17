@@ -15,6 +15,7 @@ import { INBOX_LAST, quickReplies } from "./replies.js";
 import { onIdentityChange } from "../lib/session.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
+import { followEvents } from "../lib/follow.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -874,7 +875,7 @@ export async function inbox(main) {
       drawList();
     }
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
-    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null });
+    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
     else
       pane.append(
         h(
@@ -890,6 +891,29 @@ export async function inbox(main) {
   const stateOf = (c) => JSON.stringify([c.mode ?? null, c.assignee?.id ?? null, c.assignee?.name ?? null, c.handoffRequestedAt ?? null, c.handoffResolvedAt ?? null, c.handoffReleasedAt ?? null, c.handoffEnded ?? null]);
   let stale = null;
   let lastWaiting = counts?.waiting;
+  /**
+   * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
+   * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
+   * request's events; one at a time. True when the page is drawn again.
+   */
+  const checkOnce = async () => {
+    if (!conv || stale || !list.isConnected) return false;
+    const latest = await api("GET", `/conversations/${encodeURIComponent(openId)}`);
+    if (!list.isConnected || stale || stateOf(latest) === stateOf(conv)) return false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === main || !main.contains(active)) {
+      route();
+      return true;
+    }
+    // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
+    // a messaging channel it goes out there, as the line above the reply box says.
+    const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
+    stale = h("div", { class: "notice warn row", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
+    (pane.querySelector(".ib-conv") ?? pane).prepend(stale);
+    return false;
+  };
+  let checking = null;
+  const checkOpen = () => (checking ??= checkOnce().finally(() => (checking = null)));
   const tick = async () => {
     if (!list.isConnected) return;
     try {
@@ -936,18 +960,7 @@ export async function inbox(main) {
         lastWaiting = now.waiting;
       }
       if (added) announce(plural(added, tx("{0} new conversation in this list.", fmtNumber(added)), tx("{0} new conversations in this list.", fmtNumber(added))));
-      if (conv && !stale) {
-        const latest = await api("GET", `/conversations/${encodeURIComponent(openId)}`);
-        if (stateOf(latest) !== stateOf(conv)) {
-          const active = document.activeElement;
-          if (!active || active === document.body || active === main || !main.contains(active)) return route();
-          // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
-          // a messaging channel it goes out there, as the line above the reply box says.
-          const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
-          stale = h("div", { class: "notice warn row", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
-          (pane.querySelector(".ib-conv") ?? pane).prepend(stale);
-        }
-      }
+      if (await checkOpen()) return;
     } catch {
       // Tried again at the next refresh.
     }
@@ -1031,6 +1044,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
   const state = conv;
   let lastCount = -1;
+  // The reads of the messages, one at a time (set with the live updates, at the end).
+  let refresh = () => draw();
   // A channel conversation (1.0.52): the provider's reply window (WhatsApp: 24 hours after the person's last message)
   // and what became of each text sent, so a reply's fate shows before and after it is written.
   const provider = state?.channel?.provider ?? null;
@@ -1330,6 +1345,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    * drawn again and the person stays there. A dialog opened meanwhile (the name, say) is finished first: the page changes
    * once it closes, not under it.
    */
+  let ownActs = 0;
+  let ownChange = false;
   const redraw = (nextTab, toList = false) => {
     const [where, query] = location.hash.split("?");
     if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) {
@@ -1352,13 +1369,18 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     route();
   };
   const act = async (fn, nextTab, toList = false) => {
+    ownActs++;
     try {
       // False: the person chose not to go on.
       if ((await fn()) === false) return;
       checkWaitingNow();
+      // Drawn again with what it changed: the change it makes, heard on the stream, is not news on this page.
+      ownChange = true;
       redraw(nextTab, toList);
     } catch (err) {
       showError(errorText(err));
+    } finally {
+      ownActs--;
     }
   };
   const human = state?.mode === "human";
@@ -1625,7 +1647,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 wantFocus("reply");
                 return redraw();
               }
-              await draw();
+              // Sent: read with the other reads (an event's), and a read that fails does not give the sent text back.
+              await refresh();
               // Sent: the focus back in the reply box for the next one, unless the person moved it meanwhile.
               const active = document.activeElement;
               if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
@@ -1743,6 +1766,56 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   thread.addEventListener("scroll", noteAnchor, { passive: true });
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("resize", onResize);
-  // Live updates of the open conversation.
-  const timer = setInterval(() => (pane.isConnected ? draw().catch(() => {}) : (clearInterval(timer), stopWatching())), 2500);
+  // Live updates of the open conversation: its events as they happen (a message, taken over, handed back, resolved), from
+  // the server's stream (lib/follow.js), each read at once. Read again every 2.5 s while the stream is not open (an older
+  // server, a drop), or while the assistant answers (its answers are not on the stream), and every 15 s otherwise, in
+  // case. Everything stops once the page goes.
+  let reading = null;
+  let readAgain = false;
+  const readAll = async () => {
+    do {
+      readAgain = false;
+      if (!pane.isConnected) return;
+      try {
+        await draw();
+      } catch {
+        // Read again at the next event or check.
+      }
+    } while (readAgain);
+  };
+  // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one).
+  refresh = () => {
+    if (reading) {
+      readAgain = true;
+      return reading;
+    }
+    return (reading = readAll().finally(() => (reading = null)));
+  };
+  let mode = state?.mode;
+  const events = followEvents(`/conversations/${encodeURIComponent(id)}/events`, {
+    onOpen: refresh,
+    onEvent: (e) => {
+      if (!pane.isConnected) return;
+      if (e.type === "conversation.updated") {
+        mode = e.data?.conversation?.mode ?? mode;
+        if (!ownActs && !ownChange) ctx.changed?.()?.catch(() => {});
+      }
+      refresh();
+    },
+  });
+  let timer = null;
+  const stop = () => {
+    clearTimeout(timer);
+    events.stop();
+    gone.disconnect();
+    stopWatching();
+  };
+  const check = () => {
+    if (!pane.isConnected) return stop();
+    refresh();
+    timer = setTimeout(check, events.live() && mode === "human" ? 15_000 : 2500);
+  };
+  timer = setTimeout(check, 2500);
+  const gone = new MutationObserver(() => pane.isConnected || stop());
+  gone.observe(page?.parentElement ?? document.body, { childList: true });
 }

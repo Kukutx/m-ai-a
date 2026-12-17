@@ -11,6 +11,7 @@
  * Visitors never see an API key's label (see operatorName).
  */
 import type { Context, Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
@@ -60,6 +61,17 @@ function ownStoredName(conv: ConversationRow, actor: Pick<Actor, "type" | "id">)
   if (conv.mode !== "human" || actor.type === "user") return null;
   return conv.assignee_id === null && assigneeKeyId(conv) === actor.id ? conv.assignee_name : null;
 }
+
+/**
+ * An open conversation followed from the inbox (events): the stream ends after a minute and the console opens it
+ * again, so a sign-out, a role or sites changed, or a deleted conversation stop it within a minute. Events are read
+ * from the table when the conversation's notice is heard, and every few seconds in case one was missed.
+ */
+const FOLLOW_MAX_MS = 60_000;
+const FOLLOW_KEEPALIVE_MS = 15_000;
+const FOLLOW_CHECK_MS = 4_000;
+/** Open streams per console user or API key at once (tabs left open add up); more answer 429. */
+const FOLLOWS_PER_ACTOR = 24;
 
 const busy = (conv: ConversationRow) =>
   conflictBecause(`${conv.assignee_name ?? "someone else"} is already handling this conversation`, "already_handled", { assignee: conv.assignee_name });
@@ -122,6 +134,86 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         FROM conversations c WHERE c.tenant_id = ${c.get("tenantId")} AND c.id = ${param(c, "id")}`;
       if (!row) throw notFound("conversation");
       return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
+    });
+
+  const follows = new Map<string, number>();
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/{id}/events", tag: A, summary: "Follow a conversation (Server-Sent Events)",
+      description:
+        "What the widget's own stream carries, for the inbox: messages written outside an answer of the assistant (the visitor's, the team's) and " +
+        "changes of the conversation (`conversation.updated`: taken over, handed back, resolved, the wait ended). Each frame has `id: <event id>`, " +
+        "`event: <type>` and `data: <ConversationEvent JSON>`; the first line, `: ready`, carries the id it starts after. Reconnect with Last-Event-ID " +
+        "to resume after the last event read; without it the stream starts with new events only. The assistant's answers are not on it " +
+        "(read the messages). The server closes the stream after a minute; reconnect to continue. 429 with more than 24 open at once for one person or key.",
+      auth: "admin", response: { status: 200, description: "text/event-stream of ConversationEvent", contentType: "text/event-stream" },
+    },
+    async (c) => {
+      const conv = await adminGetConversation(sql, c.get("tenantId"), param(c, "id"));
+      if (!conv) throw notFound("conversation");
+      const actor = c.get("actor");
+      const who = `${actor.type}:${actor.id}`;
+      if ((follows.get(who) ?? 0) >= FOLLOWS_PER_ACTOR) throw new ApiError(ErrorCode.RateLimited, "too many open conversation streams; close another tab or try again shortly", undefined, 5);
+      follows.set(who, (follows.get(who) ?? 0) + 1);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        const n = (follows.get(who) ?? 1) - 1;
+        if (n > 0) follows.set(who, n);
+        else follows.delete(who);
+      };
+      try {
+        const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
+        let last = Number.isFinite(header) && header >= 0 ? header : await s.bus.lastConversationEventId(conv.id);
+        c.header("Cache-Control", "no-store");
+        c.header("X-Accel-Buffering", "no");
+        return streamSSE(c, async (stream) => {
+          let wake: (() => void) | null = null;
+          let dirty = false;
+          const unsubscribe = s.bus.onConversation(conv.id, () => {
+            dirty = true;
+            wake?.();
+          });
+          let closed = false;
+          stream.onAbort(() => {
+            closed = true;
+            wake?.();
+          });
+          const started = Date.now();
+          let lastWrite = Date.now();
+          try {
+            await stream.write(`: ready\nid: ${last}\n\n`);
+            while (!closed && Date.now() - started < FOLLOW_MAX_MS) {
+              dirty = false;
+              const events = await s.bus.conversationSince(conv.id, last);
+              for (const e of events) {
+                await stream.writeSSE({ id: String(e.id), event: e.type, data: JSON.stringify(e) });
+                last = e.id;
+                lastWrite = Date.now();
+              }
+              if (Date.now() - lastWrite >= FOLLOW_KEEPALIVE_MS) {
+                await stream.write(": keepalive\n\n");
+                lastWrite = Date.now();
+              }
+              if (dirty || closed) continue;
+              await new Promise<void>((resolve) => {
+                const t = setTimeout(resolve, Math.min(FOLLOW_CHECK_MS, Math.max(0, FOLLOW_MAX_MS - (Date.now() - started))));
+                wake = () => {
+                  clearTimeout(t);
+                  resolve();
+                };
+              });
+              wake = null;
+            }
+          } finally {
+            unsubscribe();
+            release();
+          }
+        });
+      } catch (err) {
+        release();
+        throw err;
+      }
     });
 
   route(app, {
