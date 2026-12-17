@@ -208,7 +208,7 @@ function mcpForm(x) {
         ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") })
         : x?.headerNames?.length
           ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", "))
-          : tx("JSON, stored encrypted. For example an API key."),
+          : tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."),
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("Each tool can be set apart under Tools.")),
     advanced(field(tx("Allowed tools (optional)"), f.allowedTools, tx("Tool names, comma-separated.")), check(f.requireUser, tx("Signed-in users only")), check(f.enabled, tx("Server enabled"))),

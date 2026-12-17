@@ -379,7 +379,7 @@
 "Filter by the ID of what was changed": "按被修改对象的 ID 筛选",
 "First word": "首字用时",
 "Follow-up suggestions": "后续问题推荐",
-"JSON, stored encrypted. For example an API key.": "JSON 格式，加密存储。例如 API 密钥。",
+"JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving.": "JSON 格式，加密存储：例如 API 密钥或 bearer 令牌。保存后不再显示。",
 "For example an API key or bearer token. Never shown again after saving.": "例如 API 密钥或 Bearer 令牌。保存后不再显示。",
 "Formal": "正式",
 "Friendly": "友好",

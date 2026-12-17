@@ -132,7 +132,7 @@ function actionForm(x) {
     field(
       tx("Headers (optional)"),
       f.headers,
-      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : tx("JSON, stored encrypted. For example an API key."),
+      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."),
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
     advanced(

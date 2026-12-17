@@ -379,7 +379,7 @@
 "Filter by the ID of what was changed": "Filtra per ID dell'oggetto modificato",
 "First word": "Prima parola",
 "Follow-up suggestions": "Domande suggerite dopo la risposta",
-"JSON, stored encrypted. For example an API key.": "In JSON, salvate cifrate. Ad esempio una chiave API.",
+"JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving.": "JSON, conservate cifrate: ad esempio una chiave API o un bearer token. Non vengono più mostrate dopo il salvataggio.",
 "For example an API key or bearer token. Never shown again after saving.": "Ad esempio una chiave API o un token di tipo Bearer. Dopo il salvataggio non viene più mostrato.",
 "Formal": "Formale",
 "Friendly": "Amichevole",
