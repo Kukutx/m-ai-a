@@ -234,8 +234,11 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           <FormField id={`${id}-note`} label={t("Note (optional)")} hint={t("Who decided, and on which document.")}>
             {(p) => <Textarea {...p} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} />}
           </FormField>
-          {/* What confirming does, in sight above the buttons and read with «Confirm»: never behind a «?» (GOV.UK). */}
-          <p id={`${id}-recorded`} className="text-sm text-muted-foreground">
+          {/* What confirming does, in sight above the buttons and read with «Confirm»: never behind a «?». Its icon and the
+              text's own colour set it apart from the note's hint above, with no box to make a phone scroll (GOV.UK
+              warning text). */}
+          <p id={`${id}-recorded`} role="note" className="flex items-start gap-2 text-sm">
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
             {t("Your name and today's date are recorded with the confirmation and shown in the list.")}
           </p>
           <div aria-live="polite" className="empty:hidden">

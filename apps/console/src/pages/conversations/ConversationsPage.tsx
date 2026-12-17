@@ -23,7 +23,7 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Download, Ellipsis, ListFilter, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { Download, Ellipsis, ListFilter, MessagesSquare, Search, Trash2, X } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
@@ -116,6 +116,22 @@ export function ConversationsPage() {
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
   // How many of the folded filters are on (the search is in sight).
   const on = [filters.site, filters.assistant, days].filter(Boolean).length;
+  // More than the period to filter by (a second site or assistant, or not known yet): they share a row of their own at
+  // middle width. The period alone keeps its own width beside the search, as GitHub's and Linear's single filter.
+  const shared = sources.loading || sources.widgets.length > 1 || sources.assistants.length > 1;
+  const filterButton = React.useRef<HTMLButtonElement>(null);
+  // The filters on, said under the search on a phone while folded: each a chip that takes it off (Material's input
+  // chips, GitHub's and Gmail's on a phone); the button gets the focus the removed chip had.
+  const period = ACTIVITY_PERIODS.find(([d]) => d === days);
+  const chips = [
+    filters.site && { key: "site", text: `${t("Site")}: ${sources.siteName.get(filters.site) ?? filters.site}`, off: () => go({ site: undefined }) },
+    filters.assistant && {
+      key: "assistant",
+      text: `${t("Assistant")}: ${sources.assistantName.get(filters.assistant) ?? filters.assistant}`,
+      off: () => go({ assistant: undefined }),
+    },
+    days && period && { key: "days", text: t(period[1]), off: () => setDays(0) },
+  ].filter((c): c is { key: string; text: string; off: () => void } => Boolean(c));
 
   const forget = (id: string) => forgetConversation(queryClient, key, id);
 
@@ -180,17 +196,19 @@ export function ConversationsPage() {
       <div className="flex flex-col gap-4">
         {/* By the page's own width (a container query, so the side menu and the text size count). Narrow (a phone):
             the search, and beside it a filter button with how many are on, which folds out the site, the assistant and
-            the period, each with its name (GitHub's and Gmail's on a phone; the classic console's «Filters (n)»).
-            Middle (a tablet): the search across the first row, the filters sharing the second in equal parts, so both
-            rows end at the same edge. Wide: all in one row, the search taking the room left (GitHub's issue list).
-            Under them, what is shown and «Clear filters» while any is on, as GitHub's issue list says it above the
-            list. */}
-        <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-2">
+            the period, each with its name (GitHub's and Gmail's on a phone; the classic console's «Filters (n)»),
+            a step further from the search than from each other, so a name reads with its own field; folded, the
+            filters on are chips under the search. Middle (a tablet): the search across the first row, the filters
+            sharing the second in equal parts, so both rows end at the same edge; the period alone stays beside the
+            search. Wide: all in one row, the search taking the room left (GitHub's issue list). Under them, what is
+            shown and «Clear filters» while any is on, as GitHub's issue list says it above the list. */}
+        <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
           <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
           <Button
+            ref={filterButton}
             type="button"
-            // Open, it is filled, as a toggle that is on (Material's outlined icon button when selected).
-            variant={folded ? "default" : "outline"}
+            // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
+            variant="outline"
             size={on ? "default" : "icon"}
             className={`${on ? "h-9" : "size-9"} @lg/filters:hidden`}
             aria-label={on ? t("Filters ({0})", f.num(on)) : t("Filters")}
@@ -206,9 +224,33 @@ export function ConversationsPage() {
               </Badge>
             ) : null}
           </Button>
+          {!folded && chips.length ? (
+            <ul aria-label={t("Filters on")} className="flex basis-full flex-wrap gap-2 @lg/filters:hidden">
+              {chips.map((c) => (
+                <li key={c.key} className="max-w-full">
+                  <Button
+                    type="button"
+                    variant="field"
+                    size="sm"
+                    className="max-w-full"
+                    aria-label={t("Remove the filter «{0}»", c.text)}
+                    onClick={() => {
+                      c.off();
+                      filterButton.current?.focus();
+                    }}
+                  >
+                    <span dir="auto" className="min-w-0 truncate">
+                      {c.text}
+                    </span>
+                    <X aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <div
             id={`${id}-filters`}
-            className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:flex @lg/filters:flex-row @lg/filters:flex-wrap @lg/filters:items-center @lg/filters:gap-x-3 @lg/filters:gap-y-2 @4xl/filters:w-auto`}
+            className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:flex @lg/filters:flex-row @lg/filters:flex-wrap @lg/filters:items-center @lg/filters:gap-x-3 @lg/filters:gap-y-2 ${shared ? "@4xl/filters:w-auto" : "@lg/filters:w-auto"}`}
           >
             <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} folds />
             <FilterField label={t("Last activity")}>
@@ -217,7 +259,11 @@ export function ConversationsPage() {
                   id={field}
                   value={String(days)}
                   onChange={(e) => setDays(Number(e.target.value))}
-                  className="w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0"
+                  className={
+                    shared
+                      ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0"
+                      : "w-full @lg/filters:w-auto @lg/filters:max-w-56"
+                  }
                 >
                   {ACTIVITY_PERIODS.map(([d, label]) => (
                     <NativeSelectOption key={d} value={String(d)}>
@@ -228,8 +274,10 @@ export function ConversationsPage() {
               )}
             </FilterField>
           </div>
-          {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. */}
-          <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex">
+          {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
+              «Clear filters» answers a finger in a 2.75rem band at the same look, so the line keeps a step clear of the
+              fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
+          <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
             <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
               {list.isPlaceholderData ? (
                 <>
@@ -250,6 +298,9 @@ export function ConversationsPage() {
                 type="button"
                 variant="link"
                 size="inline"
+                // On a touch screen 2.75rem tall (a finger's target), the negative margins giving the line its height
+                // back: the text stays where it was, in line with what is shown.
+                className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
                 onClick={() => {
                   setDays(0);
                   go({ site: undefined, assistant: undefined, q: undefined });
@@ -328,8 +379,9 @@ function SearchField({ value, onSearch }: { value: string; onSearch: (q: string)
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    // At least 14rem, so its placeholder is whole with a large text, the filter button beside it; it takes the room left.
-    <InputGroup icon={<Search />} className="min-w-0 grow basis-56">
+    // At least 10rem, so the filter button with its count stays beside it on a phone with a large text (a 14rem basis
+    // put the button on a row of its own); it takes the room left, which keeps its placeholder whole.
+    <InputGroup icon={<Search />} className="min-w-0 grow basis-40">
       <Input
         type="search"
         value={text}
