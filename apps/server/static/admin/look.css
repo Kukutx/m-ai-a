@@ -223,14 +223,11 @@ fieldset.box{min-width:0}
    list of cards keeps them under the values (admin.css, table.stacked). */
 td.row>*{vertical-align:top;translate:0 calc(var(--text-sm) * .75 - 50%)}
 @media (max-width:760px){table.stacked td.row>*{translate:none}}
-/* A list's dates never break, at any width: «17/12/2026, 18:47» and its column's name, «Ultima attività», each on one
-   line; the name column and the column of longer text (data-wrap) give way instead, as Linear's and GitHub's lists do. */
+/* A list's dates never break, at any width: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
+   column's name fits above it when no wider («Ultima attività»); a longer name («Ultimo aggiornamento») may take two
+   lines rather than squeeze the row's actions. The name column and the column of longer text (data-wrap) give way,
+   as Linear's and GitHub's lists do. */
 table.fit>*>tr>td.small{white-space:nowrap}
-table.fit:not([data-wrap="2"]):has(>tbody>tr>td.small:nth-child(2))>thead>tr>th:nth-child(2),
-table.fit:not([data-wrap="3"]):has(>tbody>tr>td.small:nth-child(3))>thead>tr>th:nth-child(3),
-table.fit:has(>tbody>tr>td.small:nth-child(4))>thead>tr>th:nth-child(4),
-table.fit:has(>tbody>tr>td.small:nth-child(5))>thead>tr>th:nth-child(5),
-table.fit:has(>tbody>tr>td.small:nth-child(6))>thead>tr>th:nth-child(6){white-space:nowrap}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
