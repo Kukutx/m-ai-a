@@ -121,7 +121,9 @@ import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
+import { countVisitorDataChecks, visitorDetails, withoutVisitorDataIn } from "../../knowledge/visitorData.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
@@ -343,6 +345,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       // Copied from what a visitor wrote: masked, as a verified answer's question copied from Insights.
       const text = redactPii(body.text).trim();
+      c.set("auditChanges", auditBody({ ...body, text }));
       if (text.length > 120) throw badRequest("the question is longer than 120 characters once personal data is masked", { reason: "suggestion_too_long" });
       const a = await sql.begin(async (tx) => {
         const [locked] = await tx<AssistantRow[]>`SELECT * FROM assistants WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} FOR NO KEY UPDATE`;
@@ -897,8 +900,21 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       const src = await answersSource(c);
       // A question copied from a visitor is masked: roles that only read configuration see answers.
-      const { fromVisitor, ...input } = body;
-      const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
+      // From a visitor's conversation, what the visitor wrote about themselves is masked in the answer too: a reply often
+      // repeats it, and a verified answer is given to everyone who asks something alike.
+      const { fromVisitor, conversationId, ...input } = body;
+      let { question, answer } = input;
+      if (fromVisitor) question = redactPii(question);
+      if (conversationId) {
+        // Counted with the checks the dialog makes: what a save masks tells as much.
+        await countVisitorDataChecks(s.limiter, tid(c), c.get("actor").id);
+        const d = await visitorDetails(sql, tid(c), conversationId, c.get("actor"));
+        if (!d) throw notFound("conversation");
+        [question, answer] = withoutVisitorDataIn([question, answer], d).texts as [string, string];
+      }
+      // The audit log keeps what was saved, masked as it was, not the texts as sent.
+      c.set("auditChanges", auditBody({ ...body, question, answer }));
+      const r = await saveAnswer(s.ingest, src, { ...input, question, answer, ...(fromVisitor ? { fromVisitor } : {}) }, actorName(c));
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);

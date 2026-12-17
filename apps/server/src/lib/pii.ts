@@ -214,18 +214,35 @@ for (const w of ["n", "n.", "n°", "nº", "nr", "nr.", "num", "num.", "numero", 
 const PHONE_SHAPES = [/^(?:0039|39)?3\d{8,9}$/, /^(?:0039|39)?0[1-9]\d{5,9}$/];
 
 /**
- * A copy of the text of the same length in which look-alike characters are plain ASCII: full-width
- * letters and digits, no-break and thin spaces, Unicode dashes (invisible characters become spaces).
- * The patterns run on it; what they find is replaced in the original, which otherwise stays as it was.
+ * A copy of the text of the same length in which look-alike characters are plain ASCII: full-width letters and
+ * digits, the digits of every script ("٣٩", "۳۹", "३९" as "39"), no-break and thin spaces, Unicode dashes. Invisible
+ * characters (soft hyphen, zero-width space and joiners, direction marks: INVISIBLE) become "-", which an e-mail address
+ * and a number may hold, so one written with them inside is found whole. The patterns run on it; what they find is
+ * replaced in the original, which otherwise stays as it was. A digit beyond the first plane ("𝟑", two UTF-16 units)
+ * stays as written: it is read in its plain form where details are compared (plainForm).
  */
-const LOOK_ALIKE = /[！-～  -‍  ⁠　﻿­‐-―−﹣]/g;
-function plainView(text: string): string {
+const LOOK_ALIKE = /[\uFF01-\uFF5E\u00A0\u2000-\u200A\u202F\u205F\u3000\u2010-\u2015\u2212\uFE63\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![0-9])\p{Nd}/gu;
+/** Invisible characters: formatting ones (Unicode category Cf) and those that show nothing (default ignorable). */
+export const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const INVISIBLE_ONLY = /^[\p{Cf}\p{Default_Ignorable_Code_Point}]+$/u;
+const DIGIT = /^\p{Nd}$/u;
+/** The value of a digit of any script: Unicode keeps each script's digits in runs of ten from 0, at most side by side. */
+function digitValue(n: number): number {
+  let zero = n;
+  while (DIGIT.test(String.fromCharCode(zero - 1))) zero--;
+  return (n - zero) % 10;
+}
+export function plainView(text: string): string {
   return text.replace(LOOK_ALIKE, (c) => {
-    const n = c.charCodeAt(0);
-    if (n >= 0xff01) return String.fromCharCode(n - 0xfee0);
+    const n = c.codePointAt(0)!;
+    if (n >= 0xff01 && n <= 0xff5e) return String.fromCharCode(n - 0xfee0);
+    if (DIGIT.test(c)) return c.length === 1 ? String(digitValue(n)) : c;
+    if (INVISIBLE_ONLY.test(c)) return "-".repeat(c.length);
     return (n >= 0x2010 && n <= 0x2015) || n === 0x2212 || n === 0xfe63 ? "-" : " ";
   });
 }
+/** A detail in the form it is compared in: without invisible characters, look-alikes as plain (NFKC), digits as ASCII. */
+export const plainForm = (value: string): string => plainView(value.replace(INVISIBLE, "").normalize("NFKC"));
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Starts after anything but a letter or digit ("_", "-", "." and "/" separate too), or right after one of `labels`. */
@@ -735,6 +752,15 @@ function oneNumberSpans(view: string, s: number, e: number, mode: Mode): Span[] 
 interface Masking {
   text: string;
   view: string;
+  /** With it, each detail masked: its placeholder and the text it hid. */
+  found?: PiiFound[];
+  /** With it, only the details it accepts (as written, and their placeholder) are masked; the others stay (redactOnly). */
+  only?: (value: string, placeholder: string) => boolean;
+}
+/** A detail redactPii masks: its placeholder and the text it hid, as written. */
+export interface PiiFound {
+  placeholder: string;
+  value: string;
 }
 type Found = [start: number, end: number, placeholder: string][];
 
@@ -755,6 +781,14 @@ function mask(t: Masking, re: RegExp, pick: (m: RegExpExecArray, from: number) =
       continue;
     }
     for (const [s, e, p] of found) {
+      if (t.only && !t.only(t.text.slice(s, e), p)) {
+        // Kept as written; in the view a run no search matches, so no later one finds a detail inside it.
+        text += t.text.slice(last, e);
+        view += t.view.slice(last, s) + (p === P.phone ? KEPT_PHONE : KEPT).repeat(e - s);
+        last = e;
+        continue;
+      }
+      t.found?.push({ placeholder: p, value: t.text.slice(s, e) });
       text += t.text.slice(last, s) + p;
       view += t.view.slice(last, s) + p;
       last = e;
@@ -851,7 +885,43 @@ function cardsFound(view: string, m: RegExpExecArray): Found {
  * after a phone word. E-mails, tax codes, IBANs, VAT and card numbers are masked the same way everywhere.
  */
 export function redactPii(text: string, opts: { phones?: Mode } = {}): string {
-  const t: Masking = { text, view: plainView(text) };
+  return masked(text, opts).text;
+}
+
+/** The details redactPii masks in `text`, in the order it masks them (e-mail addresses first), each as written. */
+export function piiIn(text: string, opts: { phones?: Mode } = {}): PiiFound[] {
+  return masked(text, opts, []).found!;
+}
+
+/**
+ * `text` with only the details `wanted` accepts (as written, and their placeholder) masked, where redactPii finds them
+ * and as it masks them; then each value of `written` (a detail as someone wrote it, and its placeholder) wherever it
+ * stands whole: not inside a longer word or number, nor inside a detail kept, except a phone number kept, which
+ * redactPii may have found longer than it was written ("Tel. 333 1234567/8"). The text, and each detail masked.
+ */
+export function redactOnly(text: string, wanted: (value: string, placeholder: string) => boolean, written: ReadonlyMap<string, string> = new Map()): { text: string; found: PiiFound[] } {
+  const t = masked(text, {}, [], wanted);
+  if (written.size) {
+    // Each value is a wanted detail as written: masked wherever it stands whole. One search for them all, the longest
+    // first, so a value that holds another is masked whole. Phone numbers kept are searched again (text and view keep
+    // the same length, so each of their characters is read back from the text); an address kept is another address.
+    delete t.only;
+    t.view = t.view.replaceAll(KEPT_PHONE, (_c, i: number) => plainView(t.text[i]!));
+    const byView = new Map<string, string>();
+    for (const [value, placeholder] of written) byView.set(plainView(value).toLowerCase(), placeholder);
+    const values = [...byView.keys()].sort((a, b) => b.length - a.length).map(esc);
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${values.join("|")})(?![\\p{L}\\p{N}])`, "giu");
+    mask(t, re, (m) => [[m.index, m.index + m[0].length, byView.get(m[0].toLowerCase()) ?? (m[0].includes("@") ? P.email : P.phone)]]);
+  }
+  return { text: t.text, found: t.found! };
+}
+
+/** What a detail kept by redactOnly is in the view: a character none of the searches matches; a phone number's own. */
+const KEPT = "\u0000";
+const KEPT_PHONE = "\u0001";
+
+function masked(text: string, opts: { phones?: Mode }, found?: PiiFound[], only?: (value: string, placeholder: string) => boolean): Masking {
+  const t: Masking = { text, view: plainView(text), ...(found ? { found } : {}), ...(only ? { only } : {}) };
   const mode = opts.phones ?? "any";
   mask(t, EMAIL, (m, from) => {
     if (IMAGE_SCALE.test(m[1]!)) return [];
@@ -886,7 +956,7 @@ export function redactPii(text: string, opts: { phones?: Mode } = {}): string {
     },
     true,
   );
-  return t.text;
+  return t;
 }
 
 /**

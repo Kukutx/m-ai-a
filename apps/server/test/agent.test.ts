@@ -200,6 +200,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     await json(admin("PUT", `/sources/${src.id}/documents`, { title: "Warranty", content: "The warranty period is two years for all devices." }), 200);
 
     await json(admin("POST", "/actions", { name: "search_knowledge", title: "x", description: "x", url: `${base}/x` }), 400);
+    // The official websites' search too: an action named so would take its place unseen.
+    await json(admin("POST", "/actions", { name: "search_official_sources", title: "x", description: "x", url: `${base}/x` }), 400);
     await json(admin("POST", "/actions", { name: "bad", title: "x", description: "x", url: "javascript:alert(1)" }), 400);
     const status = await json(
       admin("POST", "/actions", {
@@ -347,8 +349,12 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     hits.length = 0;
     await json(req("POST", `/v1/runs/${run2.run.id}/tool-results`, { token, body: { callId: reqd2.callId, approved: false } }), 204);
     const evs2 = await allEvents(run2.run.id);
-    expect(evs2.find((e) => e.type === "message.completed")!.data.message.content).toContain("declined");
+    const declined = evs2.find((e) => e.type === "message.completed")!.data.message;
+    expect(declined.content).toContain("declined");
     expect(hits).toHaveLength(0);
+    // The stored answer marks the action declined: it returned nothing (what saving from the conversation goes by).
+    const [stored] = await sql<{ tool_calls: unknown }[]>`SELECT tool_calls FROM messages WHERE id = ${declined.id}`;
+    expect(stored!.tool_calls).toEqual([{ name: "cancel_order", isError: false, declined: true }]);
   });
 
   it("delegates page tools to the widget", async () => {

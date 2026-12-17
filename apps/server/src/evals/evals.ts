@@ -235,15 +235,29 @@ export async function listCases(sql: Sql, suiteId: string): Promise<CaseRow[]> {
   return sql<CaseRow[]>`SELECT * FROM eval_cases WHERE suite_id = ${suiteId} ORDER BY created_at, id`;
 }
 
-/** In the caller's transaction, or a new one: the suite's lock, its count against the limit and the new cases all in it. */
-export async function addCases(sql: Tx, suite: SuiteRow, cases: EvalCaseInput[]): Promise<CaseRow[]> {
+/**
+ * Adds cases to a suite, in the caller's transaction or a new one: the suite's lock, its count against the limit and
+ * the new cases all in it. A case marked in `once` (one saved from a conversation) that equals one already in the suite
+ * (the same question and expected answer) is not added again: that case is returned, so saving again after a lost
+ * answer does not add it twice.
+ */
+export async function addCases(sql: Tx, suite: SuiteRow, cases: EvalCaseInput[], once: readonly boolean[] = []): Promise<CaseRow[]> {
   return inTransaction(sql, async (tx) => {
     // Serialize concurrent imports into the same suite so the cap holds.
     await tx`SELECT id FROM eval_suites WHERE id = ${suite.id} FOR UPDATE`;
     const n = Number((await tx<{ n: string }[]>`SELECT count(*) AS n FROM eval_cases WHERE suite_id = ${suite.id}`)[0]?.n ?? 0);
     if (n + cases.length > MAX_CASES_PER_SUITE) throw badRequest(`a suite holds at most ${MAX_CASES_PER_SUITE} cases (it has ${n})`);
     const out: CaseRow[] = [];
-    for (const c of cases) {
+    for (const [i, c] of cases.entries()) {
+      if (once[i]) {
+        const [same] = await tx<CaseRow[]>`
+          SELECT * FROM eval_cases WHERE suite_id = ${suite.id} AND question = ${c.question}
+            AND expected_answer IS NOT DISTINCT FROM ${c.expectedAnswer} ORDER BY created_at LIMIT 1`;
+        if (same) {
+          out.push(same);
+          continue;
+        }
+      }
       const [row] = await tx<CaseRow[]>`
         INSERT INTO eval_cases (id, suite_id, tenant_id, question, expected_answer, must_include, must_not_include,
                                 expected_sources, expected_outcome, access, tags, history)

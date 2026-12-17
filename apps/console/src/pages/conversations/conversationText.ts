@@ -3,7 +3,7 @@
  * for a person ended and how long the visitor waited, an answer's state, whether an answer only handed over or offered
  * a person, what "Correct this answer" starts from, and a visitor's file name as it is shown and saved.
  */
-import type { AdminConversation, Attachment, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, Attachment, Insights, Message, RunTrace } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
@@ -62,18 +62,58 @@ export const handedOver = (m: Message, trace: RunTrace | undefined): boolean =>
 export const offeredPerson = (m: Message): boolean => m.role === "assistant" && !m.author && Boolean(m.handoffProposed);
 
 /**
- * What "Correct this answer" starts from on the message at `i`, as the classic console's correctButton
- * (views/answers.js), for Conversations and the Inbox; null where a message has no such button. Only an assistant's own
- * reply (not a person's of the team) that completed, neither a handoff alone nor an offer of a person. The question is
- * the visitor's message nearest before it, in readable words ("" when there is none: the button still shows); the
- * reply is a starting point only when it cites the knowledge, without its citation marks. The caller checks
- * knowledge:write, and saves the question as a visitor's words (fromVisitor), which the server masks.
+ * The facts of a reply "Correct this answer" goes by, the same for a transcript's message and for a reply rated in
+ * Insights (its facts from the server): `own`: the assistant wrote it (not a person of the team); `complete`: it was
+ * written to the end; `empty`: it has no text; `handoff`: its run handed the conversation to a person;
+ * `handoffProposed`: it offered the visitor a person; `cited`: it cites the knowledge.
  */
-export function correction(t: I18n["t"], messages: readonly Message[], i: number, trace: RunTrace | undefined): { question: string; answer: string } | null {
+export interface ReplyFacts {
+  own: boolean;
+  complete: boolean;
+  empty: boolean;
+  handoff: boolean;
+  handoffProposed: boolean;
+  cited: boolean;
+}
+
+/**
+ * The rules of the classic console's correctButton (views/answers.js): only an assistant's own reply that completed,
+ * neither a handoff alone (no text, its run handed over) nor an offer of a person.
+ */
+export const correctable = (f: ReplyFacts): boolean => f.own && f.complete && !(f.empty && f.handoff) && !f.handoffProposed;
+
+/** What "Correct this answer" starts from: the dialog's question, answer, assistant and the conversation behind them. */
+export interface Correction {
+  question: string;
+  answer: string;
+  assistantId: string | null;
+  conversationId: string;
+}
+
+/**
+ * What "Correct this answer" starts from on the message at `i` of a conversation of `assistantId`, for Conversations
+ * and the Inbox; null where a message has no such button (correctable). The question is the visitor's message nearest
+ * before it, in readable words ("" when there is none: the button still shows); the reply is a starting point only
+ * when it cites the knowledge, without its citation marks. The caller checks knowledge:write, and saves the question as
+ * a visitor's words (fromVisitor) from this conversation, so the server masks what the visitor wrote about themselves.
+ */
+export function correction(t: I18n["t"], messages: readonly Message[], i: number, trace: RunTrace | undefined, assistantId: string | null = null): Correction | null {
   const m = messages[i];
-  if (!m || m.role !== "assistant" || m.author || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m)) return null;
+  if (!m || m.role !== "assistant") return null;
+  const facts = { own: !m.author, complete: m.status === "complete", empty: !m.content.trim(), handoff: Boolean(trace?.handoff), handoffProposed: Boolean(m.handoffProposed), cited: m.citations.length > 0 };
+  if (!correctable(facts)) return null;
   const asked = messages.slice(0, i).findLast((x) => x.role === "user")?.content ?? "";
-  return { question: maskedText(t, asked), answer: m.citations.length ? withoutCitations(m.content) : "" };
+  return { question: maskedText(t, asked), answer: facts.cited ? withoutCitations(m.content) : "", assistantId, conversationId: m.conversationId };
+}
+
+/**
+ * The same for a reply rated not helpful in Insights, with the facts the server gives for it; null without a button,
+ * and when the question before it was not found.
+ */
+export function ratedCorrection(t: I18n["t"], d: Insights["downvoted"][number]): Correction | null {
+  const facts = { own: !d.byPerson, complete: d.complete, empty: !d.answer.trim(), handoff: d.handoff, handoffProposed: d.handoffProposed, cited: d.cited };
+  if (!d.question || !correctable(facts)) return null;
+  return { question: maskedText(t, d.question), answer: d.cited ? withoutCitations(d.answer) : "", assistantId: d.assistantId, conversationId: d.conversationId };
 }
 
 /** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */

@@ -57,6 +57,9 @@ export function routePermission(method: string, path: string): Permission | null
   if (ANALYTICS.has(first)) return "analytics:read";
   if (first === "conversations") {
     if (segs[1] === "export") return "conversations:export";
+    // Shows what saving a verified answer from the conversation masks (1.0.55): for those who may save one. Its answer
+    // tells which details the assistant knows of the visitor, from every site (what is remembered).
+    if (segs[2] === "without-visitor-data") return "knowledge:write";
     if (read) return "conversations:read";
     if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve") return "conversations:reply";
     // Withdrawing a reply kept for a person on a channel (1.0.52) is part of replying.

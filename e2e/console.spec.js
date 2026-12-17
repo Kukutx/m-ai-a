@@ -1065,6 +1065,175 @@ test("shows a request for a person handed over at once as such in the inbox and 
   }
 });
 
+/** The correction dialog's line when the conversation was too long to check in full. */
+const TOO_LONG = "The conversation is too long to check in full: check e-mails and numbers too.";
+/** Its line when the visitor sent pictures and the assistant used actions, which cannot be compared. */
+const NOT_CHECKED = "The person sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.";
+
+test("«Correct this answer»: starts from the answer already saved, hides what the visitor wrote about themselves, and says what a save left undone", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page);
+  const tag = Date.now().toString(36);
+  // Made-up details: an example.com address. The visitor's question, and the same in the dialog with the address hidden.
+  const email = `luca.verdi.${tag}@example.com`;
+  const question = `When is the registry office open ${tag}? Write to ${email}`;
+  const shown = `When is the registry office open ${tag}? Write to [e-mail hidden]`;
+  const conversationId = await page.evaluate(
+    async ({ widgetId, question }) => {
+      const post = (path, body, token) =>
+        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-classic-correct-${Date.now()}` });
+      const conv = await post("/v1/conversations", {}, token);
+      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: question }, token);
+      for (let i = 0; i < 100; i++) {
+        const r = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+        if (r.status !== "queued" && r.status !== "running") break;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      return conv.id;
+    },
+    { widgetId: seed().widgetId, question },
+  );
+  expect(conversationId).toBeTruthy();
+  // The question already has a verified answer in the source the dialog picks first.
+  const sources = (await adminApi(page, "GET", "/sources")).filter((s) => s.type === "answers");
+  const source = sources[0] ?? (await adminApi(page, "POST", "/sources", { name: `Verified answers ${tag}`, type: "answers", url: null, access: ["public"], maxPages: 1 }));
+  const before = await adminApi(page, "PUT", `/sources/${source.id}/answers`, { question: shown, answer: "Monday to Friday, 9 to 12." });
+  const { assistantId } = await adminApi(page, "GET", `/widgets/${seed().widgetId}`);
+  const suite = await adminApi(page, "POST", "/evals", { name: `Classic corrections ${tag}`, assistantId });
+
+  await openPage(page, "conversations");
+  await page.getByRole("button", { name: new RegExp(`registry office open ${tag}`) }).first().click();
+  const turns = page.locator("dialog[open]").last().locator(".msg");
+  await turns.nth(1).getByRole("button", { name: "Correct this answer" }).click();
+  const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
+  await expect(dialog.getByRole("textbox", { name: /^Question/ })).toHaveValue(shown);
+  await expect(dialog.getByText(/^Hidden because the person wrote it about themselves: \[e-mail hidden\]\./)).toBeVisible();
+  // What is hidden, by name: names and postal addresses are left to the person.
+  const check = dialog.getByText(/^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names, addresses, birth dates and ID numbers yourself\.$/);
+  await expect(check).toBeVisible();
+  // One block with the note above it: no empty gap between them.
+  const above = await dialog.getByText(/^Hidden because the person wrote it about themselves: /).boundingBox();
+  const below = await check.boundingBox();
+  expect(below.y - (above.y + above.height)).toBeLessThan(10);
+  // Read in full, no pictures or actions: no line saying it was not checked in full.
+  await expect(dialog.getByText(TOO_LONG)).toBeHidden();
+  await expect(dialog.locator(".notes .caution:visible")).toHaveCount(0);
+  // The saved answer, not a suggestion that saving would put over it unseen.
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("Monday to Friday, 9 to 12.");
+  await expect(dialog.getByText("This question already has a verified answer here: the Answer shows it, and saving replaces it.")).toBeVisible();
+
+  // The visitor's address typed into the answer: hidden at Save and shown first; nothing saved yet.
+  await dialog.getByRole("textbox", { name: /^Answer/ }).fill(`Monday to Friday, 9 to 12. We will confirm at ${email}.`);
+  await dialog.getByRole("combobox", { name: /^Also add to a test set/ }).selectOption(suite.id);
+  let refused = false;
+  allowConsoleError(page, /status of 500 .*\/v1\/admin\/evals\/\w+\/cases/);
+  await page.route(`**/v1/admin/evals/${suite.id}/cases`, async (route) => {
+    if (route.request().method() === "POST" && !refused) {
+      refused = true;
+      return route.fulfill({ status: 500, json: { error: { code: "internal", message: "Internal error" } } });
+    }
+    return route.fallback();
+  });
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("Monday to Friday, 9 to 12. We will confirm at [e-mail hidden].");
+  expect((await adminApi(page, "GET", `/sources/${source.id}/answers`)).find((a) => a.id === before.id).answer).toBe("Monday to Friday, 9 to 12.");
+  // Saved, but the test set refused the case: the dialog says what is not done yet.
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const left = `The answer is saved, but it is not yet added to the test set Classic corrections ${tag}. Saving again finishes this, without saving anything twice.`;
+  await expect(dialog.getByText(left)).toBeVisible();
+  await expect(page.locator(":focus")).toContainText(left);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const saved = (await adminApi(page, "GET", `/sources/${source.id}/answers`)).filter((a) => a.question.includes(`registry office open ${tag}`));
+  expect(saved).toHaveLength(1);
+  expect(saved[0].answer).toBe("Monday to Friday, 9 to 12. We will confirm at [e-mail hidden].");
+  const { items: cases } = await adminApi(page, "GET", `/evals/${suite.id}/cases`);
+  expect(cases).toHaveLength(1);
+  expect(JSON.stringify([saved, cases])).not.toContain(email);
+});
+
+test("Insights' answers rated not helpful get «Correct this answer» by a conversation's rules", async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  const tag = Date.now().toString(36);
+  // A real conversation behind the rows the dialog opens (it reads what the visitor wrote); the others are not opened.
+  const conversationId = await page.evaluate(async (widgetId) => {
+    const post = (path, body, token) =>
+      fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+    const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-classic-rated-${Date.now()}` });
+    return (await post("/v1/conversations", {}, token)).id;
+  }, seed().widgetId);
+  const { assistantId } = await adminApi(page, "GET", `/widgets/${seed().widgetId}`);
+  const now = new Date().toISOString();
+  const rows = [
+    { question: `With sources ${tag}`, answer: "From 9 to 12 [1]." },
+    { question: `Nothing found ${tag}`, answer: "I found nothing about this.", cited: false },
+    { question: `A person replied ${tag}`, answer: "I checked: from 9.", byPerson: true },
+    { question: `Offered a person ${tag}`, answer: "Would you like to talk to a person?", handoffProposed: true },
+    { question: `Only handed over ${tag}`, answer: "", handoff: true, cited: false },
+    { question: `Cut short ${tag}`, answer: "From", complete: false },
+  ];
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const downvoted = rows.map((r, i) => ({ conversationId, messageId: `msg_e2e_${tag}_${i}`, assistantId, comment: null, createdAt: now, complete: true, byPerson: false, cited: true, handoff: false, handoffProposed: false, ...r }));
+    await route.fulfill({ response: res, json: { ...body, quotesWithheld: false, downvoted } });
+  });
+  await openPage(page, "insights");
+  const row = (q) => page.locator("tr", { hasText: q });
+  for (const q of [`A person replied ${tag}`, `Offered a person ${tag}`, `Only handed over ${tag}`, `Cut short ${tag}`]) {
+    await expect(row(q)).toHaveCount(1);
+    await expect(row(q).getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
+  }
+  const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
+  // A conversation too long to read in full, with pictures and actions (the server's flags): the dialog says to check
+  // e-mails and numbers too. A tax code hidden (whoever wrote it, a picture the assistant read, say): no reason given.
+  await page.route("**/without-visitor-data", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), masked: ["taxId"], partial: true, unchecked: ["images", "actions"] } });
+  });
+  // The reply is the starting point only when it cites the knowledge, without its marks.
+  await row(`With sources ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("From 9 to 12.");
+  await expect(dialog.getByText(TOO_LONG)).toBeVisible();
+  await expect(dialog.getByText(NOT_CHECKED)).toBeVisible();
+  await expect(dialog.getByText("Hidden: [tax ID hidden]. It stays hidden when saved.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.unroute("**/without-visitor-data");
+  await row(`Nothing found ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("");
+  await expect(dialog.getByText(TOO_LONG)).toBeHidden();
+  await expect(dialog.getByText(NOT_CHECKED)).toBeHidden();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  // Texts with more details than the server compares (`everyDetail`): every one hidden, whoever wrote it, so no reason
+  // given; also when it is found at Save, which then stops and saves nothing.
+  for (const atOpen of [true, false]) {
+    let calls = 0;
+    await page.route("**/without-visitor-data", async (route) => {
+      const res = await route.fetch();
+      const real = await res.json();
+      const every = atOpen || ++calls > 1;
+      await route.fulfill({ response: res, json: every ? { ...real, texts: real.texts.map(() => "[email]"), masked: ["email"], everyDetail: true } : real });
+    });
+    await row(`Nothing found ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
+    if (!atOpen) {
+      await dialog.getByRole("textbox", { name: /^Answer/ }).fill("From 9 to 12.");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    }
+    await expect(dialog.getByText("Hidden: [e-mail hidden]. It stays hidden when saved."), String(atOpen)).toBeVisible();
+    await expect(dialog.getByText(/wrote it about themselves/)).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    // The typed answer is unsaved: closing asks first.
+    if (!atOpen) await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.unroute("**/without-visitor-data");
+  }
+});
+
 test("creates a knowledge source and finds it in the list", async ({ page }) => {
   await signIn(page);
   await openPage(page, "knowledge");

@@ -167,6 +167,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const actor = c.get("actor");
+      // The audit log records that a reply was sent, not its text: a reply often repeats what the visitor wrote about
+      // themselves, and the audit log outlives the conversation and is not cleared when a visitor's data is erased.
+      c.set("auditChanges", { length: body.content.length });
       // Decided and stored on the locked row: a reply never lands after a hand-back it did not see.
       const { before, row, msg } = await locked(c, async (tx, conv) => {
         // A key's own label stored as the name by older releases: taken over again under the right name.

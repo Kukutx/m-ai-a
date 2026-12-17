@@ -38,7 +38,9 @@ import {
 } from "../../evals/evals.js";
 import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
+import { countVisitorDataChecks, visitorDetails, withoutVisitorDataIn, type VisitorDetails } from "../../knowledge/visitorData.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -104,9 +106,40 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const suite = await suiteOr404(c);
-      // Questions copied from visitors are masked: roles that only read configuration see the cases.
-      const cases = body.cases.map(({ fromVisitor, ...k }) => (fromVisitor ? { ...k, question: redactPii(k.question) } : k));
-      return c.json({ items: (await addCases(sql, suite, cases)).map(toEvalCase) }, 201);
+      // Questions copied from visitors are masked: roles that only read configuration see the cases. From a visitor's
+      // conversation, what the visitor wrote about themselves is masked in every text of the case too.
+      // Each case from a conversation counts as a check of what is masked (one per case, before anything is read).
+      await countVisitorDataChecks(s.limiter, tid(c), c.get("actor").id, body.cases.filter((k) => k.conversationId).length);
+      const details = new Map<string, VisitorDetails>();
+      const cases = [];
+      for (const { fromVisitor, conversationId, ...k } of body.cases) {
+        const x = fromVisitor ? { ...k, question: redactPii(k.question) } : k;
+        if (!conversationId) {
+          cases.push(x);
+          continue;
+        }
+        let d = details.get(conversationId);
+        if (!d) {
+          const read = await visitorDetails(sql, tid(c), conversationId, c.get("actor"));
+          if (!read) throw notFound("conversation");
+          details.set(conversationId, (d = read));
+        }
+        // The texts of a case are one check.
+        const texts = [x.question, ...x.mustInclude, ...x.mustNotInclude, ...x.history.map((h) => h.content), ...(x.expectedAnswer === null ? [] : [x.expectedAnswer])];
+        const out = withoutVisitorDataIn(texts, d).texts;
+        const next = (n: number) => out.splice(0, n);
+        cases.push({
+          ...x,
+          question: next(1)[0]!,
+          mustInclude: next(x.mustInclude.length),
+          mustNotInclude: next(x.mustNotInclude.length),
+          history: x.history.map((h) => ({ ...h, content: next(1)[0]! })),
+          expectedAnswer: x.expectedAnswer === null ? null : next(1)[0]!,
+        });
+      }
+      // The audit log keeps the cases as saved, masked as they were, not the texts as sent.
+      c.set("auditChanges", auditBody({ cases: cases.map((k, i) => ({ ...k, ...(body.cases[i]!.fromVisitor ? { fromVisitor: true } : {}), ...(body.cases[i]!.conversationId ? { conversationId: body.cases[i]!.conversationId } : {}) })) }));
+      return c.json({ items: (await addCases(sql, suite, cases, body.cases.map((k) => !!k.conversationId))).map(toEvalCase) }, 201);
     });
 
   route(app, { method: "patch", path: "/v1/admin/evals/{id}/cases/{caseId}", tag: T, summary: "Update a case", auth: "admin", body: EvalCasePatch, response: { status: 200, schema: EvalCase } },

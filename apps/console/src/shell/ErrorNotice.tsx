@@ -10,13 +10,13 @@ import { errorWords } from "./errorWords";
 
 export { changedMeanwhile, errorWords, type ErrorWords } from "./errorWords";
 
-/** The server's own words, folded away. */
+/** The server's own words, folded away. In an alert the summary takes the alert's colour: grey on its tint reads too faintly. */
 export function TechnicalDetails({ text }: { text: string | null | undefined }) {
   const { t } = useI18n();
   if (!text) return null;
   return (
     <details className="mt-1 text-sm">
-      <summary className="cursor-pointer text-muted-foreground">{t("Technical details")}</summary>
+      <summary className="cursor-pointer text-muted-foreground in-data-[slot=alert]:text-current">{t("Technical details")}</summary>
       <code className="mt-1 block font-mono text-xs break-words whitespace-pre-wrap">{text}</code>
     </details>
   );

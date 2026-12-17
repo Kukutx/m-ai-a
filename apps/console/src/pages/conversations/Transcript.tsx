@@ -24,7 +24,7 @@ import { actionName, dateTime, maskedText } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { SUBJECT_KINDS, answerState, correction, handedOver, offeredPerson, waitState } from "./conversationText";
+import { SUBJECT_KINDS, answerState, correction, handedOver, offeredPerson, waitState, type Correction } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -53,7 +53,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const { can } = useSession();
   const corrects = can("knowledge:write");
   /** The reply being corrected, and those whose answer was saved in this visit (each says so on its button). */
-  const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
+  const [correcting, setCorrecting] = React.useState<(Correction & { id: string }) | null>(null);
   const [saved, setSaved] = React.useState<ReadonlySet<string>>(new Set());
   const wait = waitState({ t, lang }, c);
   const visitor = `${SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · ${c.subjectId}`;
@@ -81,7 +81,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
         ) : (
           <ol className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")}>
             {messages.data.items.map((m, i) => {
-              const fix = corrects ? correction(t, messages.data.items, i, traces.get(m.id)) : null;
+              const fix = corrects ? correction(t, messages.data.items, i, traces.get(m.id), c.assistantId) : null;
               return (
                 <MessageItem
                   key={m.id}
@@ -100,7 +100,8 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
           <VerifyAnswerDialog
             question={correcting.question}
             answer={correcting.answer}
-            assistantId={c.assistantId}
+            assistantId={correcting.assistantId}
+            conversationId={correcting.conversationId}
             fromVisitor
             onSaved={() => setSaved((was) => new Set(was).add(correcting.id))}
             onClose={() => setCorrecting(null)}
@@ -154,7 +155,7 @@ function MessageItem({
       {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
       {correct ? (
         correct.saved ? (
-          <Button type="button" variant="ghost" size="xs" wrap className="max-w-full" aria-disabled="true" aria-label={actionName(t("Saved as a verified answer"), correct.question)}>
+          <Button type="button" variant="ghost" size="xs" wrap className="max-w-full justify-start text-start" aria-disabled="true" aria-label={actionName(t("Saved as a verified answer"), correct.question)}>
             <Check aria-hidden="true" />
             {t("Saved as a verified answer")}
           </Button>

@@ -29,9 +29,19 @@ const MASKED: Record<string, string> = {
 
 /**
  * A row's button named with the visitor's question it acts on ("Correct this answer: When is…", cut to 80 characters),
- * so a list of such buttons can be told apart; the label alone when there is no question.
+ * so a list of such buttons can be told apart; the label alone when there is no question. Characters as people see
+ * them: an emoji, a flag or an accented letter is never cut in half.
  */
-export const actionName = (label: string, question: string): string => (question ? `${label}: ${question.length > 80 ? `${question.slice(0, 79).trimEnd()}…` : question}` : label);
+export function actionName(label: string, question: string): string {
+  if (!question) return label;
+  const chars = characters(question);
+  return `${label}: ${chars.length > 80 ? `${chars.slice(0, 79).join("").trimEnd()}…` : question}`;
+}
+
+/** A text's characters as people see them (grapheme clusters); by code point where the browser cannot tell. */
+function characters(text: string): string[] {
+  return typeof Intl.Segmenter === "function" ? Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), (s) => s.segment) : Array.from(text);
+}
 
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(t: I18n["t"], text: string | null | undefined): string {

@@ -38,6 +38,8 @@ import {
   WebhookPatch,
   AuditEventList,
   type GuardrailKind,
+  VisitorDataInput,
+  VisitorDataMasked,
 } from "@m-ai-a/protocol";
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
@@ -45,6 +47,8 @@ import { endKeySessions } from "../../auth/cookieSession.js";
 import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { countVisitorDataChecks, MAX_COMPARED, VISITOR_DATA_CHECKS_PER_MINUTE, visitorDetails, withoutVisitorDataIn } from "../../knowledge/visitorData.js";
+import { OFFICIAL_TOOL } from "../../runs/officialSearch.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { isSupportedSchema } from "../../lib/jsonSchema.js";
@@ -101,7 +105,7 @@ const ExportQuery = Days.extend({
   /** CSV only: `semicolon` for spreadsheets that expect `;` (Italian and many other languages). */
   separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
-const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
+const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, OFFICIAL_TOOL, LAW_TOOL]);
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,
@@ -524,6 +528,29 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
+      method: "post", path: "/v1/admin/conversations/{id}/without-visitor-data", tag: A, summary: "Mask what the visitor wrote about themselves",
+      description:
+        "Before saving a verified answer from a conversation (1.0.55): its question and answer (`texts`, at most 2) with the e-mail addresses, phone numbers " +
+        "and other personal data the conversation's visitor wrote or the assistant read about them (their messages and files, the contact they left, the page, " +
+        "what is remembered about them) masked as `[email]`, `[phone]`…, also when written with other spaces, dashes, full-width or invisible characters or the " +
+        "digits of another script, and the kinds masked; a tax code or a card number is masked whoever wrote it. The organisation's own public contacts stay, " +
+        `such as an office's phone number from the knowledge. With more than ${MAX_COMPARED} details in the texts, every one is masked, and every other number ` +
+        "of six or more digits that is not a date (`everyDetail`). `partial`: the conversation was too long to read in full; `unchecked`: the assistant also read pictures or " +
+        "results of actions and MCP tools, which cannot be compared. Saving with `conversationId` masks the same way. Needs `knowledge:write`, as saving the " +
+        `answer does; up to ${VISITOR_DATA_CHECKS_PER_MINUTE} a minute per person, counted with the verified answers and test cases saved with a ` +
+        "`conversationId`, then 429 `rate_limited` with `Retry-After`.",
+      auth: "admin", body: VisitorDataInput, response: { status: 200, schema: VisitorDataMasked },
+    },
+    async (c, { body }) => {
+      // Each check reads the whole conversation: a limit per person, before anything is looked up.
+      await countVisitorDataChecks(s.limiter, tid(c), c.get("actor").id);
+      const d = await visitorDetails(sql, tid(c), param(c, "id"), c.get("actor"));
+      if (!d) throw notFound("conversation");
+      const out = withoutVisitorDataIn(body.texts, d);
+      return c.json({ ...out, partial: d.partial, unchecked: d.unchecked });
+    });
+
+  route(app, {
       method: "delete", path: "/v1/admin/subjects/{subjectId}", tag: A, summary: "Erase all data of one visitor or user",
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
@@ -772,11 +799,19 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM runs r JOIN messages m ON m.id = r.user_message_id
           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
-        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null }[]>`
+        // With what "Correct this answer" needs to follow the rules of a conversation's replies (1.0.55): the run's
+        // handoff as its trace says it (a handoff.requested event), the offer of a person as the transcript marks it.
+        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string; status: string; by_person: boolean; cited: boolean; handoff: boolean; handoff_proposed: boolean }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
             (SELECT q.content FROM messages q WHERE q.conversation_id = a.conversation_id AND q.role = 'user'
-               AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
-          FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
+               AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question,
+            cv.assistant_id, a.status, a.author_name IS NOT NULL AS by_person,
+            jsonb_typeof(a.citations) = 'array' AND jsonb_array_length(a.citations) > 0 AS cited,
+            EXISTS (SELECT 1 FROM runs r JOIN run_events e ON e.run_id = r.id
+              WHERE r.conversation_id = a.conversation_id AND r.assistant_message_id = a.id AND e.type = 'handoff.requested') AS handoff,
+            ${proposalMark(sql, "a")}
+          FROM messages a JOIN conversations cv ON cv.id = a.conversation_id
+          WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
           ORDER BY a.created_at DESC LIMIT 20`,
         () => sql<{ name: string; calls: string; errors: string }[]>`
           SELECT t->>'name' AS name, count(*) AS calls, count(*) FILTER (WHERE (t->>'isError')::boolean) AS errors
@@ -827,7 +862,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         satisfaction: up + dn ? up / (up + dn) : null,
         topQuestions: top.map((r) => ({ question: r.question, count: Number(r.count), lastAskedAt: iso(r.last) })),
         knowledgeGaps: gaps.map((r) => ({ question: r.question, count: Number(r.count), lastAskedAt: iso(r.last) })),
-        downvoted: down.map((r) => ({ conversationId: r.conversation_id, messageId: r.id, question: r.question ?? "", answer: r.answer, comment: r.comment, createdAt: iso(r.created_at) })),
+        downvoted: down.map((r) => ({
+          conversationId: r.conversation_id, messageId: r.id, question: r.question ?? "", answer: r.answer, comment: r.comment, createdAt: iso(r.created_at),
+          assistantId: r.assistant_id, complete: r.status === "complete", byPerson: r.by_person, cited: r.cited, handoff: r.handoff, handoffProposed: r.handoff_proposed,
+        })),
         tools: tools.map((r) => ({ name: r.name, calls: Number(r.calls), errors: Number(r.errors) })),
         guardrails: guards.map((r) => ({ kind: r.kind, count: Number(r.count) })),
         resolution: {

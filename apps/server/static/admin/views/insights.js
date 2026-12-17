@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
-import { verifyAnswerDialog, withoutCitations } from "./answers.js";
+import { correctable, verifyAnswerDialog, withoutCitations } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
@@ -145,8 +145,16 @@ function quoteLists(ins, { list, question, act }) {
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
           ),
           h("td", { class: "small muted", text: fmtDate(d.createdAt) }),
-          d.question && allowed("knowledge:write")
-            ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({ question: maskedText(d.question), answer: withoutCitations(d.answer ?? ""), assistantId: d.assistantId ?? null, fromVisitor: true })))
+          // The rules of a conversation's replies (correctButton), with the facts the server gives; the reply is a starting
+          // point only when it cites the knowledge; what the visitor wrote about themselves is hidden by the dialog.
+          d.question && allowed("knowledge:write") && correctable({ own: !d.byPerson, complete: d.complete, empty: !d.answer.trim(), handoff: d.handoff, handoffProposed: d.handoffProposed })
+            ? h(
+                "td",
+                { class: "row" },
+                act(tx("Correct this answer"), () =>
+                  verifyAnswerDialog({ question: maskedText(d.question), answer: d.cited ? withoutCitations(d.answer) : "", assistantId: d.assistantId, fromVisitor: true, conversationId: d.conversationId }),
+                ),
+              )
             : null,
         ),
       ),

@@ -700,14 +700,15 @@ test.describe("Insights in the new console", () => {
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
 
       // The answer rated not helpful, under the question it answered; its correction opens here, from the reply without
-      // its citation marks (the saves themselves: "Verified answers from Insights and Conversations" below).
+      // its citation marks when it cites the knowledge, else empty, as in a conversation (the saves themselves:
+      // "Verified answers from Insights and Conversations" below).
       const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` });
       await expect(ratedRow).toContainText(question);
       const correct = ratedRow.getByRole("button", { name: `Correct this answer: ${question}`, exact: true });
       await correct.click();
       const fixing = page.getByRole("dialog", { name: "Save as verified answer" });
       await expect(fixing.getByRole("textbox", { name: "Question" })).toHaveValue(question);
-      await expect(fixing.getByRole("textbox", { name: "Answer" })).toHaveValue(answer.content.replace(/ ?\[\d{1,2}\]/g, "").trim());
+      await expect(fixing.getByRole("textbox", { name: "Answer" })).toHaveValue(answer.citations?.length ? answer.content.replace(/ ?\[\d{1,2}\]/g, "").trim() : "");
       await page.keyboard.press("Escape");
       await expect(fixing).toBeHidden();
       await expect(correct).toBeFocused();
@@ -861,19 +862,29 @@ test.describe("Verified answers from Insights and Conversations", () => {
   }
   /** A visitor's question with personal data in it, as stored when the assistant does not mask messages. */
   const personal = (what, tag) => `${what} ${tag}? Write to luca.verdi.${tag}@example.com or call 339 555 1234`;
-  /** Saved masked by the server: neither the e-mail nor the phone number is kept, and the question is a visitor's words. */
+  /**
+   * Saved masked: neither the e-mail nor the phone number is kept (masked by the server, or already hidden by the dialog
+   * from the conversation, in words), and the question is a visitor's words.
+   */
   function expectMasked(saved, tag) {
     expect(saved, `a verified answer for ${tag}`).toBeTruthy();
     expect(saved.question).not.toContain("@example.com");
     expect(saved.question).not.toContain("555 1234");
-    expect(saved.question).toContain("[email]");
-    expect(saved.question).toContain("[phone]");
+    expect(saved.question).toMatch(/\[email\]|\[e-mail hidden\]/);
+    expect(saved.question).toMatch(/\[phone\]|\[phone number hidden\]/);
     expect(saved.questionFromVisitor).toBe(true);
   }
+  const HIDDEN = /^Hidden because the visitor wrote it about themselves: /;
+  /** What is hidden, by name: names and postal addresses are left to the person. */
+  const CHECK = /^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names, addresses, birth dates and ID numbers yourself\.$/;
+  const REPLACES = "This question already has a verified answer here: the Answer shows it, and saving replaces it.";
   /** Insights with these gaps and rated answers, whatever the database holds. */
   async function insightsWith(page, { gaps = [], downvoted = [] }) {
     await page.route("**/v1/admin/insights?*", async (route) => {
-      const res = await route.fetch();
+      // Whatever assistant is chosen, these lists (an assistant made up for the filter is not the server's).
+      const url = new URL(route.request().url());
+      url.searchParams.delete("assistantId");
+      const res = await route.fetch({ url: url.href });
       const body = await res.json();
       const now = new Date().toISOString();
       await route.fulfill({
@@ -882,19 +893,38 @@ test.describe("Verified answers from Insights and Conversations", () => {
           ...body,
           quotesWithheld: false,
           knowledgeGaps: gaps.map((question) => ({ question, count: 3, lastAskedAt: now })),
-          downvoted: downvoted.map((d, i) => ({ conversationId: `conv_e2e_rated_${i}`, messageId: `msg_e2e_rated_${i}`, comment: null, createdAt: now, ...d })),
+          // An assistant's own reply, written to the end, citing the knowledge, unless a row says otherwise.
+          downvoted: downvoted.map((d, i) => ({
+            conversationId: `conv_e2e_rated_${i}`,
+            messageId: `msg_e2e_rated_${i}`,
+            assistantId: "ast_e2e_rated",
+            comment: null,
+            createdAt: now,
+            complete: true,
+            byPerson: false,
+            cited: true,
+            handoff: false,
+            handoffProposed: false,
+            ...d,
+          })),
         },
       });
     });
   }
 
-  test("Insights: write a gap's answer, correct a rated one, and a save someone else's overtook; personal data stays out", async ({ page, request }) => {
-    test.setTimeout(150_000);
+  test("Insights: write a gap's answer, correct a rated one, and a save someone else's overtook; personal data stays out", async ({ page, request, baseURL }) => {
+    test.setTimeout(180_000);
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.emulateMedia({ colorScheme: "light" });
     const tag = `ins${Date.now().toString(36)}`;
     const gapQuestion = personal("When is the registry office open", tag);
-    const ratedQuestion = personal("How do I renew my identity card", tag);
+    // A real conversation behind the rated reply: what its visitor wrote about themselves is hidden before saving; the
+    // office's number in the reply stays. Made-up details: an example.com address, numbers from the unassigned +39 00.
+    const email = `luca.verdi.${tag}@example.com`;
+    const ratedQuestion = `How do I renew my identity card ${tag}? Write to ${email} or call +39 000 000 0000`;
+    const ratedChat = await chat(request, baseURL, `e2e-rated-visitor-${tag}`, ratedQuestion);
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
+    const assistants = await (await request.get("/v1/admin/assistants", { headers: admin() })).json();
     // A gap a verified answer already covers: its save races one made meanwhile by someone else.
     const raced = `Where do I pay the waste tax ${tag}?`;
     const sources = await (await request.get("/v1/admin/sources", { headers: admin() })).json();
@@ -902,8 +932,29 @@ test.describe("Verified answers from Insights and Conversations", () => {
       sources.find((s) => s.type === "answers") ??
       (await (await request.post("/v1/admin/sources", { headers: admin(), data: { name: `Verified answers ${tag}`, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json());
     const first = await (await request.put(`/v1/admin/sources/${answers.id}/answers`, { headers: admin(), data: { question: raced, answer: "At the town hall." } })).json();
-    await insightsWith(page, { gaps: [gapQuestion, raced], downvoted: [{ question: ratedQuestion, answer: "Book an appointment online [1] and bring a photo [2]." }] });
+    // An answers source no assistant reads yet, so «Used by» shows what it ticks; a test set for the correction.
+    const corrections = await (await request.post("/v1/admin/sources", { headers: admin(), data: { name: `Corrections ${tag}`, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json();
+    const suite = await (await request.post("/v1/admin/evals", { headers: admin(), data: { name: `Corrections e2e ${tag}`, assistantId } })).json();
+    await insightsWith(page, {
+      gaps: [gapQuestion, raced],
+      downvoted: [
+        { question: ratedQuestion, answer: `We will write to ${email} and call +39 000 000 0000 [1]. The office: +39 000 111 2222 [2].`, conversationId: ratedChat.id, assistantId },
+        // No button where a conversation's reply has none.
+        { question: `A person of the team replied ${tag}`, answer: "I checked: from 9.", byPerson: true },
+        { question: `Only offered a person ${tag}`, answer: "Would you like to talk to a person?", handoffProposed: true },
+        { question: `Only handed over ${tag}`, answer: "", handoff: true, cited: false },
+        { question: `Stopped half-way ${tag}`, answer: "From", complete: false },
+        // A reply that cites nothing is no starting point.
+        { question: `Found nothing ${tag}`, answer: "I found nothing about this.", cited: false, conversationId: ratedChat.id, assistantId },
+      ],
+    });
 
+    // A second assistant in the filter, so the list can be shown for one assistant or another.
+    await page.route("**/v1/admin/assistants", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: [...(await res.json()), { ...assistants[0], id: "ast_e2e_other", name: `Another assistant ${tag}`, sourceIds: [] }] });
+    });
     await signIn(page, "/console/insights?days=7");
     const gaps = card(page, "Knowledge gaps");
     const gapRow = gaps.getByRole("listitem").filter({ hasText: `registry office open ${tag}` });
@@ -912,6 +963,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await write.click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(gapQuestion);
+    // The first focus is on the first field, not on Cancel.
+    await expect(dialog.getByRole("combobox", { name: "Save in" })).toBeFocused();
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("");
     await dialog.getByRole("textbox", { name: "Answer" }).fill("Monday to Friday, 9 to 12.");
     await expectScreenOk(page);
@@ -923,26 +976,91 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(written).toHaveAttribute("aria-disabled", "true");
     await written.click({ force: true });
     await expect(dialog).toHaveCount(0);
+    // The mark holds for the site and assistant shown when it was saved: another assistant's list offers it again.
+    const assistantFilter = page.getByRole("combobox", { name: "Assistant" });
+    await assistantFilter.selectOption("ast_e2e_other");
+    await expect(page).toHaveURL(/assistant=ast_e2e_other/);
+    await expect(write).toBeVisible();
+    await expect(written).toHaveCount(0);
+    await assistantFilter.selectOption("");
+    await expect(written).toBeVisible();
 
-    // The rated answer: the reply without its citation marks as the starting point.
-    const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `identity card ${tag}` });
+    // The rated replies follow a conversation's rules: no button on a person's reply, an offer of a person, a handoff
+    // alone or a reply cut short; an uncited reply starts with an empty Answer.
+    const rated = card(page, "Answers rated not helpful");
+    // Six rows: the first five show, the sixth one click away.
+    await rated.getByRole("button", { name: "Show all (6)" }).click();
+    for (const what of ["A person of the team replied", "Only offered a person", "Only handed over", "Stopped half-way"]) {
+      const row = rated.getByRole("listitem").filter({ hasText: `${what} ${tag}` });
+      await expect(row).toBeVisible();
+      await expect(row.getByRole("button")).toHaveCount(0);
+    }
+    await rated.getByRole("button", { name: named("Correct this answer", `Found nothing ${tag}`), exact: true }).click();
+    await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    // The rated reply that cites: without its citation marks, and without what the visitor wrote about themselves.
+    const ratedRow = rated.getByRole("listitem").filter({ hasText: `identity card ${tag}` });
     await ratedRow.getByRole("button", { name: named("Correct this answer", ratedQuestion), exact: true }).click();
-    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(ratedQuestion);
-    await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("Book an appointment online and bring a photo.");
+    const correctedAnswer = "We will write to [e-mail hidden] and call [phone number hidden]. The office: +39 000 111 2222.";
+    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(`How do I renew my identity card ${tag}? Write to [e-mail hidden] or call [phone number hidden]`);
+    await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue(correctedAnswer);
+    await expect(dialog.getByText(HIDDEN)).toContainText("[e-mail hidden]");
+    await expect(dialog.getByText(HIDDEN)).toContainText("[phone number hidden]");
+    await expect(dialog.getByText(CHECK)).toBeVisible();
+    // «Used by» ticks the conversation's assistant, and only it, in a source no assistant reads yet.
+    await dialog.getByRole("combobox", { name: "Save in" }).selectOption(corrections.id);
+    // By its id, not its name: in a full run other specs, running alongside, leave assistants with the same names.
+    await expect(dialog.locator(`[role=checkbox][id="verify-use-${assistantId}"]`)).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(1);
+    await dialog.getByRole("combobox", { name: "Also add to a test set" }).selectOption(suite.id);
+    // The test set refuses the case once: the answer is saved, the dialog says what is not done yet; saving again
+    // finishes it, and nothing is saved twice.
+    let refused = false;
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/evals\/\w+\/cases/);
+    await page.route(`**/v1/admin/evals/${suite.id}/cases`, async (route) => {
+      if (route.request().method() === "POST" && !refused) {
+        refused = true;
+        return route.fulfill({ status: 500, json: { error: { code: "internal", message: "Internal error" } } });
+      }
+      return route.fallback();
+    });
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const left = `The answer is saved, but it is not yet added to the test set Corrections e2e ${tag}. Saving again finishes this, without saving anything twice.`;
+    await expect(dialog.getByText(left)).toBeVisible();
+    // The reason takes the focus: read out, and in view above the actions.
+    await expect(page.locator(":focus")).toContainText(left);
+    await expect(page.locator(":focus")).toBeInViewport();
+    await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(ratedRow.getByRole("button", { name: named("Saved as a verified answer", ratedQuestion), exact: true })).toBeFocused();
 
     const saved = await verifiedAnswers(request);
     expectMasked(saved.find((a) => a.question.includes(`registry office open ${tag}`)), tag);
-    expectMasked(saved.find((a) => a.question.includes(`identity card ${tag}`)), tag);
-    expect(saved.find((a) => a.question.includes(`identity card ${tag}`)).answer).toBe("Book an appointment online and bring a photo.");
+    const corrected = saved.filter((a) => a.question.includes(`identity card ${tag}`));
+    expect(corrected).toHaveLength(1);
+    expectMasked(corrected[0], tag);
+    expect(corrected[0].sourceId).toBe(corrections.id);
+    expect(corrected[0].answer).toBe(correctedAnswer);
+    const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
+    expect(cases).toHaveLength(1);
+    expect(cases[0].expectedAnswer).toBe(correctedAnswer);
+    for (const kept of [JSON.stringify(corrected), JSON.stringify(cases)]) {
+      expect(kept).not.toContain(email);
+      expect(kept).not.toContain("000 000 0000");
+    }
+    expect((await (await request.get(`/v1/admin/assistants/${assistantId}`, { headers: admin() })).json()).sourceIds).toContain(corrections.id);
 
     // Someone else saves the same answer while this save is on its way: refused (409), the typed answer kept; read
     // again, it saves over theirs with the person's own words.
     const racedRow = gaps.getByRole("listitem").filter({ hasText: raced });
     await racedRow.getByRole("button", { name: named("Write the answer", raced), exact: true }).click();
     await dialog.getByRole("combobox", { name: "Save in" }).selectOption(answers.id);
+    // The question already has a verified answer there: the Answer starts from it, and the dialog says saving replaces it.
+    await expect(dialog.getByText(REPLACES)).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("At the town hall.");
     await dialog.getByRole("textbox", { name: "Answer" }).fill("At the town hall, or online with pagoPA.");
     let overtaken = false;
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/sources\/src_\w+\/answers/);
@@ -988,9 +1106,14 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expectScreenOk(page);
     await correct.click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
-    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
+    // What the visitor wrote about themselves is hidden before anything is saved, and the dialog says so.
+    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(`What documents do I need for a residence change ${tag}? Write to [e-mail hidden] or call [phone number hidden]`);
+    await expect(dialog.getByText(HIDDEN)).toBeVisible();
     const answer = dialog.getByRole("textbox", { name: "Answer" });
     if (!(await answer.inputValue())) await answer.fill("An identity document and the new address.");
+    // Checked scrolled to its end, every box of «Used by» in view: in a full run other specs leave several assistants,
+    // and axe measures a box that passes under the sticky actions as crowded, though no one can reach it there.
+    await dialog.evaluate((d) => (d.scrollTop = d.scrollHeight));
     await expectScreenOk(page);
     // Escape with changes asks first, and closes only this dialog: the transcript stays open behind it.
     await answer.fill("An identity document and the new address, at the registry office.");
@@ -1052,6 +1175,24 @@ test.describe("Verified answers from Insights and Conversations", () => {
       return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
     });
     expect(inside).toBe(true);
+    // Wrapped, its lines start at its left edge, the first one with the check mark: not centred. Measured where they
+    // are drawn: browsers name the same alignment differently (Chromium 159 says "flow-start" for flex-start).
+    const starts = await saved.evaluate((b) => {
+      const s = getComputedStyle(b);
+      const edge = b.getBoundingClientRect().left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft);
+      const range = document.createRange();
+      const text = [...b.querySelectorAll("*"), b].flatMap((e) => [...e.childNodes]).filter((n) => n.nodeType === 3 && n.textContent.trim());
+      const lines = new Map();
+      for (const node of text) {
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) if (r.width) lines.set(Math.round(r.top), Math.min(lines.get(Math.round(r.top)) ?? Infinity, r.left));
+      }
+      const tops = [...lines.keys()].sort((x, y) => x - y);
+      return { mark: Math.round(b.querySelector("svg").getBoundingClientRect().left - edge), later: tops.slice(1).map((top) => Math.round(lines.get(top) - edge)) };
+    });
+    expect(Math.abs(starts.mark)).toBeLessThanOrEqual(1);
+    expect(starts.later.length).toBeGreaterThan(0);
+    for (const offset of starts.later) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
     await expectScreenOk(page);
   });
 
