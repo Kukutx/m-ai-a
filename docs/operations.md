@@ -645,8 +645,12 @@ individually in the console or API if they may have leaked.
 ## Tenants
 
 One installation can serve many tenants (customers, business units or
-environments), fully isolated in every query. With `PLATFORM_ADMIN_TOKEN` set,
-operators manage them over the platform API:
+environments), fully isolated in every query. A test walks every route of the
+admin API, the widget's API and the channels from the server's own route list
+and calls each as one tenant with another's ids (in the path, the query and the
+body): each is refused, answers nothing of the other's, changes nothing of the
+other's and links nothing of the two (`apps/server/test/tenantIsolation.test.ts`).
+With `PLATFORM_ADMIN_TOKEN` set, operators manage them over the platform API:
 
 | Call | |
 | --- | --- |
