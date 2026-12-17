@@ -10,7 +10,19 @@ const DRAWER = `(width < ${consoleShape.sidebar.breakpoint})`
 function subscribe(onChange: () => void) {
   const mql = window.matchMedia(DRAWER)
   mql.addEventListener("change", onChange)
-  return () => mql.removeEventListener("change", onChange)
+  // A new text size moves the breakpoint (it is in rem) and the stylesheet follows, but Chrome sends the query no
+  // change event then (e2e/console-next-devices.spec.js): an empty box 1rem wide, watched for its size, tells.
+  const probe = document.createElement("div")
+  probe.setAttribute("aria-hidden", "true")
+  probe.style.cssText = "position:absolute;width:1rem;height:0;overflow:hidden;visibility:hidden;pointer-events:none"
+  document.body.append(probe)
+  const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onChange)
+  watch?.observe(probe)
+  return () => {
+    mql.removeEventListener("change", onChange)
+    watch?.disconnect()
+    probe.remove()
+  }
 }
 
 export function useIsMobile() {
