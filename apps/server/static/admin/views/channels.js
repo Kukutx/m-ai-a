@@ -344,10 +344,10 @@ export async function channels(main) {
   const items = channelList.items;
   const adapterOf = (id) => adapters.items.find((a) => a.id === id);
   const forms = { opening: false };
-  const edit = (w) => opener(async (e, signal) => {
+  const edit = (w, at = null) => opener(async (e, signal) => {
     // As saved now: another administrator may have changed it since the page loaded.
     const [now, conn, assistantsNow] = await Promise.all([api("GET", `/widgets/${w.id}`), api("GET", `/widgets/${w.id}/channel`).catch(() => null), api("GET", "/assistants")]);
-    if (!signal.aborted) connectionForm(now, conn, assistantsNow, adapters.items);
+    if (!signal.aborted) connectionForm(now, conn, assistantsNow, adapters.items, at);
   }, forms);
   // main is a plain element: its append would print a missing part as "null".
   main.append(
@@ -414,11 +414,13 @@ export async function channels(main) {
       allowed("conversations:reply") && items.length ? findPerson() : null,
     ].filter(Boolean),
   );
-  // A link from the readiness check: open the channel (?open=<id>), once.
+  // Links from the readiness check and the overview: open the channel (?open=<id>), or open it at its readiness check
+  // (?readiness=<id>), once.
   const open = items.find((x) => x.widget.id === hashParam("open"));
-  if (open) {
+  const check = items.find((x) => x.widget.id === hashParam("readiness"));
+  if (open || check) {
     history.replaceState(null, "", "#/channels");
-    edit(open.widget)();
+    edit((open ?? check).widget, open ? null : "readiness")();
   }
 }
 
@@ -583,8 +585,11 @@ export function settingRows(adapter, c, write) {
   return { rows, inputs, markSaved };
 }
 
-/** The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state. */
-function connectionForm(w, c, assistants, adapters) {
+/**
+ * The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state.
+ * `at`: "readiness" opens it at its readiness check (below the settings).
+ */
+function connectionForm(w, c, assistants, adapters, at = null) {
   const write = allowed("config:write");
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
   const { rows, inputs, markSaved } = settingRows(adapter, c, write);
@@ -766,6 +771,23 @@ function connectionForm(w, c, assistants, adapters) {
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
+  if (at === "readiness") {
+    // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
+    // dialog's height, so the heading reaches the top at once and stays there when they are listed. What loaded
+    // shorter (an error, a short list) keeps that height, as room below, rather than moving the heading down.
+    const heading = form.querySelector(".rd-heading");
+    const box = form.querySelector(".rd-box");
+    const reserved = dlg.querySelector(".dlg-body").clientHeight;
+    box.style.minHeight = `${reserved}px`;
+    box.loaded.then(() => {
+      const loaded = document.createRange();
+      loaded.selectNodeContents(box);
+      if (loaded.getBoundingClientRect().height >= reserved) box.style.removeProperty("min-height");
+    });
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
+  }
   dlg.addEventListener("close", () => changed && route());
 }
 
