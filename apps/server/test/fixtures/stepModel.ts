@@ -30,10 +30,13 @@ export class StepModel implements ChatModel {
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
     this.calls++;
     this.seen.push(req);
-    if (this.gate) {
+    // Held at the gate, the call says its tokens first: the run knows them whatever stops it after.
+    const held = !!this.gate;
+    if (held) {
       this.atGate++;
       await this.gate;
       this.atGate--;
+      yield { type: "usage", inputTokens: 10, outputTokens: 5 };
     }
     const plan = (/steps: (.*)$/.exec(req.question)?.[1] ?? "").split("|").map((s) => s.trim()).filter(Boolean);
     const lastUser = req.messages.map((m) => m.role).lastIndexOf("user");
@@ -47,7 +50,7 @@ export class StepModel implements ChatModel {
       const got = last.role === "tool" ? last.results.map((r) => `${r.isError ? "ERR " : ""}${r.content}`).join(" | ") : "nothing";
       yield { type: "text", text: `Done: ${got} [1]` };
     }
-    yield { type: "usage", inputTokens: 10, outputTokens: 5 };
+    if (!held) yield { type: "usage", inputTokens: 10, outputTokens: 5 };
   }
 }
 

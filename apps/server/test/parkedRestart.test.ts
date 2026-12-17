@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -18,7 +18,9 @@ import { answerQuestion } from "../src/runs/inputs.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
-const TSX = createRequire(import.meta.url).resolve("tsx/cli");
+// The TypeScript loader in the server process itself (tsx's command would run it in a child of its own, which a
+// SIGKILL of the command leaves running).
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const FIXTURE = fileURLToPath(new URL("./fixtures/parkServer.ts", import.meta.url));
 
 interface Instance {
@@ -37,7 +39,7 @@ describe.skipIf(!DB)("a deploy keeps the questions that wait (server processes, 
   /** Starts a server process; resolves once it listens. */
   const instance = (sweepMs = 250) =>
     new Promise<Instance>((resolve, reject) => {
-      const child = spawn(process.execPath, [TSX, FIXTURE], {
+      const child = spawn(process.execPath, ["--import", TSX, FIXTURE], {
         env: { ...process.env, DATABASE_URL: DB!, PARK_SWEEP_MS: String(sweepMs) },
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -66,6 +68,8 @@ describe.skipIf(!DB)("a deploy keeps the questions that wait (server processes, 
     const gone = new Promise((r) => i.child.once("exit", r));
     i.child.kill("SIGKILL");
     await gone;
+    // Really gone: nothing answers on its port.
+    await expect(fetch(`${i.base}/healthz`)).rejects.toThrow();
   };
   const call = async (i: Instance, method: string, path: string, opts: { token?: string; body?: unknown; admin?: boolean } = {}) => {
     const r = await fetch(`${i.base}${path}`, {
