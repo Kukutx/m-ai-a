@@ -1,9 +1,9 @@
 // The provider console (/console/platform, apps/console/src/platform) on the preview server (e2e/preview.js).
 // A customer's person never reaches it: the address reads "Page not found" and nothing asks the platform API. An
 // operator's pages are drawn from the platform API's answers, given here by the test (the preview server runs without
-// the platform API, whose own tests are the server's): every page opens and fits the screen at 1366×768, on a 4K screen
-// at 150 % and on a phone with text at 125 %, in light and dark. With PLATFORM_SHOTS set to a folder, each page is
-// photographed there.
+// the platform API, whose own tests are the server's): every page opens and fits the screen at 1366×768 and on a phone
+// with text at 125 %. With PLATFORM_SHOTS set to a folder, also on a 4K screen at 150 %, each in light and dark, and
+// each page is photographed there.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { clearSignInLimits, expect, seed, test as base } from "./helpers.js";
@@ -259,8 +259,9 @@ const SIZES = [
   ["phone-125", { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, textScale: 1.25 }],
 ];
 
-for (const [size, use] of SIZES) {
-  for (const scheme of ["light", "dark"]) {
+// On CI: the smallest desktop and the phone, light; with PLATFORM_SHOTS: every size, light and dark.
+for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s !== "4k-150")) {
+  for (const scheme of SHOTS ? ["light", "dark"] : ["light"]) {
     test.describe(`the provider console, ${size}, ${scheme}`, () => {
       test.use({ ...use, colorScheme: scheme, locale: "it-IT" });
 
