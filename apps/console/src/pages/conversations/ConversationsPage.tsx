@@ -217,8 +217,8 @@ export function ConversationsPage() {
               </Button>
             ) : null}
           </div>
-          {/* Beside the filters, as the classic console's: empty, it takes no room. */}
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          {/* Beside the filters, as the classic console's: empty, it takes no room (nor a gap beside «Filters»). */}
+          <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
             {list.isPlaceholderData ? (
               <>
                 <Spinner aria-hidden="true" />
@@ -302,7 +302,8 @@ function SearchField({ value, onSearch }: { value: string; onSearch: (q: string)
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    <InputGroup icon={<Search />} className="min-w-0 flex-1 @lg/filters:w-72 @lg/filters:flex-none">
+    // At least 14rem, so its placeholder is whole: with a large text «Filters» goes under it rather than cut it.
+    <InputGroup icon={<Search />} className="min-w-0 flex-1 basis-56 @lg/filters:w-72 @lg/filters:flex-none @lg/filters:basis-auto">
       <Input
         type="search"
         value={text}
