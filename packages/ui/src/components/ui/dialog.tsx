@@ -9,6 +9,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { Button } from "./button"
 import { usePortalContainer } from "../../lib/portal"
 import { useReturnFocus } from "../../lib/return-focus"
+import { focusOnOpen } from "../../lib/open-focus"
 
 function Dialog({
   ...props
@@ -55,6 +56,7 @@ function DialogContent({
   children,
   showCloseButton = true,
   size = "default",
+  onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
@@ -88,6 +90,7 @@ function DialogContent({
               : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
+        onOpenAutoFocus={focusOnOpen(onOpenAutoFocus)} // m-ai-a: lib/open-focus.ts
         onCloseAutoFocus={returnFocus}
         {...props}
       >
