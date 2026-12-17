@@ -200,27 +200,30 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                 onChange={setPick}
                 options={[...answerSources.map((s) => [s.id, s.name] as const), [NEW, t("New: {0}", t("Verified answers"))] as const]}
               />
-              <AreaField
-                form={FORM}
-                path="question"
-                label={t("Question")}
-                required
-                rows={2}
-                maxLength={VERIFIED_QUESTION_MAX}
-                dir="auto"
-                value={question}
-                onChange={setQuestion}
-                hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
-                refused={refused}
-              />
-              <p role="status" className="flex items-start gap-2 text-sm font-medium">
-                {visitors ? (
-                  <>
-                    <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                    {t(VISITOR_WORDS)}
-                  </>
-                ) : null}
-              </p>
+              {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
+              <div className="flex flex-col">
+                <AreaField
+                  form={FORM}
+                  path="question"
+                  label={t("Question")}
+                  required
+                  rows={2}
+                  maxLength={VERIFIED_QUESTION_MAX}
+                  dir="auto"
+                  value={question}
+                  onChange={setQuestion}
+                  hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
+                  refused={refused}
+                />
+                <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
+                  {visitors ? (
+                    <>
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                      {t(VISITOR_WORDS)}
+                    </>
+                  ) : null}
+                </p>
+              </div>
               <AreaField
                 form={FORM}
                 path="answer"

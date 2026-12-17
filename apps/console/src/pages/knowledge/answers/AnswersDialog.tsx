@@ -551,29 +551,32 @@ function AnswerEditor({
       <h3 id="answer-form-title" className="font-heading font-semibold text-heading">
         {answer ? t("Edit answer") : t("Add an answer")}
       </h3>
-      <AreaField
-        form={FORM}
-        path="question"
-        label={t("Question")}
-        required
-        autoFocus
-        rows={3}
-        maxLength={VERIFIED_QUESTION_MAX}
-        dir="auto"
-        placeholder={t("How do I reset my password?")}
-        value={draft.question}
-        onChange={(question) => setDraft((d) => ({ ...d, question }))}
-        hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
-        refused={refused}
-      />
-      <p role="status" className="flex items-start gap-2 text-sm font-medium">
-        {visitors ? (
-          <>
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-            {t(VISITOR_WORDS)}
-          </>
-        ) : null}
-      </p>
+      {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
+      <div className="flex flex-col">
+        <AreaField
+          form={FORM}
+          path="question"
+          label={t("Question")}
+          required
+          autoFocus
+          rows={3}
+          maxLength={VERIFIED_QUESTION_MAX}
+          dir="auto"
+          placeholder={t("How do I reset my password?")}
+          value={draft.question}
+          onChange={(question) => setDraft((d) => ({ ...d, question }))}
+          hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
+          refused={refused}
+        />
+        <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
+          {visitors ? (
+            <>
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+              {t(VISITOR_WORDS)}
+            </>
+          ) : null}
+        </p>
+      </div>
       <AreaField
         form={FORM}
         path="answer"
