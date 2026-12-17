@@ -353,16 +353,35 @@ export function trimHistory(history: TextTurn[]): TextTurn[] {
   return merged;
 }
 
-/** "Doc title › Section" so several passages from one document stay distinguishable; never "X › X". */
+/** Text as titles are compared: letters and digits only, without accents, in lower case, one space between words. */
+const bareWords = (x: string) =>
+  x
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * "Doc title › Section" so several passages from one document stay distinguishable. A part that only repeats the end of
+ * what comes before it, case, accents, punctuation and brackets aside, is left out: "X › X", "Servizio: X › X",
+ * "Aree amministrative › Aree Amministrative", "… (D.Lgs. 82/2005, art. 64) › Art. 64" (a card shows two lines, and on
+ * a phone the repeat takes the room the title needs).
+ */
 export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): string {
   const heading = s.heading?.trim();
   if (!heading) return s.title;
-  if (heading.startsWith(s.title)) return heading;
-  const section = heading.split(" › ").at(-1)!.trim();
-  const fold = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
-  // A section named like the page ("Servizio: X" and "X") adds nothing.
-  if (!section || fold(s.title).endsWith(fold(section))) return s.title;
-  return `${s.title} › ${section}`;
+  // A heading path under the page's title keeps its sections; any other, its last one.
+  const rest = heading.startsWith(s.title) ? heading.slice(s.title.length) : null;
+  const path = rest !== null && (!rest || rest.startsWith(" › ")) ? [s.title, ...rest.split(" › ")] : [s.title, heading.split(" › ").at(-1)!];
+  const kept: string[] = [];
+  for (const part of path) {
+    const words = bareWords(part);
+    const before = bareWords(kept.join(" "));
+    if (kept.length && (!words || before === words || before.endsWith(` ${words}`))) continue;
+    kept.push(part.trim());
+  }
+  return kept.join(" › ");
 }
 
 /** An official website as the answer names it: its host without "www.", in its own letters (interno.gov.it). */

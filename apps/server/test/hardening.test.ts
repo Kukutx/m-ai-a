@@ -503,6 +503,22 @@ describe("sources quality", () => {
     expect(citationTitle({ title: "TARI", heading: null })).toBe("TARI");
   });
 
+  it("leaves out a section that repeats the end of the card's title, case, punctuation and brackets aside", () => {
+    // Pages of the demo portal (2,723 titles and headings: 9 cards repeated their section), and a law's article.
+    expect(citationTitle({ title: "Associazioni", heading: "Associazioni › Associazioni" })).toBe("Associazioni");
+    expect(citationTitle({ title: "Aree amministrative", heading: "Aree amministrative › Aree Amministrative" })).toBe("Aree amministrative");
+    expect(citationTitle({ title: "Tutti i Servizi", heading: "Tutti i Servizi › Tutti i Servizi › TUTTI I SERVIZI" })).toBe("Tutti i Servizi");
+    expect(citationTitle({ title: "Codice dell'amministrazione digitale (D.Lgs. 82/2005, art. 64)", heading: "Codice dell'amministrazione digitale (D.Lgs. 82/2005, art. 64) › Art. 64" })).toBe(
+      "Codice dell'amministrazione digitale (D.Lgs. 82/2005, art. 64)",
+    );
+    expect(citationTitle({ title: "D.Lgs. 7 marzo 2005, n. 82, art. 64 – Sistema pubblico", heading: "Capo V › Art. 64 – Sistema pubblico" })).toBe("D.Lgs. 7 marzo 2005, n. 82, art. 64 – Sistema pubblico");
+    expect(citationTitle({ title: "Carta d'identità", heading: "Carta d’identità › Costi" })).toBe("Carta d'identità › Costi");
+    // A different section, or a word that only ends like the title, stays.
+    expect(citationTitle({ title: "Servizi › Mensa", heading: "Servizi › Mensa › Costi › Esenzioni" })).toBe("Servizi › Mensa › Costi › Esenzioni");
+    expect(citationTitle({ title: "Contributi", heading: "Contributi › Tributi" })).toBe("Contributi › Tributi");
+    expect(citationTitle({ title: "TARI", heading: "TARIFFE › Scadenze" })).toBe("TARI › Scadenze");
+  });
+
   it("strips HTML from help previews", () => {
     expect(previewText("<ul><li>Prenota <strong>online</strong></li><li>Paga</li></ul>")).toBe("Prenota online Paga");
     expect(previewText("Use `a < b` and **bold**")).toBe("Use a < b and bold");
