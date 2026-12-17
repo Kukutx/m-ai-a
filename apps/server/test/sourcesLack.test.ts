@@ -11,7 +11,7 @@ import { unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.j
 const LACKING: readonly string[] = [
   "Le fonti a mia disposizione non descrivono i passaggi per richiedere l'assistenza domiciliare (SAD). La pagina [1] indica a chi è rivolto il servizio.",
   "Mi dispiace.\nNon ho trovato informazioni su come presentare la domanda [1].",
-  "## Assistenza domiciliare\n\nPurtroppo nelle informazioni disponibili non è indicato come presentare la domanda. Ecco cosa riporta la pagina [1]:",
+  "## Richiesta di assistenza domiciliare (SAD)\n\nPurtroppo nelle informazioni disponibili non è indicato come presentare la domanda. Ecco cosa riporta la pagina [1]:",
   "Non sono in grado di indicarti gli orari: la pagina [1] riporta solo l'indirizzo.",
   "Sul sito non è specificato il costo del servizio [1].",
   "Non ci sono informazioni sui tempi di rilascio [1], ma puoi chiedere all'ufficio.",
@@ -30,6 +30,7 @@ const LACKING: readonly string[] = [
 const ANSWERING: readonly string[] = [
   "Il costo è di 16 euro [1]. Non ho trovato gli orari dell'ufficio.",
   "Costa 16 euro [1].\nNon ho trovato gli orari.",
+  "Sì, serve la prenotazione online. Non ho trovato gli orari dello sportello.",
   "Ecco cosa ho trovato nelle fonti disponibili:\n\n**Servizio** [1]\n\nIl servizio non è presente nelle pagine del sito per i non residenti.",
   "Non è necessario prenotare: basta presentarsi allo sportello [1].",
   "Non so se ti riferisci alla carta d'identità elettronica o a quella cartacea: puoi specificare?",
@@ -55,6 +56,7 @@ describe("an answer that says its sources lack what was asked", () => {
     expect(answerLead("**Orari**\nL'ufficio apre alle 9 [1]. Non ho trovato altro.")).toBe("L'ufficio apre alle 9 .");
     expect(answerLead("Mi dispiace.\nNon ho trovato altro.")).toBe("Mi dispiace. Non ho trovato altro.");
     expect(answerLead("Ecco cosa ho trovato:\n\nTesto")).toBe("Ecco cosa ho trovato:");
+    expect(answerLead("Ecco cosa ho trovato: la pagina non riporta altro.")).toBe("Ecco cosa ho trovato:");
   });
 });
 

@@ -21,6 +21,7 @@ describe("the end of a sentence", () => {
     expect(upToEnd("Vedi la L. 241/1990 e il Reg. UE 2016/679 e gli artt. 4 e 5 e l'all. 2 a pag. 3")).toBeNull();
     expect(upToEnd("Rivolgersi al Sig. Rossi o alla Dott.ssa Bianchi, tel. 035 123")).toBeNull();
     expect(upToEnd("Documenti, certificati, ecc. e moduli")).toBeNull();
+    expect(upToEnd("Porta un documento (es. la carta d'identità) allo sportello")).toBeNull();
   });
 
   it("is after a number that closes a reference", () => {
@@ -32,6 +33,7 @@ describe("the end of a sentence", () => {
     expect(upToEnd("Servono: 1. Il modulo firmato. 2. La carta d'identità")).toBe("Servono: 1. Il modulo firmato.");
     expect(upToEnd("1. Compila il modulo")).toBeNull();
     expect(upToEnd("Das Büro ist ab dem 1. März geöffnet. Danach")).toBe("Das Büro ist ab dem 1. März geöffnet.");
+    expect(upToEnd("Das Büro ist ab dem 1. März geöffnet")).toBeNull();
   });
 
   it("is after a word that is an abbreviation only before a number", () => {
