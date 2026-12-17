@@ -474,7 +474,8 @@ describe("the passages of the pages found", () => {
     it("carries a lead-in written over several lines (a PDF's text) with all its lines", async () => {
       const two = "Per le persone che lavorano all'estero con un contratto a tempo\ndeterminato, la domanda deve essere:";
       const notes = (n: number) => Array.from({ length: n }, (_, i) => `## Notizie ${i}\n\n${neutral(9)}`).join("\n\n");
-      const text = `# Bando\n\n${notes(4)}\n\n## Domanda\n\n${neutral(11)}\n\n${two}\n\na) presentata per ogni periodo di lavoro;\nb) rinnovata ogni anno dal 1° aprile.\n\n${notes(3)}`;
+      // The cut falls after the lead-in: the general text and the lead-in fit in one passage, the list does not.
+      const text = `# Bando\n\n${notes(4)}\n\n## Domanda\n\n${neutral(10)}\n\n${two}\n\na) presentata per ogni periodo di lavoro;\nb) rinnovata ogni anno dal 1° aprile;\nc) firmata dal richiedente.\n\n${notes(3)}`;
       const doc: FetchedDocument = { url, status: 200, contentType: "text/plain; charset=utf-8", body: text, bytes: Buffer.from(text, "utf8"), headers: {} };
       const found = await officialPassages([{ url, title: "Bando" }], "domanda rinnovata ogni anno aprile periodo di lavoro", { domains, signal, read: fakeReader({ [url]: doc }).read });
       expect(found.find((f) => f.content.includes("rinnovata ogni anno dal"))?.content.startsWith(`${two}\na) presentata`)).toBe(true);
