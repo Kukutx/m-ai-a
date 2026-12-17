@@ -3,8 +3,8 @@
 // field's head with «?» right after the label's text, no hint repeating its placeholder, two fields of a row level
 // (within 1 px) and a field alone taking the whole row, «Advanced settings» closed, no empty line under a field; the
 // window is filtered by the assistant the page is. On a phone with the text at 125 %, Conversations folds the site, the
-// assistant and the period under «Filtri» (beside the search, or under it when the text is too large for both on a
-// line). The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
+// assistant and the period under the icon button «Filtri» beside the search (its toolbar on tablets and phones:
+// e2e/console-next-filters.spec.js). The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -183,12 +183,12 @@ test.describe("on a phone, the text at 125 %", () => {
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await signIn(page, "it");
     await openFromMenu(page, "conversations");
-    const filters = page.getByRole("button", { name: "Filtri" });
+    const filters = page.getByRole("button", { name: "Filtri", exact: true });
     const period = page.getByRole("combobox", { name: "Ultima attività" });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     await expect(period).toBeHidden();
     await expect(page.getByRole("combobox", { name: "Sito" })).toBeHidden();
-    // The search's placeholder whole: with the text this large, the button goes under the search, at its start.
+    // The search's placeholder whole, with the icon button beside it on its line.
     const search = page.getByRole("searchbox");
     expect(
       await search.evaluate((input) => {
@@ -199,8 +199,8 @@ test.describe("on a phone, the text at 125 %", () => {
       }),
     ).toBe(true);
     const [box, button] = await Promise.all([search.boundingBox(), filters.boundingBox()]);
-    expect(button.y).toBeGreaterThanOrEqual(box.y + box.height);
-    expect(Math.abs(button.x - box.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(2);
+    expect(button.x).toBeGreaterThan(box.x + box.width);
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
     for (const name of ["Sito", "Assistente", "Ultima attività"]) await expect(page.getByRole("combobox", { name })).toBeVisible();
