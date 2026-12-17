@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Before you upgrade
+
+- **Check for rows linked across organizations first.** `deploy/check-tenant-links.sql` lists every row that points to a row of another organization (a message in another organization's conversation, a passage of another organization's document…), which only a defect could have written. It only reads, runs on any version with `psql` or any SQL client, and its last line says `ready` when there is nothing to fix. How to run it and fix what it lists: [operations](docs/operations.md#rows-linked-across-organizations).
+
 ## 1.0.54 (Unreleased)
 
 ### Before you upgrade
