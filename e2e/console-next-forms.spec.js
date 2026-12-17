@@ -80,9 +80,11 @@ const audit = (root) =>
       const head = c.closest('[data-slot="field"]')?.querySelector(':scope > [data-slot="field-head"]');
       if (!head?.querySelector("label")) found.push(`${named(c)}: its label is not in the field's head`);
       const placeholder = (c.getAttribute("placeholder") ?? "").trim().toLowerCase();
+      // As words: a placeholder «id» is not repeated by «identify».
+      const within = (text, part) => new RegExp(`(^|[^\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u").test(text);
       for (const id of (c.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)) {
         const hint = document.getElementById(id)?.textContent?.trim().toLowerCase();
-        if (placeholder && hint && (hint.includes(placeholder) || placeholder.includes(hint))) found.push(`${named(c)}: its hint repeats the placeholder`);
+        if (placeholder && hint && (within(hint, placeholder) || within(placeholder, hint))) found.push(`${named(c)}: its hint repeats the placeholder`);
       }
     }
     for (const help of root.querySelectorAll('[data-slot="field-help"]')) {
