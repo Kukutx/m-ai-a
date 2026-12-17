@@ -22,24 +22,27 @@ const key = () => seed(preview.state).adminKey;
 const origin = `http://localhost:${preview.port}`;
 
 /** A visitor asks what the knowledge does not cover: a conversation to list, and a knowledge gap with its row's actions. */
-async function aGap() {
-  const admin = { authorization: `Bearer ${key()}` };
-  const insights = await (await fetch(`${origin}/v1/admin/insights?days=30`, { headers: admin })).json();
-  if (insights.knowledgeGaps?.length) return;
-  const post = async (path, data, token) => {
-    const res = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(data) });
-    expect(res.ok, `${path}: ${res.status}`).toBe(true);
-    return res.json();
-  };
-  const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-devices-${Date.now()}` });
-  const conversation = await post("/v1/conversations", {}, token);
-  const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: "Qual è l'orario dell'ufficio anagrafe per il rinnovo della carta d'identità elettronica?" }, token);
-  await expect
-    .poll(async () => (await (await fetch(`${origin}/v1/runs/${run.id}`, { headers: { origin, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
-    .not.toMatch(/^(queued|running)$/);
-}
+test.beforeAll(async ({ playwright }) => {
+  const api = await playwright.request.newContext({ baseURL: origin, extraHTTPHeaders: { origin } });
+  try {
+    const insights = await (await api.get("/v1/admin/insights?days=30", { headers: { authorization: `Bearer ${key()}` } })).json();
+    if (insights.knowledgeGaps?.length) return;
+    const post = async (path, data, token) => {
+      const res = await api.post(path, { data, headers: token ? { authorization: `Bearer ${token}` } : {} });
+      expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
+      return res.json();
+    };
+    const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-devices-${Date.now()}` });
+    const conversation = await post("/v1/conversations", {}, token);
+    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: "Qual è l'orario dell'ufficio anagrafe per il rinnovo della carta d'identità elettronica?" }, token);
+    await expect
+      .poll(async () => (await (await api.get(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
+      .not.toMatch(/^(queued|running)$/);
+  } finally {
+    await api.dispose();
+  }
+});
 
-test.beforeAll(aGap);
 test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
