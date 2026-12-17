@@ -175,7 +175,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
-    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why (optional)") }),
+    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("visitor's time zone"), list: "ga-timezones" }),
@@ -695,7 +695,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      field(tx("Change note"), f.changeNote),
+      field(tx("Change note (optional)"), f.changeNote),
     ),
   );
   // Tab names, counts and the notes follow the form.

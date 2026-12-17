@@ -7,6 +7,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### Fixes
 
 - **A message's speaker starts where its text starts.** In a conversation's transcript and in an assistant's test chat, «Assistente», the person's name and «Tu» sat 8 px to the right of the message under them, took the account card's hover colour and pointer, and were 44 px tall on a touch screen; they now line up with the text and are plain labels.
+- **An assistant's change note reads whole.** Its hint «Cosa è cambiato e perché (facoltativo)» was cut on a phone («Cosa è cambiato e perché (f»); the field is now **Nota della modifica (facoltativa)** with the hint «Cosa è cambiato e perché» (en *Change note (optional)*, *What changed and why*).
 
 ## 1.0.54 (Unreleased)
 
