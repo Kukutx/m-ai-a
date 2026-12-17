@@ -56,6 +56,9 @@ export function setHint(label, hint) {
  */
 export const row = (...fields) => h("div", { class: "fm-row" }, ...fields);
 
+/** A field for a short value (a time zone, a number of months), as wide as such a value needs, not the whole form. */
+export const narrow = (field) => h("div", { class: "fm-row fm-narrow" }, field);
+
 /** A short field before a long one in a row (a method before its address, as API tools show them): the first as wide as it needs. */
 export const lead = (short, long) => h("div", { class: "fm-row fm-lead" }, short, long);
 
@@ -63,10 +66,13 @@ export const lead = (short, long) => h("div", { class: "fm-row fm-lead" }, short
  * A tick box with its text, the «?» right after the text, and the one-line hint under it. `more`: the details.
  */
 export function check(input, text, hint, more) {
+  const id = `fm-check-${++names}`;
   const help = more ? helpToggle(more, { cls: "hint help-text fm-check-help" }) : null;
-  const shown = hint ? h("span", { class: "hint check-hint", id: `fm-check-${++names}-hint` }, hint) : null;
+  const shown = hint ? h("span", { class: "hint check-hint", id: `${id}-hint` }, hint) : null;
   if (shown) input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
-  const label = h("label", { class: "check fm-check-label" }, input, h("span", { class: "fm-check-text" }, text), help?.button);
+  // Named by its text alone: «?» is no part of its name.
+  if (help) input.setAttribute("aria-labelledby", id);
+  const label = h("label", { class: "check fm-check-label" }, input, h("span", { class: "fm-check-text", id }, text), help?.button);
   return h("div", { class: "fm-check" }, label, shown, help?.text);
 }
 

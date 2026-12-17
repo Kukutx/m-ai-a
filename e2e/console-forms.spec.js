@@ -180,7 +180,7 @@ test.describe("the form pattern", () => {
     const privateBox = dialog.getByRole("checkbox", { name: /^Private/ });
     await expect(privateBox).toBeDisabled();
     await expect(dialog.locator(".fm-reason")).toBeVisible();
-    await dialog.getByLabel("Approved for confidential data").check();
+    await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).check();
     await expect(privateBox).toBeEnabled();
     await expect(dialog.locator(".fm-reason")).toBeHidden();
   });

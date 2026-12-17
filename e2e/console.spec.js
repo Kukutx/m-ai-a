@@ -913,6 +913,8 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await expect(card).toContainText("Last saved by");
 
   // The automatic region follows the address as it is typed; a choice by hand is saved and shown in the list.
+  // The model list is read by itself once an address is typed: the test server reaches no provider, so it fails.
+  allowConsoleError(page, /status of \d+ .*\/v1\/admin\/model-connections\/models$/);
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.getByRole("dialog");
