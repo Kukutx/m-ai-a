@@ -2397,6 +2397,8 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   await signIn(page);
   await openPage(page, "actions");
   await page.getByRole("button", { name: "New action" }).click();
+  // The timeout is under Advanced settings.
+  await page.getByRole("dialog", { name: "New action" }).getByText("Advanced settings", { exact: true }).click();
   const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
