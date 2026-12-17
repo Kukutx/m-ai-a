@@ -290,7 +290,8 @@ test("Conversations: a long channel name takes two lines at most and shows whole
     await page.setViewportSize({ width: 768, height: 1024 });
     await openPage(page, "conversations");
     const name = shownPage(page).locator("td span[title]", { hasText: "Sito istituzionale" }).first();
-    await expect(name).toHaveAttribute("title", long);
+    // The whole name (the site's, then its assistant's) on hover.
+    expect(await name.getAttribute("title")).toContain(long);
     const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
     expect(lines).toBeLessThanOrEqual(2);
   } finally {
