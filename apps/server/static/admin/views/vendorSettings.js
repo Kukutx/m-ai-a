@@ -101,5 +101,5 @@ export function vendorCard(view) {
   f.hostingCountry.dataset.label = tx("Hosting country");
   const done = guardUnsaved(form);
   // A named region, so assistive technology (and tests) find it by its title.
-  return h("section", { class: "card", "aria-labelledby": "vendor-title" }, h("h2", { id: "vendor-title", text: tx("Vendor details") }), form);
+  return h("section", { class: "card set-vendor", "aria-labelledby": "vendor-title" }, h("h2", { id: "vendor-title", text: tx("Vendor details") }), form);
 }

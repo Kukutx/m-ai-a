@@ -60,13 +60,17 @@ test("the console saves the three pictures and previews where each goes; the wid
   await page.locator(".ga-launcher").click();
   const loaded = (sel) => page.locator(sel).first().evaluate((img) => img.complete && img.naturalWidth > 0);
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
-  await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
+  await expect(page.locator(".ga-welcome > .ga-hello > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
   await expect(page.locator(".ga-greet")).toHaveCount(0);
   await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
-  // After the panel's open scale transition (160ms): 96px where there is room, 11% of a shorter window's height, never
-  // under 56px (1.0.50).
-  const wanted = await page.evaluate(() => Math.min(96, Math.max(56, innerHeight * 0.11)));
-  await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
+  // After the panel's open scale transition (160ms): 56px high, at the start of the greeting's line, the greeting beside
+  // it (1.0.54; above it, up to 96px, until 1.0.53).
+  await expect
+    .poll(async () => {
+      const [img, h2] = [await page.locator(".ga-welcome-img").boundingBox(), await page.locator(".ga-welcome h2").boundingBox()];
+      return Math.round(img.height) === 56 && h2.x >= img.x + img.width && h2.y < img.y + img.height;
+    })
+    .toBe(true);
 
   // welcomeStyle bubble (1.0.50), an empty chat as a conversation: the image beside the greeting, no picture above it;
   // the one beside the answer.

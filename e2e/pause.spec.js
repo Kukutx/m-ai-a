@@ -738,7 +738,7 @@ test("a question stopped or failed before its answer began says so on the visito
   };
   const transcript = await open(paused);
   await expect(transcript.locator(".msg")).toHaveCount(1);
-  await expect(transcript.locator(".msg .who")).toContainText("Visitor");
+  await expect(transcript.locator(".msg .who")).toContainText("Anonymous person");
   await expect(transcript.locator(".msg .badge.warn")).toHaveText("stopped by the pause");
   await transcript.getByRole("button", { name: "Details" }).click();
   await expect(details).toContainText("Stopped because the widget was paused: after the pause no AI model was asked and no tool was run.");
@@ -747,7 +747,7 @@ test("a question stopped or failed before its answer began says so on the visito
   const other = await open(stopped);
   await expect(other.locator(".msg .badge.warn")).toHaveText("stopped");
   await other.getByRole("button", { name: "Details" }).click();
-  await expect(details.getByRole("status").filter({ hasText: "Stopped by the visitor, or because a person on the team took over the conversation." })).toBeVisible();
+  await expect(details.getByRole("status").filter({ hasText: "Stopped by the person, or because someone on the team took over the conversation." })).toBeVisible();
   await expect(details.getByRole("alert")).toHaveCount(0);
   await closeBoth();
   // Failed before its answer began: an error on the visitor's message, with the error in its details.
