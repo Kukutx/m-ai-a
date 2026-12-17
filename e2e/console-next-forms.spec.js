@@ -236,13 +236,16 @@ test.describe("on a phone, the text at 125 %", () => {
     const sets = page.getByRole("dialog", { name: "Aggiungi a una serie di test" });
     await expect(sets).toBeVisible();
     await expect(sets.getByRole("combobox", { name: "Serie di test" })).toBeFocused();
-    // Fields 4 steps apart on a phone (20 px at this text size), not 6: how much fits depends on the question's length,
-    // the rhythm does not. A hint scrolled into view is above the footer, not under it.
+    // Fields 4 steps apart on a phone (20 px at this text size), not 6.
     expect(await sets.locator("form").evaluate((f) => parseFloat(getComputedStyle(f).rowGap))).toBeLessThanOrEqual(20.5);
-    const last = sets.getByText("Una frase per riga", { exact: true });
-    await last.scrollIntoViewIfNeeded();
-    const [footer, hint] = await Promise.all([sets.locator('[data-slot="dialog-footer"]').boundingBox(), last.boundingBox()]);
-    expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
+    // As the window opens, nothing scrolled: the last field's hint whole above the footer, not under it (a label on two
+    // lines pushed it there). Found by the field's description, whatever its words.
+    const last = sets.locator("form textarea").last();
+    const hint = sets.locator(`[id="${(await last.getAttribute("aria-describedby")).split(" ")[0]}"]`);
+    await expect(hint).toBeVisible();
+    expect(await sets.evaluate((d) => d.scrollTop)).toBe(0);
+    const [footer, box] = await Promise.all([sets.locator('[data-slot="dialog-footer"]').boundingBox(), hint.boundingBox()]);
+    expect(box.y + box.height).toBeLessThanOrEqual(footer.y);
     // The title and the description read from the start of each line, as in every dialog (never centred).
     const header = sets.locator('[data-slot="dialog-header"]');
     expect(await header.evaluate((h) => getComputedStyle(h).textAlign)).toBe("start");

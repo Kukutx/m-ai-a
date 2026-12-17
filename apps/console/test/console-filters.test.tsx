@@ -169,9 +169,10 @@ describe("Insights: the dialogs' words", () => {
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita in questa lingua.")).toBeTruthy();
   });
 
-  it("names the phrases a test case checks as the answer's", async () => {
+  it("names the phrases a test case checks as the answer's, in a short label with the explanation in the hint", async () => {
     api.mockResolvedValue({ items: [{ id: "s1", name: "Frequent questions", assistantId: "a1" }] });
     show(<AddToTestSetDialog question="When is the office open?" onClose={() => {}} />, "/console/insights", "it");
-    expect(await screen.findByRole("textbox", { name: "La risposta deve contenere (facoltativo)" })).toBeTruthy();
+    const must = await screen.findByRole("textbox", { name: "Nella risposta (facoltativo)" });
+    expect(document.getElementById(must.getAttribute("aria-describedby")!)!.textContent).toBe("Frasi attese, una per riga.");
   });
 });

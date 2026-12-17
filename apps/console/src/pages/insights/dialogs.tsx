@@ -155,14 +155,14 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
                 />
               )}
             </FormField>
-            {/* Optional, said in the label as the console's other optional fields; the hint says how to write it. The
-                label names what must include them: the answer, not the question above it. */}
-            <FormField id={`${id}-must`} label={t("The answer must include (optional)")} hint={t("One phrase per line")}>
+            {/* A short label, the explanation in the hint (GOV.UK): on a phone at large text a longer label took two
+                lines and pushed the hint under the footer. Optional, said in the label as the console's other ones. */}
+            <FormField id={`${id}-must`} label={t("In the answer (optional)")} hint={t("Expected phrases, one per line.")}>
               {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} />}
             </FormField>
             {/* The server names a case's fields under cases.0. */}
             <div aria-live="polite" className="empty:hidden">
-              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("The answer must include") }} /> : null}
+              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("In the answer") }} /> : null}
             </div>
           </form>
         )}

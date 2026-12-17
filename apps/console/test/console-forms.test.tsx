@@ -69,9 +69,9 @@ describe("Insights: adding a question to a test set", () => {
     const set = (await within(dialog).findByRole("combobox", { name: "Test set" })) as HTMLSelectElement;
     expect(set.value).toBe("s2");
     expect(offPattern(dialog)).toEqual([]);
-    // Optional, said in the label; the hint says how to write it, once.
-    const must = within(dialog).getByRole("textbox", { name: "The answer must include (optional)" });
-    expect(described(must)).toEqual(["One phrase per line"]);
+    // Optional, said in a short label; the hint says what to write and how, once.
+    const must = within(dialog).getByRole("textbox", { name: "In the answer (optional)" });
+    expect(described(must)).toEqual(["Expected phrases, one per line."]);
   });
 
   it("chooses the first test set when the page is not filtered", async () => {
