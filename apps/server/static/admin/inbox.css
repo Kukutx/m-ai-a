@@ -340,8 +340,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-head-rest .btn{white-space:normal;text-align:center}
   .ib-head-info{padding:8px 12px 10px}
   .ib-head>.chan-bar-slot{padding:0 12px 10px}
-  .ib-thread{border-top:1px solid var(--border)}
-  .ib-thread{max-height:none;overflow:visible}
+  .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
   /* A conversation open on a phone: the chat gets the screen, the reply box stays at hand. */
   .page:has(.ib.has-open) .page-head{display:none}
