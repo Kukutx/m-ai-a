@@ -352,6 +352,11 @@ describe("Word files with active content (unit)", () => {
     const r = await read(data, true);
     expect(r).toMatchObject({ ok: false, code: "file_type", details: { reason: "active_content" } });
     expect(r.ok === false && [...(r.details?.found ?? [])].sort()).toEqual(["embedded_object", "macros", "program"]);
+    // Whoever runs the server reads it in the log, with what was found.
+    const said: unknown[][] = [];
+    const log = { warn: (...a: unknown[]) => said.push(a), info: (...a: unknown[]) => said.push(a) };
+    await readFileText(data, { name: "x.docx", contentType: DOCX, log }).catch(() => null);
+    expect(said).toEqual([[{ found: ["macros", "embedded_object", "program"], bytes: data.length }, expect.stringContaining("active content")]]);
     expect(await checkWordFile(Buffer.from(docx()))).toBeNull();
   });
 });

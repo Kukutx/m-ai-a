@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Mund të bashkëngjitni deri në {n} imazhe për pyetje.",
   removeFile: "Hiq skedarin",
   fileUnsupported: "Ky lloj skedari nuk mund të bashkëngjitet.",
+  fileActiveContent: "Ky skedar Word përmban makro ose pjesë të tjera që mund të nisin programe, prandaj nuk mund të bashkëngjitet. Ruajeni si PDF dhe provoni sërish.",
   fileTooLarge: "Skedari i kalon 10 MB.",
   tooManyFiles: "Mund të bashkëngjitni deri në {n} skedarë për pyetje.",
   tabHome: "Fillimi",

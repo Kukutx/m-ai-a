@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Du kannst bis zu {n} Bilder pro Frage anhängen.",
   removeFile: "Datei entfernen",
   fileUnsupported: "Dieser Dateityp kann hier nicht angehängt werden.",
+  fileActiveContent: "Diese Word-Datei enthält Makros oder andere Teile, die Programme starten können, und kann deshalb nicht angehängt werden. Speichern Sie sie als PDF und versuchen Sie es erneut.",
   fileTooLarge: "Die Datei ist größer als 10 MB.",
   tooManyFiles: "Du kannst bis zu {n} Dateien pro Frage anhängen.",
   tabHome: "Start",

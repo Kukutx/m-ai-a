@@ -87,6 +87,7 @@ export default {
   tooManyImages: "1 つの質問に添付できる画像は {n} 枚までです。",
   removeFile: "ファイルを削除",
   fileUnsupported: "この種類のファイルはここでは添付できません。",
+  fileActiveContent: "このWordファイルには、マクロなどプログラムを実行できる部分が含まれているため、添付できません。PDFとして保存してから、もう一度お試しください。",
   fileTooLarge: "ファイルが 10 MB を超えています。",
   tooManyFiles: "1 つの質問に添付できるファイルは {n} 個までです。",
   tabHome: "ホーム",

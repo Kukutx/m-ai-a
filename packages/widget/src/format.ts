@@ -79,6 +79,8 @@ export function uploadCode(err: unknown): string | null {
 export function uploadErrorText(t: Strings, err: unknown, image = false): string {
   const code = uploadCode(err);
   if (image && code === "file_unreadable") return t.imageDamaged;
+  // A Word file the server refuses for what it carries (macros, objects, programs): why, and what to send instead.
+  if (code === "file_type" && err instanceof ApiError && (err.details as { reason?: unknown } | null)?.reason === "active_content") return t.fileActiveContent;
   const key = UPLOAD[code ?? ""];
   return key ? t[key] : errorText(t, err);
 }

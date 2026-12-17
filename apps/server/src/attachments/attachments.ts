@@ -4,6 +4,7 @@ import type { Sql } from "../db/pool.js";
 import { detectKind, DocumentReadError, documentProblem, extractDocument } from "../knowledge/extract.js";
 import type { ParseLimits } from "../knowledge/parse.js";
 import { ApiError, badRequest } from "../lib/errors.js";
+import type { Logger } from "../lib/log.js";
 import { newId } from "../lib/ids.js";
 import type { ImageInput } from "../models/types.js";
 import { bomEncoding, declaredCharset } from "../knowledge/decode.js";
@@ -49,8 +50,11 @@ export function sniffImage(b: Uint8Array): MediaType | null {
  */
 export async function readFileText(
   data: Uint8Array,
-  /** `textOptional`: a document of a known type without text (scanned, password-protected) is taken, with no text. */
-  o: { name: string | null; contentType: string; signal?: AbortSignal; textOptional?: boolean },
+  /**
+   * `textOptional`: a document of a known type without text (scanned, password-protected) is taken, with no text.
+   * `log`: where a refused Word file is named with what it carried, for whoever runs the server (bind the request to it).
+   */
+  o: { name: string | null; contentType: string; signal?: AbortSignal; textOptional?: boolean; log?: Pick<Logger, "warn" | "info"> },
 ): Promise<{ mediaType: MediaType; text: string; truncated: boolean }> {
   const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   const name = o.name ?? "";
@@ -72,6 +76,8 @@ export async function readFileText(
   // The content must be what the type says, also for a person (who opens the file) and for a file without text.
   if (kind === "docx") {
     const word = await checkWordFile(bytes, o.signal);
+    if (word?.problem === "active") o.log?.warn({ found: word.found, bytes: bytes.length }, "a visitor's Word file was refused: it carries active content");
+    else if (word?.problem === "damaged") o.log?.info({ bytes: bytes.length }, "a visitor's Word file was refused: it cannot be checked whole");
     if (word) throw wordRefusal(word);
   } else {
     const wrong = contentProblem(kind!, bytes, o.contentType);

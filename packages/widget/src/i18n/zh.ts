@@ -87,6 +87,7 @@ export default {
   tooManyImages: "每个问题最多可添加 {n} 张图片。",
   removeFile: "移除文件",
   fileUnsupported: "这里不能添加这种类型的文件。",
+  fileActiveContent: "这个 Word 文件含有宏或其他可以运行程序的内容，因此不能添加。请另存为 PDF 后重试。",
   fileTooLarge: "文件超过 10 MB。",
   tooManyFiles: "每个问题最多可添加 {n} 个文件。",
   tabHome: "首页",

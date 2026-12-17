@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Numărul maxim de imagini pentru o întrebare: {n}.",
   removeFile: "Eliminați fișierul",
   fileUnsupported: "Acest tip de fișier nu poate fi atașat.",
+  fileActiveContent: "Acest fișier Word conține macrocomenzi sau alte părți care pot porni programe, de aceea nu poate fi atașat. Salvați-l ca PDF și încercați din nou.",
   fileTooLarge: "Fișierul depășește 10 MB.",
   tooManyFiles: "Numărul maxim de fișiere pentru o întrebare: {n}.",
   tabHome: "Acasă",

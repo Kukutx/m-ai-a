@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Vous pouvez joindre jusqu’à {n} images par question.",
   removeFile: "Retirer le fichier",
   fileUnsupported: "Ce type de fichier ne peut pas être joint ici.",
+  fileActiveContent: "Ce fichier Word contient des macros ou d'autres éléments qui peuvent lancer des programmes : il ne peut pas être joint. Enregistrez-le en PDF et réessayez.",
   fileTooLarge: "Ce fichier dépasse 10 Mo.",
   tooManyFiles: "Vous pouvez joindre jusqu’à {n} fichiers par question.",
   tabHome: "Accueil",

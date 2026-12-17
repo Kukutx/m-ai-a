@@ -87,6 +87,7 @@ export default {
   tooManyImages: "You can attach up to {n} images per question.",
   removeFile: "Remove file",
   fileUnsupported: "This type of file cannot be attached here.",
+  fileActiveContent: "This Word file contains macros or other parts that can run programs, so it can't be attached. Save it as PDF and try again.",
   fileTooLarge: "This file is larger than 10 MB.",
   tooManyFiles: "You can attach up to {n} files per question.",
   tabHome: "Home",

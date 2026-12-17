@@ -108,6 +108,8 @@ export interface Strings {
   /** "+" button when files can be attached too. */
   removeFile: string;
   fileUnsupported: string;
+  /** A Word file refused for macros, embedded objects, programs or content it loads from elsewhere (`details.reason` active_content). */
+  fileActiveContent: string;
   fileTooLarge: string;
   tooManyFiles: string;
   /** Bottom tabs (help center layout). */

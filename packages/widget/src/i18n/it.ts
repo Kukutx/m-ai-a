@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Puoi allegare fino a {n} immagini per domanda.",
   removeFile: "Rimuovi il file",
   fileUnsupported: "Non è possibile allegare questo tipo di file.",
+  fileActiveContent: "Questo file Word contiene macro o altre parti che possono avviare programmi, quindi non si può allegare. Salvalo in PDF e riprova.",
   fileTooLarge: "Il file supera i 10 MB.",
   tooManyFiles: "Puoi allegare fino a {n} file per domanda.",
   tabHome: "Inizio",

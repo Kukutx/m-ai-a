@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Você pode anexar até {n} imagens por pergunta.",
   removeFile: "Remover arquivo",
   fileUnsupported: "Este tipo de arquivo não pode ser anexado aqui.",
+  fileActiveContent: "Este arquivo do Word contém macros ou outras partes que podem executar programas, por isso não pode ser anexado. Salve-o como PDF e tente de novo.",
   fileTooLarge: "O arquivo tem mais de 10 MB.",
   tooManyFiles: "Você pode anexar até {n} arquivos por pergunta.",
   tabHome: "Início",

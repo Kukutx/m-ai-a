@@ -87,6 +87,7 @@ export default {
   tooManyImages: "Največje število slik na vprašanje: {n}.",
   removeFile: "Odstrani datoteko",
   fileUnsupported: "Te vrste datoteke ni mogoče priložiti.",
+  fileActiveContent: "Ta datoteka Word vsebuje makre ali druge dele, ki lahko zaženejo programe, zato je ni mogoče priložiti. Shranite jo kot PDF in poskusite znova.",
   fileTooLarge: "Datoteka presega 10 MB.",
   tooManyFiles: "Največje število datotek na vprašanje: {n}.",
   tabHome: "Začetek",
