@@ -98,7 +98,7 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     await signIn(page);
     await openPage(page, "inbox");
     await page.locator('.ib-view[data-view="resolved"]').click();
-    const badge = page.locator(".ib-item .badge", { hasText: "Cancelled by the visitor" }).first();
+    const badge = page.locator(".ib-item .badge", { hasText: "Cancelled by the person" }).first();
     await expect(badge).toBeVisible();
     await expect(badge).not.toHaveClass(/warn/);
   } finally {
@@ -138,7 +138,7 @@ test("a typed request shows the card on the assistant's message; Yes asks with t
     await openPage(page, "inbox");
     await page.locator(".ib-item .ib-open", { hasText: "Vorrei parlare con un operatore" }).click();
     const bubble = page.locator(".ib-thread .ib-msg.ai");
-    await expect(bubble.locator(".body")).toHaveText("Asked the visitor whether they want to talk to a person.");
+    await expect(bubble.locator(".body")).toHaveText("Asked the person whether they want to talk to someone on the team.");
     await expect(bubble.getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
     await expect(page.locator(".ib-head")).toContainText(/waiting for \d+ min · ends at .+ if nobody joins/);
     await bubble.getByRole("button", { name: "Details" }).click();
@@ -251,7 +251,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await page.getByRole("row", { name: new RegExp(w.assistant.name) }).getByRole("button", { name: "Edit" }).click();
     const dialog = page.locator("dialog[open]");
     await openCategory(page, "Human handoff");
-    const confirm = dialog.getByLabel("Ask for confirmation before passing the visitor to a person");
+    const confirm = dialog.getByLabel("Ask for confirmation before handing over to a person");
     await expect(confirm).toBeChecked();
     await expect(confirm).toHaveAccessibleDescription(/nothing reaches the team before Yes/);
     const minutes = dialog.getByLabel("Maximum wait (minutes)");
@@ -279,7 +279,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await expect(page.locator(".ib-head")).toContainText(/Nobody joined in time · waited/);
     await expect(item.locator(".badge", { hasText: "Nobody joined in time" })).toHaveClass(/warn/);
     // A reply now reaches the visitor only while their chat is open: the reply box says so.
-    await expect(page.locator("section.page:not(.pending) .ib-pane")).toContainText("The visitor sees it only if their chat is still open.");
+    await expect(page.locator("section.page:not(.pending) .ib-pane")).toContainText("The person sees it only if their chat is still open.");
 
     // A phone number the server refuses marks its field (the browser logs the refused request).
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\//);
@@ -336,7 +336,8 @@ for (const [clock, behind] of [["", 0], [" with the device's clock 3 minutes beh
   });
 
 test("asked again some minutes after a hand-back, the wait ends while no page is open: the next page shows the busy text and no card", async ({ page, request }) => {
-  const w = await handoffWidget(request);
+  // Asked first at the next page (resumeConversation "ask"; the default since 1.0.54 starts a new conversation).
+  const w = await handoffWidget(request, {}, { resumeConversation: "ask" });
   try {
     const { panel, person } = await openChat(page, w.widget.id);
     await person.click();
@@ -379,8 +380,7 @@ test("asked again some minutes after a hand-back, the wait ends while no page is
     // Later, another page of the site.
     const next = await context.newPage();
     const b = await openChat(next, w.widget.id);
-    // A new tab, after the page that had the chat open was closed: asked first whether to continue (theme.resumeConversation
-    // "ask", 1.0.50).
+    // A new tab, after the page that had the chat open was closed: asked first whether to continue.
     await b.panel.getByRole("button", { name: "Continua", exact: true }).click();
     await expect(b.panel.locator(".ga-busy")).toHaveCount(1);
     await expect(b.panel.locator(".ga-propose")).toHaveCount(0);
