@@ -810,14 +810,17 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 /* Operator hours (views/hours.js): a day and its ranges on one line; a range's two times side by side. */
 .hours-schedule{display:grid;gap:12px;margin-top:12px}
 .hours-schedule[hidden]{display:none}
-.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
+.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) minmax(0,1fr);gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
 .hours-day:first-of-type{border-top:0}
 .hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
 .hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .hours-range input[type=time]{width:auto}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
-@container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}
+@container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}}
+/* A button of the schedule («Copy Monday's hours to Tuesday–Friday») wraps where its line is too short, as GOV.UK's and
+   Material's do, instead of running past the card on a phone. */
+.hours-schedule .btn{white-space:normal;text-align:start;max-width:100%}
 /* Channels (1.0.52): the simulator's conversation, as the person reads it. */
 .sim-log{display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:120px;overflow:auto;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg)}
 .sim-msg{max-width:min(85%,560px);padding:8px 12px;border-radius:var(--radius);overflow-wrap:anywhere}

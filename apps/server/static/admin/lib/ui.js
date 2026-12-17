@@ -942,7 +942,8 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
   const atEnd = rtl ? r.left : r.right - m.width;
   const atStart = rtl ? r.right - m.width : r.left;
   const fits = (x) => x >= edge && x + m.width <= w - edge;
-  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atEnd), Math.max(edge, w - edge - m.width));
+  // Neither end fits (a phone): from the start-aligned place, kept on screen, so the menu stays by its button.
+  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
   const below = r.bottom + gap;
   const above = r.top - gap - m.height;
   const y = below + m.height <= hgt - edge || above < edge ? Math.max(edge, Math.min(below, hgt - edge - m.height)) : above;
