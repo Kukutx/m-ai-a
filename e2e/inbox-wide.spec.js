@@ -1168,8 +1168,9 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
       await expect(page, what).toHaveURL(new RegExp(`tab=mine&c=${cid}$`));
       expect(await mine.evaluate(fromStart), `${what}: the conversation stays where it was read`).toBeLessThanOrEqual(1);
-      // What is written still counts as unsaved: going back to the list asks first, and staying keeps it.
-      await mine.locator(".ib-back").click();
+      // What is written still counts as unsaved: back to the list (a phone) or to another view (a laptop) asks first,
+      // and staying keeps it.
+      await (size.width > 900 ? mine.locator('.ib-view[data-view="waiting"]') : mine.locator(".ib-back")).click();
       const leave = page.locator("dialog[open]");
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
       await leave.getByRole("button", { name: "Annulla" }).click();
