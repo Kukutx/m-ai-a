@@ -5,66 +5,11 @@
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
 import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const WIDTHS = [1366, 2576];
 
-/** What breaks the pattern in `root` (a dialog or a form), in words; an empty list when nothing does. */
-const audit = (root) =>
-  root.evaluate((el) => {
-    const out = [];
-    const shown = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
-    const labelOf = (n) => (n.closest("label, fieldset, .fm-check")?.querySelector(".fm-label, .label-line, legend, .fm-check-text")?.textContent ?? n.getAttribute("name") ?? n.tagName).trim().slice(0, 50);
-    const CONTROL = "input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea";
-    // Rows of fields: every cell used, the controls level.
-    for (const grid of el.querySelectorAll(".two, .fm-row")) {
-      if (!shown(grid)) continue;
-      const box = grid.getBoundingClientRect();
-      const rows = [];
-      for (const kid of [...grid.children].filter(shown)) {
-        const r = kid.getBoundingClientRect();
-        const line = rows.find((x) => Math.abs(x.top - r.top) <= 2);
-        if (line) line.kids.push(kid);
-        else rows.push({ top: r.top, kids: [kid] });
-      }
-      for (const { kids } of rows) {
-        const rects = kids.map((k) => k.getBoundingClientRect());
-        const span = Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left));
-        const names = kids.map((k) => labelOf(k.querySelector(CONTROL) ?? k)).join(" | ");
-        if (span < box.width - 2) out.push(`empty cell: ${names} use ${Math.round(span)} of ${Math.round(box.width)} px`);
-        const tops = kids.map((k) => [...k.querySelectorAll(CONTROL)].find(shown)).filter(Boolean).map((c) => c.getBoundingClientRect().top);
-        if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) out.push(`controls not level: ${names} (${tops.map((t) => Math.round(t)).join(", ")})`);
-      }
-    }
-    // «?»: right after the label, the tick box's text, the note's or the line's text; never at the far edge or on a row of its own.
-    for (const q of el.querySelectorAll(".hint-more")) {
-      if (!shown(q)) continue;
-      const slot = q.parentElement;
-      const where = labelOf(q);
-      if (!slot.matches(".label-line, .fm-check-body, .fm-note-line, .help-block > .hint-line")) {
-        out.push(`«?» outside its place: ${where} (in ${slot.className || slot.tagName})`);
-        continue;
-      }
-      // Where the text itself ends, on its last line: the text keeps room for its «?» at its end (padding), which the «?» sits in.
-      const before = q.previousElementSibling ?? null;
-      const range = document.createRange();
-      if (before) range.selectNodeContents(before);
-      const text = before ? [...range.getClientRects()].at(-1) : null;
-      const r = q.getBoundingClientRect();
-      if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
-    }
-    // A hint does not say again what the placeholder shows.
-    const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
-    for (const c of el.querySelectorAll("[placeholder]")) {
-      if (!shown(c) || !c.placeholder.trim()) continue;
-      const p = plain(c.placeholder);
-      if (p.length < 3) continue;
-      const ids = (c.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
-      const hints = [...ids.map((id) => document.getElementById(id)), ...(c.closest("label")?.querySelectorAll(":scope > .hint") ?? [])].filter(shown).map((n) => n.textContent.toLowerCase());
-      if (hints.some((t) => t.includes(p))) out.push(`hint repeats the placeholder «${c.placeholder}»: ${labelOf(c)}`);
-    }
-    return out;
-  });
 
 /** «Advanced settings» of a form: there, one, closed. */
 async function expectFolded(root) {
@@ -221,6 +166,8 @@ test.describe("the form pattern", () => {
     await expect(name).toHaveValue("Answers");
     await expect(input).toHaveValue("0.12");
     await expect(output).toHaveValue("10");
+    // The currency stays in the field with a price of the person's: it is the model's list currency.
+    await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
     // A model the console does not know: its id as the name would be, no price of the console's, no currency.
     await model.selectOption({ label: "Other…" });
     await dialog.getByRole("textbox", { name: "Model name" }).fill("claude-test-model");
@@ -244,6 +191,51 @@ test.describe("the form pattern", () => {
     await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).check();
     await expect(privateBox).toBeEnabled();
     await expect(dialog.locator(".fm-reason")).toBeHidden();
+  });
+
+  test("«Used for» in the model dialog: one type to a line, the approval Private needs before it", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await unfold(dialog);
+    // One type to a line, its name alone and what it is for under it; the approval Private depends on before the
+    // list; another type a field of its own, after it.
+    const types = dialog.getByRole("group", { name: "Used for" });
+    await expect(types.getByRole("checkbox", { name: "Standard", exact: true })).toHaveAccessibleDescription("For answers");
+    const boxes = await Promise.all((await types.getByRole("checkbox").all()).map((b) => b.boundingBox()));
+    expect(new Set(boxes.map((b) => Math.round(b.x))).size, "the types one under the other").toBe(1);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y + boxes[i - 1].height);
+    const first = await types.locator(".fm-check-text").first().boundingBox();
+    expect((await types.locator(".check-hint").first().boundingBox()).y, "what a type is for, under its name").toBeGreaterThanOrEqual(first.y + first.height - 1);
+    const approval = await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).boundingBox();
+    expect(approval.y, "the approval before the types").toBeLessThan((await types.boundingBox()).y);
+    await expect(types.getByRole("textbox")).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: "Another type (optional)" })).toBeVisible();
+  });
+
+  test("a saved model without prices gets its list price, with its currency, as a new one", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms no price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-price"] },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms no price" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await unfold(dialog);
+      await expect(dialog.getByLabel("Input", { exact: true })).toHaveValue("0.1");
+      await expect(dialog.getByLabel("Output", { exact: true })).toHaveValue("0.5");
+      await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
+      // Filled in as the dialog is drawn: closing it asks nothing.
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {
