@@ -1578,8 +1578,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     });
     shown.observe(page, { attributes: true, attributeFilter: ["class", "aria-busy"] });
   }
-  // At the newest message, it stays in sight when the thread grows under it (a text's delivery, a picture, the fonts).
-  if (typeof ResizeObserver === "function") new ResizeObserver(() => live() && ready() && anchor.newest && toNewest()).observe(thread);
+  // At the newest message, it stays in sight when the thread grows under it (a text's delivery, a picture, the fonts), and
+  // when the reply box grows over it (in a short window, the one-line box opened to write).
+  if (typeof ResizeObserver === "function") {
+    const keepNewest = new ResizeObserver(() => live() && ready() && anchor.newest && toNewest());
+    keepNewest.observe(thread);
+    if (form) keepNewest.observe(form);
+  }
   // What the reader is at stays when a phone turns or a window is made wider or narrower; across 900 px the header's
   // buttons are placed again (placeHead).
   const onScroll = () => (pane.isConnected ? noteAnchor() : stopWatching());

@@ -193,6 +193,10 @@ for (const [w, h, px] of [
     await input.focus();
     expect((await hint()).over, "in use, the box's own hint").toBe(false);
     expect((await hint()).own).not.toBe("rgba(0, 0, 0, 0)");
+    // Opened to write, the box does not cover the newest message.
+    await expect
+      .poll(() => open.locator(".ib-thread .ib-msg").last().evaluate((m) => m.getBoundingClientRect().bottom <= m.closest(".ib-pane").querySelector(".ib-composer").getBoundingClientRect().top + 0.5), "the newest message above the box opened")
+      .toBe(true);
     await input.fill("Buongiorno, la aiuto io.\nMi dica pure.");
     await input.blur();
     expect((await room(page)).input, "written in, the reply box shows a few lines").toBeGreaterThan(r.input * 2);
