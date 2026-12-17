@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.54 (Unreleased)
+
+### Fixes
+
+- **The new console (preview) on tablets, foldables and with large text.** With the browser's text at 125 % on a tablet (768 to 959 px), the menu button showed and opened nothing; it now opens at any width and text size, also after a rotation or a change of text size. The side menu shows from 64rem of screen (1024 px at 100 % text, 1280 px at 125 %), so a tablet upright or sideways, or a foldable open, has the menu in a drawer and the whole width for the page; the classic console is unchanged. At 1024 px Conversations and Knowledge no longer run past the right edge: each list is a table only from the width its columns need (the list's own width, not the screen's), cards below. A page's title keeps its room beside its buttons, which go under it when the room is short. On a phone with large text, Insights no longer widens past the screen when a visitor's question holds a long address, and its windows open centred.
+
 ## 1.0.53
 
 ### Changed
