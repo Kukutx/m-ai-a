@@ -10,7 +10,7 @@ import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
-import { fold, group, sectionFoot, sections } from "../lib/sections.js";
+import { group, sectionFoot, sections } from "../lib/sections.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -412,16 +412,26 @@ async function showSnippet(w, signal) {
       h("h3", { class: "rd-heading", text: tx("Readiness check") }),
       readinessBox(w.id),
       h(
-        "details",
-        { class: "fold box", style: "margin-top:14px" },
-        h("summary", {}, h("strong", { text: tx("For developers") })),
-        h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
+        "div",
+        { style: "margin-top:14px" },
+        disclosure(
+          tx("For developers"),
+          h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
+        ),
       ),
     ),
   );
 }
 
 const MAX_START_LINKS = 6;
+
+/**
+ * A folded part that is not «Advanced settings» (developer notes, a report read on demand), in the same style: one
+ * disclosure style in the editors (form.css fm-more, GitHub and Vercel; Bootstrap Italia's collapse).
+ */
+export function disclosure(title, ...children) {
+  return h("details", { class: "fm-more" }, h("summary", {}, h("span", { text: title })), h("div", { class: "fm-more-body" }, ...children));
+}
 
 /** Design presets of the widget (theme.preset). */
 const PRESETS = () => [
@@ -1782,9 +1792,8 @@ async function embedCode(w, box) {
         h("pre", { text: html }),
         h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
       ),
-      fold(
+      disclosure(
         tx("For developers"),
-        false,
         h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
       ),
     );

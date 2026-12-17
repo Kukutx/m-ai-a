@@ -7,7 +7,7 @@ import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { offerQualityRuns } from "./evals.js";
 import { isStandardText, quickStart, shownText, STANDARD_TEXTS, standardShown, templateLocale } from "./quickstart.js";
-import { choice } from "./widgets.js";
+import { choice, disclosure } from "./widgets.js";
 import {
   installation,
   installationLanguage,
@@ -176,8 +176,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
-    // Optional, said in its placeholder: the label stays one line in the save bar on a phone.
-    changeNote: h("input", { maxlength: 300, placeholder: tx("Optional: what and why") }),
+    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("visitor's time zone"), list: "ga-timezones" }),
@@ -715,7 +714,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      field(tx("Change note"), f.changeNote),
+      // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone.
+      field(tx("Note (optional)"), f.changeNote),
     ),
   );
   // Tab names, counts and the notes follow the form.
@@ -738,7 +738,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
  */
 function suggestionsSeen(a) {
   const body = h("div", {});
-  const box = h("details", { class: "fold box" }, h("summary", {}, h("strong", { text: tx("What visitors see now") })), body);
+  const box = disclosure(tx("What visitors see now"), body);
   let reading = false;
   box.addEventListener("toggle", () => {
     if (!box.open || reading) return;

@@ -81,13 +81,18 @@ async function everyCategory(dialog, what) {
     const name = `${what} › ${(await tab.innerText()).split("\n")[0].trim()}`;
     // The category on screen (its texts have tab panels of their own, per language).
     const panel = dialog.locator(".sf-panel:visible");
+    // One disclosure style: every folded part is an fm-more; «Advanced settings» among them (a report or developer
+    // notes folded in the same style are not settings).
+    expect.soft(await panel.locator("details:not(.fm-more)").count(), `${name}: a fold in another style`).toBe(0);
     const folds = panel.locator("details.fm-more");
-    const n = await folds.count();
+    const titles = await folds.evaluateAll((all) => all.map((d) => d.querySelector(":scope > summary")?.textContent.trim()));
+    const n = titles.filter((t) => t === "Advanced settings").length;
     expect.soft(n, `${name}: one «Advanced settings» at most`).toBeLessThanOrEqual(1);
     if (n) {
-      await expect.soft(folds.first(), `${name}: «Advanced settings» closed`).not.toHaveAttribute("open", "");
+      const settings = folds.nth(titles.indexOf("Advanced settings"));
+      await expect.soft(settings, `${name}: «Advanced settings» closed`).not.toHaveAttribute("open", "");
       // The basics first: no control of the category comes after the folded section.
-      const after = await folds.first().evaluate((fold) =>
+      const after = await settings.evaluate((fold) =>
         [...fold.closest("[role=tabpanel]").querySelectorAll("input, select, textarea, button")]
           .filter((c) => !fold.contains(c) && c.getClientRects().length && fold.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
           .map((c) => c.name || c.textContent.trim() || c.tagName),
@@ -95,7 +100,7 @@ async function everyCategory(dialog, what) {
       expect.soft(after, `${name}: nothing after «Advanced settings»`).toEqual([]);
     }
     expect.soft(await audit(panel), `${name}, as it opens`).toEqual([]);
-    if (!n) continue;
+    if (!titles.length) continue;
     for (const fold of await folds.all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
     expect.soft(await audit(panel), `${name}, with Advanced settings open`).toEqual([]);
   }
@@ -195,9 +200,9 @@ test.describe("the assistant editor on a phone with larger text", () => {
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
-    const note = dialog.getByRole("textbox", { name: "Change note", exact: true });
-    await expect(note).toHaveAttribute("placeholder", "Optional: what and why");
-    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Change note" });
+    const note = dialog.getByRole("textbox", { name: "Note (optional)", exact: true });
+    await expect(note).toHaveAttribute("placeholder", "What changed and why");
+    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Note (optional)" });
     expect(await label.evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
     const peek = dialog.getByRole("button", { name: "Try it", exact: true });
     if (await peek.isVisible()) await peek.click();
@@ -215,3 +220,62 @@ test.describe("the assistant editor on a phone with larger text", () => {
     await expect.poll(under).toBeLessThanOrEqual(0);
   });
 });
+
+/**
+ * The options of every select of `dialog`'s categories that do not fit their select (the browser cuts them): text width
+ * in the select's own font against the room left of its arrow. Folded parts are opened first.
+ */
+async function cutOptions(dialog) {
+  const out = [];
+  const tabs = dialog.locator(".sf-nav [role=tab]");
+  expect(await tabs.count()).toBeGreaterThan(1);
+  for (let i = 0; i < (await tabs.count()); i++) {
+    await tabs.nth(i).click();
+    await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+    out.push(
+      ...(await dialog.locator(".sf-panel:visible").evaluate(async (panel) => {
+        panel.querySelectorAll("details").forEach((d) => (d.open = true));
+        await document.fonts.ready;
+        const ctx = document.createElement("canvas").getContext("2d");
+        const found = [];
+        for (const s of panel.querySelectorAll("select")) {
+          if (!s.getClientRects().length) continue;
+          const cs = getComputedStyle(s);
+          ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          ctx.letterSpacing = cs.letterSpacing === "normal" ? "0px" : cs.letterSpacing;
+          // The arrow takes about 20 px at the end of a native select.
+          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 20;
+          const label = (s.labels?.[0]?.querySelector(".fm-name, .fm-label")?.textContent ?? s.getAttribute("aria-label") ?? s.name).trim();
+          for (const o of s.options) {
+            const w = ctx.measureText(o.text).width;
+            if (w > room) found.push(`${label}: «${o.text}» ${Math.round(w)} of ${Math.round(room)} px`);
+          }
+        }
+        return found;
+      })),
+    );
+  }
+  return [...new Set(out)];
+}
+
+// Option names short enough to show whole, in Italian (longer than English), at 1366 px and on a phone with larger text;
+// what an option means goes in the hint or behind the «?».
+for (const size of [
+  { name: "1366 px", width: 1366, height: 768 },
+  { name: "a phone with larger text", width: 312, height: 675 },
+])
+  test(`every option of the widget and assistant editors' selects shows whole, at ${size.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await signIn(page, { lang: "it" });
+    await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+    let dialog = page.locator("dialog[open]");
+    await expect(dialog.locator(".sf-nav")).toBeVisible();
+    expect.soft(await cutOptions(dialog), "widget editor").toEqual([]);
+    await page.goto("/admin/#/assistants");
+    await page.reload();
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
+    dialog = page.locator("dialog[open]");
+    await expect(dialog.locator(".sf-nav")).toBeVisible();
+    expect.soft(await cutOptions(dialog), "assistant editor").toEqual([]);
+  });
