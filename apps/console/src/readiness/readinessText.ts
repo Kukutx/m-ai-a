@@ -17,6 +17,7 @@ export const CHECK_TITLES: Record<string, string> = {
   privacy_notice: msg("Privacy notice"),
   ai_disclosure: msg("Notice that answers come from AI"),
   sources: msg("Knowledge synced"),
+  site_sections: msg("Sections of the site among the sources"),
   retention: msg("Retention period for conversations"),
   safeguards: msg("Safeguards of the template"),
   handoff: msg("Someone receives requests for a person"),
@@ -180,6 +181,13 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("No knowledge: the assistant answers without sources.");
     case "sources:ok":
       return t("Sources synced: {0}.", str(p.count));
+    case "site_sections:missing":
+      return say(
+        ...(Array.isArray(p.sites) ? (p.sites as P[]) : []).map((x) => t("Sections of {0} not among the sources: {1}.", str(x.name) || str(x.origin), names(x.sections))),
+        t("Add a source for each under Knowledge, or confirm the sections left out on purpose."),
+      );
+    case "site_sections:ok":
+      return t("Sections read on the site, all among the sources: {0}.", str(p.sections));
     case "retention:forever":
       return t("Conversations are kept forever. Set after how many days they are deleted (Settings; owners only).");
     case "retention:ok":

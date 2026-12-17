@@ -139,6 +139,7 @@ const TITLES = () => ({
   privacy_notice: tx("Privacy notice"),
   ai_disclosure: tx("Notice that answers come from AI"),
   sources: tx("Knowledge synced"),
+  site_sections: tx("Sections of the site among the sources"),
   retention: tx("Retention period for conversations"),
   safeguards: tx("Safeguards of the template"),
   handoff: tx("Someone receives requests for a person"),
@@ -307,6 +308,9 @@ function describe(item) {
       );
     case "sources:none_needed": return tx("No knowledge: the assistant answers without sources.");
     case "sources:ok": return tx("Sources synced: {0}.", p.count);
+    case "site_sections:missing":
+      return sentences(...(p.sites ?? []).map((x) => tx("Sections of {0} not among the sources: {1}.", x.name || x.origin, names(x.sections))), tx("Add a source for each under Knowledge, or confirm the sections left out on purpose."));
+    case "site_sections:ok": return tx("Sections read on the site, all among the sources: {0}.", p.sections);
     case "retention:forever": return tx("Conversations are kept forever. Set after how many days they are deleted (Settings; owners only).");
     case "retention:ok": return tx("Conversations are deleted {0} days after their last message.", p.days);
     case "safeguards:off": {

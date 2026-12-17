@@ -23,6 +23,7 @@ import { defaultLanguage, translatesItself } from "../i18n/messages.js";
 import { ASSISTANT_FIELDS, holds, publicTextsOf, type PublicTexts } from "../i18n/versions.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../insights/fewAtATime.js";
 import { refusedState, syncNotes } from "../knowledge/apiSyncState.js";
+import { coverageInputs, missingSections } from "../knowledge/siteMap/coverage.js";
 import { analysisAliases } from "../insights/topics.js";
 import { languagePrivacyUrls } from "../lib/privacyAck.js";
 import { iso } from "../lib/time.js";
@@ -178,6 +179,8 @@ export async function contexts(
   const [checks, items] = await Promise.all([loadChecksOf(sql, tenantId, used.map((a) => a.id)), loadItemsOf(sql, used)]);
   const suggested = new Map(used.map((a) => [a.id, { checks: checks.get(a.id)!, items: items.get(a.id)! }]));
   const now = Date.now();
+  // The sites read for the organisation (1.0.55) and its documents counted by address: once for all widgets.
+  const coverage = await coverageInputs(sql, tenantId);
   // Channel widgets' connections (1.0.52), read once for all.
   const channelRows = widgets.some((w) => w.kind === "channel") ? await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${tenantId}` : [];
   const channelOf = (w: WidgetRow): ReadinessChannel | null => {
@@ -211,6 +214,7 @@ export async function contexts(
     const ctx = contextOf(w, a, {
       retention,
       sources: sources.filter((x) => a.source_ids.includes(x.id)).map(readinessSource),
+      siteSections: coverage ? missingSections(coverage, a.source_ids, w.allowed_origins) : null,
       languageModel: models.hasLanguageModel(a.model_alias),
       writers,
       writerKeys: [...new Set(configured.writers(a.model_alias).map((m) => m.key))].sort(),
@@ -313,6 +317,7 @@ function contextOf(
   x: {
     retention: number | null;
     sources: ReadinessContext["sources"];
+    siteSections?: ReadinessContext["siteSections"];
     languageModel: boolean;
     writers: ReadinessContext["writers"];
     writerKeys: string[];
@@ -384,6 +389,7 @@ function contextOf(
     tags: new Set(def?.tags ?? []),
     retentionDays: x.retention,
     sources: x.sources,
+    siteSections: x.siteSections ?? null,
     languageModel: x.languageModel,
     writers: x.writers,
     writerKeys: x.writerKeys,

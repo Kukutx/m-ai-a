@@ -163,6 +163,18 @@ export interface ReadinessSuggestions {
   feed: ReadinessFeed | null;
 }
 
+/**
+ * A site read for the organisation (POST /v1/admin/sources/site-proposals, 1.0.55) that the widget's visitors are on,
+ * with its sections none of the assistant's sources holds or reads (knowledge/siteMap/coverage.ts missingSections).
+ */
+export interface ReadinessSiteSections {
+  origin: string;
+  name: string | null;
+  /** Sections read on it. */
+  sections: number;
+  missing: { key: string; label: string; url: string }[];
+}
+
 /** What the checks read about one widget. */
 export interface ReadinessContext {
   widget: {
@@ -230,6 +242,8 @@ export interface ReadinessContext {
   retentionDays: number | null;
   /** The assistant's knowledge sources. */
   sources: ReadinessSource[];
+  /** The widget's sites as read, against the assistant's sources; null or absent when no site was read. */
+  siteSections?: ReadinessSiteSections[] | null;
   /** A language model answers the assistant's alias now (otherwise quotes only). */
   languageModel: boolean;
   /** The language models that may write its answers, first one first (empty with quotes only). */
@@ -544,6 +558,24 @@ export const CHECKS: CheckDef[] = [
       const refused = ctx.sources.filter((x) => x.listRefused).map((x) => x.name);
       if (partial.length || refused.length) return todo(partial.length ? "partial" : "list_refused", { partial, refused }, { severity: "advice" });
       return ok(null, { count: ctx.sources.length });
+    },
+  },
+  // A new site's day one (1.0.55): sections of the widget's site, as read from its address, that none of the
+  // assistant's sources holds or reads. A section left out on purpose (the transparency section, say) is accepted by
+  // an admin, for the sections missing then: another one missing later opens the item again.
+  {
+    id: "site_sections",
+    severity: "advice",
+    confirmable: true,
+    page: "knowledge",
+    applies: (ctx) => !!ctx.siteSections?.length,
+    covers: (ctx) => (ctx.siteSections ?? []).map((x) => ({ origin: x.origin, missing: x.missing.map((m) => m.key) })),
+    evaluate: (ctx) => {
+      const sites = ctx.siteSections ?? [];
+      const open = sites.filter((x) => x.missing.length);
+      const count = open.reduce((n, x) => n + x.missing.length, 0);
+      if (count) return todo("missing", { count, sites: open.map((x) => ({ origin: x.origin, name: x.name, sections: x.missing.map((m) => m.label) })) });
+      return ok(null, { sections: sites.reduce((n, x) => n + x.sections, 0) });
     },
   },
   {

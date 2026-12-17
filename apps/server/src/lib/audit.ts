@@ -47,6 +47,12 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /sources/test-feed": "sources.test",
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
+  // A new site's day one (1.0.55), named as the actions the console already words: reading a site is a check, making
+  // its sources a creation, the organisation's facts a setting, a source's list of pages a change of the source.
+  "POST /sources/site-proposals": "sources.test",
+  "POST /sources/site-setup": "sources.create",
+  "PUT /organization-facts": "settings.upsert",
+  "POST /sources/:id/list-document": "sources.update",
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
   "POST /widgets/:id/readiness/confirm": ["readiness.confirm", "id"],
   "POST /widgets/:id/readiness/withdraw": ["readiness.withdraw", "id"],
