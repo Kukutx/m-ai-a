@@ -283,7 +283,7 @@ test("writes an assistant's texts in another language, under a language bar, and
     await expect(italian).toHaveAttribute("aria-selected", "true");
     await expect(teamName).toBeFocused();
     await expect(teamName).toHaveAttribute("aria-invalid", "true");
-    await expect(teamName).toHaveAccessibleDescription(/^Team name shown to visitors \(Italiano\): /);
+    await expect(teamName).toHaveAccessibleDescription(/^Team name people see \(Italiano\): /);
     await teamName.fill("");
     // After the save, the readiness check of the assistant's widgets: the demo widget is not ready, so it shows once.
     let checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
