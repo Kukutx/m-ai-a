@@ -192,7 +192,7 @@ export type SupportOverview = z.infer<typeof SupportOverview>;
 export const SupportSessionStarted = z.object({ token: z.string(), expiresAt: Timestamp, grant: SupportGrant });
 export type SupportSessionStarted = z.infer<typeof SupportSessionStarted>;
 
-/** GET /v1/admin/support/session, inside a support session: what the console's banner says. */
+/** GET /v1/admin/me/support-session, inside a support session: what the console's banner says (leaving: POST /v1/admin/logout). */
 export const SupportSessionInfo = z.object({
   grantId: Id,
   scope: SupportScope,

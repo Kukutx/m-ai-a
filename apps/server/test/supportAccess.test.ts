@@ -93,7 +93,8 @@ describe.skipIf(!DB)("support access (postgres)", () => {
   };
 
   beforeAll(async () => {
-    t = await consoleApp(DB!, { SUPPORT_ACCESS: "true", PLATFORM_API: "on" });
+    // With the cookie's routes on too, so the walk below meets every admin route behind authentication.
+    t = await consoleApp(DB!, { SUPPORT_ACCESS: "true", PLATFORM_API: "on", CONSOLE_PREVIEW: "true" });
     platformId = (await ensurePlatformOrganization(t.sql)).id;
     owner = await t.user("owner");
     admin = await t.user("admin");
@@ -173,7 +174,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     expect((await t.call(sp, "GET", "/assistants")).status).toBe(200);
     const me = await t.call(sp, "GET", "/me");
     expect(me.body).toMatchObject({ type: "support", tenantId: t.tenantId });
-    const info = await t.call(sp, "GET", "/support/session");
+    const info = await t.call(sp, "GET", "/me/support-session");
     expect(info.body).toMatchObject({ grantId: asked.body.id, scope: "configuration", operator: { name: op.name } });
     for (const [method, path] of [["GET", "/conversations"], ["GET", "/keys"], ["GET", "/support"], ["POST", "/assistants"], ["POST", `/support/${asked.body.id}/approve`], ["PATCH", "/support"]] as const) {
       const r = await t.call(sp, method, path, method === "GET" ? undefined : {});
@@ -202,15 +203,15 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     const mcp = await t.app.request("/mcp", { method: "POST", headers: { authorization: `Bearer ${sp}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     expect(mcp.status).toBe(401);
 
-    // Leaving ends the session, not the grant.
-    expect((await t.call(sp, "POST", `/support/${asked.body.id}/leave`)).status).toBe(204);
+    // Leaving ends the session, not the grant, nor the operator's own session.
+    expect((await t.call(sp, "POST", "/logout")).status).toBe(204);
     expect((await t.call(sp, "GET", "/assistants")).status).toBe(401);
+    expect((await platform(op.token, "GET", `/support-grants/${asked.body.id}`)).body.status).toBe("active");
     const again = await enter(op, asked.body.id);
     expect(again.status).toBe(201);
-    expect((await t.call(again.body.token, "POST", "/logout")).status).toBe(204);
-    expect((await t.call(again.body.token, "GET", "/assistants")).status).toBe(401);
     const [left] = await t.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = ${t.tenantId} AND action = 'support.leave' AND support_grant_id = ${asked.body.id}`;
-    expect(left!.n).toBe(2);
+    const [leftCopy] = await t.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = ${platformId} AND action = 'support.leave' AND support_grant_id = ${asked.body.id}`;
+    expect([left!.n, leftCopy!.n]).toEqual([1, 1]);
   });
 
   it("revoking ends an open session at its next request (admins may revoke)", async () => {
@@ -349,7 +350,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
       for (const r of admins) {
         const method = r.method.toUpperCase();
         // Leaving would end the session the walk uses (tested above).
-        if ((method === "POST" && r.path === "/v1/admin/logout") || r.path === "/v1/admin/support/{id}/leave") continue;
+        if (method === "POST" && r.path === "/v1/admin/logout") continue;
         const path = r.path.replace(/\{[^}]+\}/g, "zz9");
         const res = await t.call(token, method, path.slice("/v1/admin".length), method === "GET" || method === "DELETE" ? undefined : {});
         const refused = res.status === 403 && reasonOf(res) === "support_scope";

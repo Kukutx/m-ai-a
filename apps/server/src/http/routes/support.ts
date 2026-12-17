@@ -9,7 +9,8 @@
  *   time is asked and when an operator enters.
  * - The customer's side (`/v1/admin/support`, owners and admins): the page «What the provider can see and when», the
  *   history, approving and denying (owners, in person: a key never decides), revoking (owners and admins), the rule
- *   (owners, in person). A support session never reaches any of these but its own two routes (scopes.ts).
+ *   (owners, in person). A support session reaches none of these (scopes.ts): it reads itself at GET
+ *   /v1/admin/me/support-session and leaves with POST /v1/admin/logout.
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -57,7 +58,7 @@ import {
 import { copyToPlatformLog, entryFor } from "../../support/log.js";
 import { mailOwners, type SupportMailKind } from "../../support/mail.js";
 import { scopeRoutes } from "../../support/scopes.js";
-import { authenticateSupport, closeSession, openSession, sessionInfo } from "../../support/session.js";
+import { authenticateSupport, openSession, sessionInfo } from "../../support/session.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -243,7 +244,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Opens a support session: a bearer token (`ga_sp_…`, shown once) for the customer's `/v1/admin`, within the grant's scope, until the " +
         "grant ends or your own session does, whichever is first. Only the grant's own operator, on their own session. Leave with " +
-        "POST /v1/admin/support/{id}/leave (or /v1/admin/logout) inside the session. " + SCOPES_TEXT,
+        "POST /v1/admin/logout inside the session (the operator's own session stays). " + SCOPES_TEXT,
       auth: "platform", permission: "platform:support", response: { status: 201, schema: SupportSessionStarted },
     },
     async (c) => {
@@ -406,7 +407,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
   // ------------------------------------------------------------------ inside a support session
 
   route(app, {
-      method: "get", path: "/v1/admin/support/session", tag: A, summary: "This support session (for the console's banner)",
+      method: "get", path: "/v1/admin/me/support-session", tag: A, summary: "This support session (for the console's banner)",
       description: "Inside a support session only (404 otherwise).", auth: "admin", response: { status: 200, schema: SupportSessionInfo },
     },
     async (c) => {
@@ -414,18 +415,5 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       const info = await sessionInfo(sql, c.get("actor"));
       if (!info) throw notFound("support session");
       return c.json(info);
-    });
-
-  route(app, {
-      method: "post", path: "/v1/admin/support/{id}/leave", tag: A, summary: "Leave this support session",
-      description: "Inside a support session on grant `id` only (404 otherwise). The grant stays until it ends; the operator may enter again.",
-      auth: "admin", response: { status: 204 },
-    },
-    async (c) => {
-      on();
-      const a = c.get("actor");
-      if (a.type !== "support" || a.grantId !== param(c, "id") || !a.supportSessionId) throw notFound("support session");
-      await closeSession(sql, a.supportSessionId);
-      return c.body(null, 204);
     });
 }

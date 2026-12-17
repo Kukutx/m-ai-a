@@ -16,7 +16,7 @@
  *   orders, channels, quick replies, opening hours, people, keys, settings, erasure, exports, or a test that sends
  *   credentials to an address (`/sources/test-api`, `/sources/test-feed`). Sources of type `api` and `suggestions`
  *   carry request headers: they are neither created nor changed (guard.ts reads the body and the stored type).
- * - Every scope: `GET /me`, `POST /logout` (leaves the support session), and the support session's own two routes.
+ * - Every scope: `GET /me`, `POST /logout` (leaves the support session), and `GET /me/support-session` (the banner).
  *   Never the customer's support routes (approving, revoking, the rule): an operator never decides on its own access.
  */
 import type { SupportScope } from "@m-ai-a/protocol";
@@ -24,7 +24,7 @@ import type { SupportScope } from "@m-ai-a/protocol";
 type Entry = `${"GET" | "POST" | "PUT" | "PATCH" | "DELETE"} /${string}`;
 
 /** Every scope: who is calling, signing out (= leaving), and the support session itself. */
-const ALWAYS: readonly Entry[] = ["GET /me", "POST /logout", "GET /support/session", "POST /support/{id}/leave"];
+const ALWAYS: readonly Entry[] = ["GET /me", "POST /logout", "GET /me/support-session"];
 
 const CONFIGURATION: readonly Entry[] = [
   "GET /actions",

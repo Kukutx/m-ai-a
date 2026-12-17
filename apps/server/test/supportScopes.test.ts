@@ -26,7 +26,7 @@ const concrete = (path: string) => path.replace(/\{[^}]+\}/g, "zz9");
 /** Reads of people's security outside the two reads `configuration` lists (people with masked addresses, the audit log). */
 const SECURITY_READS = new Set(["GET /users", "GET /audit-log"]);
 /** Routes that open a way in or send the organization's data to an address someone sets: never changed in any scope. */
-const NEVER = /^(?:\w+) \/(?:keys|sso|settings|me\/|webhooks|actions|mcp-servers|model-connections|model-orders|channels|widgets|users|erasure|exports?|support\/(?!session$|\{id\}\/leave$))/;
+const NEVER = /^(?:\w+) \/(?:keys|sso|settings|me\/|webhooks|actions|mcp-servers|model-connections|model-orders|channels|widgets|users|erasure|exports?|support\b)/;
 
 describe("support scopes", () => {
   let admin: readonly Spec[];
@@ -51,7 +51,7 @@ describe("support scopes", () => {
     expect(scopeRoutes("write").filter((r) => r.startsWith("GET /conversations"))).toEqual([]);
     // Configuration and conversations change nothing but leaving the session.
     for (const scope of ["configuration", "conversations"] as const) {
-      expect(scopeRoutes(scope).filter((r) => !r.startsWith("GET ") && r !== "POST /logout" && r !== "POST /support/{id}/leave"), scope).toEqual([]);
+      expect(scopeRoutes(scope).filter((r) => !r.startsWith("GET ") && r !== "POST /logout"), scope).toEqual([]);
     }
   });
 
@@ -66,7 +66,7 @@ describe("support scopes", () => {
         if (permission === "security:manage" && !SECURITY_READS.has(entry)) problems.push(`${entry}: security:manage`);
         if (permission === "conversations:export" || permission === "conversations:delete") problems.push(`${entry}: ${permission}`);
         if (NEVER.test(entry) && !entry.startsWith("GET ")) problems.push(`${entry}: a way in or out`);
-        if (/^GET \/(?:keys|sso|settings|me\/|webhooks\/[^/]+\/deliveries)/.test(entry)) problems.push(`${entry}: never read`);
+        if (/^GET \/(?:keys|sso|settings|support\b|me\/(?!support-session$)|webhooks\/[^/]+\/deliveries)/.test(entry)) problems.push(`${entry}: never read`);
         if (/\/(?:export|download)\b/.test(entry)) problems.push(`${entry}: an export`);
       }
       expect(problems, scope).toEqual([]);
