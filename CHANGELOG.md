@@ -41,6 +41,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **The input while a person answers says "Write a message…".** It said "Message [name]…" (in Italian "Scrivi a [nome]…", wrong before a name starting with a vowel); the name stays in the header ("You're talking to [name]"), in every language.
 - **The `institutional` preset's colour on a page without one.** Where the page has no brand colour (no colour variable, no `.btn-primary`), the preset now takes Bootstrap Italia's blue `#0066CC` instead of the generic blue; a colour set in the settings or found on the page still wins.
 - **The source numbers in answers are readable in every preset.** In the `institutional` preset they were grey on grey at 3.98:1; they are now the muted text on the panel's colour with a hairline, at least 4.5:1 in every preset, light and dark.
+- **Classic console: an answer or a team reply reads as in the chat.** In the classic console's Inbox and in its conversations' transcripts, an answer or a team reply showed its Markdown as typed (`**two documents**`, `[1]`); it now reads as in the chat and the assistant's test chat, with the same renderer: bold, lists and links, and each source's [n] small, without making its line taller. What the person wrote stays as typed, and markup in an answer stays text.
 
 ## 1.0.53
 
