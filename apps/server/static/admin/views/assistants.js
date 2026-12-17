@@ -2,6 +2,7 @@ import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
+import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { offerQualityRuns } from "./evals.js";
@@ -786,16 +787,7 @@ function suggestionsShown(v, a, show) {
  * A small chat that answers with an unsaved configuration (POST /assistants/preview): nothing is stored,
  * and actions, MCP tools and page tools do not run. `config()` returns { assistantId?, draft }.
  */
-// The widget's Markdown renderer (built with the widget), loaded once; plain text when the bundle is missing.
-let markdownModule;
-const loadMarkdown = () => (markdownModule ??= import("/widget/markdown.js").catch(() => null));
-async function answerBody(text) {
-  const md = await loadMarkdown();
-  if (!md) return h("div", { class: "body", text });
-  const body = h("div", { class: "body md" });
-  body.append(md.renderMarkdown(text, { citation: (n) => h("sup", { class: "cite", text: `[${n}]` }) }));
-  return body;
-}
+const answerBody = async (text) => answerNode(text, await loadMarkdown());
 
 function previewPane(config) {
   let history = [];
