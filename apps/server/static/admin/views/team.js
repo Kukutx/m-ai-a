@@ -458,7 +458,10 @@ function ssoCard(sso, { passwords }) {
                   : tx("Saved. Sign out and use “Sign in with single sign-on” to try it; your API key keeps working."),
               ),
             );
-            if (newSecret) setHint(secretField, storedHint());
+            if (newSecret) {
+              clientSecret.setAttribute("placeholder", "••••••••");
+              setHint(secretField, storedHint());
+            }
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
