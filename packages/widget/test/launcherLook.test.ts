@@ -5,7 +5,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { AppHandle, MAiAApi, MountContext } from "../src/shared.js";
 import { CHANGE_MS, IN_MS, LEAVE_MS, LINE_MS, MOTION_MS, OUT_MS, PAUSE_MS, READ_MS } from "../src/launcher-look.js";
 import { OLD_CASES, snapshot } from "./launcher-cases.js";
-import { withoutOldTokens } from "./old-tokens.js";
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.__VERSION__ = "test";
@@ -19,7 +18,7 @@ const OLD = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "loade
  * browser default). The test DOM lists a declaration after a shorthand in another place, so both sides are compared
  * without those two sizes, and the scaled ones are checked on their own.
  */
-const SCALED = ["font-size: calc(15px * var(--ga-text-scale,var(--ea-text-scale,1)));", "font-size: calc(14px * var(--ga-text-scale,var(--ea-text-scale,1)));"];
+const SCALED = ["font-size: calc(15px * var(--ga-text-scale,1));", "font-size: calc(14px * var(--ga-text-scale,1));"];
 const withoutSizes = (s: string) => SCALED.reduce((t, x) => t.replace(`${x} `, ""), s).replace(/font-size: 1[45]px; /g, "");
 /**
  * And (1.0.50) the hint's text and the button's label read in their own words' direction (dir="auto"): the same for
@@ -29,9 +28,28 @@ const withoutAuto = (s: string) => {
   for (const x of ["ga-launcher-label", "ga-teaser-text"]) if (s.includes(`class="${x}"`)) expect(s).toContain(`class="${x}" dir="auto"`);
   return s.replaceAll(' dir="auto"', "");
 };
+/**
+ * And (1.0.54) the names of before 1.0.45 that 1.0.46 still set are gone: the host's data-embed-assistant and data-ea-*
+ * attributes, and the var(--ea-x, v) around each token's value (v stays). They are taken out of the 1.0.46 side.
+ */
+function without146Names(s: string): string {
+  s = s.replace(/ data-(?:embed-assistant|ea-[\w-]+)=[^\s]+/g, "");
+  let out = "";
+  const open: boolean[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const m = s[i] === "(" && s.slice(i - 3, i) === "var" ? /^\(--ea-[\w-]+, ?/.exec(s.slice(i, i + 64)) : null;
+    if (s[i] === "(") open.push(!!m);
+    if (m) {
+      out = out.slice(0, -3);
+      i += m[0].length - 1;
+    } else if (!(s[i] === ")" && open.pop())) out += s[i];
+  }
+  return out;
+}
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(withoutAuto(now))).toBe(withoutSizes(old));
+  expect(now).not.toMatch(/data-embed-assistant|data-ea-|--ea-/);
+  expect(withoutSizes(withoutAuto(now))).toBe(withoutSizes(without146Names(old)));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
@@ -109,7 +127,7 @@ async function sample(times: number[]) {
 const lookSheet = () =>
   host()
     .shadowRoot!.adoptedStyleSheets.filter((s) => (s as CSSStyleSheet & { gaName?: string }).gaName === "launcher-look")
-    .flatMap((s) => [...s.cssRules].map((r) => withoutOldTokens(r.cssText)))
+    .flatMap((s) => [...s.cssRules].map((r) => r.cssText))
     .join("");
 const pointer = (el: Element, type: string, pointerType = "mouse") => el.dispatchEvent(new PointerEvent(type, { pointerType }));
 const escape = (el: EventTarget) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
