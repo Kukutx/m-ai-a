@@ -39,8 +39,8 @@ async function allDone(page) {
   await page.route("**/v1/admin/models", async (route) => {
     const response = await route.fetch();
     const aliases = await response.json();
-    const first = aliases.find((a) => a.deployments?.length);
-    if (first) first.deployments[0] = { ...first.deployments[0], available: true, model: "gpt-test" };
+    const first = aliases.find((a) => a.deployments?.length) ?? aliases[0];
+    first.deployments = [{ ...first.deployments?.[0], id: "test-deployment", provider: "openai", model: "gpt-test", available: true }, ...(first.deployments ?? [])];
     await route.fulfill({ response, json: aliases });
   });
   await page.route("**/v1/admin/widgets", async (route) => {

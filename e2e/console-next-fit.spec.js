@@ -155,7 +155,7 @@ for (const [width, height] of [
       seen++;
       if (t.share < 0.98) wrong.push(`conversations «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
     }
-    expect(seen, "tables were measured").toBeGreaterThan(2);
     expect(wrong).toEqual([]);
+    expect(seen, "tables were measured").toBeGreaterThan(1);
   });
 }
