@@ -855,12 +855,18 @@ export const RunEvent = z.discriminatedUnion("type", [
       kind: z.enum(["client", "confirmation"]),
       input: z.record(z.string(), z.unknown()),
       timeoutMs: z.number().int(),
+      /** Until when an answer is accepted (ISO 8601; 1.0.55). */
+      expiresAt: z.string().optional(),
     }),
   }),
+  /**
+   * A tool ended. `outcome` (1.0.55) for a call that acts elsewhere (an action, an MCP tool, a page tool): `done`,
+   * `not_done`, or `unknown` (sent, no clear answer: it may have been done; it is not sent again).
+   */
   z.object({
     ...base,
     type: z.literal("tool.completed"),
-    data: z.object({ callId: Id, name: z.string(), isError: z.boolean() }),
+    data: z.object({ callId: Id, name: z.string(), isError: z.boolean(), outcome: z.enum(["done", "not_done", "unknown"]).optional() }),
   }),
   /** Suggested follow-up questions for a completed answer. */
   z.object({

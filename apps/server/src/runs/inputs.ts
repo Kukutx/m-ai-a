@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
+import type { ToolOutcome } from "./outcome.js";
 
 /**
  * Questions a run puts to the widget (tool.input_required: confirm an action, or run a page tool) and their answers.
  * An answer applies to the call it was given for: the call's id in the run, the tool, the exact arguments shown and
  * the tool's version. It is accepted once, until the question expires, and the run takes it once.
+ *
+ * Since 1.0.55 (migration 074) the same table is the journal of every call that acts elsewhere (an action, an MCP tool, a
+ * page tool), asked or not: a row before it is asked or sent, `started_at` once as it leaves, and its outcome.
  */
 
 /** What an answer is bound to, besides the call's id. */
@@ -53,10 +57,10 @@ export function runCallId(providerId: string, used: Set<string>): string {
 }
 
 /** Records a question before it is asked. False when the run already has a call with this id (nothing is asked then). */
-export async function recordQuestion(sql: Sql, runId: string, callId: string, b: CallBinding, timeoutMs: number): Promise<boolean> {
+export async function recordQuestion(sql: Sql, runId: string, callId: string, b: CallBinding, timeoutMs: number, kind: CallKind | null = null): Promise<boolean> {
   const rows = await sql`
-    INSERT INTO run_inputs (run_id, call_id, data, tool_name, args_digest, tool_version, expires_at)
-    VALUES (${runId}, ${callId}, NULL, ${b.name}, ${b.argsDigest}, ${b.version}, now() + make_interval(secs => ${timeoutMs / 1000}))
+    INSERT INTO run_inputs (run_id, call_id, data, tool_name, args_digest, tool_version, expires_at, kind)
+    VALUES (${runId}, ${callId}, NULL, ${b.name}, ${b.argsDigest}, ${b.version}, now() + make_interval(secs => ${timeoutMs / 1000}), ${kind})
     ON CONFLICT DO NOTHING RETURNING call_id`;
   return rows.length > 0;
 }
@@ -95,3 +99,62 @@ export async function takeAnswer(sql: Sql, runId: string, callId: string, b: Cal
 export async function closeQuestion(sql: Sql, runId: string, callId: string): Promise<void> {
   await sql`UPDATE run_inputs SET expires_at = '-infinity' WHERE run_id = ${runId} AND call_id = ${callId} AND data IS NULL`;
 }
+
+/** What a journaled call is: an action, an MCP tool or a page tool. */
+export type CallKind = "action" | "mcp" | "client";
+
+/**
+ * Journals a call that is not put to the visitor (migration 074): the same row a question has, closed to answers from the
+ * start. False when the run already has a row for this call id (the call is then not made).
+ */
+export async function recordCall(sql: Sql, runId: string, callId: string, b: CallBinding, kind: CallKind): Promise<boolean> {
+  const rows = await sql`
+    INSERT INTO run_inputs (run_id, call_id, data, tool_name, args_digest, tool_version, expires_at, kind)
+    VALUES (${runId}, ${callId}, NULL, ${b.name}, ${b.argsDigest}, ${b.version}, '-infinity', ${kind})
+    ON CONFLICT DO NOTHING RETURNING call_id`;
+  return rows.length > 0;
+}
+
+/**
+ * Marks the call as leaving, once, while its run still goes on: false when it was started or ended before, or the run was
+ * stopped or ended meanwhile (the call is then not sent).
+ */
+export async function startCall(sql: Sql, runId: string, callId: string): Promise<boolean> {
+  const rows = await sql`
+    UPDATE run_inputs SET started_at = now()
+    WHERE run_id = ${runId} AND call_id = ${callId} AND started_at IS NULL AND finished_at IS NULL
+      AND EXISTS (SELECT 1 FROM runs WHERE id = ${runId} AND status = 'running' AND finished_at IS NULL)
+    RETURNING call_id`;
+  return rows.length > 0;
+}
+
+/**
+ * Records how the call ended, and closes it to answers. Once; a real outcome replaces the unknown that the end of its run
+ * or the reaper wrote meanwhile (its server stalled, then went on).
+ */
+export async function finishCall(sql: Sql, runId: string, callId: string, outcome: ToolOutcome): Promise<void> {
+  await sql`
+    UPDATE run_inputs SET outcome = ${outcome}, finished_at = now(),
+      expires_at = CASE WHEN data IS NULL THEN '-infinity'::timestamptz ELSE expires_at END
+    WHERE run_id = ${runId} AND call_id = ${callId} AND kind IS NOT NULL AND (finished_at IS NULL OR outcome = 'unknown')`;
+}
+
+/**
+ * Closes the calls these runs left open (the run ended, or its server stopped, during a call): one that left is unknown,
+ * as it may have been done; one that never left (a question not answered yet) is not done. None is sent again.
+ */
+export async function closeCalls(sql: Sql, runIds: string[]): Promise<number> {
+  if (!runIds.length) return 0;
+  const rows = await sql`
+    UPDATE run_inputs SET outcome = CASE WHEN started_at IS NULL THEN 'not_done' ELSE 'unknown' END, finished_at = now(),
+      expires_at = CASE WHEN data IS NULL THEN '-infinity'::timestamptz ELSE expires_at END
+    WHERE run_id = ANY(${runIds}) AND kind IS NOT NULL AND finished_at IS NULL
+    RETURNING call_id`;
+  return rows.length;
+}
+
+/**
+ * What a site may use to recognise one call (`Idempotency-Key`): the run's id and the call's id in it, as a quoted string
+ * (the IETF draft's form). Never sent twice by the server; it ties the site's records to the run's journal.
+ */
+export const idempotencyKey = (runId: string, callId: string): string => `"${runId}.${callId}"`;

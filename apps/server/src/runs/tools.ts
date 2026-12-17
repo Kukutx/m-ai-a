@@ -29,8 +29,8 @@ export interface RunTool {
    * still approved as it was). A confirmation does not carry over to another version.
    */
   stillCurrent?: () => Promise<boolean>;
-  /** Server-side implementation (absent for client tools). */
-  run?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolOutput>;
+  /** Server-side implementation (absent for client tools). `call`: the call in the run's journal (an action sends its key). */
+  run?: (input: Record<string, unknown>, signal: AbortSignal, call?: { idempotencyKey: string }) => Promise<ToolOutput>;
 }
 
 /** The version a question to the visitor is bound to: the tool's source and revision, and what the model was told it does. */
@@ -210,8 +210,8 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
             ).length > 0,
         }
       : {}),
-    run: async (input) => {
-      const r = await callAction(a, input, o);
+    run: async (input, _signal, call) => {
+      const r = await callAction(a, input, call ? { ...o, idempotencyKey: call.idempotencyKey } : o);
       if (r.unknown) return { content: unknownOutcome(r.output), isError: true, unknown: true };
       return { content: r.output || (r.isError ? "error" : "(no content)"), isError: r.isError };
     },

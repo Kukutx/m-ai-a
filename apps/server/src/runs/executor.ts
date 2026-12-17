@@ -44,7 +44,7 @@ import {
   toolVersion,
   type RunTool,
 } from "./tools.js";
-import { bindingOf, closeQuestion, digestOf, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
+import { bindingOf, closeCalls, closeQuestion, digestOf, finishCall, idempotencyKey, recordCall, recordQuestion, runCallId, startCall, takeAnswer, type CallBinding, type CallKind } from "./inputs.js";
 import { NOT_REPEATED, unknownOutcome, type ToolOutcome } from "./outcome.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
@@ -375,6 +375,8 @@ export class RunExecutor {
       RETURNING id, status, assistant_message_id, context->>'locale' AS locale,
         (SELECT content FROM messages WHERE id = user_message_id) AS question,
         (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale`;
+    // Calls these runs left open: one that left is unknown (never sent again), one that did not is not done.
+    if (rows.length) await closeCalls(this.sql, rows.map((r) => r.id)).catch((err) => this.log.error({ err }, "failed to close a lost run's calls"));
     // One run at a time, each on its own: a failure leaves the others unaffected. A run left without
     // its final event is still ended for the visitor by its stream (status already set above).
     for (const r of rows) {
@@ -1177,6 +1179,8 @@ export class RunExecutor {
       stopHeartbeat();
       if (flushTimer) clearTimeout(flushTimer);
       this.finishTimings(job, timings, builtin, firstTokenMs, started);
+      // A call cut off with the run (stopped, timed out, its server shutting down): unknown when it left, never sent again.
+      if (callIds.size) await closeCalls(sql, [job.runId]).catch((inner) => this.log.error({ err: inner, run: job.runId }, "failed to close the run's calls"));
       let takenOver = err instanceof RunTakenOver ? err : signal.aborted && signal.reason instanceof RunTakenOver ? signal.reason : null;
       // Cut off by a pause: an administrator's act, so stopped (cancelled, with its own code), not failed.
       const paused = !takenOver && err instanceof WidgetPaused;
@@ -1345,13 +1349,37 @@ export class RunExecutor {
     }
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
     const callId = runCallId(call.id, callIds);
+    const row = { recorded: false };
+    const r = await this.performTool(job, tool, call, callId, signal, send, effects, row);
+    // Its row in the journal (written when it was asked or about to be sent) gets its outcome.
+    if (r.outcome && row.recorded) await finishCall(this.sql, job.runId, callId, r.outcome);
+    return r;
+  }
+
+  /** One call of runTool's, by its id in the run: asked first if needed; one that acts elsewhere is journaled (`row`). */
+  private async performTool(
+    job: RunJob,
+    tool: RunTool,
+    call: ToolCall,
+    callId: string,
+    signal: AbortSignal,
+    send: SendRunEvent,
+    effects: { unknownCalls: Set<string>; journal: (starting?: string) => Promise<void> },
+    /** Set once the call has its row in run_inputs. */
+    row: { recorded: boolean },
+  ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
+    /** What the journal calls it: an action, an MCP tool, a page tool; null for a tool that acts nowhere else. */
+    const journalAs: CallKind | null = tool.kind === "action" || tool.kind === "mcp" || tool.kind === "client" ? tool.kind : null;
+    /** The call ended, for the widget: with its outcome when it acts elsewhere (1.0.55). */
+    const completed = (isError: boolean, outcome?: ToolOutcome) =>
+      send("tool.completed", { callId, name: call.name, isError, ...(journalAs && outcome ? { outcome } : {}) });
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
     await this.endIfPaused(job);
 
     if ((tool.kind === "client" || tool.confirm) && job.textOnly) {
       // Nothing on a text-only channel can confirm an action or run a tool of the page.
       await send("tool.started", { callId, name: call.name, title: tool.title });
-      await send("tool.completed", { callId, name: call.name, isError: true });
+      await completed(true, "not_done");
       metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: "error" });
       return {
         content:
@@ -1368,21 +1396,27 @@ export class RunExecutor {
       // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
         await send("tool.started", { callId, name: call.name, title: tool.title });
-        await send("tool.completed", { callId, name: call.name, isError: true });
+        await completed(true, "not_done");
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: CHANGED_MEANWHILE, isError: true, outcome: "not_done" };
       }
       // Recorded before it is asked: the answer applies to this call only (this tool, these arguments, this version).
       const binding = bindingOf(call.name, call.input, toolVersion(tool));
-      if (!(await recordQuestion(this.sql, job.runId, callId, binding, INPUT_TIMEOUT_MS))) {
+      const expiresAt = new Date(Date.now() + INPUT_TIMEOUT_MS).toISOString();
+      if (!(await recordQuestion(this.sql, job.runId, callId, binding, INPUT_TIMEOUT_MS, journalAs))) {
         this.log.error({ run: job.runId, callId }, "tool call id already used in the run");
         await send("tool.started", { callId, name: call.name, title: tool.title });
-        await send("tool.completed", { callId, name: call.name, isError: true });
+        await completed(true, "not_done");
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: "This step could not be put to the user, so it was not done.", isError: true, outcome: "not_done" };
       }
-      // A page tool runs as soon as the page has the question: journaled first, as unknown until the page answers.
-      if (kind === "client") await effects.journal(call.name);
+      row.recorded = true;
+      // A page tool runs as soon as the page has the question: it leaves now, once, journaled first as unknown until the
+      // page answers.
+      if (kind === "client") {
+        if (!(await startCall(this.sql, job.runId, callId))) return this.notSent(send, call, callId, tool, completed);
+        await effects.journal(call.name);
+      }
       await send("tool.input_required", {
         callId,
         name: call.name,
@@ -1390,44 +1424,63 @@ export class RunExecutor {
         kind,
         input: call.input,
         timeoutMs: INPUT_TIMEOUT_MS,
+        expiresAt,
       });
       const answer = await this.waitForInput(job.runId, callId, binding, signal);
       if (!answer) {
-        await send("tool.completed", { callId, name: call.name, isError: true });
         // The page had the request: it may have acted without answering.
-        if (kind === "client") return { content: unknownOutcome("the page did not respond; the visitor may have left"), isError: true, outcome: "unknown" };
+        if (kind === "client") {
+          await completed(true, "unknown");
+          return { content: unknownOutcome("the page did not respond; the visitor may have left"), isError: true, outcome: "unknown" };
+        }
+        await completed(true, "not_done");
         return { content: "The user did not confirm the action in time; it was not performed.", isError: true, outcome: "not_done" };
       }
       if (kind === "client") {
         const isError = answer.isError === true;
-        await send("tool.completed", { callId, name: call.name, isError });
+        await completed(isError, isError ? "not_done" : "done");
         // The page runs in the visitor's browser: what it returns (a form they filled in, say) is masked like their messages.
         return { content: forModel(job.assistant, stringifyOutput(answer.output)) || (isError ? "error" : "(no content)"), isError, outcome: isError ? "not_done" : "done" };
       }
       if (answer.approved !== true) {
-        await send("tool.completed", { callId, name: call.name, isError: false });
+        await completed(false, "not_done");
         return { content: "The user declined this action. It was not performed. Ask how else you can help.", isError: false, outcome: "not_done" };
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);
       // Changed, turned off, detached or removed while the visitor was asked: the confirmation was for the version shown.
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
-        await send("tool.completed", { callId, name: call.name, isError: true });
+        await completed(true, "not_done");
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: CHANGED_MEANWHILE, isError: true, outcome: "not_done" };
       }
     } else {
+      // One row per call that acts elsewhere, asked or not, written before anything is sent.
+      if (journalAs) {
+        if (!(await recordCall(this.sql, job.runId, callId, bindingOf(call.name, call.input, toolVersion(tool)), journalAs))) {
+          this.log.error({ run: job.runId, callId }, "tool call id already used in the run");
+          await send("tool.started", { callId, name: call.name, title: tool.title });
+          await completed(true, "not_done");
+          metrics.tools.inc({ tool: tool.kind, status: "error" });
+          return { content: "This step could not be recorded, so it was not done.", isError: true, outcome: "not_done" };
+        }
+        row.recorded = true;
+      }
       await send("tool.started", { callId, name: call.name, title: tool.title });
     }
-    // Journaled before it is sent: an answer cut short during the call keeps it, as unknown.
-    if (acts) await effects.journal(call.name);
+    if (journalAs) {
+      // It leaves once, while the answer goes on: never sent again, also not after a restart.
+      if (!(await startCall(this.sql, job.runId, callId))) return this.notSent(send, call, callId, tool, completed, true);
+      // Journaled before it is sent: an answer cut short during the call keeps it, as unknown.
+      await effects.journal(call.name);
+    }
     let out: { content: string; isError: boolean; unknown?: true };
     try {
       out = await withSpan(
         `execute_tool ${call.name}`,
         { attributes: { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": call.name, "gen_ai.tool.call.id": callId, "gen_ai.tool.type": tool.kind } },
         async (span) => {
-          const r = await tool.run!(call.input, signal);
+          const r = await tool.run!(call.input, signal, { idempotencyKey: idempotencyKey(job.runId, callId) });
           if (r.isError) span.setAttribute("error.type", "tool_error");
           return r;
         },
@@ -1437,8 +1490,27 @@ export class RunExecutor {
       out = { content: `Tool failed: ${(err as Error).message}`, isError: true };
     }
     metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: out.isError ? "error" : "ok" });
-    await send("tool.completed", { callId, name: call.name, isError: out.isError });
-    if (!acts) return { content: out.content, isError: out.isError };
-    return { content: out.content, isError: out.isError, outcome: out.unknown ? "unknown" : out.isError ? "not_done" : "done" };
+    if (!journalAs) {
+      await completed(out.isError);
+      return { content: out.content, isError: out.isError };
+    }
+    const outcome: ToolOutcome = out.unknown ? "unknown" : out.isError ? "not_done" : "done";
+    await completed(out.isError, outcome);
+    return { content: out.content, isError: out.isError, outcome };
+  }
+
+  /** A call that could not leave (the answer was stopped or ended meanwhile, or it left before): not sent, so not done. */
+  private async notSent(
+    send: SendRunEvent,
+    call: ToolCall,
+    callId: string,
+    tool: RunTool,
+    completed: (isError: boolean, outcome?: ToolOutcome) => Promise<unknown>,
+    shown = false,
+  ): Promise<{ content: string; isError: boolean; outcome: ToolOutcome }> {
+    if (!shown) await send("tool.started", { callId, name: call.name, title: tool.title });
+    await completed(true, "not_done");
+    metrics.tools.inc({ tool: tool.kind === "client" ? call.name : tool.kind, status: "error" });
+    return { content: "This step was not sent, so it was not done.", isError: true, outcome: "not_done" };
   }
 }

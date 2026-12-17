@@ -230,8 +230,9 @@ Create actions in the console (*Actions*) or with `POST /v1/admin/actions`:
 - `confirm: true` makes the widget ask the visitor before the call ("Allow" / "Deny"). Use it for anything that changes data. Left out when the action is created, it follows the method (1.0.55): POST, PUT, PATCH and DELETE ask, GET does not; an action that only reads with POST can be set to `false`. A confirmation applies to the call it was given for: this action, these exact arguments, the action as it was saved when the visitor was asked; it is used once. A later call asks again, also of the same action with the same arguments in the same answer. An action saved again, turned off or deleted while the visitor is asked is not performed, and the model is told so (1.0.55).
 - `requireUser: true` hides the action from anonymous visitors and forwards the signed-in user to your API.
 - Responses are given to the model as text (JSON is compacted, at most 16 KB). HTTP status ≥ 400 is reported to the model as an error.
-- **Done, not done or unknown (1.0.55).** A call that writes (any method but GET) and gets no clear answer (no answer within `timeoutMs`, a dropped connection, a 5xx) may have been done: its outcome is *unknown*. The model is told so, not to call it again by itself, and to tell the visitor that it is not known and how they can check; the same call with the same arguments is not sent again in that answer. A 4xx, or a site that could not be reached at all, is *not done*: a plain error. A GET that fails is a plain error too. MCP tools count the same way (a server error, a time-out or a dropped connection after the call was sent is unknown; a refusal of the call is an error), and so does a page tool the page did not answer.
+- **Done, not done or unknown (1.0.55).** A call that writes (any method but GET) and gets no clear answer (no answer within `timeoutMs`, a dropped connection, a 5xx, a 408, a redirect, which a write does not follow) may have been done: its outcome is *unknown*. The model is told so, not to call it again by itself, and to tell the visitor that it is not known and how they can check; the same call with the same arguments is not sent again in that answer. A 4xx, or a site that could not be reached at all, is *not done*: a plain error. A GET that fails is a plain error too. MCP tools count the same way (a server error, a time-out or a dropped connection after the call was sent is unknown; a refusal of the call is an error), and so does a page tool the page did not answer.
 - **The answer's journal.** Each call to an action, an MCP tool or a page tool is written to the answer's message (`tool_calls`, with `outcome`) when it starts, as unknown, and again when it ends. When an answer is cut short after acting (an error, the visitor stopping it, the server restarting), the next question's model is told what was done and what may have been.
+- **The calls' journal (1.0.55).** Each such call also has its own record, written before it is asked or sent, marked once as it leaves, and closed with its outcome; the event `tool.completed` carries the same `outcome`. A call leaves once and only while its answer goes on: after a restart, or an answer stopped meanwhile, it is not sent. A call that had left when its answer was cut short is closed as unknown and never sent again by itself; one that had not left is not done.
 - When the assistant masks personal data, or text given to the model (messages, page, files, memory) still holds a placeholder from when it did, a call whose arguments contain a placeholder for a masked detail (`[email]`, `[phone]`…, also written another way, see [masking](privacy.md)) is never sent, to actions, MCP tools or page tools alike: the model is told the value was hidden for privacy and points the visitor to the official form or channel. Otherwise such text is ordinary data and the call is sent.
 - The trade-off: an argument with a data name in square brackets meant as a label (`[CF]`, `[tel]`) is refused too, because a missed placeholder would reach a real service; `{cf}`, `<tel>` and Markdown links are not.
 - With masking on, what a page tool returns is masked before the model sees it (the page runs in the visitor's browser). Action and MCP results are given as they are.
@@ -245,6 +246,8 @@ Every action request carries:
 | Header | |
 |---|---|
 | `GA-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256>` |
+| `Idempotency-Key` | The call (1.0.55): a quoted string, `"<run id>.<call id>"`, one per call (a test call from the console gets its own). The server sends each call once; a site may store it to find the call again, for instance to check whether a call with an unknown outcome was done |
+| `GA-Signature-V2` | `t=<unix seconds>,v2=<hex HMAC-SHA256>` (1.0.55): the same signature with `Idempotency-Key` in it |
 | `GA-Conversation-Id` | The conversation that triggered the call |
 | `GA-User-Id`, `GA-User-Email`, `GA-User-Name` (URL-encoded), `GA-User-Groups` (comma-separated) | Only with `requireUser`, for signed-in users |
 
@@ -255,6 +258,8 @@ The HMAC key is the widget's **identity secret** (the one your backend already u
 ```
 <t>.<METHOD>.<full URL>.<GA-User-Id or empty>.<raw body or empty>
 ```
+
+For `GA-Signature-V2` it is the same with the `Idempotency-Key` header as sent (quotes included) before the body: `<t>.<METHOD>.<full URL>.<GA-User-Id or empty>.<Idempotency-Key>.<raw body or empty>`. `GA-Signature` stays as it is, so a backend that checks it keeps working; check `GA-Signature-V2` instead when your backend relies on `Idempotency-Key`.
 
 Reject requests whose `t` is more than 5 minutes old. Example in Node.js; any language with HMAC-SHA256 works the same way:
 

@@ -217,6 +217,9 @@ export const writes = (method: string): boolean => method.toUpperCase() !== "GET
  * came from this assistant: `GA-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<METHOD>.<url>.<GA-User-Id>.<body>")>`,
  * where the secret is the widget's identity secret (the host backend already has it). The user id
  * part is empty when no user is forwarded, so a captured request cannot be replayed as another user.
+ * Since 1.0.55 it also carries `Idempotency-Key` (the call in the run's journal) and, when signed, `GA-Signature-V2:
+ * t=<unix>,v2=<hex HMAC-SHA256(secret, "<t>.<METHOD>.<url>.<GA-User-Id>.<Idempotency-Key>.<body>")>`, which covers the
+ * key too. GA-Signature stays as it was: a site that checks it keeps working.
  */
 export async function callAction(
   a: ActionRow,
@@ -229,6 +232,8 @@ export async function callAction(
     caller: ActionCaller;
     allowPrivate: boolean;
     log?: { warn: (obj: object, msg: string) => void };
+    /** The call's key in the run's journal (`Idempotency-Key`); a call outside a run (a test) gets its own. */
+    idempotencyKey?: string;
   },
 ): Promise<ActionOutcome> {
   const started = Date.now();
@@ -256,10 +261,15 @@ export async function callAction(
     if (o.caller.name) headers["ga-user-name"] = encodeURIComponent(o.caller.name);
     if (o.caller.groups?.length) headers["ga-user-groups"] = o.caller.groups.join(",");
   }
+  const key = o.idempotencyKey ?? `"${newId("call")}"`;
+  headers["idempotency-key"] = key;
   if (o.signingSecret) {
     const t = Math.floor(Date.now() / 1000);
-    const mac = createHmac("sha256", o.signingSecret).update(`${t}.${a.method}.${url}.${headers["ga-user-id"] ?? ""}.${body ?? ""}`).digest("hex");
+    const user = headers["ga-user-id"] ?? "";
+    const mac = createHmac("sha256", o.signingSecret).update(`${t}.${a.method}.${url}.${user}.${body ?? ""}`).digest("hex");
     headers["ga-signature"] = `t=${t},v1=${mac}`;
+    const v2 = createHmac("sha256", o.signingSecret).update(`${t}.${a.method}.${url}.${user}.${key}.${body ?? ""}`).digest("hex");
+    headers["ga-signature-v2"] = `t=${t},v2=${v2}`;
   }
   // Sites built before 1.0.45 read these headers as ea-...: sent under both names (alias until 1.0.48).
   for (const k of ["conversation-id", "user-id", "user-email", "user-name", "user-groups", "signature"]) {
@@ -276,8 +286,9 @@ export async function callAction(
       accept: "application/json, text/plain;q=0.9, */*;q=0.5",
       userAgent: "m-ai-a-action/1.0",
     });
-    const isError = res.status >= 400;
-    const unknown = writes(a.method) && res.status >= 500;
+    // A write without a clear answer may have been done: a 5xx, a time-out the site reports (408), a redirect (not followed).
+    const unknown = writes(a.method) && (res.status >= 500 || res.status === 408 || (res.status >= 300 && res.status < 400));
+    const isError = res.status >= 400 || unknown;
     let output = res.body.trim();
     if (/json/i.test(res.contentType)) {
       try {
