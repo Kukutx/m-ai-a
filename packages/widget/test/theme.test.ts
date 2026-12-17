@@ -560,7 +560,8 @@ describe("fonts and text size (1.0.49)", () => {
   it("uses :has() only under @supports: older browsers (Firefox ESR 115, Safari 15) drop a whole rule they cannot read", async () => {
     const { readFileSync } = await import("node:fs");
     /** The CSS with every @supports selector(:has(…)) block taken out, braces balanced. */
-    const outside = (css: string) => {
+    const outside = (text: string) => {
+      const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
       let out = "";
       for (let i = 0; i < css.length; ) {
         const at = css.indexOf("@supports selector(:has(", i);
