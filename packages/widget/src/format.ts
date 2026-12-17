@@ -1,5 +1,5 @@
 /** Dates, sizes and error messages, in the widget's language. */
-import { ApiError } from "./client.js";
+import { ApiError, retryLeft } from "./client.js";
 import type { Strings } from "./i18n/types.js";
 
 /** A source's date in the visitor's language ("20 nov 2026"); date-only values stay on their calendar day. */
@@ -36,12 +36,29 @@ export const fileKind = (name: string | null) => /\.([a-z0-9]{1,5})$/i.exec(name
 /** The server's markers for masked personal data ("[tax id]", "[email]"...), in the widget's language. */
 export const maskedData = (t: Strings, text: string) => text.replace(/\[(?:email|tax id|iban|vat|card|phone)\]/g, `[${t.maskedData}]`);
 
-/** What went wrong, in words for the visitor. */
-export function errorText(t: Strings, err: unknown): string {
+/** In how long, in words of `lang` («tra 42 secondi», «in 2 minutes»); null where the browser cannot say it. */
+export function retryWhen(lang: string, seconds: number): string | null {
+  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] = seconds < 100 ? [seconds, "second"] : seconds < 6000 ? [Math.ceil(seconds / 60), "minute"] : [Math.ceil(seconds / 3600), "hour"];
+  try {
+    return new Intl.RelativeTimeFormat(lang, { numeric: "always" }).format(n, unit);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What went wrong, in words for the visitor. With `lang`, too many requests says when to try again, by the time left now
+ * (see retryLeft): shown again each second, it counts down; once it is up, the plain text.
+ */
+export function errorText(t: Strings, err: unknown, lang?: string): string {
   if (err instanceof ApiError) {
     if (err.status === 0) return t.errorNetwork;
     if (err.code === "busy") return t.errorBusy;
-    if (err.code === "rate_limited") return t.errorRateLimited;
+    if (err.code === "rate_limited") {
+      const left = lang ? retryLeft(err) : null;
+      const when = left ? retryWhen(lang!, left) : null;
+      return when ? t.errorRateLimitedWait.replace("{when}", when) : t.errorRateLimited;
+    }
     if (err.code === "budget_exceeded" || err.code === "model_unavailable") return t.errorBudget;
     if (err.code === "origin_not_allowed") return t.errorUnavailable;
     if (err.code === "sign_in_required") return t.signInRequired;

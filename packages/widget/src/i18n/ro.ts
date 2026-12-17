@@ -182,4 +182,6 @@ export default {
   kept: "Această conversație rămâne pe acest dispozitiv până {date}, chiar și după ce închideți browserul. Oricine folosește acest browser o poate deschide.",
   unkept: "Această conversație nu mai este păstrată pe acest dispozitiv: va dispărea când închideți această filă.",
   keepServer: "Serverul o păstrează separat, conform regulilor acestui site.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "Ați trimis prea multe mesaje într-un timp scurt. Puteți încerca din nou {when}.",
 } satisfies Strings;

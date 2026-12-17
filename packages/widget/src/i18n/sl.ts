@@ -182,4 +182,6 @@ export default {
   kept: "Ta pogovor ostane shranjen na tej napravi, tudi ko zaprete brskalnik. Rok hrambe: {date}. Odpre ga lahko vsak, ki uporablja ta brskalnik.",
   unkept: "Ta pogovor ni več shranjen na tej napravi: izginil bo, ko zaprete ta zavihek.",
   keepServer: "Strežnik ga hrani ločeno, v skladu s pravili tega spletnega mesta.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "V kratkem času ste poslali preveč sporočil. Znova lahko poskusite {when}.",
 } satisfies Strings;

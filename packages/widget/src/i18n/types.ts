@@ -264,4 +264,7 @@ export interface Strings {
   kept: string;
   unkept: string;
   keepServer: string;
+  // The visitor's identity and limits (1.0.55).
+  /** Too many requests, when the server says how long to wait: `{when}` is that time in the language's own words («tra 42 secondi», «in 2 minutes»). */
+  errorRateLimitedWait: string;
 }

@@ -182,4 +182,6 @@ export default {
   kept: "This conversation stays on this device until {date}, even after you close the browser. Anyone using this browser can open it.",
   unkept: "This conversation is no longer kept on this device: it goes when you close this tab.",
   keepServer: "The server keeps it separately, under this site's rules.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "You're sending messages too quickly. You can try again {when}.",
 } satisfies Strings;

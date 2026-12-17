@@ -4,6 +4,8 @@
 
 Without any setup every visitor is anonymous. The widget generates a random 128-bit id per browser and keeps it in `localStorage`, so a visitor sees their own history on that browser. Anonymous sessions can only read knowledge tagged `public`.
 
+That id stays in the browser. The server stores and shows a visitor by their subject, `anon:` and a one-way tag of the id (32 hexadecimal digits), different in each organization: it is what the console, exports, webhooks and actions (`ga-user-id`) see, and it cannot be turned back into the id that reads the visitor's conversations. Erase a visitor or find their conversations by this subject. Since 1.0.55; the subjects stored before took this form at the upgrade.
+
 ## Signed-in users
 
 Your backend proves who the user is by signing a short JSON Web Token with the widget's **identity secret** (shown once when the widget is created; rotate it in the console). The secret must never reach the browser.
@@ -21,7 +23,7 @@ Algorithm: `HS256`. The server rejects other algorithms, wrong signatures, expir
 
 A signed-in user's session gets the access tags `public`, `users` and each entry of `groups`. Knowledge sources are tagged when you create them; a chunk is searchable only if it shares at least one tag with the session. The filter runs inside the database query, before ranking, so restricted text never reaches the model for the wrong person.
 
-Sessions created from a user token last at most one hour, so group changes on your side take effect quickly. The widget calls your token function again whenever it needs a new session.
+A session created from a user token ends with that token: at its `exp` (plus the minute of clock difference the server allows any token), and after one hour at most, so group changes on your side take effect quickly and signing a user out on your side ends their chat session as soon as their last token expires. The widget calls your token function again whenever it needs a new session, a minute before the old one ends.
 
 ### Wiring it up in the page
 

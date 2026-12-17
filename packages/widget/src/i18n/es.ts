@@ -182,4 +182,6 @@ export default {
   kept: "Esta conversación se conserva en este dispositivo hasta el {date}, incluso después de cerrar el navegador. Cualquier persona que use este navegador podrá abrirla.",
   unkept: "Esta conversación ya no se conserva en este dispositivo: desaparecerá al cerrar esta pestaña.",
   keepServer: "El servidor la conserva aparte, según las normas de este sitio.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "Estás enviando mensajes demasiado rápido. Podrás volver a intentarlo {when}.",
 } satisfies Strings;

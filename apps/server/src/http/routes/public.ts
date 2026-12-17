@@ -10,7 +10,8 @@ import {
   PublicWidgetConfig,
   Session,
 } from "@m-ai-a/protocol";
-import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
+import { USER_TOKEN_CLOCK_TOLERANCE_SECONDS, UserTokenError, verifyUserToken } from "../../auth/userToken.js";
+import { anonymousSubject } from "../../auth/visitorSubject.js";
 import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
@@ -225,8 +226,11 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       summary: "Start a chat session",
       description:
         "Exchanges an optional host-signed user token (HS256 JWT signed with the widget identity secret) for a " +
-        "short-lived session token. Without a user token the visitor is anonymous and can only read `public` knowledge; " +
-        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`.",
+        "short-lived session token. A session from a user token ends when that token does (within the minute of clock " +
+        "difference the token is allowed), and after an hour at most. Without a user token the visitor is anonymous and " +
+        "can only read `public` knowledge; their `subject.id` (stored, exported and sent to webhooks and actions) is a " +
+        "one-way tag of `anonymousId`, never the id itself. A widget for signed-in users only (`access: signed-in`) " +
+        "refuses an anonymous session with 403 `sign_in_required`.",
       auth: "none",
       body: CreateSessionRequest,
       response: { status: 201, schema: Session },
@@ -269,10 +273,12 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         subjectName = claims.name ?? null;
         subjectEmail = claims.email ?? null;
         access = [...new Set([ACCESS_PUBLIC, ACCESS_USERS, ...(claims.groups ?? [])])];
-        // Group changes on the host side take effect within an hour at most.
-        maxExp = Math.floor(Date.now() / 1000) + USER_SESSION_MAX_SECONDS;
+        // The session ends with the user's token: when this server stops accepting it. Group changes on the host side
+        // take effect within an hour at most.
+        maxExp = Math.min(Math.floor(Date.now() / 1000) + USER_SESSION_MAX_SECONDS, claims.exp + USER_TOKEN_CLOCK_TOLERANCE_SECONDS);
       } else {
-        subjectId = `anon:${body.anonymousId ?? randomToken(18)}`;
+        // The id the browser keeps reads the visitor's conversations again; the subject stored and shown is its tag.
+        subjectId = anonymousSubject(widget.tenant_id, body.anonymousId ?? randomToken(18));
         subjectKind = "anonymous";
         access = [ACCESS_PUBLIC];
       }

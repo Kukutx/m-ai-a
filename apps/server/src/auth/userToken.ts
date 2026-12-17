@@ -3,6 +3,8 @@ import { UserTokenClaims } from "@m-ai-a/protocol";
 
 /** Host tokens may live at most this long, so a leaked token is only briefly useful. */
 export const MAX_USER_TOKEN_LIFETIME_SECONDS = 3600;
+/** How far the host's clock may be from ours: a token is accepted until this long after its `exp`. */
+export const USER_TOKEN_CLOCK_TOLERANCE_SECONDS = 60;
 
 /** Why a user token was refused (sent as `details.reason`). */
 export type UserTokenReason = "token_expired" | "token_invalid" | "token_lifetime";
@@ -26,7 +28,7 @@ export async function verifyUserToken(token: string, secret: string): Promise<Us
   try {
     ({ payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
       algorithms: ["HS256"],
-      clockTolerance: 60,
+      clockTolerance: USER_TOKEN_CLOCK_TOLERANCE_SECONDS,
       requiredClaims: ["sub", "exp"],
     }));
   } catch (err) {

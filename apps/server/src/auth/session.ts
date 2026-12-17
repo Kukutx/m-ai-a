@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify, errors as joseErrors } from "jose";
 import { unauthorized } from "../lib/errors.js";
+import { currentSubject } from "./visitorSubject.js";
 
 export interface SessionClaims {
   tenantId: string;
@@ -83,7 +84,7 @@ export class SessionSigner {
         tenantId: p.tid,
         widgetId: p.wid,
         assistantId: p.aid,
-        subjectId: p.sub,
+        subjectId: currentSubject(p.tid, p.knd, p.sub),
         subjectKind: p.knd,
         subjectName: typeof p.nam === "string" ? p.nam : null,
         subjectEmail: typeof p.eml === "string" ? p.eml : null,

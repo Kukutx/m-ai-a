@@ -182,4 +182,6 @@ export default {
   kept: "Esta conversa fica guardada neste dispositivo até {date}, mesmo depois de fechar o navegador. Qualquer pessoa que use este navegador poderá abri-la.",
   unkept: "Esta conversa não está mais guardada neste dispositivo: ela será apagada quando você fechar esta aba.",
   keepServer: "O servidor a guarda à parte, conforme as regras deste site.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "Você está enviando mensagens rápido demais. Poderá tentar novamente {when}.",
 } satisfies Strings;

@@ -130,7 +130,8 @@ describe.skipIf(!DB)("usage ledger (postgres)", () => {
   /** A visitor of the widget: new conversations, questions, deletion. */
   const visitor = async (widgetId: string) => {
     const anonymousId = `visitor-${newId("anon").slice(-20).toLowerCase()}`;
-    const token = (await json(req("POST", "/v1/sessions", { widgetId, anonymousId }, ""), 201)).token as string;
+    const started = (await json(req("POST", "/v1/sessions", { widgetId, anonymousId }, ""), 201)) as { token: string; subject: { id: string } };
+    const token = started.token;
     const call = (method: string, path: string, body?: unknown) => req(method, path, body, `Bearer ${token}`);
     const conversation = async () => (await json(call("POST", "/v1/conversations", {}), 201)).id as string;
     const ask = async (conv: string, content = "What are the opening hours?") => (await json(call("POST", `/v1/conversations/${conv}/runs`, { content }), 202)).run.id as string;
@@ -153,7 +154,7 @@ describe.skipIf(!DB)("usage ledger (postgres)", () => {
       await remove(conv);
       return a;
     };
-    return { conversation, ask, answer, remove, askAndDelete, call, subject: `anon:${anonymousId}` };
+    return { conversation, ask, answer, remove, askAndDelete, call, subject: started.subject.id };
   };
   const ledger = async (widgetId: string) => {
     const [r] = await sql<{ inp: string; out: string; runs: number }[]>`

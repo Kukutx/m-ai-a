@@ -182,4 +182,6 @@ export default {
   kept: "この会話は{date}までこの端末に保存され、ブラウザーを閉じても残ります。このブラウザーを使う人は誰でも開けます。",
   unkept: "この会話はこの端末に保存されなくなりました。このタブを閉じると消去されます。",
   keepServer: "サーバーでは、このサイトの規定に従って別に保存されます。",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "送信が速すぎます。{when}にもう一度お試しください。",
 } satisfies Strings;

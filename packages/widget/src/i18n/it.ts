@@ -182,4 +182,6 @@ export default {
   kept: "La conversazione resta su questo dispositivo fino a {date}, anche se chiudi il browser: chi lo usa potrà riaprirla.",
   unkept: "La conversazione non è più conservata su questo dispositivo: sparirà quando chiudi la scheda.",
   keepServer: "Il server la conserva a parte, secondo le regole del sito.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "Hai inviato troppi messaggi in poco tempo. Puoi riprovare {when}.",
 } satisfies Strings;

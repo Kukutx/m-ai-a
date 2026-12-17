@@ -315,35 +315,38 @@ test.describe("the Overview in the new console", () => {
   });
 });
 
-/** A visitor of the demo widget, by their own id, asks a question and waits for the answer; their conversation and token. */
+/**
+ * A visitor of the demo widget, by their own id, asks a question and waits for the answer; their conversation, token and
+ * `visitor`: what the console shows of them and finds them by (their subject after `anon:`, a tag of the id).
+ */
 async function chat(request, baseURL, anonymousId, question) {
   const post = async (path, data, token) => {
     const res = await request.post(path, { headers: { origin: baseURL, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data });
     expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
     return res.json();
   };
-  const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId });
+  const { token, subject } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId });
   const conversation = await post("/v1/conversations", {}, token);
   const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: question }, token);
   await expect
     .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin: baseURL, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
     .not.toMatch(/^(queued|running)$/);
-  return { id: conversation.id, token, post };
+  return { id: conversation.id, token, post, visitor: subject.id.slice("anon:".length) };
 }
 
-/** `n` conversations of one visitor without a message, oldest first; their ids. */
+/** `n` conversations of one visitor without a message, oldest first; their ids, and the visitor as chat() gives it. */
 async function conversations(request, baseURL, visitorId, n) {
   const headers = { origin: baseURL };
   const started = await request.post("/v1/sessions", { headers, data: { widgetId: seed(preview.state).widgetId, anonymousId: visitorId } });
   expect(started.ok(), await started.text()).toBe(true);
-  const { token } = await started.json();
+  const { token, subject } = await started.json();
   const ids = [];
   for (let i = 0; i < n; i++) {
     const res = await request.post("/v1/conversations", { headers: { ...headers, authorization: `Bearer ${token}` }, data: {} });
     expect(res.ok(), await res.text()).toBe(true);
     ids.push((await res.json()).id);
   }
-  return ids;
+  return { ids, visitor: subject.id.slice("anon:".length) };
 }
 
 /** Deletes a row's conversation through its ⋯ menu; the confirmation, closed once the delete is done. */
@@ -364,7 +367,6 @@ test.describe("Conversations in the new console", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const visitorId = `e2e-conv-${stamp}`;
 
     // Files to a person are the widget's switches (1.0.50): on for this test, as they were afterwards.
     const widgetPath = `/v1/admin/widgets/${seed(preview.state).widgetId}`;
@@ -372,7 +374,7 @@ test.describe("Conversations in the new console", () => {
     expect((await request.patch(widgetPath, { headers: admin(), data: { features: { ...features, attachments: true, attachmentsToPerson: true } } })).status()).toBe(200);
     try {
       // The visitor asks, asks for a person, Maria of the team takes over, and the visitor sends her a photo and a file.
-      const c = await chat(request, baseURL, visitorId, "How do I add the assistant to my website?");
+      const c = await chat(request, baseURL, `e2e-conv-${stamp}`, "How do I add the assistant to my website?");
       await c.post(`/v1/conversations/${c.id}/handoff`, { reason: "a reading to register" }, c.token);
       expect((await request.post(`/v1/admin/conversations/${c.id}/assign`, { headers: admin(), data: { displayName: "Maria Rossi" } })).ok()).toBe(true);
       const png = Buffer.from(
@@ -398,7 +400,8 @@ test.describe("Conversations in the new console", () => {
       await c.post(`/v1/conversations/${c.id}/messages`, { content: "Here is the photo of the meter and my notes.", attachmentIds: files }, c.token);
       expect((await request.post(`/v1/admin/conversations/${c.id}/reply`, { headers: admin(), data: { content: "Thank you, the reading is registered." } })).ok()).toBe(true);
       // A second visitor's conversation, to delete.
-      await chat(request, baseURL, `${visitorId}-gone`, "What does the assistant do with my data?");
+      const gone = (await chat(request, baseURL, `e2e-conv-${stamp}-gone`, "What does the assistant do with my data?")).visitor;
+      const visitorId = c.visitor;
 
       await signIn(page, "/console/conversations");
       await expect(page.getByRole("heading", { name: "Conversations", level: 1 })).toBeVisible();
@@ -409,12 +412,12 @@ test.describe("Conversations in the new console", () => {
       // Words in titles and visitors go to the server and into the address, so the list can be shared and reloaded.
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
       await expect(page).toHaveURL(new RegExp(`/console/conversations\\?q=${visitorId}$`));
-      await expect(table.getByRole("row")).toHaveCount(3);
+      await expect(table.getByRole("row")).toHaveCount(2);
       // The address opened anew (the development session is in memory: a reload signs in again) shows the same list.
       await signIn(page, `/console/conversations?q=${visitorId}`);
-      await expect(table.getByRole("row")).toHaveCount(3);
+      await expect(table.getByRole("row")).toHaveCount(2);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
-      const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
+      const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` });
       await expect(row.getByText("Handoff requested")).toBeVisible();
       await expectScreenOk(page);
 
@@ -494,7 +497,7 @@ test.describe("Conversations in the new console", () => {
       expect(conversations.find((x) => x.id === c.id)?.messages.length).toBeGreaterThanOrEqual(4);
 
       // Deleting asks first; the conversation leaves the list at once.
-      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(`${visitorId}-gone`);
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(gone);
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).press("Enter");
       await expect(table.getByRole("row")).toHaveCount(2);
       // One action in sight per row, the title; the others in its menu, Open first and Delete last.
@@ -507,7 +510,7 @@ test.describe("Conversations in the new console", () => {
       await expectScreenOk(page, '[role="menu"]');
       await menu.getByRole("menuitem", { name: "Open" }).click();
       await expect(transcript).toBeVisible();
-      await expect(transcript).toContainText(`anonymous · anon:${visitorId}-gone`);
+      await expect(transcript).toContainText(`anonymous · anon:${gone}`);
       await page.keyboard.press("Escape");
       await expect(transcript).toBeHidden();
       await expect(more).toBeFocused();
@@ -520,7 +523,7 @@ test.describe("Conversations in the new console", () => {
       await expect(page.locator("#main")).toContainText("No conversation matches.");
       // The delete is said where the list's status is read, in sight as well.
       await expect(page.locator("#main").getByRole("status").filter({ hasText: "Conversation deleted." })).toBeVisible();
-      await signIn(page, `/console/conversations?q=${visitorId}-gone`);
+      await signIn(page, `/console/conversations?q=${gone}`);
       await expect(page.locator("#main")).toContainText("No conversation matches.");
 
       // The keyboard reaches every control of the page in order, each with a visible ring.
@@ -536,8 +539,7 @@ test.describe("Conversations in the new console", () => {
   test("a delete: Load more still reaches every older conversation", async ({ page, request, baseURL }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    const visitorId = `e2e-conv-paging-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    await conversations(request, baseURL, visitorId, 52);
+    const { visitor: visitorId } = await conversations(request, baseURL, `e2e-conv-paging-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, 52);
     await signIn(page, `/console/conversations?q=${visitorId}`);
     const table = page.getByRole("table", { name: "Conversations" });
     // 50 to a page: the last row loaded is the one the next page starts after.
@@ -553,14 +555,13 @@ test.describe("Conversations in the new console", () => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const visitorId = `e2e-conv-lists-${stamp}`;
     // Another visitor's conversation stays in the list without the search.
-    await conversations(request, baseURL, `e2e-conv-kept-${stamp}`, 1);
-    await conversations(request, baseURL, visitorId, 1);
+    const { visitor: other } = await conversations(request, baseURL, `e2e-conv-kept-${stamp}`, 1);
+    const { visitor: visitorId } = await conversations(request, baseURL, `e2e-conv-lists-${stamp}`, 1);
     await signIn(page, "/console/conversations");
     const table = page.getByRole("table", { name: "Conversations" });
     const mine = table.getByRole("row").filter({ hasText: visitorId });
-    const kept = table.getByRole("row").filter({ hasText: `e2e-conv-kept-${stamp}` });
+    const kept = table.getByRole("row").filter({ hasText: other });
     await expect(mine).toHaveCount(1);
     await expect(kept).toHaveCount(1);
     const search = page.getByRole("searchbox", { name: "Search titles and visitors" });
@@ -590,8 +591,7 @@ test.describe("Conversations in the new console", () => {
   test("a conversation deleted elsewhere meanwhile: the delete closes and its row leaves", async ({ page, request, baseURL }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    const visitorId = `e2e-conv-gone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const ids = await conversations(request, baseURL, visitorId, 2);
+    const { ids, visitor: visitorId } = await conversations(request, baseURL, `e2e-conv-gone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, 2);
     await signIn(page, `/console/conversations?q=${visitorId}`);
     const table = page.getByRole("table", { name: "Conversations" });
     await expect(table.getByRole("row")).toHaveCount(3);
@@ -609,8 +609,7 @@ test.describe("Conversations in the new console", () => {
 
   test("a phone in Italian with larger text, dark: the list and a conversation fit and read", async ({ page, request, baseURL }) => {
     test.setTimeout(90_000);
-    const visitorId = `e2e-conv-phone-${Date.now()}`;
-    await chat(request, baseURL, visitorId, "How do I add the assistant to my website?");
+    const { visitor: visitorId } = await chat(request, baseURL, `e2e-conv-phone-${Date.now()}`, "How do I add the assistant to my website?");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
     const cdp = await page.context().newCDPSession(page);
@@ -973,8 +972,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.emulateMedia({ colorScheme: "light" });
     const tag = `conv${Date.now().toString(36)}`;
     const question = personal("What documents do I need for a residence change", tag);
-    const visitorId = `e2e-correct-${tag}`;
-    await chat(request, baseURL, visitorId, question);
+    const { visitor: visitorId } = await chat(request, baseURL, `e2e-correct-${tag}`, question);
 
     await signIn(page, `/console/conversations?q=${visitorId}`);
     const table = page.getByRole("table", { name: "Conversations" });
@@ -1010,8 +1008,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
   test("a phone in Italian with larger text: the dialog over the full-screen transcript, scrolled, and the focus back", async ({ page, request, baseURL }) => {
     test.setTimeout(90_000);
     const tag = `phone${Date.now().toString(36)}`;
-    const visitorId = `e2e-correct-${tag}`;
-    await chat(request, baseURL, visitorId, `How do I add the assistant to my website ${tag}?`);
+    const { visitor: visitorId } = await chat(request, baseURL, `e2e-correct-${tag}`, `How do I add the assistant to my website ${tag}?`);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "light" });
     const cdp = await page.context().newCDPSession(page);
@@ -1059,8 +1056,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1366, height: 768 });
     const tag = `analyst${Date.now().toString(36)}`;
-    const visitorId = `e2e-correct-${tag}`;
-    await chat(request, baseURL, visitorId, `Where is the library ${tag}?`);
+    const { visitor: visitorId } = await chat(request, baseURL, `e2e-correct-${tag}`, `Where is the library ${tag}?`);
     const email = `analyst-${tag}@example.com`;
     const password = "a quiet bookshelf in the corner";
     const user = await request.post("/v1/admin/users", { headers: admin(), data: { email, name: "Analyst e2e", role: "analyst" } });

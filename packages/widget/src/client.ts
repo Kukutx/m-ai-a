@@ -65,6 +65,14 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+  /** When the refusal came (this device's clock, ms): `retryAfter` counts from here. */
+  readonly at = Date.now();
+}
+
+/** Seconds left before a refused request may be sent again (`Retry-After`), counted from when it came; null without one. */
+export function retryLeft(err: unknown, now = Date.now()): number | null {
+  if (!(err instanceof ApiError) || err.retryAfter === null) return null;
+  return Math.max(0, Math.ceil(err.retryAfter - (now - err.at) / 1000));
 }
 
 /** The server (or the client, without a user token) refused because the visitor is not signed in. */
@@ -463,6 +471,15 @@ export class Client {
     return changed;
   }
 
+  /**
+   * The tag this browser's anonymous visitor had before 1.0.55, when the server named them by the browser's id itself
+   * (`anon:<id>`; now a tag of it): the same visitor, whose state is kept when their session comes in the new form.
+   */
+  private before(): string | null {
+    const id = this.get("anon");
+    return id && "a" + hash(`anon:${id}`);
+  }
+
   /** The state kept in the browser is a signed-in user's ("u…") or a refused visitor's ("r…"); see own. */
   private signedOrRefused(): boolean {
     return /^[ur]/.test(this.get("who") ?? "");
@@ -482,7 +499,7 @@ export class Client {
     const who = refused ?? (s.subject.kind === "user" ? "u" : "a") + hash(s.subject.id);
     const was = this.get("who");
     if (s.subject.kind === "user") this.set("anon", null);
-    if (was && was !== who) {
+    if (was && was !== who && !(!refused && s.subject.kind === "anonymous" && was === this.before())) {
       for (const k of OWN) this.set(k, null);
       this.onIdentity?.(!this.me);
     }
@@ -498,7 +515,7 @@ export class Client {
    * `fresh`: from the server, not a copy the browser keeps (they may be cached for a minute).
    */
   async config(fresh = false): Promise<PublicWidgetConfig> {
-    const cfg = await this.request<PublicWidgetConfig>("GET", `/v1/widgets/${encodeURIComponent(this.widgetId)}/config`, undefined, false, false, "json", fresh ? "no-cache" : undefined);
+    const cfg = await this.request<PublicWidgetConfig>("GET", `/v1/widgets/${encodeURIComponent(this.widgetId)}/config`, undefined, false, 0, "json", fresh ? "no-cache" : undefined);
     if (!this.storageOption) this.setStorage(cfg.features?.storage === "session" ? "session" : "local");
     this.signedInOnly = cfg.access === "signed-in";
     // A stored anonymous session would be refused.
@@ -556,8 +573,9 @@ export class Client {
       leave();
       try {
         const cached = JSON.parse(this.get("session") ?? "null") as (Session & { locale?: string | null }) | null;
-        // Started in the same language: the session's language is the one the server writes in.
-        if (this.fresh(cached) && cached.subject.kind === "anonymous" && (cached.locale ?? null) === (locale ?? null)) {
+        // Started in the same language: the session's language is the one the server writes in. One that names the
+        // visitor by the browser's id (servers before 1.0.55) is started again, so what is kept moves to the new form.
+        if (this.fresh(cached) && cached.subject.kind === "anonymous" && (cached.locale ?? null) === (locale ?? null) && cached.subject.id !== `anon:${this.get("anon")}`) {
           this.own(cached);
           return (this.session = cached);
         }
@@ -616,7 +634,7 @@ export class Client {
     path: string,
     body?: unknown,
     auth = true,
-    retried = false,
+    retried = 0,
     as: "json" | "blob" = "json",
     cache?: RequestCache,
     o?: Transfer,
@@ -624,7 +642,8 @@ export class Client {
     const headers: Record<string, string> = {};
     const raw = typeof Blob !== "undefined" && body instanceof Blob;
     if (body !== undefined) headers["content-type"] = raw ? (body as Blob).type || "application/octet-stream" : "application/json";
-    if (auth) headers.authorization = `Bearer ${(await this.ensureSession()).token}`;
+    const token = auth ? (await this.ensureSession()).token : null;
+    if (token) headers.authorization = `Bearer ${token}`;
     let res: Response;
     const payload = body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body);
     try {
@@ -635,10 +654,10 @@ export class Client {
     } catch {
       throw new ApiError(0, "network", "network error");
     }
-    if (res.status === 401 && auth && !retried) {
-      this.session = null;
-      this.set("session", null);
-      return this.request<T>(method, path, body, auth, true, as, cache, o);
+    // Twice at most: the session another tab kept may be the next one refused (an older key, say); then a new one.
+    if (res.status === 401 && token) {
+      this.refused(token);
+      if (retried < 2) return this.request<T>(method, path, body, auth, retried + 1, as, cache, o);
     }
     // A visitor's own answers only: no cache keeps them, so their time is now.
     if (auth) this.clock(res);
@@ -646,6 +665,19 @@ export class Client {
     if (res.status === 204) return undefined as T;
     if (as === "blob") return (await res.blob()) as T;
     return (await res.json()) as T;
+  }
+
+  /**
+   * The server refused session `token`: this page drops it, and the browser too where it is the one kept there. Tabs
+   * share the kept session; one refused in this tab may be older than the one another tab keeps meanwhile.
+   */
+  private refused(token: string) {
+    if (this.session?.token === token) this.session = null;
+    try {
+      if ((JSON.parse(this.get("session") ?? "null") as Session | null)?.token === token) this.set("session", null);
+    } catch {
+      /* a corrupt record is replaced by the next session (see startSession) */
+    }
   }
 
   /** The error of a refused request or stream, read from its body. */
@@ -668,8 +700,10 @@ export class Client {
       this.set("session", null);
       this.onSignInRequired?.();
     }
-    const ra = Number(res.headers.get("retry-after"));
-    return new ApiError(res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null, res.headers.get("x-request-id"), details);
+    // Seconds, or a date (RFC 9110), by the server's clock.
+    const ra = res.headers.get("retry-after")?.trim() ?? "";
+    const wait = /^\d+$/.test(ra) ? Number(ra) : ra ? (Date.parse(ra) - this.now()) / 1000 : NaN;
+    return new ApiError(res.status, code, message, Number.isFinite(wait) && wait > 0 ? Math.ceil(wait) : null, res.headers.get("x-request-id"), details);
   }
 
   /** The visitor read the privacy notice of this version: recorded on the conversation (see PrivacyAck). */
@@ -730,7 +764,7 @@ export class Client {
   /** `o.onProgress`: the share sent so far (0 to 1), where the browser tells it; `o.signal` stops the upload. */
   uploadAttachment(conversationId: string, file: Blob, name?: string, o?: Transfer): Promise<Attachment> {
     const q = name ? `?name=${encodeURIComponent(name.slice(0, 200))}` : "";
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments${q}`, file, true, false, "json", undefined, o);
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments${q}`, file, true, 0, "json", undefined, o);
   }
   /** An upload not sent yet, removed. */
   deleteAttachment(conversationId: string, id: string): Promise<void> {
@@ -738,7 +772,7 @@ export class Client {
   }
   /** The image or file bytes (sent with the session token, so they cannot be loaded with a plain <img src> or link). */
   attachmentBlob(conversationId: string, id: string): Promise<Blob> {
-    return this.request("GET", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`, undefined, true, false, "blob");
+    return this.request("GET", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`, undefined, true, 0, "blob");
   }
   toolResult(runId: string, body: { callId: string; approved?: boolean; output?: unknown; isError?: boolean }): Promise<void> {
     return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/tool-results`, body);
@@ -817,8 +851,7 @@ export class Client {
           signal: attemptAbort.signal,
         });
         if (res.status === 401) {
-          this.session = null;
-          this.set("session", null);
+          this.refused(session.token);
           throw new ApiError(401, "unauthorized", "session expired");
         }
         // A refusal such as sign_in_required keeps its code, so the widget can show why.
@@ -878,10 +911,7 @@ export class Client {
           credentials: "omit",
           signal,
         });
-        if (res.status === 401) {
-          this.session = null;
-          this.set("session", null);
-        }
+        if (res.status === 401) this.refused(session.token);
         if (!res.ok) throw await this.failure(res);
         if (!res.body) throw new ApiError(res.status, "stream_failed", `stream failed (${res.status})`);
         this.clock(res);
@@ -905,23 +935,32 @@ export class Client {
   }
 }
 
-/** Minimal SSE parser over a fetch body (works where EventSource cannot send headers); `onRead` hears every chunk, keepalives too. */
+/**
+ * Minimal SSE parser over a fetch body (works where EventSource cannot send headers); `onRead` hears every chunk, keepalives
+ * too. Lines end with CRLF, LF or a lone CR, as the SSE format allows. At the end of the body an event without its blank
+ * line is not dispatched (the format says so: it may be cut short; the run stream resumes from the last event). A
+ * consumer that stops early cancels the body, so its connection closes at once.
+ */
 export async function* parseSse(body: ReadableStream<Uint8Array>, onRead?: () => void): AsyncGenerator<{ event: string; data: string; id: string | null }> {
   const reader = body.pipeThrough(new TextDecoderStream() as unknown as TransformStream<Uint8Array, string>).getReader();
   let buf = "";
   let event = "message";
   let data: string[] = [];
   let id: string | null = null;
+  let finished = false;
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) break;
-      onRead?.();
-      buf += value;
-      let nl: number;
-      while ((nl = buf.search(/\r?\n/)) >= 0) {
+      if (done) finished = true;
+      else {
+        onRead?.();
+        buf += value;
+      }
+      for (let nl = buf.search(/[\r\n]/); nl >= 0; nl = buf.search(/[\r\n]/)) {
+        // A CR last in the chunk may be the first half of a CRLF: wait for what follows (at the end, it ends a line).
+        if (buf[nl] === "\r" && nl === buf.length - 1 && !finished) break;
         const line = buf.slice(0, nl);
-        buf = buf.slice(nl + (buf[nl] === "\r" ? 2 : 1));
+        buf = buf.slice(nl + (buf[nl] === "\r" && buf[nl + 1] === "\n" ? 2 : 1));
         if (line === "") {
           // An id-only block still moves the resume position (SSE spec).
           if (data.length || id !== null) yield { event, data: data.join("\n"), id };
@@ -937,8 +976,11 @@ export async function* parseSse(body: ReadableStream<Uint8Array>, onRead?: () =>
         else if (field === "event") event = value;
         else if (field === "id") id = value;
       }
+      if (finished) break;
     }
   } finally {
+    // Stopped before the end (a final event, an error, a stop): the body is cancelled, not left open.
+    if (!finished) void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }

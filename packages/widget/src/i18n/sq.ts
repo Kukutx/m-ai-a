@@ -182,4 +182,6 @@ export default {
   kept: "Kjo bisedë mbetet në këtë pajisje edhe pasi të mbyllni shfletuesin (afati i ruajtjes: {date}). Kushdo që përdor këtë shfletues mund ta hapë.",
   unkept: "Kjo bisedë nuk ruhet më në këtë pajisje: do të zhduket kur të mbyllni këtë skedë.",
   keepServer: "Serveri e ruan veçmas, sipas rregullave të kësaj faqeje.",
+  // The visitor's identity and limits (1.0.55).
+  errorRateLimitedWait: "Keni dërguar shumë mesazhe në pak kohë. Mund të provoni sërish {when}.",
 } satisfies Strings;
