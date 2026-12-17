@@ -223,3 +223,25 @@ test("Conversations at 1366 px: the filters in the row, no «Filtri»", async ({
   const [search, period] = await Promise.all([page.getByRole("searchbox").boundingBox(), page.getByRole("combobox", { name: "Last activity" }).boundingBox()]);
   expect(Math.abs(search.y - period.y)).toBeLessThanOrEqual(2);
 });
+
+test("an assistant's name that half a row would cut: Assistant and Language one under the other, each across", async ({ page, request, baseURL }) => {
+  await setUp(request, baseURL);
+  const admin = { authorization: `Bearer ${seed(preview.state).adminKey}` };
+  const made = await request.post("/v1/admin/assistants", {
+    headers: admin,
+    data: { name: "Assistant of the one-stop desk for businesses and citizens", greeting: "Good morning.", suggestions: [], mainLanguage: "en" },
+  });
+  expect(made.status()).toBe(201);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openFromMenu(page, "insights");
+  const toSuggested = page.getByRole("button", { name: /^Add to suggested questions/ }).first();
+  await toSuggested.scrollIntoViewIfNeeded();
+  await toSuggested.click();
+  const suggested = page.getByRole("dialog", { name: "Add to suggested questions" });
+  await suggested.getByRole("combobox", { name: "Assistant", exact: true }).selectOption({ label: "One-stop desk" });
+  const [a, l] = await Promise.all([suggested.getByRole("combobox", { name: "Assistant", exact: true }).boundingBox(), suggested.getByRole("combobox", { name: "Language", exact: true }).boundingBox()]);
+  expect(l.y).toBeGreaterThan(a.y + a.height);
+  expect(Math.abs(a.width - l.width)).toBeLessThanOrEqual(1);
+  expect(await audit(suggested)).toEqual([]);
+});

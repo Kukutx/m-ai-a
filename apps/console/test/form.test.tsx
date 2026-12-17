@@ -6,7 +6,7 @@
 // (controls level, no empty cell at a width) is measured in a browser: e2e/console-next-forms.spec.js.
 import * as React from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@m-ai-a/ui/components/input";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
@@ -117,6 +117,39 @@ describe("a row", () => {
     // One child: the grid's `*:only:col-span-full` gives it the whole row.
     expect(grid.children).toHaveLength(1);
     expect(grid.className).toContain("*:only:col-span-full");
+  });
+
+  it("puts its fields one under the other when the select's longest choice would be cut at half the row", () => {
+    // A row 600px wide at 16px a rem: half is 292px, less the select's sides. Each letter 10px wide.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ font: "", measureText: (t: string) => ({ width: t.length * 10 }) } as never);
+    const select = (id: string, label: string, names: string[]) => (
+      <FormField id={id} label={label}>
+        {(p) => (
+          <select {...p} style={{ paddingInlineStart: "12px", paddingInlineEnd: "36px" }}>
+            {names.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        )}
+      </FormField>
+    );
+    const show = (names: string[]) =>
+      wrap(
+        <FormRow whole={names}>
+          {select("w-a", "Assistant", names)}
+          {field("w-b", "Language")}
+        </FormRow>,
+      );
+    // 24 letters: 240px, in 244px.
+    show(["Front desk", "Registry office of today"]);
+    expect(document.querySelector('[data-slot="field-row"]')).not.toBeNull();
+    cleanup();
+    // 25 letters: cut. No row: the two fields stacked, each across.
+    show(["Front desk", "Registry offices of today"]);
+    expect(document.querySelector('[data-slot="field-row"]')).toBeNull();
+    expect(screen.getByLabelText("Assistant").closest('[data-slot="field"]')!.parentElement!.className).toBe("flex flex-col gap-6");
+    vi.restoreAllMocks();
   });
 
   it("refuses a third field", () => {

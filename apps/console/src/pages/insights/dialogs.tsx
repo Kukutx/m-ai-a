@@ -235,8 +235,9 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
           </p>
         ) : (
           <form id={`${id}-form`} onSubmit={submit} noValidate className="flex flex-col gap-6">
-            {/* Side by side, as the classic console's; with no other language the assistant takes the row. */}
-            <FormRow>
+            {/* Side by side, as the classic console's; the assistant takes the row when there is no other language, and
+                each its own row when a name would be cut at half the width. */}
+            <FormRow whole={list.map((x) => x.name)}>
               <FormField id={`${id}-assistant`} label={t("Assistant")}>
                 {(p) => (
                   <NativeSelect

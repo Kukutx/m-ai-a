@@ -111,11 +111,48 @@ export function FormField({ id, label, hint, more, helpName, error, narrow, desc
   );
 }
 
-/** Two fields side by side, at most two; an absent one (null, false) leaves no empty cell: the other takes the row. */
-export function FormRow({ children }: { children: React.ReactNode }) {
+/**
+ * Two fields side by side, at most two; an absent one (null, false) leaves no empty cell: the other takes the row.
+ * `whole`: what the row's first select must show uncut (its choices' names): when one would be cut at half the row's
+ * width, the two fields go one under the other, each across the row, as on a narrow screen.
+ */
+export function FormRow({ children, whole }: { children: React.ReactNode; whole?: readonly string[] }) {
   const fields = React.Children.toArray(children);
   if (fields.length > 2 && import.meta.env.DEV) throw new Error("FormRow holds at most two fields: a third leaves an empty cell on a narrower screen.");
-  return <FieldRow>{fields}</FieldRow>;
+  const box = React.useRef<HTMLDivElement>(null);
+  const fits = useFitsHalf(box, whole);
+  return <div ref={box}>{fits ? <FieldRow>{fields}</FieldRow> : <div className="flex flex-col gap-6">{fields}</div>}</div>;
+}
+
+/**
+ * Whether each of `texts` fits in the first select of `box` at half its width, measured with the select's own font.
+ * The row's columns are the kit's FieldRow: two from 28rem of its own width, 1rem apart. Where nothing can be
+ * measured (no layout, no canvas), it fits.
+ */
+function useFitsHalf(box: React.RefObject<HTMLDivElement | null>, texts: readonly string[] | undefined): boolean {
+  const [fits, setFits] = React.useState(true);
+  const key = texts?.join("\n") ?? "";
+  React.useLayoutEffect(() => {
+    const row = box.current;
+    const context = key && row && typeof ResizeObserver !== "undefined" ? document.createElement("canvas").getContext?.("2d") : null;
+    if (!row || !context) return setFits(true);
+    const measure = () => {
+      const select = row.querySelector("select");
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      if (!select || row.clientWidth < 28 * rem) return setFits(true);
+      const style = getComputedStyle(select);
+      const sides = ["paddingInlineStart", "paddingInlineEnd", "borderInlineStartWidth", "borderInlineEndWidth"] as const;
+      const room = (row.clientWidth - rem) / 2 - sides.reduce((sum, side) => sum + (parseFloat(style[side]) || 0), 0);
+      // The select's own font, whole (the theme's stack): its computed shorthand.
+      context.font = style.font;
+      setFits(key.split("\n").every((text) => context.measureText(text).width <= room));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(row);
+    return () => watch.disconnect();
+  }, [box, key]);
+  return fits;
 }
 
 export interface CheckFieldProps {
