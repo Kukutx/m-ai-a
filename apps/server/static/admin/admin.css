@@ -909,9 +909,11 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 /* Row actions in a narrow card (GitHub, Linear): the row's main action and a «⋯» with the others, safe first and
    destructive last after a line. A row gives both sets: .row-wide (its buttons and «⋯» in a wide card) and .row-narrow
    (the «⋯» menu box of a narrow one); display:none takes the set not shown out of the accessibility tree and the tab
-   order. The step is the card's narrow one, where its tags wrap too. */
+   order. The step is in rem, the root font, not ch: a card's ch follows its own font (Poppins, the system font) and
+   put a 1280 px laptop under it; 50rem keeps the wide set from about 1150 px (a laptop) and the narrow one on a tablet
+   (1024 and 768 px), and moves up with a larger browser text size. */
 .row-narrow{display:none}
-@container (max-width:102ch){.row-wide{display:none}.row-narrow{display:inline-flex}}
+@container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 td.row .btn.row-more{padding:4px 6px}
 .row-more::after{content:"\200b"}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
