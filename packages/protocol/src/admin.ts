@@ -1495,7 +1495,7 @@ export const WidgetSecret = z.object({ widgetId: Id, identitySecret: z.string() 
  * `suggestions`: a JSON list of suggested questions read on a schedule (1.0.43, see SuggestionFeedConfig); never
  * indexed: assistants show its items through `suggestionSources.feedSourceId`, never through `sourceIds`.
  */
-export const SourceType = z.enum(["url", "sitemap", "website", "manual", "answers", "api", "suggestions"]);
+export const SourceType = z.enum(["url", "sitemap", "website", "manual", "answers", "api", "suggestions", "csv"]);
 export type SourceType = z.infer<typeof SourceType>;
 export const IngestStatus = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
 
@@ -1831,6 +1831,16 @@ export const KnowledgeSource = z.object({
   createdAt: Timestamp,
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
+
+/** Settings of a `csv` source: which columns make each row's document. */
+export const CsvSourceConfig = z.object({
+  titleColumn: z.string().trim().min(1).max(100),
+  textColumns: z.array(z.string().trim().min(1).max(100)).min(1).max(20),
+  idColumn: z.string().trim().min(1).max(100).optional(),
+  urlColumn: z.string().trim().min(1).max(100).optional(),
+  delimiter: z.enum([",", ";", "\t"]).default(","),
+});
+export type CsvSourceConfig = z.infer<typeof CsvSourceConfig>;
 
 /** A source kind's settings, as sent: each kind checks them against its own schema (SourceKindInfo.config.schema). */
 export const SourceSettingsInput = z.record(z.string(), z.unknown());

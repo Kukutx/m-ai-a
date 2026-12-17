@@ -7,6 +7,7 @@ import type { SourceKindInfo, SourceType } from "@m-ai-a/protocol";
 import { FEED_MAX_SYNC_HOURS, FEED_SYNC_HOURS } from "../../suggestions/feed.js";
 import { apiConnector } from "./api.js";
 import type { SourceConnector } from "./connector.js";
+import { csvConnector } from "./csv.js";
 import { manualConnector } from "./manual.js";
 
 const crawled = (type: SourceType, list = false): SourceConnector => ({ type, intake: "read", unit: "pages", address: true, credentials: false, list, schedule: { defaultHours: null, maxHours: null } });
@@ -23,6 +24,7 @@ function connectors(): Record<SourceType, SourceConnector> {
     answers: { type: "answers", intake: "answers", unit: "pages", address: false, credentials: false, list: false, schedule: { defaultHours: null, maxHours: null } },
     api: apiConnector as SourceConnector,
     // Its settings come in `feed`, not `config` (see sources.ts), until it is moved onto the interface.
+    csv: csvConnector,
     suggestions: { type: "suggestions", intake: "read", unit: "items", address: true, credentials: true, list: false, schedule: { defaultHours: FEED_SYNC_HOURS, maxHours: FEED_MAX_SYNC_HOURS } },
   });
 }
