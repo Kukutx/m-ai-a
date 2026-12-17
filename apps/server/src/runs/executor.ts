@@ -3,10 +3,11 @@ import type { Logger } from "pino";
 import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
+import { indexedPage } from "../knowledge/pages.js";
+import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { readSecret } from "../lib/storedSecrets.js";
-import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
@@ -22,6 +23,8 @@ import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.j
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff } from "./handoff.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
+import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, filesCharBudget, streamedMarks, toCitation, trimHistory, withAnswerLanguage, withoutCitationMarks } from "./prompt.js";
@@ -37,8 +40,11 @@ import {
   SEARCH_TOOL,
   searchToolDef,
   stringifyOutput,
+  toolFacts,
+  toolVersion,
   type RunTool,
 } from "./tools.js";
+import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
@@ -161,6 +167,9 @@ const MAX_TOOL_STEPS = 6;
 export const ANSWER_MAX_OUTPUT_TOKENS = 4096;
 const INPUT_TIMEOUT_MS = 120_000;
 const INPUT_POLL_MS = 400;
+/** For the model: an action or MCP tool changed by the organization during the run is not performed. */
+const CHANGED_MEANWHILE =
+  "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
 export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
@@ -355,23 +364,26 @@ export class RunExecutor {
     return rows.length;
   }
 
-  /** Wait for the widget's answer to a tool.input_required event. */
-  private async waitForInput(runId: string, callId: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
+  /** Wait for the widget's answer to a tool.input_required event: the answer given for this very call, taken once. */
+  private async waitForInput(runId: string, callId: string, binding: CallBinding, signal: AbortSignal): Promise<Record<string, unknown> | null> {
     const deadline = Date.now() + INPUT_TIMEOUT_MS;
     while (!signal.aborted && Date.now() < deadline) {
-      const rows = await this.sql<{ data: Record<string, unknown> }[]>`
-        SELECT data FROM run_inputs WHERE run_id = ${runId} AND call_id = ${callId}`;
-      if (rows[0]) return rows[0].data;
+      const answer = await takeAnswer(this.sql, runId, callId, binding);
+      if (answer) return answer;
       await new Promise((r) => setTimeout(r, INPUT_POLL_MS));
     }
     if (signal.aborted) throw signal.reason ?? new Error("cancelled");
-    return null;
+    // No answer is accepted from now on; one that came just before still counts.
+    await closeQuestion(this.sql, runId, callId);
+    return takeAnswer(this.sql, runId, callId, binding);
   }
 
   private async buildTools(
     job: RunJob,
     models: ModelRegistry,
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
+    /** `read_source_page` (with the search): a page of the assistant's own sources, whole. */
+    onOpenPage: (input: Record<string, unknown>) => Promise<string>,
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
@@ -389,6 +401,14 @@ export class RunExecutor {
           const period = periodOf(input);
           return period === "invalid" ? { content: INVALID_PERIOD, isError: true } : { content: await onSearch(String(input.query ?? ""), period), isError: false };
         },
+      });
+      // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
+      tools.set(SOURCE_PAGE_TOOL, {
+        def: sourcePageToolDef,
+        title: "Reading a page",
+        kind: "builtin",
+        confirm: false,
+        run: async (input) => ({ content: await onOpenPage(input), isError: false }),
       });
     }
     if (a.handoff.enabled) {
@@ -420,14 +440,14 @@ export class RunExecutor {
         };
         for (const x of actions) {
           if (tools.has(x.name)) continue;
-          tools.set(x.name, actionTool(x, { key: this.opts.secretsKey, signingSecret, signingUnreadable, caller, allowPrivate: this.opts.allowPrivateNetworks, log: this.log }));
+          tools.set(x.name, actionTool(x, { key: this.opts.secretsKey, signingSecret, signingUnreadable, caller, allowPrivate: this.opts.allowPrivateNetworks, log: this.log }, { sql: this.sql, assistantId: a.id }));
         }
       }
     }
     if (a.mcp_server_ids.length) {
       const servers = await listMcpServers(this.sql, job.tenantId, a.mcp_server_ids);
       const deps = { sql: this.sql, key: this.opts.secretsKey, allowPrivate: this.opts.allowPrivateNetworks, version: this.opts.version ?? "1", log: this.log };
-      for (const t of mcpRunTools(deps, servers, job.subject.kind === "user")) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
+      for (const t of mcpRunTools(deps, servers, job.subject.kind === "user", a.id)) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
     }
     if (a.client_tools) for (const t of job.clientTools ?? []) if (!tools.has(t.name)) tools.set(t.name, clientTool(t));
     return tools;
@@ -488,6 +508,8 @@ export class RunExecutor {
     let usageCounted = false;
     let firstTokenMs: number | null = null;
     const toolLog: { name: string; isError: boolean; declined?: true }[] = [];
+    /** The tool-call ids given in this run (runCallId). */
+    const callIds = new Set<string>();
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
     const tenantModels = this.models.forTenant(job.tenantId);
@@ -498,6 +520,8 @@ export class RunExecutor {
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     /** Sends the text held back for its source numbers, while it may still go (not after a blocked term). */
     let sendRest: (() => Promise<void>) | null = null;
+    /** With law texts on, the answer as the law check leaves it: also what is stored of a run that ends early. */
+    let lawGate: ((answer: string) => string) | null = null;
     // Knowledge search with the reranker's time counted.
     const searchModels = models.reranker ? (Object.create(models, { reranker: { value: timedReranker(models.reranker, timings) } }) as ModelRegistry) : models;
 
@@ -714,7 +738,18 @@ export class RunExecutor {
         }
         return withAnswerLanguage(found, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onHandoff, confirm);
+      // Pages are read from the index only, in the search's own scope (sources and access): never fetched.
+      const pageScope = { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access };
+      const open = pageOpener(sources, (ref, part) => timeInto(timings, "retrievalMs", () => indexedPage(sql, pageScope, ref, { part })), { now });
+      const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
+        const { text: page, fresh } = await open(input);
+        if (fresh.length) {
+          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+        }
+        return withAnswerLanguage(page, answerIn);
+      };
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
@@ -761,6 +796,38 @@ export class RunExecutor {
           run: async (input) => ({ content: await searchOfficial(String(input.query ?? "")), isError: false }),
         });
       }
+      // National law texts (1.0.54): the article's text in force, read when the sources do not answer; the answer is checked.
+      const law = lawSourcesOf(a);
+      const lawProvider = !blocked && law.enabled && models.hasLanguageModel(a.model_alias) ? lawProviderFor(law.provider) : null;
+      // What the visitor sees waits from the first sentence the check at the end could take out (set below, with `cited`).
+      let lawHold: LawHold | null = null;
+      if (lawProvider && !tools.has(LAW_TOOL)) {
+        const readLaw = lawReading(
+          { sql, provider: lawProvider, log: this.log },
+          {
+            tenantId: job.tenantId,
+            assistantId: a.id,
+            conversationId: job.conversationId,
+            settings: law,
+            sources,
+            signal,
+            answerIn,
+            language,
+            now,
+            onFresh: async () => {
+              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+            },
+          },
+        );
+        tools.set(LAW_TOOL, {
+          def: lawToolDef(lawProvider, law.articles),
+          title: t.lawStep,
+          kind: "builtin",
+          confirm: false,
+          run: async (input) => ({ content: await readLaw(input), isError: false }),
+        });
+      }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
         const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
@@ -786,7 +853,14 @@ export class RunExecutor {
         instructions: a.instructions,
         groundedOnly: a.grounded_only,
         tools: tools.size
-          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin"), official: tools.has(OFFICIAL_TOOL) }
+          ? {
+              search: tools.has(SEARCH_TOOL),
+              handoff: tools.has(HANDOFF_TOOL),
+              actions: [...tools.values()].some((t) => t.kind !== "builtin"),
+              official: tools.has(OFFICIAL_TOOL),
+              law: tools.has(LAW_TOOL),
+              page: tools.get(SOURCE_PAGE_TOOL)?.def === sourcePageToolDef,
+            }
           : undefined,
         handoffConfirm: confirm,
         memory: memory !== undefined,
@@ -836,7 +910,8 @@ export class RunExecutor {
       const push = async (t: string) => {
         firstTokenMs ??= Date.now() - started;
         text += t;
-        pending += t;
+        // A sentence that names a law (or anything after a law text was read) waits for the check at the end.
+        pending += lawHold ? lawHold.take(t) : t;
         // The first piece goes out at once (lastFlush = 0); text that waits is sent by a timer if no more comes.
         const waited = Date.now() - lastFlush;
         const every = firstFlush && Date.now() - firstFlush >= FLUSH_FAST_FOR_MS ? FLUSH_LATER_MS : FLUSH_MS;
@@ -851,6 +926,10 @@ export class RunExecutor {
       let quotedHandoff = false;
       /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
       let cited: SourcePassage[] | null = null;
+      if (lawProvider) {
+        lawHold = new LawHold((unit) => lawUnitVerdict(unit, { sources: cited ?? sources, provider: lawProvider }));
+        lawGate = (answer) => lawChecked(answer, { sources: cited ?? sources, provider: lawProvider, language }).text;
+      }
       const watch = new AnswerWatch(terms);
       let answerTerm: string | null = null;
       /** Where the text after the last tool call starts: what the model wrote before calling a tool is not the answer. */
@@ -920,7 +999,7 @@ export class RunExecutor {
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
         for (const call of calls) {
-          const r = await this.runTool(job, tools, call, signal, send, placeholders);
+          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds);
           toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}) });
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
         }
@@ -942,9 +1021,18 @@ export class RunExecutor {
         await sql`UPDATE runs SET guardrail = 'answer_term', guardrail_detail = ${answerTerm} WHERE id = ${job.runId}`;
         metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
       } else if (refused && !text.trim()) await push(t.refusal);
+      // Law texts: what was held back goes out only as the check leaves it (message.completed carries the final text).
+      if (lawHold && !answerTerm) pending += lawHold.rest();
       // Stopped by a blocked term: nothing more of the text goes out.
       await flush(!answerTerm);
       const guardrail = blocked ? { kind: blocked.kind, detail: blocked.detail } : answerTerm ? { kind: "answer_term" as const, detail: answerTerm } : null;
+      // An act or article the run did not read, or a number its law passages do not state, does not stay in the answer.
+      // A refusal written after part of an answer is checked too: what was held back goes only as the check leaves it.
+      if (lawProvider && !guardrail && !builtin && text.trim()) {
+        const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
+        if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
+        text = checked.text;
+      }
 
       // Refusals cite nothing, even when the model numbered sources in them. Stored, sent and shown with loose numbers
       // as markers and without markers that name no citation (message.completed replaces the streamed text).
@@ -962,6 +1050,8 @@ export class RunExecutor {
       // Whether Insights counts it as a question without an answer (stored with the run's completion below).
       // An offer of a person with no text is no answer: neither a question without one (offer_only, with the answer).
       const proposalOnly = !!offer.proposal && !text.trim();
+      // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
+      const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
       const unanswered = !proposalOnly && unansweredAnswer({
         passages: sources.length,
         earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
@@ -969,8 +1059,8 @@ export class RunExecutor {
         guardrail: !!guardrail,
         refused,
         grounded: a.grounded_only,
-        searched: toolLog.some((x) => x.name === SEARCH_TOOL),
-        otherMaterial: toolLog.some((x) => x.name !== SEARCH_TOOL && x.name !== HANDOFF_TOOL) || !!files?.length || attached.length > 0 || !!memory?.length,
+        searched: used.searched,
+        otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
       });
       const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
@@ -1074,7 +1164,7 @@ export class RunExecutor {
             if (assistantMsg && !answered) await sendRest?.().catch(() => {});
             // A complete answer stays as it is (the run ended while adding suggestions).
             // Stored without citations, so without their markers too.
-            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, citedAnswer(text, passages, false).text, [], cancelled ? "cancelled" : "failed");
+            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, citedAnswer(lawGate && text.trim() ? lawGate(text) : text, passages, false).text, [], cancelled ? "cancelled" : "failed");
             // After the run's real last event, whatever failed before.
             await appending;
             if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: t.paused } : {});
@@ -1187,6 +1277,8 @@ export class RunExecutor {
     send: SendRunEvent,
     /** Text given to the model may hold placeholders (see placeholdersGiven): tool arguments are checked for them. */
     placeholders: boolean,
+    /** The tool-call ids given so far in this run. */
+    callIds: Set<string>,
   ): Promise<{ content: string; isError: boolean; declined?: boolean }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
@@ -1198,8 +1290,8 @@ export class RunExecutor {
       metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: "error" });
       return refusal;
     }
-    // Tool-call ids come from the model provider; namespace them for the public API.
-    const callId = `call_${call.id.replace(/[^A-Za-z0-9_-]/g, "").slice(-40) || newId("call")}`;
+    // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
+    const callId = runCallId(call.id, callIds);
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
     await this.endIfPaused(job);
 
@@ -1218,6 +1310,23 @@ export class RunExecutor {
     }
     if (tool.kind === "client" || tool.confirm) {
       const kind = tool.kind === "client" ? "client" : "confirmation";
+      const metricTool = tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name;
+      // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
+      if (tool.stillCurrent && !(await tool.stillCurrent())) {
+        await send("tool.started", { callId, name: call.name, title: tool.title });
+        await send("tool.completed", { callId, name: call.name, isError: true });
+        metrics.tools.inc({ tool: metricTool, status: "error" });
+        return { content: CHANGED_MEANWHILE, isError: true };
+      }
+      // Recorded before it is asked: the answer applies to this call only (this tool, these arguments, this version).
+      const binding = bindingOf(call.name, call.input, toolVersion(tool));
+      if (!(await recordQuestion(this.sql, job.runId, callId, binding, INPUT_TIMEOUT_MS))) {
+        this.log.error({ run: job.runId, callId }, "tool call id already used in the run");
+        await send("tool.started", { callId, name: call.name, title: tool.title });
+        await send("tool.completed", { callId, name: call.name, isError: true });
+        metrics.tools.inc({ tool: metricTool, status: "error" });
+        return { content: "This step could not be put to the user, so it was not done.", isError: true };
+      }
       await send("tool.input_required", {
         callId,
         name: call.name,
@@ -1226,7 +1335,7 @@ export class RunExecutor {
         input: call.input,
         timeoutMs: INPUT_TIMEOUT_MS,
       });
-      const answer = await this.waitForInput(job.runId, callId, signal);
+      const answer = await this.waitForInput(job.runId, callId, binding, signal);
       if (!answer) {
         await send("tool.completed", { callId, name: call.name, isError: true });
         return {
@@ -1246,6 +1355,12 @@ export class RunExecutor {
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);
+      // Changed, turned off, detached or removed while the visitor was asked: the confirmation was for the version shown.
+      if (tool.stillCurrent && !(await tool.stillCurrent())) {
+        await send("tool.completed", { callId, name: call.name, isError: true });
+        metrics.tools.inc({ tool: metricTool, status: "error" });
+        return { content: CHANGED_MEANWHILE, isError: true };
+      }
     } else {
       await send("tool.started", { callId, name: call.name, title: tool.title });
     }

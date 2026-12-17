@@ -72,6 +72,11 @@ export interface SourcePassage {
    * Not in the index: read when the question was asked.
    */
   official?: string | undefined;
+  /**
+   * An article of a national law read from the country's database of laws (1.0.54, read_law_article): which act and
+   * article, and which commi the passage holds (`whole`: all of them). The answer check compares the answer with it.
+   */
+  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean } | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */
   similarity?: number | undefined;
   /**

@@ -30,6 +30,9 @@ export default {
     teamName: "人工客服",
     officialStep: "正在查阅官方网站",
     officialNotOnSite: "网站上没有这条信息，以下内容来自网站 {source}（{link}）。",
+    lawStep: "正在查阅法律条文",
+    lawNotRead: "未能读取回答中部分内容所依据的法律现行文本，因此已删去该部分。",
+    lawNotReadLink: "可在此阅读该条文：{link}",
     quotesModeNotice: "助手直接引用资料来源中的段落作答，不另写摘要。",
     handoffCard: {
       question: "需要联系工作人员吗？",

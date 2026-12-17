@@ -710,6 +710,34 @@ describe("how the model sees and cites them", () => {
     expect(def.description).toMatch(/keep personal data out of them \(no names, tax codes, addresses, case or file numbers\)/);
     expect(officialToolDef(Array.from({ length: 15 }, (_, i) => `s${i}.gov.it`)).description).toContain("and 3 more");
   });
+
+  it("searches for the national part the organization's sources leave out, never for its own facts", () => {
+    // A page that only touches the subject (the identity card's booking, «ask the registry office») is a partial
+    // answer: the documents, the cost and the time come from an official website. A full answer opens no search.
+    const def = officialToolDef(["interno.gov.it"]).description;
+    expect(def).toContain("when the sources (and search_knowledge, when you have it) answer it only in part or not at all");
+    expect(def).toMatch(/typically the documents needed, the cost, the time it takes, the steps or who issues it\. Search for the missing part\./);
+    expect(def).toContain("Do not use it when the sources already answer everything the question asks.");
+    expect(def).toContain("Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees).");
+    expect(def).not.toMatch(/only when the sources .*do not answer/);
+    const base = { assistantName: "Comune", instructions: "", groundedOnly: true };
+    for (const search of [false, true]) {
+      const rule = buildSystemPrompt({ ...base, tools: { search, handoff: false, actions: false, official: true } });
+      expect(rule).toMatch(/set by a national or regional body and the sources answer it only in part or not at all /);
+      expect(rule).toContain("call search_official_sources for the missing part before answering or saying you don't know");
+      expect(rule).toContain("Keep this organization's own part (booking, offices, local fees and local steps) from its sources.");
+      expect(rule).toContain("Do not call it when the sources already answer everything the question asks");
+      expect(rule).toContain("never for this organization's own facts (its offices, opening hours, local services, events, people)");
+      // «Not on this site» is said of the official part only, and the two fees are never one sum.
+      expect(rule).toContain("for what you take from them, say that it is not on this organization's site");
+      expect(rule).toContain("that sentence is not about what comes from this organization's own sources");
+      expect(rule).toContain("Never add a national fee and a local one into one sum");
+      expect(rule).not.toMatch(/When the sources do not answer a question about a rule/);
+      expect(rule.includes("search_knowledge does not find the rest either")).toBe(search);
+    }
+    expect(officialNote("it")).toContain("That sentence is about what you take from these passages only");
+    expect(officialNote("it")).toContain("put the sentence before the part taken from these passages, not before the whole answer");
+  });
 });
 
 const DB = process.env.TEST_DATABASE_URL;
