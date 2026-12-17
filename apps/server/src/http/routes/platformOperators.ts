@@ -16,13 +16,14 @@ import {
   PlatformOperatorInvited,
   PlatformOperatorList,
   PlatformOperatorPatch,
+  type PlatformPermission,
   type PlatformRole,
 } from "@m-ai-a/protocol";
 import { LINK_SECONDS } from "../../auth/limits.js";
 import { issueLink, linkUrl } from "../../auth/links.js";
 import { mailText } from "../../auth/mailTexts.js";
-import { platformCan, requirePlatform } from "../../auth/permissions.js";
-import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { platformCan, platformRolePermissions, requirePlatform } from "../../auth/permissions.js";
+import { badRequest, conflictBecause, notFound, unauthorized } from "../../lib/errors.js";
 import { trySend } from "../../lib/mail.js";
 import { createPlatformKey, listPlatformKeys, revokePlatformKey } from "../../platform/keys.js";
 import { listPlatformLog, recordPlatformLog } from "../../platform/log.js";
@@ -48,6 +49,18 @@ const widens = (from: PlatformRole, to: PlatformRole): boolean => PLATFORM_ROLE_
 export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
   const O = "Platform: operators";
+
+  /**
+   * Under the operators' lock: an operator caller still holds `p` as their row stands now. One demoted or disabled while
+   * this request waited (by another owner's call) is refused, not served on the role it started with.
+   */
+  const stillHolds = async (tx: Parameters<typeof getOperator>[0], c: Context<AppEnv>, platformId: string, p: PlatformPermission) => {
+    const op = c.get("operator");
+    if (op.kind !== "operator") return;
+    const me = await getOperator(tx, platformId, op.id!);
+    if (!me || me.disabled) throw unauthorized("your console session has ended; sign in again");
+    requirePlatform({ ...op, role: me.platform_role, permissions: platformRolePermissions(me.platform_role) }, p);
+  };
 
   /** The operator of the `{id}` path, when the caller may change them (not themselves). */
   const notSelf = (c: Context<AppEnv>) => {
@@ -97,6 +110,7 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
       const { operator, link } = await sql.begin(async (tx) => {
         await lockOperators(tx, platform.id);
         if (!platformCan(op, "platform:operators.manage") && (await enabledPlatformOwners(tx, platform.id)) > 0) requirePlatform(op, "platform:operators.manage");
+        await stillHolds(tx, c, platform.id, "platform:operators.manage");
         const row = await createOperator(tx, platform.id, { email: body.email, name: body.name, role: body.role });
         const link = await issueLink(tx, row.id, "invite", op.kind === "operator" ? `user:${op.id}` : `platform:${op.kind}`);
         await recordPlatformLog(tx, c, { action: "operators.invite", status: 201, tenantId: null, target: { type: "operator", id: row.id }, changes: { email: body.email, role: body.role } });
@@ -123,6 +137,7 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!platformId) throw notFound("operator");
       const updated = await sql.begin(async (tx) => {
         await lockOperators(tx, platformId);
+        await stillHolds(tx, c, platformId, "platform:operators.manage");
         const now = await getOperator(tx, platformId, param(c, "id"));
         if (!now) throw notFound("operator");
         const next = { role: body.role ?? now.platform_role, disabled: body.disabled ?? now.disabled };
@@ -151,6 +166,7 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!platformId) throw notFound("operator");
       await sql.begin(async (tx) => {
         await lockOperators(tx, platformId);
+        await stillHolds(tx, c, platformId, "platform:operators.manage");
         const now = await getOperator(tx, platformId, param(c, "id"));
         if (!now) throw notFound("operator");
         if (now.platform_role === "platform_owner" && !now.disabled && (await enabledPlatformOwners(tx, platformId)) <= 1) {
@@ -179,6 +195,10 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const op = c.get("operator");
       const created = await sql.begin(async (tx) => {
+        if (op.kind === "operator") {
+          await lockOperators(tx, op.tenantId!);
+          await stillHolds(tx, c, op.tenantId!, "platform:keys.manage");
+        }
         const k = await createPlatformKey(tx, { name: body.name, role: body.role, days: body.days, createdBy: op.kind === "operator" ? op.id : null });
         await recordPlatformLog(tx, c, { action: "platform-keys.create", status: 201, tenantId: null, target: { type: "platform-key", id: k.apiKey.id }, changes: body });
         return k;
@@ -192,7 +212,12 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", permission: "platform:keys.manage", response: { status: 204 },
     },
     async (c) => {
+      const op = c.get("operator");
       await sql.begin(async (tx) => {
+        if (op.kind === "operator") {
+          await lockOperators(tx, op.tenantId!);
+          await stillHolds(tx, c, op.tenantId!, "platform:keys.manage");
+        }
         if (!(await revokePlatformKey(tx, param(c, "id")))) throw notFound("platform key");
         await recordPlatformLog(tx, c, { action: "platform-keys.revoke", status: 204, tenantId: null, target: { type: "platform-key", id: param(c, "id") } });
       });
