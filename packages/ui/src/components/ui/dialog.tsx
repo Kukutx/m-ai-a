@@ -111,13 +111,41 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+  const box = React.useRef<HTMLDivElement>(null)
+  const long = useLongDescription(box)
   return (
+    // m-ai-a: centred on a phone as the kit has it, while the description is at most two lines; a longer one is read
+    // from the start of each line (centred lines of uneven length are hard to follow), and the title with it.
     <div
+      ref={box}
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      data-long={long ? "" : undefined}
+      className={cn("flex flex-col gap-2 text-center data-long:text-start sm:text-left", className)}
       {...props}
     />
   )
+}
+
+/** Whether the header's description takes more than two lines, measured with its own line height as it wraps. */
+function useLongDescription(box: React.RefObject<HTMLDivElement | null>): boolean {
+  const [long, setLong] = React.useState(false)
+  React.useLayoutEffect(() => {
+    const text = box.current?.querySelector<HTMLElement>('[data-slot="dialog-description"]')
+    if (!text) return
+    const measure = () => {
+      const style = getComputedStyle(text)
+      const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5
+      const height = text.getBoundingClientRect().height
+      // Half a line of room: rounding and a descender never make a two-line text long.
+      setLong(line > 0 && height > line * 2.5)
+    }
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const watch = new ResizeObserver(measure)
+    watch.observe(text)
+    return () => watch.disconnect()
+  }, [box])
+  return long
 }
 
 function DialogFooter({
