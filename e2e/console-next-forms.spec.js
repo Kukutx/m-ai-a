@@ -201,7 +201,9 @@ test.describe("on a phone, the text at 125 %", () => {
         document.body.append(probe);
         const width = probe.getBoundingClientRect().width;
         probe.remove();
-        return width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        // Within the content box (an input's clientWidth already leaves out its padding in Chromium).
+        const edges = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((sum, k) => sum + parseFloat(style[k]), 0);
+        return width <= input.getBoundingClientRect().width - edges;
       }),
     ).toBe(true);
     const [box, button] = await Promise.all([search.boundingBox(), filters.boundingBox()]);

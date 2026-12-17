@@ -133,7 +133,8 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     expect(Math.abs(box.y + box.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(2);
     expect(button.x).toBeGreaterThan(box.x + box.width);
     await expect(filters).toHaveText("");
-    // The search's placeholder whole, measured as the page draws it (a canvas may measure with a fallback font).
+    // The search's placeholder whole: its width as drawn (a span in the input's font; a canvas may measure with a
+    // fallback font) within the input's content box (an input's clientWidth already leaves out its padding in Chromium).
     const placeholder = await search.evaluate((input) => {
       const style = getComputedStyle(input);
       const probe = document.createElement("span");
@@ -142,11 +143,9 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
       document.body.append(probe);
       const drawn = probe.getBoundingClientRect().width;
       probe.remove();
-      const context = document.createElement("canvas").getContext("2d");
-      context.font = style.font;
-      return { drawn, canvas: context.measureText(input.placeholder).width, room: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+      const edges = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((sum, k) => sum + parseFloat(style[k]), 0);
+      return { drawn, room: input.getBoundingClientRect().width - edges };
     });
-    console.log(`placeholder ${JSON.stringify(placeholder)}`);
     expect(placeholder.drawn, JSON.stringify(placeholder)).toBeLessThanOrEqual(placeholder.room);
 
     // Open: filled, each filter with its name above it, across the page.
