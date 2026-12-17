@@ -2,8 +2,11 @@
 // sideways, upright with the text at 125 % and on a phone sideways, the search fills the first row and the filters
 // share the second, at most two rows, each across the toolbar (none half empty or ragged), in Italian and in English,
 // with a filter on or none; «Azzera filtri» in line under them.
-// On a phone with the text at 125 %, the search and an icon button beside it, named «Filtri (n)», with the count on a
-// counter and filled while open; the folded filters each with their name above them; nothing wider than the screen.
+// With one site and one assistant, the period alone beside the search, as wide as it needs.
+// On a phone with the text at 125 %, the search and an icon button beside it (its count too), named «Filtri (n)», on
+// the accent tone while open; the folded filters each with their name above them, a step from the search; folded,
+// the filters on as chips that take them off; «Azzera filtri» a finger's target on a touch screen at the same look;
+// nothing wider than the screen.
 // The rules without a browser: apps/console/test/console-filters.test.tsx.
 import { devices } from "@playwright/test";
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
@@ -86,6 +89,48 @@ const clearInLine = (locator, column) =>
     return Math.abs(last.top + last.height / 2 - (text.top + text.height / 2)) <= 6 && text.left > last.right;
   }, column);
 
+/**
+ * A finger's target on a touch screen: whether the page reads a coarse pointer, and whether a finger 21 px above or
+ * below the middle of `locator` still reaches it (a 2.75rem band, 44 px at 100 % text).
+ */
+const finger = (locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const at = (dy) => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)?.closest("button") === el;
+    return { coarse: matchMedia("(pointer: coarse)").matches, up: at(-21), down: at(21) };
+  });
+
+/** The toolbar's controls whose own edge (2 px inside it) a neighbour takes: none, with the larger targets. */
+const edgesTaken = (page) =>
+  page.locator('#main [class*="@container/filters"]').first().evaluate((bar) => {
+    const CONTROLS = "input, select, button";
+    const taken = [];
+    for (const el of bar.querySelectorAll(CONTROLS)) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      for (const y of [r.top + 2, r.bottom - 2]) {
+        const o = document.elementFromPoint(r.left + r.width / 2, y)?.closest(CONTROLS);
+        if (o && o !== el && !o.contains(el) && !el.contains(o)) taken.push(`${o.textContent.trim() || o.getAttribute("aria-label")} over ${el.getAttribute("aria-label") ?? el.textContent.trim()}`);
+      }
+    }
+    return taken;
+  });
+
+/** Whether the search's placeholder is whole: drawn (a span in the input's font) within the input's content box. */
+const placeholderWhole = (search) =>
+  search.evaluate((input) => {
+    const style = getComputedStyle(input);
+    const probe = document.createElement("span");
+    probe.textContent = input.placeholder;
+    Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, position: "absolute", whiteSpace: "pre", visibility: "hidden" });
+    document.body.append(probe);
+    const drawn = probe.getBoundingClientRect().width;
+    probe.remove();
+    // An input's clientWidth already leaves out its padding in Chromium: the box less its borders and padding.
+    const edges = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((sum, k) => sum + parseFloat(style[k]), 0);
+    return drawn <= input.getBoundingClientRect().width - edges;
+  });
+
 for (const [name, use, large] of [
   ["an iPad upright (768 px)", device(devices["iPad Mini"])],
   ["an iPad sideways (1024 px)", device(devices["iPad Mini landscape"])],
@@ -117,8 +162,47 @@ for (const [name, use, large] of [
         const search = await page.getByRole("searchbox").boundingBox();
         expect(await clearInLine(clear, search.x)).toBe(true);
         expect((await clear.boundingBox()).y).toBeGreaterThan((await period.boundingBox()).y);
+        // A touch screen's finger reaches it in a 2.75rem band at the same look, and takes no field's edge above it.
+        expect(await finger(clear)).toEqual({ coarse: true, up: true, down: true });
+        expect(await edgesTaken(page)).toEqual([]);
       });
     }
+  });
+}
+
+// One site and one assistant (a single office's usual case): the period is the only filter. It keeps its own width
+// beside the search, in one row (GitHub's and Linear's single filter), never a whole row of its own.
+for (const [name, use] of [
+  ["an iPad upright (768 px)", device(devices["iPad Mini"])],
+  ["an iPad sideways (1024 px)", device(devices["iPad Mini landscape"])],
+  ["a phone sideways (863 px)", device(devices["Pixel 7 landscape"])],
+]) {
+  test.describe(`Conversations with one site and one assistant, on ${name}`, () => {
+    test.use(use);
+
+    test("the period beside the search, as wide as it needs", async ({ page, request, baseURL }) => {
+      await setUp(request, baseURL);
+      // The run's database holds more: the console is shown the first of each.
+      for (const path of ["**/v1/admin/widgets", "**/v1/admin/assistants"]) {
+        await page.route(path, async (route) => {
+          if (route.request().method() !== "GET") return route.fallback();
+          const res = await route.fetch();
+          await route.fulfill({ response: res, json: (await res.json()).slice(0, 1) });
+        });
+      }
+      await openConversations(page, "it");
+      const period = page.getByRole("combobox", { name: "Ultima attività" });
+      await expect(period).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "Sito" })).toHaveCount(0);
+      for (const on of [false, true]) {
+        if (on) await period.selectOption({ index: 2 });
+        const found = await rows(page);
+        expect(found.length, JSON.stringify(found)).toBe(1);
+        expect(found[0].filled, JSON.stringify(found)).toBeGreaterThanOrEqual(0.95);
+        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+        expect((await period.boundingBox()).width).toBeLessThanOrEqual(14 * rem + 1);
+      }
+    });
   });
 }
 
@@ -138,26 +222,18 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     expect(Math.abs(box.y + box.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(2);
     expect(button.x).toBeGreaterThan(box.x + box.width);
     await expect(filters).toHaveText("");
-    // The search's placeholder whole: its width as drawn (a span in the input's font; a canvas may measure with a
-    // fallback font) within the input's content box (an input's clientWidth already leaves out its padding in Chromium).
-    const placeholder = await search.evaluate((input) => {
-      const style = getComputedStyle(input);
-      const probe = document.createElement("span");
-      probe.textContent = input.placeholder;
-      Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, position: "absolute", whiteSpace: "pre", visibility: "hidden" });
-      document.body.append(probe);
-      const drawn = probe.getBoundingClientRect().width;
-      probe.remove();
-      const edges = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((sum, k) => sum + parseFloat(style[k]), 0);
-      return { drawn, room: input.getBoundingClientRect().width - edges };
-    });
-    expect(placeholder.drawn, JSON.stringify(placeholder)).toBeLessThanOrEqual(placeholder.room);
+    // The search's placeholder whole.
+    expect(await placeholderWhole(search)).toBe(true);
 
-    // Open: filled, each filter with its name above it, across the page.
-    const closedFill = await filters.evaluate((b) => getComputedStyle(b).backgroundImage + getComputedStyle(b).backgroundColor);
+    // Open: on the accent tone, flat (no fill gradient, no shadow: quieter than the main action), each filter with its
+    // name above it, across the page.
+    const closedFill = await filters.evaluate((b) => getComputedStyle(b).backgroundColor);
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
-    expect(await filters.evaluate((b) => getComputedStyle(b).backgroundImage + getComputedStyle(b).backgroundColor)).not.toBe(closedFill);
+    const open = await filters.evaluate((b) => ({ fill: getComputedStyle(b).backgroundColor, image: getComputedStyle(b).backgroundImage, shadow: getComputedStyle(b).boxShadow }));
+    expect(open.fill).not.toBe(closedFill);
+    expect(open.image).toBe("none");
+    expect(open.shadow).toBe("none");
     const content = await page.locator("main#main > div").evaluate((c) => c.getBoundingClientRect().width - parseFloat(getComputedStyle(c).paddingLeft) - parseFloat(getComputedStyle(c).paddingRight));
     for (const name of ["Sito", "Assistente", "Ultima attività"]) {
       const select = page.getByRole("combobox", { name });
@@ -168,6 +244,17 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
       expect(Math.abs(l.x - s.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(s.width - content)).toBeLessThanOrEqual(1);
     }
+    // The first name a step from the search (16 px or more), no nearer than the fields are to each other: it reads
+    // with its own field, not as the search's.
+    const [field, siteName, siteField, nextName] = await Promise.all([
+      search.boundingBox(),
+      page.locator("#main label").filter({ hasText: /^Sito$/ }).boundingBox(),
+      page.getByRole("combobox", { name: "Sito" }).boundingBox(),
+      page.locator("#main label").filter({ hasText: /^Assistente$/ }).boundingBox(),
+    ]);
+    const above = siteName.y - (field.y + field.height);
+    expect(above).toBeGreaterThanOrEqual(16);
+    expect(above).toBeGreaterThanOrEqual(nextName.y - (siteField.y + siteField.height));
 
     // A filter on: the name and the counter say it; «Azzera filtri» stays in sight with the panel closed, in line.
     await page.getByRole("combobox", { name: "Ultima attività" }).selectOption({ index: 1 });
@@ -181,13 +268,30 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     expect(c.y).toBeGreaterThanOrEqual(b.y);
     expect(c.x + c.width).toBeLessThanOrEqual(b.x + b.width);
     expect(c.y + c.height).toBeLessThanOrEqual(b.y + b.height);
+    // With its count it stays beside the search, on its line, and the placeholder stays whole.
+    const [field2, counted] = await Promise.all([search.boundingBox(), on.boundingBox()]);
+    expect(Math.abs(field2.y + field2.height / 2 - (counted.y + counted.height / 2))).toBeLessThanOrEqual(2);
+    expect(counted.x).toBeGreaterThan(field2.x + field2.width);
+    expect(await placeholderWhole(search)).toBe(true);
     await on.click();
     await expect(on).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("combobox", { name: "Ultima attività" })).toBeHidden();
+    // Folded, the filter on is a chip under the search, which takes it off.
+    const chip = page.getByRole("list", { name: "Filtri attivi" }).getByRole("button", { name: "Rimuovi il filtro «Oggi»" });
+    await expect(chip).toBeVisible();
+    expect((await chip.boundingBox()).y).toBeGreaterThan(field2.y + field2.height);
     const clear = page.getByRole("button", { name: "Azzera filtri" });
     await expect(clear).toBeVisible();
     expect(await clearInLine(clear, box.x)).toBe(true);
-    // No page wider than the screen (the counter at the button's corner included).
+    expect((await clear.boundingBox()).y).toBeGreaterThan((await chip.boundingBox()).y);
+    // A finger reaches «Azzera filtri» in a 2.75rem band at the same look, and takes no neighbour's edge.
+    expect(await finger(clear)).toEqual({ coarse: true, up: true, down: true });
+    expect(await edgesTaken(page)).toEqual([]);
+    // No page wider than the screen.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await chip.click();
+    await expect(page.getByRole("button", { name: "Filtri", exact: true })).toBeFocused();
+    await expect(page.getByRole("list", { name: "Filtri attivi" })).toHaveCount(0);
+    await expect(clear).toHaveCount(0);
   });
 });
