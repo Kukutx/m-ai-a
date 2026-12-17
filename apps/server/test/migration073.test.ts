@@ -2,7 +2,8 @@
  * Migration 073: a row cannot point to a row of another organization. Each link between two tables that both have
  * tenant_id gets a key on (tenant_id, column); the tests below are generated from the schema's own keys, so each key
  * is tried on its own, by an update and by an insert. A database that already holds such a row stops the update with
- * nothing changed and a line that names deploy/check-tenant-links.sql. Needs TEST_DATABASE_URL (the schema is dropped
+ * nothing changed and a line that names deploy/check-tenant-links.sql. And a final state never turns back into a
+ * waiting or running one, tried for each state of each table with one. Needs TEST_DATABASE_URL (the schema is dropped
  * and recreated); skipped otherwise.
  */
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -17,6 +18,22 @@ import { checkedLinks, plant, runCheck, tenantLinks } from "./fixtures/tenantLin
 
 const DB = process.env.TEST_DATABASE_URL;
 const ADDED = "073_tenant_links.sql";
+
+/**
+ * The tables whose state has final values, with the seeded row of organization A (fixtures/tenantRows.ts). `open`:
+ * the other values, which may follow each other and become final (a channel text that failed may be sent again).
+ */
+const FINAL: Record<string, { col: string; row: string; final: string[]; open: string[] }> = {
+  runs: { col: "status", row: "ten_a_run", final: ["completed", "failed", "cancelled"], open: ["queued", "running"] },
+  messages: { col: "status", row: "ten_a_answer", final: ["complete", "failed", "cancelled"], open: ["streaming"] },
+  eval_runs: { col: "status", row: "ten_a_evrun", final: ["completed", "failed", "cancelled"], open: ["queued", "running"] },
+  jobs: { col: "status", row: "ten_a_job", final: ["succeeded", "failed"], open: ["queued", "running"] },
+  topic_reports: { col: "status", row: "ten_a_topics", final: ["completed", "failed"], open: ["queued", "running"] },
+  channel_outbound: { col: "state", row: "ten_a_out", final: ["sent", "cancelled"], open: ["waiting", "failed", "kept"] },
+  channel_inbound: { col: "state", row: "ten_a_in", final: ["asked", "posted", "late", "told", "paused", "dropped"], open: ["waiting", "held"] },
+};
+/** State columns with no final value: a source syncs again. */
+const NO_FINAL = ["knowledge_sources.status"];
 
 type Key = { name: string; child: string; col: string; parent: string; del: string; validated: boolean; nullCols: string[] | null };
 
@@ -248,6 +265,86 @@ describe.skipIf(!DB)("migration 073: rows of one organization point only to rows
     } finally {
       await watch.end({ timeout: 5 });
     }
+  });
+});
+
+describe.skipIf(!DB)("migration 073: a final state never goes back (postgres)", () => {
+  let sql: Sql;
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 1);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    await seedTenant(sql, "ten_a", true);
+  });
+
+  afterAll(async () => {
+    await sql?.end({ timeout: 5 });
+  });
+
+  it("guards every state column of an organization's table that has final values, and only those", async () => {
+    const columns = await sql<{ c: string }[]>`
+      SELECT c.table_name || '.' || c.column_name AS c FROM information_schema.columns c
+      WHERE c.table_schema = 'public' AND c.column_name IN ('status', 'state') AND c.data_type = 'text'
+        AND EXISTS (SELECT 1 FROM information_schema.columns t WHERE t.table_schema = 'public' AND t.table_name = c.table_name AND t.column_name = 'tenant_id')
+      ORDER BY 1`;
+    expect(columns.map((r) => r.c)).toEqual([...Object.entries(FINAL).map(([t, f]) => `${t}.${f.col}`), ...NO_FINAL].sort());
+    const triggers = await sql<{ t: string; def: string }[]>`
+      SELECT tgrelid::regclass::text AS t, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%\\_final' ORDER BY 1`;
+    expect(triggers.map((r) => r.t)).toEqual(Object.keys(FINAL).sort());
+    // Each state a CHECK allows is in the lists, final or open.
+    for (const [table, f] of Object.entries(FINAL)) {
+      const [check] = await sql<{ d: string | null }[]>`
+        SELECT string_agg(pg_get_constraintdef(oid), ' ') AS d FROM pg_constraint WHERE conrelid = ${table}::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE ${`%(${f.col} = ANY%`}`;
+      const allowed = [...(check?.d ?? "").matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]);
+      if (allowed.length) expect([...f.final, ...f.open].sort(), table).toEqual([...allowed].sort());
+    }
+  });
+
+  for (const [table, f] of Object.entries(FINAL)) {
+    it(`${table}: a final ${f.col} never turns back into an open one; final to final, open to anything and other columns stay free`, { timeout: 120_000 }, async () => {
+      const set = (value: string) => sql.unsafe(`UPDATE ${table} SET ${f.col} = $1 WHERE id = $2 RETURNING ${f.col} AS v`, [value, f.row]);
+      const now = async () => (await sql.unsafe(`SELECT ${f.col} AS v FROM ${table} WHERE id = $1`, [f.row]))[0]!.v as string;
+      // Puts the row in a state with its triggers off, as a test's own starting point.
+      const start = (value: string) =>
+        sql.begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx.unsafe(`UPDATE ${table} SET ${f.col} = $1 WHERE id = $2`, [value, f.row]);
+        });
+      for (const from of f.open) {
+        for (const to of [...f.open, ...f.final]) {
+          await start(from);
+          expect(await set(to), `${from} -> ${to}`).toEqual([{ v: to }]);
+        }
+      }
+      for (const from of f.final) {
+        await start(from);
+        for (const to of f.open) {
+          const err = await refused(set(to));
+          expect(err, `${from} -> ${to}`).toMatchObject({ code: "23514", constraint_name: `${table}_${f.col}_final` });
+          expect(await now(), `${from} -> ${to}`).toBe(from);
+        }
+        for (const to of f.final) {
+          await start(from);
+          expect(await set(to), `${from} -> ${to}`).toEqual([{ v: to }]);
+        }
+        await start(from);
+        // The same value written again, and any other column, as an update that names the state does.
+        await sql.unsafe(`UPDATE ${table} SET ${f.col} = ${f.col}, tenant_id = tenant_id WHERE id = $1`, [f.row]);
+      }
+    });
+  }
+
+  it("says which row and states, as an error the server can read", async () => {
+    await sql`UPDATE runs SET status = 'completed' WHERE id = 'ten_a_run'`;
+    const err = await refused(sql`UPDATE runs SET status = 'running' WHERE id = 'ten_a_run'`);
+    expect(err).toMatchObject({
+      code: "23514",
+      table_name: "runs",
+      column_name: "status",
+      constraint_name: "runs_status_final",
+      message: "runs ten_a_run: status completed is final and cannot become running",
+    });
   });
 });
 

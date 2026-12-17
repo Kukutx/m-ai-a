@@ -1,5 +1,5 @@
--- 1.0.55: a row of one organization can no longer point to another organization's row. The database itself checks it,
--- whatever query writes the row.
+-- 1.0.55: a row of one organization can no longer point to another organization's row, and a finished state never
+-- goes back. Both are checked by the database itself, whatever query writes the row.
 -- Keys: each of the 35 links between two tables that both have tenant_id (a message's conversation, a conversation's
 --   widget, a passage's document, a quality test run's suite...) gets a second foreign key on (tenant_id, column), so
 --   the row it points to must belong to the same organization. Each parent gets a unique index on (tenant_id, id) for
@@ -9,20 +9,21 @@
 --   organization's row fails its key's validation: the whole update is rolled back, nothing changes, and the server
 --   stops saying to list those rows with deploy/check-tenant-links.sql, read-only, on any version (run it before the
 --   update: docs/operations.md, "Rows linked across organizations").
+-- Final states: runs, messages, quality test runs, jobs, topic reports and the channels' texts (step 4).
 -- Locks: every table it changes is locked first, in SHARE ROW EXCLUSIVE mode, one after the other in the order the
 --   server writes them (so a transaction of a server still running finishes instead of crossing it): reads go on,
 --   writes wait until the commit (about 2 s with 1M messages, 200k runs and 500k passages, see CHANGELOG.md); each
 --   lock is waited for at most 5 s, then nothing changes and the server stops, to be started again. messages and runs
 --   keep their row type (no column added), so a server of the previous version still running keeps its prepared
 --   statements.
--- Safe to run twice: each key and index is added only if missing, never dropped first, which would lock the table
---   against reads.
--- Rollback: an older version runs on this schema unchanged; the keys stay and keep checking its writes.
+-- Safe to run twice: each key, index and trigger is added only if missing (or replaced), never dropped first, which
+--   would lock the table against reads.
+-- Rollback: an older version runs on this schema unchanged; the keys and triggers stay and keep checking its writes.
 
 SET LOCAL lock_timeout = '5s';
 
 -- Every table it changes, locked first in the order the server writes them (reads go on; writes wait until the commit).
-LOCK TABLE handoff_proposals, messages, message_authors, attachments, runs, channel_outbound, conversations, handoff_waits, channel_threads, channel_inbound, eval_runs, assistant_versions, channel_connections, chunks, eval_cases, saved_replies, suggestion_checks, suggestion_items, suggestion_origins, suggestion_runs, verified_answers, documents, eval_suites, console_users, knowledge_sources, widgets, assistants
+LOCK TABLE handoff_proposals, messages, message_authors, attachments, runs, channel_outbound, conversations, handoff_waits, channel_threads, channel_inbound, eval_runs, jobs, assistant_versions, channel_connections, chunks, eval_cases, saved_replies, suggestion_checks, suggestion_items, suggestion_origins, suggestion_runs, verified_answers, documents, eval_suites, console_users, knowledge_sources, widgets, assistants, topic_reports
   IN SHARE ROW EXCLUSIVE MODE;
 
 -- 1. Each parent's (tenant_id, id), which the keys below point to.
@@ -154,3 +155,36 @@ ALTER TABLE suggestion_runs VALIDATE CONSTRAINT suggestion_runs_assistant_id_ten
 ALTER TABLE verified_answers VALIDATE CONSTRAINT verified_answers_document_id_tenant_fkey;
 ALTER TABLE verified_answers VALIDATE CONSTRAINT verified_answers_source_id_tenant_fkey;
 ALTER TABLE widgets VALIDATE CONSTRAINT widgets_assistant_id_tenant_fkey;
+
+-- 4. A final state never turns back into a waiting or running one (a cancelled run started again, a sent text queued
+--    again, a failed job claimed again). Final states may still follow each other where two workers race, as they do
+--    today (a run whose cancel was asked for that completes anyway, a message the reaper marked failed whose answer
+--    arrives); knowledge sources, organizations and conversations have no final state (they sync, resume and reopen).
+--    The WHEN clause calls the function only for such an update: every other update costs nothing more.
+CREATE OR REPLACE FUNCTION refuse_state_going_back() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION USING ERRCODE = 'check_violation', TABLE = TG_TABLE_NAME, COLUMN = TG_ARGV[0], CONSTRAINT = TG_NAME,
+    MESSAGE = format('%s %s: %s %s is final and cannot become %s', TG_TABLE_NAME, to_jsonb(OLD) ->> 'id', TG_ARGV[0],
+      to_jsonb(OLD) ->> TG_ARGV[0], to_jsonb(NEW) ->> TG_ARGV[0]);
+END $$;
+CREATE OR REPLACE TRIGGER runs_status_final BEFORE UPDATE OF status ON runs FOR EACH ROW
+  WHEN (OLD.status IN ('completed', 'failed', 'cancelled') AND NEW.status NOT IN ('completed', 'failed', 'cancelled'))
+  EXECUTE FUNCTION refuse_state_going_back('status');
+CREATE OR REPLACE TRIGGER messages_status_final BEFORE UPDATE OF status ON messages FOR EACH ROW
+  WHEN (OLD.status IN ('complete', 'failed', 'cancelled') AND NEW.status NOT IN ('complete', 'failed', 'cancelled'))
+  EXECUTE FUNCTION refuse_state_going_back('status');
+CREATE OR REPLACE TRIGGER eval_runs_status_final BEFORE UPDATE OF status ON eval_runs FOR EACH ROW
+  WHEN (OLD.status IN ('completed', 'failed', 'cancelled') AND NEW.status NOT IN ('completed', 'failed', 'cancelled'))
+  EXECUTE FUNCTION refuse_state_going_back('status');
+CREATE OR REPLACE TRIGGER jobs_status_final BEFORE UPDATE OF status ON jobs FOR EACH ROW
+  WHEN (OLD.status IN ('succeeded', 'failed') AND NEW.status NOT IN ('succeeded', 'failed'))
+  EXECUTE FUNCTION refuse_state_going_back('status');
+CREATE OR REPLACE TRIGGER topic_reports_status_final BEFORE UPDATE OF status ON topic_reports FOR EACH ROW
+  WHEN (OLD.status IN ('completed', 'failed') AND NEW.status NOT IN ('completed', 'failed'))
+  EXECUTE FUNCTION refuse_state_going_back('status');
+CREATE OR REPLACE TRIGGER channel_outbound_state_final BEFORE UPDATE OF state ON channel_outbound FOR EACH ROW
+  WHEN (OLD.state IN ('sent', 'cancelled') AND NEW.state NOT IN ('sent', 'cancelled'))
+  EXECUTE FUNCTION refuse_state_going_back('state');
+CREATE OR REPLACE TRIGGER channel_inbound_state_final BEFORE UPDATE OF state ON channel_inbound FOR EACH ROW
+  WHEN (OLD.state IN ('asked', 'posted', 'late', 'told', 'paused', 'dropped') AND NEW.state NOT IN ('asked', 'posted', 'late', 'told', 'paused', 'dropped'))
+  EXECUTE FUNCTION refuse_state_going_back('state');
