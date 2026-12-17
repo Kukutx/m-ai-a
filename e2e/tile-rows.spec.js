@@ -1,6 +1,7 @@
 // The classic console's rows of figures are even, as the new console's TileGrid: as few rows as fit at 170 px a tile, at
 // most eight to a row, the rows differing by one tile at most (seven are four and three, never five and two), and the
-// tiles of a row share its width equally (admin.css .grid).
+// tiles of a row share its width equally (admin.css .grid). On a phone two plain figures to a row, a figure with an icon
+// and details alone, and no word of a figure broken inside, in Italian at 125 % text.
 import { expect, signIn, test } from "./helpers.js";
 
 async function go(page, view) {
@@ -25,24 +26,38 @@ const grids = (page, selector = ".grid") =>
         }
         const name = g.closest(".card")?.querySelector("h2")?.textContent.trim() ?? g.children[0]?.textContent.trim().slice(0, 30);
         const gap = parseFloat(getComputedStyle(g).columnGap) || 0;
-        return { name, rows: [...rows.values()], width: g.clientWidth, gap };
+        // Words of the tiles' names and values that take more than one line (broken inside).
+        const broken = [];
+        for (const el of g.querySelectorAll(":scope>* .k, :scope>* .v")) {
+          const text = el.firstChild;
+          if (text?.nodeType !== Node.TEXT_NODE) continue;
+          for (const m of text.data.matchAll(/\S+/g)) {
+            const r = document.createRange();
+            r.setStart(text, m.index);
+            r.setEnd(text, m.index + m[0].length);
+            if (new Set([...r.getClientRects()].filter((x) => x.width).map((x) => Math.round(x.top))).size > 1) broken.push(m[0]);
+          }
+        }
+        return { name, rows: [...rows.values()], width: g.clientWidth, gap, detailed: !!g.querySelector(":scope>.kpi"), broken };
       }),
     selector,
   );
 
-for (const [width, height] of [
+for (const [width, height, phone] of [
   [2576, 1354],
   [1920, 1080],
   [1366, 768],
   [1024, 768],
   [768, 1024],
   [390, 844],
+  [390, 844, true],
 ]) {
-  test.describe(`${width} px`, () => {
-    test.use({ viewport: { width, height } });
+  test.describe(`${width} px${phone ? ", a phone in Italian at 125 % text" : ""}`, () => {
+    test.use({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
 
     test("rows of figures are even and their tiles share a row equally", async ({ page }) => {
-      await signIn(page);
+      if (phone) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await signIn(page, { lang: phone ? "it" : "en" });
       const wrong = [];
       let seen = 0;
       for (const view of ["overview", "insights"]) {
@@ -51,8 +66,11 @@ for (const [width, height] of [
           seen++;
           const counts = g.rows.map((r) => r.length);
           const n = counts.reduce((a, b) => a + b, 0);
-          // Two to a row from 320 px (a phone), then as many 170 px tiles as fit.
-          const fit = Math.max(g.width >= 320 ? 2 : 1, Math.min(8, Math.floor((g.width + g.gap) / (170 + g.gap))));
+          // Two plain figures to a row from 320 px (a phone), then as many 170 px tiles as fit; figures with details
+          // alone under three to a row.
+          const many = Math.min(8, Math.floor((g.width + g.gap) / (170 + g.gap)));
+          const fit = g.detailed && many < 3 ? 1 : Math.max(g.width >= 320 ? 2 : 1, many);
+          if (g.broken.length) wrong.push(`${view} «${g.name}»: words broken inside: ${g.broken.join(", ")}`);
           if (counts.length !== Math.ceil(n / fit)) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")} in ${g.width} px, where ${fit} fit to a row`);
           if (Math.max(...counts) - Math.min(...counts) > 1) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")}`);
           for (const r of g.rows) if (Math.max(...r) - Math.min(...r) > 2) wrong.push(`${view} «${g.name}»: a row's tiles ${r.join(", ")} px wide`);
