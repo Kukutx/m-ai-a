@@ -278,8 +278,18 @@ describe.skipIf(!DB)("the chat page (postgres)", () => {
   });
 
   it("is never a channel's: a channel widget with the setting gets no page", async () => {
-    await sql`UPDATE widgets SET features = features || '{"chatPage": true}'::jsonb WHERE id = ${channelId}`;
-    expect((await get(onlyMain(), "assistant.example.org", `/c/${channelId}`)).status).toBe(404);
-    expect((await admin("GET", `/widgets/${channelId}/snippet`)).chatPage).toBeNull();
+    // A channel neither server has read yet (their widget caches keep what they read), with the setting on.
+    const { assistantId } = await admin("GET", `/widgets/${channelId}`);
+    const fresh = (await admin("POST", "/widgets", { kind: "channel", assistantId, name: "WhatsApp" }, 201)).widget.id;
+    await sql`UPDATE widgets SET features = features || '{"chatPage": true}'::jsonb WHERE id = ${fresh}`;
+    for (const [app, host] of [
+      [onlyMain(), "assistant.example.org"],
+      [withHost(), PAGE_HOST],
+    ] as const) {
+      const r = await get(app, host, `/c/${fresh}`);
+      expect(r.status, host).toBe(404);
+      expect(await r.text()).toContain("Questa chat non è disponibile.");
+    }
+    expect((await admin("GET", `/widgets/${fresh}/snippet`)).chatPage).toBeNull();
   });
 });
