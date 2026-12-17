@@ -42,7 +42,13 @@ test.afterAll(async ({ request }) => {
   await town?.remove(request);
 });
 
-test.use({ viewport: { width: 1366, height: 768 } });
+// The framing sites here are stubs that Chromium counts as public, and the chat page is on 127.0.0.1: its local network
+// checks would block both frames before the server answers. Live, the sites and the chat page's host are both public,
+// so these checks never apply; without them, what refuses a frame here is the page's own frame-ancestors, as live.
+test.use({
+  viewport: { width: 1366, height: 768 },
+  launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined, args: ["--disable-features=LocalNetworkAccessChecks"] },
+});
 
 test("opened directly, the chat fills the page and answers", async ({ page }) => {
   await page.goto(`${PAGE}/c/${widget.id}`);
@@ -80,19 +86,28 @@ test("an allowed website frames it, and the chat works inside the frame", async 
 });
 
 test("any other website's frame is refused by the browser: nothing of the chat loads there", async ({ page }) => {
-  allowConsoleError(page, /frame-ancestors|Refused to (frame|display)/i);
+  allowConsoleError(page, /frame-ancestors/);
   const loads = [];
+  const said = [];
   page.on("request", (r) => r.url().includes("/widget/loader.js") && loads.push(r.url()));
+  page.on("console", (m) => said.push(m.text()));
   await hostPage(page, REFUSED, widget.id);
+  // The server answers the frame, with the allowed websites only; the browser then refuses to show it, and says why.
+  const answered = page.waitForResponse(`${PAGE}/c/${widget.id}`);
   await page.goto(`${REFUSED}/services`);
+  const res = await answered;
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-security-policy"]).toMatch(new RegExp(`; frame-ancestors ${ALLOWED.replaceAll(".", "\\.")}$`));
   const child = () => page.frames().find((f) => f !== page.mainFrame());
   await expect.poll(() => child()?.url() ?? "").toMatch(/^chrome-error:/);
+  await expect.poll(() => said.some((m) => m.includes("frame-ancestors"))).toBe(true);
   await expect(page.frameLocator("iframe").locator(".ga-panel")).toHaveCount(0);
   expect(loads).toEqual([]);
   await shot(page, "laptop-1366-framed-refused");
 });
 
 test("a widget without its chat page has none: the address says the chat is not available", async ({ page, request }) => {
+  allowConsoleError(page, /status of 404/);
   const off = await town.widget(request, undefined, { allowedOrigins: [ALLOWED] });
   const r = await page.goto(`${PAGE}/c/${off.id}`);
   expect(r.status()).toBe(404);
@@ -114,6 +129,9 @@ test("the console turns it on and gives its address, with Copy and Open", async 
   await box.check();
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
+  // The readiness check opens after a save while something blocks the widget (here: no model): closed to go on.
+  await page.getByRole("dialog", { name: /^Readiness of / }).getByRole("button", { name: "Close" }).first().click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   const saved = await request.get(`/v1/admin/widgets/${w.id}`, { headers: { authorization: `Bearer ${seed().adminKey}` } });
   expect((await saved.json()).features.chatPage).toBe(true);
   await page.locator(`tr[data-widget="${w.id}"]`).getByRole("button", { name: "Edit" }).click();
