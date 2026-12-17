@@ -16,6 +16,7 @@
     "test": "vitest run",
     "rotate-secrets": "tsx --env-file-if-exists=../../.env src/cli/rotateSecrets.ts",
     "console-access": "tsx --env-file-if-exists=../../.env src/cli/consoleAccess.ts",
+    "audit-verify": "tsx --env-file-if-exists=../../.env src/cli/auditVerify.ts",
     "theme": "node --disable-warning=ExperimentalWarning scripts/classicTheme.ts"
   },
   "dependencies": {

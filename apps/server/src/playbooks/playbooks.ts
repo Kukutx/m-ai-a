@@ -77,7 +77,7 @@ export async function updatePlaybook(sql: Tx, tenantId: string, id: string, p: P
 }
 
 /** Deletes it and takes it off the assistants that use it (a new version of each, by `by`). */
-export async function deletePlaybook(sql: Sql, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
+export async function deletePlaybook(sql: Tx, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
     const [gone] = await tx<{ name: string }[]>`DELETE FROM playbooks WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING name`;
     if (gone) await detachFromAssistants(tx, tenantId, "playbook_ids", id, { by, note: `Removed with the deleted playbook "${gone.name}"` });

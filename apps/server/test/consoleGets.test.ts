@@ -48,7 +48,9 @@ const QUERY: Record<string, string> = {
 const allowed = (route: string, w: Written) =>
   (w.op === "UPDATE" && w.tbl === "console_sessions" && w.cols!.every((c) => c === "last_seen_at")) ||
   ((w.op === "INSERT" || w.op === "UPDATE") && w.tbl === "rate_limits") ||
-  (w.op === "INSERT" && w.tbl === "audit_log" && route === "GET /v1/admin/conversations/export" && w.action === "conversations.export");
+  (w.op === "INSERT" && w.tbl === "audit_log" && route === "GET /v1/admin/conversations/export" && w.action === "conversations.export") ||
+  // Its place in the organization's audit chain (made with the chain's first entry, then moved on).
+  ((w.op === "INSERT" || w.op === "UPDATE") && w.tbl === "audit_chains" && route === "GET /v1/admin/conversations/export");
 
 type Written = { tbl: string; op: string; cols: string[] | null; action: string | null };
 

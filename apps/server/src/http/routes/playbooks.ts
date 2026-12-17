@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { Playbook, PlaybookInput, PlaybookPatch } from "@m-ai-a/protocol";
+import { withAudit } from "../../lib/audit.js";
 import { conflictBecause, notFound } from "../../lib/errors.js";
 import { createPlaybook, deletePlaybook, getPlaybook, listPlaybooks, toPlaybook, updatePlaybook } from "../../playbooks/playbooks.js";
 import { actorName, param, REVISION_CHECK, route } from "../define.js";
@@ -27,7 +28,7 @@ export function playbookRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       try {
-        return c.json(toPlaybook(await createPlaybook(sql, tid(c), body)), 201);
+        return c.json(toPlaybook(await withAudit(c, sql, (tx) => createPlaybook(tx, tid(c), body))), 201);
       } catch (err) {
         if (isUniqueViolation(err)) throw taken(body.name);
         throw err;
@@ -44,7 +45,7 @@ export function playbookRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "patch", path: "/v1/admin/playbooks/{id}", tag: T, summary: "Update a playbook", description: REVISION_CHECK, auth: "admin", body: PlaybookPatch, response: { status: 200, schema: Playbook } },
     async (c, { body }) => {
       try {
-        const p = await updatePlaybook(sql, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
+        const p = await withAudit(c, sql, (tx) => updatePlaybook(tx, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined))));
         if (!p) throw notFound("playbook");
         return c.json(toPlaybook(p));
       } catch (err) {
@@ -55,7 +56,7 @@ export function playbookRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, { method: "delete", path: "/v1/admin/playbooks/{id}", tag: T, summary: "Delete a playbook (and detach it from assistants)", auth: "admin", response: { status: 204 } },
     async (c) => {
-      if (!(await deletePlaybook(sql, tid(c), param(c, "id"), actorName(c)))) throw notFound("playbook");
+      if (!(await withAudit(c, sql, (tx) => deletePlaybook(tx, tid(c), param(c, "id"), actorName(c))))) throw notFound("playbook");
       return c.body(null, 204);
     });
 }

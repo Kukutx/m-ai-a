@@ -1,6 +1,7 @@
 /** Loads what the readiness checks read, for the widgets of one tenant, and keeps the confirmations by hand. */
 import { KEEP_DAYS_DEFAULT, ROLE_PERMISSIONS, TOPIC_REPORT_MAX_DAYS, type AssistantTextVersion, type ReadinessConfirmation, type ReadinessItem, type Role, type WidgetReadiness, type WidgetTextVersion } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
+import type { TransactionSql } from "postgres";
 import type { Sql } from "../db/pool.js";
 import {
   assistantTextsOf,
@@ -575,7 +576,7 @@ const keyOf = (def: CheckDef, widgetId: string) => (def.scope === "tenant" ? "" 
  * nothing was recorded: the widget was deleted, or a confirmation or withdrawal was recorded since (it is kept).
  */
 export async function confirmItem(
-  sql: Sql,
+  sql: Sql | TransactionSql<{}>,
   tenantId: string,
   widgetId: string,
   checkId: string,
@@ -605,7 +606,7 @@ export async function confirmItem(
  * Withdraw the confirmation the person was shown (`revision`: ReadinessItem.revision). `changed`: another one was
  * recorded since, and is kept; `none`: there is none (withdrawn already, or never confirmed).
  */
-export async function withdrawItem(sql: Sql, tenantId: string, widgetId: string, checkId: string, revision: number): Promise<"withdrawn" | "changed" | "none"> {
+export async function withdrawItem(sql: Sql | TransactionSql<{}>, tenantId: string, widgetId: string, checkId: string, revision: number): Promise<"withdrawn" | "changed" | "none"> {
   const key = keyOf(checkById(checkId)!, widgetId);
   // Kept with the next revision, without who, the note or what it covered: a confirmation read before cannot bring it back.
   const done = await sql`UPDATE readiness_confirmations

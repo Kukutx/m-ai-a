@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { MemoryList } from "@m-ai-a/protocol";
 import { deleteAllMemories, deleteMemory, listMemories, toMemory } from "../../memory/memories.js";
+import { withAudit } from "../../lib/audit.js";
 import { notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -50,5 +51,5 @@ export function memoryRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "delete", path: "/v1/admin/subjects/{subjectId}/memories", tag: "Admin", summary: "Delete what assistants remember about one user",
       auth: "admin", response: { status: 200, schema: z.object({ deleted: z.number().int() }) },
     },
-    async (c) => c.json({ deleted: await deleteAllMemories(sql, c.get("tenantId"), param(c, "subjectId")) }));
+    async (c) => c.json({ deleted: await withAudit(c, sql, (tx) => deleteAllMemories(tx, c.get("tenantId"), param(c, "subjectId")), { done: () => true }) }));
 }

@@ -286,10 +286,17 @@ describe.skipIf(!DB)("addresses in the audit log of each object (postgres)", () 
     for (const kind of Object.keys(kinds)) expect(stored).not.toContain(`mk${kind}`);
   }, 60_000);
 
-  it("keeps no user-info of a webhook address with its scheme pasted twice", async () => {
+  it("keeps only where a webhook points: no user-info, also with its scheme pasted twice, and no path", async () => {
     const hook = await admin("POST", "/webhooks", { url: "https://https://user:mkdbl@b.example.org/x", events: ["handoff.requested"] }, 201);
-    const rows = await sql<{ changes: { url: string } }[]>`SELECT changes FROM audit_log WHERE action = 'webhooks.create' AND target_id = ${hook.webhook!.id}`;
-    expect(rows.map((r) => r.changes.url)).toEqual(["https://https://b.example.org/x"]);
+    const chat = await admin("POST", "/webhooks", { url: "https://hooks.slack.com/services/T0/B0/mkchatpath", events: ["handoff.requested"] }, 201);
+    await admin("PATCH", `/webhooks/${chat.webhook!.id}`, { url: "https://mku:mkp@siem.example.org/in/mkpath?token=mkq" }, 200);
+    const rows = await sql<{ action: string; changes: { url: string } }[]>`
+      SELECT action, changes FROM audit_log WHERE target_id IN (${hook.webhook!.id}, ${chat.webhook!.id}) ORDER BY id`;
+    expect(rows.map((r) => [r.action, r.changes.url])).toEqual([
+      ["webhooks.create", "https://https/[redacted]"],
+      ["webhooks.create", "https://hooks.slack.com/[redacted]"],
+      ["webhooks.update", "https://siem.example.org/[redacted]"],
+    ]);
   });
 
   it("records a change whose body holds a long text of emoji", async () => {

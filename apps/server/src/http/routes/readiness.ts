@@ -1,5 +1,6 @@
 import type { Context, Hono } from "hono";
 import { ReadinessConfirmation, ReadinessConfirmInput, ReadinessList, ReadinessQuery, ReadinessWithdrawInput, WidgetReadiness, WidgetReadinessQuery } from "@m-ai-a/protocol";
+import { withAudit } from "../../lib/audit.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { getWidget } from "../../db/store.js";
 import { confirmItem, confirmProblem, readinessItem, widgetReadiness, withdrawItem, type ReadinessDeps } from "../../readiness/readiness.js";
@@ -75,7 +76,8 @@ export function readinessRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!now || now.item.state !== "todo" || !now.fingerprint) throw notOpen(now);
       // Changed, confirmed or withdrawn since it was shown: the person confirms what they read, never what was saved meanwhile.
       if (body.fingerprint !== now.fingerprint || body.revision !== now.item.revision) throw changed(body.check, now.item.state);
-      const saved = await confirmItem(sql, tid(c), param(c, "id"), body.check, actorName(c), body.note, now.fingerprint, body.revision, now.recipients);
+      const fingerprint = now.fingerprint;
+      const saved = await withAudit(c, sql, (tx) => confirmItem(tx, tid(c), param(c, "id"), body.check, actorName(c), body.note, fingerprint, body.revision, now.recipients));
       if (saved) return c.json(saved);
       // A confirmation or a withdrawal was recorded, or the widget deleted, since it was read: kept as it is.
       const after = await readinessItem(deps(), tid(c), param(c, "id"), body.check);
@@ -91,7 +93,7 @@ export function readinessRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       await checkTarget(c, body.check);
-      const done = await withdrawItem(sql, tid(c), param(c, "id"), body.check, body.revision);
+      const done = await withAudit(c, sql, (tx) => withdrawItem(tx, tid(c), param(c, "id"), body.check, body.revision), { done: (d) => d === "withdrawn" });
       if (done === "none") throw notFound("confirmation");
       if (done === "changed") throw changed(body.check, (await readinessItem(deps(), tid(c), param(c, "id"), body.check))?.item.state ?? "not_applicable");
       return c.body(null, 204);

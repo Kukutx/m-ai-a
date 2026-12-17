@@ -5,6 +5,7 @@
  * by the user, removed by subject erasure and by the retention period.
  */
 import type { Memory } from "@m-ai-a/protocol";
+import type { TransactionSql } from "postgres";
 import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
 import { redactPii } from "../lib/pii.js";
@@ -80,7 +81,7 @@ export async function deleteMemory(sql: Sql, tenantId: string, subjectId: string
   return rows.length > 0;
 }
 
-export async function deleteAllMemories(sql: Sql, tenantId: string, subjectId: string): Promise<number> {
+export async function deleteAllMemories(sql: Sql | TransactionSql<{}>, tenantId: string, subjectId: string): Promise<number> {
   const rows = await sql`DELETE FROM memories WHERE tenant_id = ${tenantId} AND subject_id = ${subjectId} RETURNING id`;
   return rows.length;
 }

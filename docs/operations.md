@@ -736,6 +736,24 @@ existing organization, refused ones included, is written to that
 organization's audit log as `auth.recovery-cli`, by actor type `system` named
 `server command line (<user>@<host>)`, with the command and the e-mail.
 
+### The `audit-verify` command
+
+Checks that no audit log entry was changed, removed or added outside its organization's chain
+([audit log](api.md#audit-log)). It only reads, so it can run at any time, also from a scheduled job.
+
+```bash
+docker compose exec server node dist/cli/auditVerify.js            # every organization
+docker compose exec server node dist/cli/auditVerify.js --tenant ten_…
+pnpm --filter @m-ai-a/server audit-verify --json                    # from a source checkout
+```
+
+For each organization it prints `intact`, with the number of entries checked and the newest entry's number and
+hash, or `BROKEN at entry aud_… (#n)` with what was found there: an entry changed, removed (the oldest, the newest
+or one in between), written outside the chain, a removal the retention job did not record, or a change to the entries
+written before the chain. It exits 0 when every chain holds, 1 when one is broken and 2 for a wrong argument or an
+unknown organization. Keep the newest hashes it prints somewhere the database's users cannot write: a chain rewritten
+from its start up to its newest entry still holds, but its newest hash is then another.
+
 ## Readiness check
 
 The product has no publish step: a widget answers as soon as a site has its code. The readiness check
