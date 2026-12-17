@@ -55,7 +55,10 @@ deleting one detaches it from every assistant.
 Some questions are about rules the organization does not set: the fee of an identity card, the documents for a
 passport, a national deadline, the text of a law. The organization's site may not say, or may say it out of date.
 With `officialSources` on, the model may search official websites the assistant lists, when its own sources do not
-answer such a question (1.0.50):
+answer such a question (1.0.50), or answer only part of it (1.0.54): a page that tells how to book the identity card
+but not the documents, the cost or the time still leaves those to an official website. A question the organization's
+own sources answer in full, or one about the organization's own offices, hours, services, events, people or local
+fees, opens no search. To turn it on:
 
 ```bash
 curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" -H 'content-type: application/json' -d '{
@@ -74,8 +77,9 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   in other words still gives the answer; without one, by their words. Pages are read when asked about, so they are
   as current as the website; the pages themselves are not stored, but an answer's citations are stored with it, as
   any answer's: each passage cited, with its title, address and a snippet of up to 240 characters.
-- **What the visitor sees.** The step «Checking official websites», then an answer that says, in the visitor's
-  language, that the information is not on the site and which website it comes from, named by its host without
+- **What the visitor sees.** The step «Checking official websites», then an answer that gives the organization's
+  own part (booking, office, local fees) from its own sources and says, in the visitor's language, before the part
+  taken from an official website, that this information is not on the site and which website it comes from, named by its host without
   `www.`, with the page's link (in Italian always in these words: «Questa informazione non è presente nel sito: l'ho
   presa dal sito interno.gov.it (link).», `officialNotOnSite` in the server's texts), and cites the page: its citation carries the
   website (`official`, the host) and shows it after the title (`Carta d'identità elettronica ·
