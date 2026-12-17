@@ -182,7 +182,7 @@ function factorCard(sec) {
     h("h2", { text: tx("Two-step verification") }),
     missing
       ? notice(
-          sec.secondFactorDueAt ? tx("Owners and admins must use two-step verification when they sign in with a password. Set it up by {0}.", fmtDate(sec.secondFactorDueAt)) : tx("Owners and admins must use two-step verification when they sign in with a password."),
+          sec.secondFactorDueAt ? tx("Your organization asks for two-step verification when you sign in with a password. Set it up by {0}.", fmtDate(sec.secondFactorDueAt)) : tx("Your organization asks for two-step verification when you sign in with a password."),
           true,
         )
       : null,

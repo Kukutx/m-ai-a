@@ -493,7 +493,7 @@ function SetupStep({
   };
   const due = step.dueAt ? new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(step.dueAt)) : null;
   return (
-    <AuthLayout title={t("Set up two-step verification")} description={t("Owners and admins must use two-step verification when they sign in with a password.")}>
+    <AuthLayout title={t("Set up two-step verification")} description={t("Your organization asks for two-step verification when you sign in with a password.")}>
       <div className="flex flex-col gap-4">
         {step.afterReset ? (
           <Alert>

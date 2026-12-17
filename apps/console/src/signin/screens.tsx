@@ -261,7 +261,7 @@ export function SetupStep({
   return (
     <AuthLayout
       title={t("Set up two-step verification")}
-      description={t("Owners and admins must use two-step verification when they sign in with a password.")}
+      description={t("Your organization asks for two-step verification when you sign in with a password.")}
       back={{ onClick: onRestart }}
       icon={<ShieldCheck />}
       bubble={t("One more step")}
