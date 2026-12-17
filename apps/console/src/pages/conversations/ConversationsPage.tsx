@@ -23,7 +23,7 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { Download, Ellipsis, ListFilter, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
@@ -89,6 +89,9 @@ export function ConversationsPage() {
   const filters = { site: search.site ?? "", assistant: search.assistant ?? "", q: search.q ?? "" };
   const sources = useSources();
   const [days, setDays] = React.useState(0);
+  // The filters folded under «Filters» on a narrow page: open or not.
+  const [folded, setFolded] = React.useState(false);
+  const id = React.useId();
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
   const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
   // What the last delete did, said beside the filters (and to screen readers) until the list is filtered again.
@@ -111,6 +114,8 @@ export function ConversationsPage() {
   const since = activitySince(days);
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
+  // How many of the folded filters are on (the search is in sight).
+  const on = [filters.site, filters.assistant, days].filter(Boolean).length;
 
   const forget = (id: string) => forgetConversation(queryClient, key, id);
 
@@ -173,28 +178,45 @@ export function ConversationsPage() {
         actions={can("conversations:export") ? <ExportDialog /> : null}
       />
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {/* On a narrow page (a phone), as the classic console's and the Inbox: the search, and «Filters» beside it
+            holding the site, the assistant and the period (with how many are on); wider, all in one line. The width is
+            the page's own (a container query), so the side menu and the text size count. */}
+        <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-2">
           <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
-          <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} />
-          <NativeSelect aria-label={t("Last activity")} value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>
-            {ACTIVITY_PERIODS.map(([d, label]) => (
-              <NativeSelectOption key={d} value={String(d)}>
-                {t(label)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {filtered || days ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                setDays(0);
-                go({ site: undefined, assistant: undefined, q: undefined });
-              }}
-            >
-              {t("Clear filters")}
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            className="@lg/filters:hidden"
+            aria-expanded={folded}
+            aria-controls={`${id}-filters`}
+            onClick={() => setFolded((open) => !open)}
+          >
+            <ListFilter aria-hidden="true" />
+            {on ? t("Filters ({0})", f.num(on)) : t("Filters")}
+          </Button>
+          <div id={`${id}-filters`} className={`${folded ? "flex" : "hidden"} w-full flex-col gap-2 @lg/filters:flex @lg/filters:w-auto @lg/filters:flex-row @lg/filters:flex-wrap @lg/filters:items-center @lg/filters:gap-x-3`}>
+            <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} />
+            <NativeSelect aria-label={t("Last activity")} value={String(days)} onChange={(e) => setDays(Number(e.target.value))} className="w-full sm:w-auto">
+              {ACTIVITY_PERIODS.map(([d, label]) => (
+                <NativeSelectOption key={d} value={String(d)}>
+                  {t(label)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {filtered || days ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="self-start @lg/filters:self-auto"
+                onClick={() => {
+                  setDays(0);
+                  go({ site: undefined, assistant: undefined, q: undefined });
+                }}
+              >
+                {t("Clear filters")}
+              </Button>
+            ) : null}
+          </div>
           {/* Beside the filters, as the classic console's: empty, it takes no room. */}
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             {list.isPlaceholderData ? (
@@ -280,7 +302,7 @@ function SearchField({ value, onSearch }: { value: string; onSearch: (q: string)
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    <InputGroup icon={<Search />} className="w-full sm:w-72">
+    <InputGroup icon={<Search />} className="min-w-0 flex-1 @lg/filters:w-72 @lg/filters:flex-none">
       <Input
         type="search"
         value={text}
