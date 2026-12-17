@@ -344,6 +344,23 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
   }
 });
 
+test("on a wide monitor a short conversation sits on the reply box, with no empty room between them", async ({ page }) => {
+  const w = made.widgets[0];
+  const cid = await request(w, 9 * MIN, "Una conversazione breve", [Q, A]);
+  try {
+    await signedIn(page, { width: 2553, height: 1382 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(2);
+    const gap = await shown.locator(".ib-thread").evaluate((t) => {
+      const last = [...t.querySelectorAll(".ib-msg")].at(-1).getBoundingClientRect();
+      return Math.round(t.getBoundingClientRect().bottom - last.bottom);
+    });
+    expect(gap, "room between the last message and the reply box").toBeLessThanOrEqual(48);
+  } finally {
+    await drop([cid]);
+  }
+});
+
 test("bulk «Segna come risolta» leaves out a request a colleague took over while its question was open, and says so", async ({ page }) => {
   const w = made.widgets[2];
   const ids = [await request(w, 50 * MIN, "Da chiudere insieme 1", [Q, A]), await request(w, 51 * MIN, "Presa da un collega", [Q, A])];
