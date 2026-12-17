@@ -183,6 +183,8 @@ let resolvedNote = null;
  * belongs there, but the rows under the pointer do not move; it leaves the list once another request or view opens.
  */
 let openRow = null;
+// Requests left out of a bulk «Resolve» because a colleague took them over during its question: named once above the list.
+let bulkSkipped = null;
 let lastFocused = null;
 document.addEventListener("focusin", (e) => (lastFocused = e.target));
 // Someone else signs in in this tab: the Inbox opens for them as for anyone new (filters closed, the channels' order set
@@ -304,6 +306,8 @@ export async function inbox(main) {
   carried = null;
   const resolved = resolvedNote;
   resolvedNote = null;
+  const skipped = bulkSkipped;
+  bulkSkipped = null;
   await adoptBrowserName();
   const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
   const tab = params.get("tab") ?? "waiting";
@@ -470,11 +474,11 @@ export async function inbox(main) {
     bulkBar.hidden = !selected.size;
     if (!selected.size) return bulkBar.replaceChildren();
     const ids = [...selected];
-    const each = async (button, fn, done) =>
+    const each = async (button, fn, done, list = ids) =>
       busy(button, async () => {
         let ok = 0;
         const failed = [];
-        for (const id of ids) {
+        for (const id of list) {
           try {
             await fn(id);
             ok++;
@@ -505,8 +509,14 @@ export async function inbox(main) {
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
+              // Read again after the question (1.0.55): one a colleague took over while it was open is theirs to close.
+              const was = new Map(items.map((c) => [c.id, c.mode]));
               if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
-              each(b, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true }), (n) => tx("{0} closed.", fmtNumber(n)));
+              const now = await Promise.all(ids.map((id) => api("GET", `/conversations/${encodeURIComponent(id)}`).catch(() => null)));
+              const taken = now.filter((c) => c?.mode === "human" && was.get(c.id) !== "human");
+              if (taken.length) bulkSkipped = taken.map((c) => `«${titleText(c)}»`);
+              const keep = new Set(taken.map((c) => c.id));
+              each(b, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true }), (n) => tx("{0} closed.", fmtNumber(n)), ids.filter((id) => !keep.has(id)));
             },
           })
         : null,
@@ -736,6 +746,7 @@ export async function inbox(main) {
       ...present(outsideHoursBanner(hoursView)),
       bulkBar,
       resolvedBox,
+      skipped ? h("div", { class: "notice warn ib-skipped", role: "status" }, tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.join(", "))) : null,
     ),
     list,
     more,

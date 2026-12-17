@@ -23,7 +23,7 @@ test.beforeAll(async ({ request }) => {
     made.widgets.push(widget);
   }
   // One quick reply, so «/word» that matches none is «no match», not «none yet».
-  made.reply = await admin("POST", "/saved-replies", { title: `Orari ${Date.now()}`, body: "L'ufficio è aperto dal lunedì al venerdì." });
+  made.reply = await admin("POST", "/saved-replies", { title: `Orari ${Date.now()}`, body: "L'ufficio è aperto dal lunedì al venerdì.", personal: false });
   await withTestDatabase(async (sql) => {
     made.tenantId = (await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widgets[0].id}`)[0].tenant_id;
   });
@@ -286,5 +286,29 @@ test("on a phone a request whose only cut part is its title offers «Mostra tutt
     await expect(shown.locator(".ib-head-whole")).toHaveText(long);
   } finally {
     await drop([cid]);
+  }
+});
+
+test("bulk «Segna come risolta» leaves out a request a colleague took over while its question was open, and says so", async ({ page }) => {
+  const w = made.widgets[2];
+  const ids = [await request(w, 50 * MIN, "Da chiudere insieme 1", [Q, A]), await request(w, 51 * MIN, "Presa da un collega", [Q, A])];
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}`);
+    for (const t of ["Da chiudere insieme 1", "Presa da un collega"]) await shown.locator(".ib-list .ib-item").filter({ hasText: t }).locator(".ib-check").check();
+    await shown.locator(".ib-bulk").getByRole("button", { name: "Segna come risolta" }).click();
+    const ask = page.locator("dialog[open]");
+    await expect(ask).toBeVisible();
+    // Meanwhile a colleague takes the second one over.
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
+    await ask.getByRole("button", { name: "Segna come risolta" }).click();
+    await expect(page.locator(".ib-skipped")).toHaveText("Non risolte, nel frattempo le ha prese in carico un collega: «Presa da un collega».");
+    const rows = await withTestDatabase((sql) => sql`SELECT id, mode, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);
+    const by = new Map(rows.map((r) => [r.id, r]));
+    expect(by.get(ids[0]).handoff_resolved_at).not.toBeNull();
+    expect(by.get(ids[1]).handoff_resolved_at).toBeNull();
+    expect(by.get(ids[1]).mode).toBe("human");
+  } finally {
+    await drop(ids);
   }
 });
