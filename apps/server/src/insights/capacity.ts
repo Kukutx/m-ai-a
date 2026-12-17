@@ -414,7 +414,7 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
       WHERE w.tenant_id = ${tenantId}${inSites(sql, sites, sql`w.id`)} ORDER BY w.created_at, w.id`,
     // Budgets from the usage ledger, as they are enforced: deleted conversations still count.
     () => sql<{ widget_id: string; day: number; tokens: number }[]>`
-      SELECT widget_id, day - (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date AS day, (input_tokens + output_tokens)::float8 AS tokens
+      SELECT widget_id, day - (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date AS day, (input_tokens + output_tokens + cache_read_tokens + cache_write_tokens)::float8 AS tokens
       FROM usage_ledger
       WHERE tenant_id = ${tenantId} AND day >= (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date - ${BUDGET_HISTORY_DAYS}::int${site}`,
     () => sql<{ bytes: number; sources: number; documents: number; chunks: number }[]>`

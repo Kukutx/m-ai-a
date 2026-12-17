@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Region } from "@m-ai-a/protocol";
-import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, WebResult, WebSearchRequest } from "./types.js";
+import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, TokenUsage, WebResult, WebSearchRequest, WebSearchUsage } from "./types.js";
 import { ModelError, WebSearchFailed, failsOver } from "./types.js";
 import { injectTraceHeaders } from "../lib/telemetry.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type CallDeadline } from "./deadline.js";
@@ -80,7 +80,7 @@ export class AnthropicChat implements ChatModel {
    * Claude's web search, limited to `req.domains` (1.0.50): one search, the pages it found (addresses and titles;
    * their text is encrypted for the model, so this server reads the pages itself). Not streamed: the call is short.
    */
-  async webSearch(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]> {
+  async webSearch(req: WebSearchRequest, onUsage?: (usage: WebSearchUsage) => void): Promise<WebResult[]> {
     let res;
     try {
       res = await this.getClient().messages.create(
@@ -118,8 +118,10 @@ export class AnthropicChat implements ChatModel {
               : String((err as Error)?.message ?? err);
       throw Object.assign(new WebSearchFailed(`anthropic web search ${why}`), { cause: err });
     }
-    const u = res.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
-    onUsage?.({ inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), outputTokens: u.output_tokens ?? 0 });
+    const u = res.usage as AnthropicUsage & { server_tool_use?: { web_search_requests?: number | null } | null };
+    // Searches as the API bills them; an API that does not say: one for each result block it gave.
+    const searches = u.server_tool_use?.web_search_requests ?? (res.content as { type: string }[]).filter((b) => b.type === "web_search_tool_result").length;
+    onUsage?.({ ...tokensOf(u), searches });
     const found: WebResult[] = [];
     let searched = false;
     for (const block of res.content as { type: string; content?: unknown }[]) {
@@ -171,8 +173,7 @@ export class AnthropicChat implements ChatModel {
       throw toModelError(err, false, deadline);
     }
 
-    let inputTokens = 0;
-    let outputTokens = 0;
+    let usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
     let stopReason: string | null = null;
     let emitted = false;
     /** The API took the call (message_start): its input is billed from here. */
@@ -186,11 +187,7 @@ export class AnthropicChat implements ChatModel {
           switch (event.type) {
             case "message_start":
               billed = true;
-              inputTokens =
-                (event.message.usage.input_tokens ?? 0) +
-                (event.message.usage.cache_read_input_tokens ?? 0) +
-                (event.message.usage.cache_creation_input_tokens ?? 0);
-              outputTokens = event.message.usage.output_tokens ?? 0;
+              usage = tokensOf(event.message.usage);
               break;
             case "content_block_delta":
               // Thinking and tool input count as the model answering, not only text.
@@ -204,7 +201,7 @@ export class AnthropicChat implements ChatModel {
               }
               break;
             case "message_delta":
-              outputTokens = event.usage.output_tokens ?? outputTokens;
+              usage = { ...usage, outputTokens: event.usage.output_tokens ?? usage.outputTokens };
               stopReason = event.delta.stop_reason ?? stopReason;
               if (event.delta.stop_reason === "refusal") yield { type: "refusal" };
               break;
@@ -229,11 +226,11 @@ export class AnthropicChat implements ChatModel {
       }
       reported = true;
       // No message_delta: the SDK ended the stream quietly (a stop while the caller was busy), so the final count never came.
-      if (billed && stopReason === null) outputTokens = Math.max(outputTokens, estimateTokens(wrote));
-      yield { type: "usage", inputTokens, outputTokens };
+      if (billed && stopReason === null) usage = { ...usage, outputTokens: Math.max(usage.outputTokens, estimateTokens(wrote)) };
+      yield { type: "usage", ...usage };
     } finally {
       // Ended early (stopped, failed, or the caller stopped reading): what was billed still counts.
-      if (billed && !reported) req.onPartialUsage?.({ inputTokens, outputTokens: Math.max(outputTokens, estimateTokens(wrote)) });
+      if (billed && !reported) req.onPartialUsage?.({ ...usage, outputTokens: Math.max(usage.outputTokens, estimateTokens(wrote)) });
     }
   }
 }
@@ -339,4 +336,23 @@ function mark(content: unknown): unknown[] | null {
     return blocks;
   }
   return null;
+}
+
+interface AnthropicUsage {
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}
+
+/** The API's usage as ours: `input_tokens` leaves the cache's out, so every token read is the sum of the three. */
+export function tokensOf(u: AnthropicUsage): TokenUsage {
+  const cacheReadTokens = u.cache_read_input_tokens ?? 0;
+  const cacheWriteTokens = u.cache_creation_input_tokens ?? 0;
+  return {
+    inputTokens: (u.input_tokens ?? 0) + cacheReadTokens + cacheWriteTokens,
+    outputTokens: u.output_tokens ?? 0,
+    ...(cacheReadTokens ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens ? { cacheWriteTokens } : {}),
+  };
 }

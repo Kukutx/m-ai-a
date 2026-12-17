@@ -1,0 +1,144 @@
+-- 1.0.55: one metering ledger. Every consumption is one append-only row of usage_events: whose (tenant, assistant,
+-- widget, run), what consumed it (source), the unit and the quantity, and on which deployment. Numbers and ids only:
+-- no text, no conversation, no visitor. Model calls write input, output, cache_read and cache_write apart; searches of
+-- official websites and readings of law texts write `search`; embeddings `embed` (tokens); the reranker `rerank`
+-- (documents ranked). The usage ledger (052) becomes its rollup per tenant, widget and UTC day, kept in the same
+-- statement as each insert; the runs table no longer feeds its tokens, only its count of answers. model_usage (048) is
+-- carried into the events. Prices are not stored: they are applied when the figures are read.
+-- Not additive: after a rollback the ledger no longer counts the tokens of new answers (the runs triggers no longer
+-- do). A rollback is not supported; the ledger's figures up to this version are carried across below.
+
+CREATE TABLE IF NOT EXISTS usage_events (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tenant_id     text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  -- No foreign keys below: a deleted assistant's, widget's or conversation's use stays in its tenant's figures.
+  assistant_id  text,
+  widget_id     text,
+  run_id        text,
+  -- What consumed it: answer, helper, official_search, law_read, retrieval, ingest, topic_report, reply_draft, eval,
+  -- preview, mcp, handoff_summary, other (open list: a new source needs no migration).
+  source        text NOT NULL,
+  unit          text NOT NULL CHECK (unit IN ('input', 'output', 'cache_read', 'cache_write', 'search', 'embed', 'rerank')),
+  quantity      bigint NOT NULL CHECK (quantity > 0),
+  -- The model connection, embedding model, reranker or search service that served it (null: not known, older figures).
+  deployment_id text,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS usage_events_tenant_time ON usage_events (tenant_id, created_at);
+
+-- Append-only: a row is never changed. Rows go only with their tenant or with the retention period (lib/retention.ts),
+-- which removes the ledger's days at the same time.
+CREATE OR REPLACE FUNCTION usage_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'usage_events is append-only';
+END
+$$;
+DROP TRIGGER IF EXISTS usage_events_no_update ON usage_events;
+CREATE TRIGGER usage_events_no_update BEFORE UPDATE ON usage_events
+  FOR EACH ROW EXECUTE FUNCTION usage_events_append_only();
+
+-- The ledger's new units. Rows of use that belongs to no widget (model calls outside answers, ingestion) have widget ''.
+ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS cache_read_tokens bigint NOT NULL DEFAULT 0;
+ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS cache_write_tokens bigint NOT NULL DEFAULT 0;
+ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS searches bigint NOT NULL DEFAULT 0;
+ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS embed_tokens bigint NOT NULL DEFAULT 0;
+ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS reranks bigint NOT NULL DEFAULT 0;
+
+-- Nothing writes runs, the ledger or model_usage while the figures are carried across.
+LOCK TABLE runs, usage_ledger, model_usage IN SHARE ROW EXCLUSIVE MODE;
+
+-- 1. Runs still stored: the answer's own tokens on the deployment that answered, each helper call's on its own
+--    (timings.helpers), at the time the run started (the ledger's day). Cache tokens were counted as input until now.
+CREATE TEMP TABLE usage_carry ON COMMIT DROP AS
+SELECT r.id AS run_id, r.tenant_id, r.widget_id, cv.assistant_id, r.deployment_id, r.created_at,
+  coalesce(r.input_tokens, 0)::bigint AS inp, coalesce(r.output_tokens, 0)::bigint AS outp,
+  CASE WHEN jsonb_typeof(r.timings->'helpers') = 'array' THEN r.timings->'helpers' ELSE '[]'::jsonb END AS helpers
+FROM runs r
+LEFT JOIN conversations cv ON cv.id = r.conversation_id
+WHERE EXISTS (SELECT 1 FROM tenants t WHERE t.id = r.tenant_id);
+
+INSERT INTO usage_events (tenant_id, assistant_id, widget_id, run_id, source, unit, quantity, deployment_id, created_at)
+SELECT c.tenant_id, c.assistant_id, c.widget_id, c.run_id, 'helper', u.unit, u.q, h->>'deployment', c.created_at
+FROM usage_carry c, jsonb_array_elements(c.helpers) h,
+  LATERAL (VALUES ('input', coalesce((h->>'inputTokens')::bigint, 0)), ('output', coalesce((h->>'outputTokens')::bigint, 0))) u(unit, q)
+WHERE u.q > 0;
+
+INSERT INTO usage_events (tenant_id, assistant_id, widget_id, run_id, source, unit, quantity, deployment_id, created_at)
+SELECT c.tenant_id, c.assistant_id, c.widget_id, c.run_id, 'answer', u.unit, u.q, c.deployment_id, c.created_at
+FROM usage_carry c,
+  LATERAL (SELECT coalesce(sum((h->>'inputTokens')::bigint), 0) AS hin, coalesce(sum((h->>'outputTokens')::bigint), 0) AS hout
+           FROM jsonb_array_elements(c.helpers) h) hs,
+  LATERAL (VALUES ('input', c.inp - hs.hin), ('output', c.outp - hs.hout)) u(unit, q)
+WHERE u.q > 0;
+
+-- 2. What the ledger counted beyond the runs still stored (conversations deleted since): one event per widget, day and
+--    unit, at the start of that UTC day, with no run, assistant or deployment.
+INSERT INTO usage_events (tenant_id, widget_id, source, unit, quantity, created_at)
+SELECT l.tenant_id, l.widget_id, 'answer', u.unit, u.q, (l.day::timestamp AT TIME ZONE 'UTC')
+FROM usage_ledger l
+LEFT JOIN LATERAL (
+  SELECT coalesce(sum(e.quantity) FILTER (WHERE e.unit = 'input'), 0) AS inp, coalesce(sum(e.quantity) FILTER (WHERE e.unit = 'output'), 0) AS outp
+  FROM usage_events e
+  WHERE e.tenant_id = l.tenant_id AND e.widget_id = l.widget_id AND (e.created_at AT TIME ZONE 'UTC')::date = l.day
+) s ON true,
+  LATERAL (VALUES ('input', l.input_tokens - s.inp), ('output', l.output_tokens - s.outp)) u(unit, q)
+WHERE u.q > 0;
+
+-- 3. Model calls outside answers (048), per hour and deployment; which kind of call made them was not kept.
+INSERT INTO usage_events (tenant_id, source, unit, quantity, deployment_id, created_at)
+SELECT m.tenant_id, 'other', u.unit, u.q, m.deployment_id, m.hour
+FROM model_usage m, LATERAL (VALUES ('input', m.input_tokens), ('output', m.output_tokens)) u(unit, q)
+WHERE u.q > 0 AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = m.tenant_id);
+
+-- 4. The ledger's tokens become the sum of the events (its answer counts stay).
+UPDATE usage_ledger SET input_tokens = 0, output_tokens = 0;
+INSERT INTO usage_ledger AS u (tenant_id, widget_id, day, input_tokens, output_tokens)
+SELECT tenant_id, coalesce(widget_id, ''), (created_at AT TIME ZONE 'UTC')::date,
+  coalesce(sum(quantity) FILTER (WHERE unit = 'input'), 0), coalesce(sum(quantity) FILTER (WHERE unit = 'output'), 0)
+FROM usage_events
+GROUP BY 1, 2, 3
+ON CONFLICT (tenant_id, widget_id, day) DO UPDATE SET input_tokens = EXCLUDED.input_tokens, output_tokens = EXCLUDED.output_tokens;
+
+
+-- From now on: every insert of events adds them to the ledger in the same statement, in a fixed order of rows (no
+-- deadlock between two writers).
+CREATE OR REPLACE FUNCTION usage_events_rollup() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO usage_ledger AS u (tenant_id, widget_id, day, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, searches, embed_tokens, reranks)
+  SELECT tenant_id, coalesce(widget_id, ''), (created_at AT TIME ZONE 'UTC')::date,
+    coalesce(sum(quantity) FILTER (WHERE unit = 'input'), 0),
+    coalesce(sum(quantity) FILTER (WHERE unit = 'output'), 0),
+    coalesce(sum(quantity) FILTER (WHERE unit = 'cache_read'), 0),
+    coalesce(sum(quantity) FILTER (WHERE unit = 'cache_write'), 0),
+    coalesce(sum(quantity) FILTER (WHERE unit = 'search'), 0),
+    coalesce(sum(quantity) FILTER (WHERE unit = 'embed'), 0),
+    coalesce(sum(quantity) FILTER (WHERE unit = 'rerank'), 0)
+  FROM usage_new_events
+  GROUP BY 1, 2, 3
+  ORDER BY 1, 2, 3
+  ON CONFLICT (tenant_id, widget_id, day) DO UPDATE
+    SET input_tokens = u.input_tokens + EXCLUDED.input_tokens,
+        output_tokens = u.output_tokens + EXCLUDED.output_tokens,
+        cache_read_tokens = u.cache_read_tokens + EXCLUDED.cache_read_tokens,
+        cache_write_tokens = u.cache_write_tokens + EXCLUDED.cache_write_tokens,
+        searches = u.searches + EXCLUDED.searches,
+        embed_tokens = u.embed_tokens + EXCLUDED.embed_tokens,
+        reranks = u.reranks + EXCLUDED.reranks;
+  RETURN NULL;
+END
+$$;
+DROP TRIGGER IF EXISTS usage_events_rollup ON usage_events;
+CREATE TRIGGER usage_events_rollup AFTER INSERT ON usage_events
+  REFERENCING NEW TABLE AS usage_new_events
+  FOR EACH STATEMENT EXECUTE FUNCTION usage_events_rollup();
+
+-- A new run still adds one answer to its day; its tokens arrive as events.
+CREATE OR REPLACE FUNCTION usage_ledger_add() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO usage_ledger AS u (tenant_id, widget_id, day, runs)
+  VALUES (NEW.tenant_id, NEW.widget_id, (NEW.created_at AT TIME ZONE 'UTC')::date, 1)
+  ON CONFLICT (tenant_id, widget_id, day) DO UPDATE SET runs = u.runs + 1;
+  RETURN NULL;
+END
+$$;
+DROP TRIGGER IF EXISTS runs_usage_ledger_update ON runs;

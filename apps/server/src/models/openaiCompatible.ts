@@ -137,7 +137,7 @@ export class OpenAICompatibleChat implements ChatModel {
               };
               finish_reason?: string | null;
             }[];
-            usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+            usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number | null } | null } | null;
             error?: { message?: string } | string;
           };
           try {
@@ -178,6 +178,8 @@ export class OpenAICompatibleChat implements ChatModel {
               type: "usage",
               inputTokens: parsed.usage.prompt_tokens ?? 0,
               outputTokens: parsed.usage.completion_tokens ?? 0,
+              // Of prompt_tokens, those the provider's prompt cache served.
+              ...(parsed.usage.prompt_tokens_details?.cached_tokens ? { cacheReadTokens: parsed.usage.prompt_tokens_details.cached_tokens } : {}),
             };
           }
         }

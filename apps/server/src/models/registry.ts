@@ -26,6 +26,7 @@ import {
   type ChatTurn,
   type EmbeddingModel,
   type ImageInput,
+  type TokenUsage,
   type WebResult,
   type WebSearchRequest,
 } from "./types.js";
@@ -421,13 +422,17 @@ export interface HelperTimeouts {
 
 export const DEFAULT_HELPER_TIMEOUTS: HelperTimeouts = { guardrailMs: 5000, rewriteMs: 4000, suggestionsMs: 6000, handoffSummaryMs: 8000 };
 
-/** Tokens one model call used: on which deployment, for which tenant (null on the registry itself), and whether it was a helper call. */
-export interface ModelUsage {
+/**
+ * What one model call used: on which deployment, for which tenant (null on the registry itself: the usage meter takes
+ * it from the scope the call runs in), whether it was a helper call, and its kind. Tokens as TokenUsage (input counts
+ * the cache's too).
+ */
+export interface ModelUsage extends TokenUsage {
   deployment: string;
   tenantId: string | null;
-  inputTokens: number;
-  outputTokens: number;
   helper: boolean;
+  /** A web search (the official-sites search), with how many searches the provider made. */
+  webSearch?: { searches: number };
 }
 
 /** A helper call (complete()): one prompt, a short text back. */
@@ -1069,8 +1074,8 @@ export class ModelRegistry {
       let outcome: "ok" | "failed" | "unknown" = "unknown";
       root.inFlight.set(d.id, (root.inFlight.get(d.id) ?? 0) + 1);
       try {
-        const found = await d.webSearch!(req, (u) => {
-          root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: u.inputTokens, outputTokens: u.outputTokens, helper: true });
+        const found = await d.webSearch!(req, ({ searches, ...u }) => {
+          root.usageListener?.({ ...u, deployment: d.id, tenantId: this.tenantId, helper: true, webSearch: { searches: searches ?? 0 } });
           // As a helper call's: the run's totals and the daily budget count them.
           this.opts.onHelperUsage?.(d.id, u.inputTokens, u.outputTokens);
         });
@@ -1295,8 +1300,8 @@ export class ModelRegistry {
         let finish = "stop";
         try {
           // A call that ends early still used tokens: told like a usage chunk, to the listener and the caller.
-          const onPartialUsage = (u: { inputTokens: number; outputTokens: number }) => {
-            this.root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: u.inputTokens, outputTokens: u.outputTokens, helper });
+          const onPartialUsage = (u: TokenUsage) => {
+            this.root.usageListener?.({ ...u, deployment: d.id, tenantId: this.tenantId, helper });
             req.onPartialUsage?.(u, d.id);
           };
           for await (const chunk of d.stream({ ...call, onPartialUsage })) {
@@ -1309,7 +1314,8 @@ export class ModelRegistry {
             if (chunk.type === "usage") {
               span.setAttribute("gen_ai.usage.input_tokens", chunk.inputTokens);
               span.setAttribute("gen_ai.usage.output_tokens", chunk.outputTokens);
-              this.root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens, helper });
+              const { type: _, ...u } = chunk;
+              this.root.usageListener?.({ ...u, deployment: d.id, tenantId: this.tenantId, helper });
             }
             yield { deploymentId: d.id, model, builtin: d.provider === "builtin", chunk };
           }
