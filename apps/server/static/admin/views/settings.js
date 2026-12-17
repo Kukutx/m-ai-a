@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, formActions, ask } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -9,6 +9,7 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
+import { check, field, row } from "../lib/form.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
@@ -43,7 +44,10 @@ export async function settings(main) {
   const checkRetention = () => {
     const forever = !(Number(retention.value) > 0) && !defaults.retentionDays;
     retentionWarning.hidden = !forever;
-    if (forever) retention.setAttribute("aria-describedby", retentionWarning.id);
+    // The warning joins the field's hint in its description while it shows.
+    const ids = (retention.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== retentionWarning.id);
+    if (forever) ids.push(retentionWarning.id);
+    if (ids.length) retention.setAttribute("aria-describedby", ids.join(" "));
     else retention.removeAttribute("aria-describedby");
   };
   retention.addEventListener("input", checkRetention);
@@ -57,7 +61,7 @@ export async function settings(main) {
     value: st.dailyTokenBudget ?? "",
     placeholder: defaults.dailyTokenBudget ? tx("Server default: {0}", fmtNumber(defaults.dailyTokenBudget)) : tx("No daily limit."),
   });
-  const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest, "aria-describedby": "digest-hint" });
+  const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
   const msg = h("div");
   const dataForm = h(
     "form",
@@ -77,17 +81,12 @@ export async function settings(main) {
           }
         }),
     },
-    h(
-      "div",
-      { class: "two" },
+    row(
+      // What an empty field means is in its placeholder (the server's default, or forever).
       field(
         tx("Delete conversations after (days)"),
         retention,
-        !owner
-          ? tx("Only an Owner can change how long conversations are kept.")
-          : defaults.retentionDays
-            ? tx("90–180 recommended. Empty: the server's default ({0}).", days(defaults.retentionDays))
-            : tx("90–180 recommended. Empty: forever."),
+        owner ? tx("90–180 recommended.") : tx("Only an Owner can change how long conversations are kept."),
         owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
       ),
       field(
@@ -99,7 +98,12 @@ export async function settings(main) {
       ),
     ),
     retentionWarning,
-    h("div", {}, h("label", { class: "check" }, digest, tx("Weekly insights digest")), helpLine(tx("Every week, sends the main questions to your webhooks."), tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")), "muted small check-hint", "digest-hint")),
+    check(
+      digest,
+      tx("Weekly insights digest"),
+      tx("Every week, sends the main questions to your webhooks."),
+      tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
+    ),
     msg,
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
@@ -213,7 +217,7 @@ function newKeyDialog(reload) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), name), field(tx("Scope"), scope)),
+    row(field(tx("Name"), name), field(tx("Scope"), scope)),
     access.el,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") })),
