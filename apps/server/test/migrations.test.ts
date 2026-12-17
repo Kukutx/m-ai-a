@@ -61,9 +61,9 @@ const BIG = new Set(["messages", "runs"]);
  * function, since dropping one first would lock the table against reads too), validate it (a read of the table), and
  * build the indexes listed here, each with its measurement (apps/server/scripts/migrationTiming.mjs). Writes to the
  * table wait meanwhile, until the whole update commits. 073_tenant_links, measured on PostgreSQL 18.7 with 1M
- * messages, 200k runs and 500k passages: about 2 s in all, of which 0.8 s for messages (tenant_id, id) (for
- * attachments.message_id's key) and 0.3 s for validating messages' key; reads went on, writes waited up to about 2 s
- * (CHANGELOG.md, 1.0.55).
+ * messages, 200k runs and 500k passages: 2 to 2.5 s in all, of which 0.8 to 1 s for messages (tenant_id, id) (for
+ * attachments.message_id's key) and 0.3 to 0.5 s for validating messages' key; reads went on, writes waited up to
+ * about 2.5 s (CHANGELOG.md, 1.0.55).
  */
 const KEY = String.raw`[a-z_][a-z0-9_]*`;
 const BIG_ALLOWED = [
