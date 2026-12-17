@@ -47,6 +47,7 @@ export type PlatformRole = z.infer<typeof PlatformRole>;
  * - `tenants.read`: the customer list, a customer's page and its health figures.
  * - `tenants.write`: create, rename, relabel, suspend and reactivate a customer; cancel a scheduled deletion.
  * - `tenants.delete`: schedule a customer's deletion.
+ * - `tenants.export`: export a customer's data (`platform_owner` only; not the shared token).
  * - `limits.write`: limits and the daily token ceiling of a customer.
  * - `recovery`: recover a customer's access (a link to an address on record).
  * - `recovery-key`: today's recovery key (every permission, no end): the shared token only, no role holds it.
@@ -62,6 +63,7 @@ export const PlatformPermission = z.enum([
   "platform:tenants.read",
   "platform:tenants.write",
   "platform:tenants.delete",
+  "platform:tenants.export",
   "platform:limits.write",
   "platform:recovery",
   "platform:recovery-key",
@@ -98,11 +100,12 @@ export const platformKeyPermissions = (role: PlatformKeyRole): PlatformPermissio
 
 /**
  * What the installation's shared PLATFORM_ADMIN_TOKEN holds (for scripts): what it could do before 1.0.55, without
- * support access, person search and the managing of operators and keys. One exception: while the platform organization
+ * support access, person search, exports and the managing of operators and keys. One exception: while the platform organization
  * has no enabled `platform_owner`, the token may invite one (POST /v1/platform/operators).
  */
 export const PLATFORM_TOKEN_PERMISSIONS: readonly PlatformPermission[] = PlatformPermission.options.filter(
-  (p) => p !== "platform:support" && p !== "platform:people.search" && p !== "platform:operators.manage" && p !== "platform:keys.manage",
+  (p) =>
+    p !== "platform:support" && p !== "platform:people.search" && p !== "platform:tenants.export" && p !== "platform:operators.manage" && p !== "platform:keys.manage",
 );
 
 /**
