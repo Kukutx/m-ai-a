@@ -43,7 +43,7 @@ export async function widgets(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked fit", "data-wrap": "3" },
             headRow(tx("Name"), tx("Assistant"), tx("Allowed websites"), ""),
             h(
               "tbody",

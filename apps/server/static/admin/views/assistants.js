@@ -67,7 +67,7 @@ export async function assistants(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked fit", "data-wrap": "3" },
             headRow([tx("Name"), tx("Model type"), tx("Knowledge sources"), tx("Mode"), tx("Updated"), ""]),
             h(
               "tbody",

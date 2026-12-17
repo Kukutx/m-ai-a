@@ -220,7 +220,7 @@ export async function conversations(main) {
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      h("table", { class: "stacked fit", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
       more,
     ),
   );

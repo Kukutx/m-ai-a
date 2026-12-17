@@ -31,7 +31,7 @@ export async function knowledge(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked fit" },
             headRow(tx("Source"), tx("Access"), tx("Status"), tx("Documents"), tx("Last update"), ""),
             h(
               "tbody",
