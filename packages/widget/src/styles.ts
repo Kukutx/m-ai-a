@@ -127,6 +127,8 @@ export const STYLES = /* css */ `
 .ga-header .ga-icon-btn{color:var(--ga-header-button)}
 .ga-header .ga-icon-btn:hover,.ga-header .ga-icon-btn[aria-expanded=true]{background:var(--ga-header-button-hover);color:var(--ga-header-fg)}
 .ga-icon-btn[hidden]{display:none}
+/* On touch screens every round button answers a 44px touch around it, whatever its drawn size (1.0.54). */
+@media (pointer:coarse){.ga-icon-btn,.ga-send{position:relative}.ga-icon-btn::before,.ga-send::before{content:"";position:absolute;inset:calc((100% - 44px) / 2)}}
 button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ga-focus);outline-offset:2px}
 /* "More" menu in the header (new conversation, history) */
 .ga-menu-wrap{position:relative;flex:none;display:flex}

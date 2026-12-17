@@ -347,14 +347,16 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     return decodeURIComponent(src.slice(src.indexOf(",") + 1));
   };
 
-  it("sits straight on a header in the accent (1.0.52), in the header's text colour, with no disc behind it", () => {
+  it("stands on a round disc in the panel's colour in the header (1.0.54), so it keeps the accent on a header in the accent", () => {
     const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => [sel!.trim(), body!] as const);
     for (const [sel, body] of rules.filter(([sel]) => sel.includes(".ga-in-accent"))) expect(`${sel}{${body}}`).not.toMatch(/(^|[{;])\s*(background|padding)\s*:/);
-    expect(rules).toContainEqual([":host([data-ga-header=solid]) .ga-avatar-own .ga-look-img", "--ga-mark-colour:var(--ga-header-fg)"]);
+    expect(rules.find(([sel]) => sel === ":host([data-ga-header=solid]) .ga-avatar.ga-avatar-img")?.[1]).toContain("background:var(--ga-bg)");
+    expect(rules.find(([sel]) => sel === ".ga-avatar.ga-avatar-img")?.[1]).toMatch(/border-radius:var\(--ga-avatar-radius\)/);
+    expect(css).not.toContain("--ga-mark-colour:var(--ga-header-fg)");
   });
 
-  it("is drawn in the header's text colour in a header in the accent, and in the accent beside answers", async () => {
+  it("takes --ga-mark-colour set on the header's picture (a host page's own), and the accent beside answers", async () => {
     headerMarkNow = "#ffffff";
     const header = onApi("mark.svg");
     files.set(header, { type: SVG, body: mark() });
