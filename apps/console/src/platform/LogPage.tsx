@@ -10,9 +10,10 @@ import type { PlatformLogEntry, PlatformLogList } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
+import { Label } from "@m-ai-a/ui/components/label";
+import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ScrollText, X } from "lucide-react";
 import { api } from "../session/api";
@@ -25,10 +26,10 @@ import { LOG_ACTION, fullTime } from "./words";
 
 const KIND: Record<LogKind, string> = {
   "tenant.": msg("Customers"),
-  "operator.": msg("Operators"),
-  "key.": msg("Keys"),
   "support.": msg("Support access"),
-  "vendor.": msg("Provider settings"),
+  "operators.": msg("Operators"),
+  "platform-keys.": msg("Platform keys"),
+  "vendor.": msg("Vendor details"),
 };
 
 const ACTOR: Record<PlatformLogEntry["actor"]["type"], string> = {
@@ -41,6 +42,7 @@ const ACTOR: Record<PlatformLogEntry["actor"]["type"], string> = {
 
 export function LogPage() {
   const { t } = useI18n();
+  const kindId = React.useId();
   const search: { tenantId?: string; action?: LogKind } = useSearch({ strict: false });
   const navigate = useNavigate();
   const go = (change: { tenantId?: string | undefined; action?: LogKind | undefined }) =>
@@ -49,15 +51,16 @@ export function LogPage() {
     <>
       <PlatformHeading title={t("Platform log")} description={t("What every operator, platform key and the shared token did, newest first. Each action on a customer is in that customer's own log too.")} />
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <ToggleGroup type="single" variant="outline" value={search.action ?? "all"} onValueChange={(v) => v && go({ action: v === "all" ? undefined : (v as LogKind) })} aria-label={t("Kind of action")}>
-            <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
+        <div className="flex flex-wrap items-center gap-2">
+          <Label htmlFor={kindId}>{t("Kind of action")}</Label>
+          <NativeSelect id={kindId} value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
+            <NativeSelectOption value="">{t("Every action")}</NativeSelectOption>
             {LOG_KINDS.map((k) => (
-              <ToggleGroupItem key={k} value={k}>
+              <NativeSelectOption key={k} value={k}>
                 {t(KIND[k])}
-              </ToggleGroupItem>
+              </NativeSelectOption>
             ))}
-          </ToggleGroup>
+          </NativeSelect>
           {search.tenantId ? (
             <Button variant="outline" size="sm" onClick={() => go({ tenantId: undefined })}>
               <X aria-hidden="true" />

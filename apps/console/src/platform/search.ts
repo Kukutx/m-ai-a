@@ -31,8 +31,8 @@ export function grantsSearch(s: Record<string, unknown>): { status?: GrantStatus
   return status ? { status } : {};
 }
 
-/** The platform log's filters: one customer, what kind of action. */
-export const LOG_KINDS = ["tenant.", "operator.", "key.", "support.", "vendor."] as const;
+/** The platform log's filters: one customer, what kind of action (a prefix of the action's name). */
+export const LOG_KINDS = ["tenant.", "support.", "operators.", "platform-keys.", "vendor."] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
 export function logSearch(s: Record<string, unknown>): { tenantId?: string; action?: LogKind } {

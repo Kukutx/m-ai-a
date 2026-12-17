@@ -3,7 +3,7 @@
  * at (each with the tab of the customer page that shows it), today's budget as a bar, and the status badge.
  */
 import type { CSSProperties } from "react";
-import type { Tenant, TenantHealth } from "@m-ai-a/protocol";
+import type { PlatformTenant, TenantHealth } from "@m-ai-a/protocol";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
 import type { CustomerTab } from "./search";
@@ -15,8 +15,7 @@ export interface SuspensionReason {
 }
 
 /** A customer: the tenant, its health when asked for, and the lifecycle fields where the server has them. */
-export type Customer = Tenant & {
-  health?: TenantHealth;
+export type Customer = PlatformTenant & {
   suspensionReason?: SuspensionReason | null;
   deletion?: { scheduledFor: string; requestedAt: string; requestedBy: string; reason: string } | null;
   dailyTokenCeiling?: number | null;
