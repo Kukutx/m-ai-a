@@ -58,6 +58,7 @@ export default {
   stepSearch: "البحث في معلومات الموقع",
   stepHandoff: "التواصل مع موظف",
   stepPlaybook: "الاطلاع على الإجراء",
+  stepPage: "قراءة الصفحة",
   memoryTitle: "ما أتذكره",
   memoryHint: "معلومات قدّمتها لي وأتذكرها في المحادثات اللاحقة. يمكنك حذف ما لا تريد أن أتذكره.",
   memoryEmpty: "لا أتذكر شيئًا بعد.",

@@ -58,6 +58,7 @@ export default {
   stepSearch: "正在检索知识库",
   stepHandoff: "正在联系工作人员",
   stepPlaybook: "正在查看操作指南",
+  stepPage: "正在阅读页面",
   memoryTitle: "我记住的内容",
   memoryHint: "你告诉过我、我会在之后的对话中记住的信息。不想让我记住的可以随时删除。",
   memoryEmpty: "还没有记住任何内容。",

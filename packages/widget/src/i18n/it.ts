@@ -58,6 +58,7 @@ export default {
   stepSearch: "Ricerca nelle informazioni del sito",
   stepHandoff: "Contatto con un operatore",
   stepPlaybook: "Consultazione della procedura",
+  stepPage: "Lettura della pagina",
   memoryTitle: "Cosa ricordo",
   memoryHint: "Informazioni che mi hai dato e che ricordo nelle conversazioni successive. Elimina quelle che non vuoi che ricordi.",
   memoryEmpty: "Non ricordo ancora nulla.",
