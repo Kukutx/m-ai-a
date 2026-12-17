@@ -1,6 +1,7 @@
 /**
- * Rows of facts: a table on computers, one block per row on phones and narrow windows (the menu takes room up to
- * lg), where a wide table would scroll sideways. The first column names the row.
+ * Rows of facts: a table where there is room for one, one block per row where there is not, where a wide table would
+ * scroll sideways. The room is the table's own width (a container query), not the screen's: the side menu, a dialog
+ * and the text size all count. The first column names the row.
  */
 import * as React from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
@@ -22,8 +23,8 @@ export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; 
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
   return (
-    <div className="rounded-lg border bg-card text-card-foreground tabular-nums">
-      <ul className="divide-y lg:hidden" aria-label={label}>
+    <div className="@container/rows rounded-lg border bg-card text-card-foreground tabular-nums">
+      <ul className="divide-y @3xl/rows:hidden" aria-label={label}>
         {rows.map((r) => (
           <li key={rowKey(r)} className="p-4">
             <div className="flex items-start gap-2">
@@ -53,7 +54,7 @@ export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; 
           </li>
         ))}
       </ul>
-      <div className="hidden lg:block">
+      <div className="hidden @3xl/rows:block">
         <Table aria-label={label}>
           <TableHeader>
             <TableRow>
