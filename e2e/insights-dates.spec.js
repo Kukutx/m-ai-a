@@ -17,7 +17,7 @@ async function gap(request, baseURL) {
     expect(res.ok(), await res.text()).toBe(true);
     return res.json();
   };
-  const { token } = await visitor("/v1/sessions", { widgetId: widget.id, anonymousId: `dates-${Date.now()}` });
+  const { token } = await visitor("/v1/sessions", { widgetId: widget.id, anonymousId: `dates_${Date.now()}_${Math.random().toString(36).slice(2, 10)}` });
   const conversation = await visitor("/v1/conversations", {}, token);
   const { run } = await visitor(`/v1/conversations/${conversation.id}/runs`, { content: "Il modulo per il cambio di residenza non si apre: dove lo trovo?" }, token);
   await expect
