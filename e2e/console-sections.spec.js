@@ -185,9 +185,10 @@ test("a role that may only read opens and closes the preview on a medium screen"
 for (const width of [768, 1024]) {
   test(`the assistant's test chat at ${width} px opens with Try it and closes with its ×, the form free under it`, async ({ page, request }) => {
     const [first] = await api(request, "GET", "/assistants");
-    await page.setViewportSize({ width, height: 900 });
     await signIn(page);
     await openPage(page, "assistants");
+    // The window narrows once the page is open (the menu is a drawer below 900 px).
+    await page.setViewportSize({ width, height: 900 });
     await page.locator("tr", { hasText: first.name }).first().getByRole("button", { name: "Edit" }).click();
     const dialog = page.getByRole("dialog", { name: `Edit ${first.name}` });
     const chat = dialog.locator(".sf-aside");
