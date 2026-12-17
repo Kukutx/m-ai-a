@@ -45,6 +45,8 @@ async function openKnowledge(page, { credential = key(), lang = "en" } = {}) {
   if (!(await field.isVisible())) await page.getByRole("button", { name: /admin key|chiave/i }).click();
   await field.fill(credential);
   await field.press("Enter");
+  // The sign-in page has its own heading: Knowledge's is the one once the sign-in has gone.
+  await expect(field).toBeHidden();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
@@ -457,6 +459,10 @@ test.describe("Knowledge, computer", () => {
 
   test("the keyboard walk: header actions, then each row's action and menu, in order", async ({ page }) => {
     await openKnowledge(page);
+    // The page as a person sees it before walking: Test search shows once the assistants are read, the rows once the
+    // sources are.
+    await expect(page.getByRole("button", { name: "Test search" })).toBeVisible();
+    await expect(sourceRow(page, "Getting started (demo)").getByRole("button", { name: "More actions for Getting started (demo)" })).toBeVisible();
     await page.getByRole("heading", { level: 1 }).focus();
     const order = [];
     for (let i = 0; i < 8; i++) {
