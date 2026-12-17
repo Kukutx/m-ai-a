@@ -1019,16 +1019,20 @@ export function field(label, input, hint, more) {
   // The «?» sits inside the label: the field is named by its label alone and reads its hint as a description, so
   // "Read more" is not part of its name.
   const name = h("span", { id: `field-name-${++fieldNames}` }, label);
-  if (input instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(input.tagName)) {
-    input.setAttribute("aria-labelledby", name.id);
+  const control = input instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(input.tagName) ? input : null;
+  if (control) {
+    control.setAttribute("aria-labelledby", name.id);
     if (shown) {
       shown.id = `${name.id}-hint`;
-      input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
+      control.setAttribute("aria-describedby", [control.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
     }
+    // The label points at the control: a click on its name goes to the field, not to the «?» in it.
+    control.id ||= `${name.id}-control`;
   }
+  const props = control ? { for: control.id } : {};
   // Without a hint the «?» sits beside the label, not alone on a line under the field.
-  if (!shown) return h("label", {}, h("span", { class: "label-line" }, name, button), input, text);
-  return h("label", {}, name, input, h("span", { class: "hint-line" }, shown, button), text);
+  if (!shown) return h("label", props, h("span", { class: "label-line" }, name, button), input, text);
+  return h("label", props, name, input, h("span", { class: "hint-line" }, shown, button), text);
 }
 
 /**

@@ -586,3 +586,18 @@ test("a line with «?» describes its control by its text alone", async ({ page 
   // Not "… Read more": the «?» is a button of its own.
   await expect(page.getByRole("checkbox", { name: "Weekly insights digest" })).toHaveAccessibleDescription("Every week, sends the main questions to your webhooks.");
 });
+
+test("a click on a field's name goes to the field, also when its «?» sits beside the name", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const dialog = page.getByRole("dialog", { name: "New action" });
+  const url = dialog.getByRole("textbox", { name: "URL", exact: true });
+  const label = dialog.locator("label").filter({ has: url });
+  await label.locator(".label-line").getByText("URL", { exact: true }).click();
+  await expect(url).toBeFocused();
+  await expect(label.getByRole("button", { name: "Read more" })).toHaveAttribute("aria-expanded", "false");
+  // The «?» still opens its text.
+  await label.getByRole("button", { name: "Read more" }).click();
+  await expect(label.getByRole("button", { name: "Read more" })).toHaveAttribute("aria-expanded", "true");
+});

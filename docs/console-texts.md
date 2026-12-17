@@ -91,7 +91,8 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
 
 - Classic console, `lib/ui.js`: `field(label, input, hint, more)`: `hint` is the one line, `more` the text behind
   «?»; with `more` the control is named by its label alone and reads `hint` as its description, and without a `hint`
-  the «?» sits beside the label; `showHint(label, show)` hides a hint with its «?» where it does not apply.
+  the «?» sits beside the label (the label points at the control, so a click on the name still goes to the field);
+  `showHint(label, show)` hides a hint with its «?» where it does not apply.
   `helpLine(text, more, cls)` gives a line on a page or in a dialog with its «?»; `helpToggle` is the «?» alone, for
   a layout of its own. The editors in categories (`lib/sections.js`) still cut a hint that runs past one line,
   with «?» to read it, as a safety net: a hint written by these rules never needs it.
