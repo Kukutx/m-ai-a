@@ -221,12 +221,34 @@ fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;gap:5px;alig
 fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.8125rem}
 /* The hint of a checkbox, under its text. */
 .check-hint{margin:2px 0 0 24px}
+/* Repeating rows (widgets.js: the start-screen links, the acknowledgement's languages). Each field sits in a cell with its
+   own label and any error under it. The links, where there is room (the editor 40rem and wider), are one row each under
+   column headings, Label and Address on the larger tracks (GitHub's and Stripe's repeating rows); narrower (an upright
+   tablet, a phone, a larger text size) each link becomes a block with a label over each field (GOV.UK's «add another»):
+   two fields a line, one on a phone. The widths are in rem, so they follow the text size. */
+.link-box,.link-rows{container-type:inline-size}
+.link-box{display:grid;gap:8px}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
-.link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(9rem,.9fr) auto;gap:8px;align-items:center}
-/* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as
-   the remove button). */
+.link-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) minmax(0,1.2fr) minmax(8.5rem,.8fr) auto;gap:8px;align-items:start}
+.link-cell{display:grid;gap:4px;min-width:0;align-content:start}
+.link-cell-name{font-size:.8125rem;font-weight:550;line-height:1.35}
+.link-row:not(.link-head) .link-cell-name{display:none}
 .link-head{align-items:end;font-size:.8125rem;font-weight:600;color:var(--fg)}
-.ack-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:start}.ack-row>button{grid-row:1;grid-column:3}.ack-row>[data-field-error]{grid-column:2}.ack-row>input+[data-field-error]{grid-row:2;grid-column:1/-1}
+@container (max-width:40rem){
+  .link-head{display:none}
+  .link-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;padding-bottom:12px;border-bottom:1px solid var(--border)}
+  .link-row:last-child{padding-bottom:0;border-bottom:0}
+  .link-row:not(.link-head) .link-cell-name{display:block}
+  .link-label{grid-area:1/1}.link-url{grid-area:1/2}.link-desc{grid-area:2/1}.link-icon{grid-area:2/2}.link-row>.link-remove{grid-area:1/3}
+}
+@container (max-width:26rem){
+  .link-row{grid-template-columns:minmax(0,1fr) auto}
+  .link-label{grid-area:1/1}.link-row>.link-remove{grid-area:1/2}.link-url,.link-desc,.link-icon{grid-area:auto/1/auto/-1}
+}
+.ack-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:start}
+@container (max-width:26rem){
+  .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-lang{grid-area:1/1}.ack-row>.link-remove{grid-area:1/2}.ack-text{grid-area:2/1/auto/-1}
+}
 .ack-details{display:grid;gap:8px;margin:4px 0 0 26px}
 /* Visitor texts per language: a tab per language (styled as the Inbox's), the list of languages to add, notes above Save. */
 .lang-bar,.lang-tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -700,11 +722,6 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .card{padding:var(--space-4)}
   .two{grid-template-columns:1fr}
   td.row{white-space:normal}
-  .link-row{grid-template-columns:minmax(0,1fr) auto;padding-bottom:8px;border-bottom:1px solid var(--border)}
-  .link-row:last-child{padding-bottom:0;border-bottom:0}
-  .link-row>input,.link-row>select{grid-column:1}.link-row>button{grid-column:2;grid-row:1}
-  .link-head{display:none}
-  .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-row>textarea,.ack-row>[data-field-error]{grid-column:1}.ack-row>button{grid-column:2;grid-row:1}
   .ack-details{margin-left:0}
 }
 /* Phones, and an upright tablet at a larger text size (1.0.54): tables marked "stacked" become a list of cards, each value
