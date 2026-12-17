@@ -70,8 +70,6 @@ import { signIns } from "./signIn.js";
  */
 const STATE_COOKIE = "ga_oidc";
 const HOST_STATE_COOKIE = "__Host-ga_oidc";
-/** A sign-in started before 1.0.45 carries the old cookie name: read and cleared too (http only), until 1.0.48. */
-const OLD_STATE_COOKIE = "ea_oidc"; // alias until 1.0.48
 const STATE_PATH = "/auth/oidc";
 
 interface PendingLogin extends AuthRequest {
@@ -202,12 +200,10 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   app.get("/auth/oidc/callback", async (c) => {
     // On https only the prefixed name: a state without the prefix may have been planted by another host name of the domain.
-    const raw = secure ? getCookie(c, HOST_STATE_COOKIE) : (getCookie(c, STATE_COOKIE) ?? getCookie(c, OLD_STATE_COOKIE));
+    const raw = getCookie(c, state.name);
     deleteCookie(c, state.name, { path: state.path, secure });
-    // Leftovers of the names before (a sign-in started before the upgrade fails once: "try again").
-    for (const old of [STATE_COOKIE, OLD_STATE_COOKIE]) {
-      if (old !== state.name && getCookie(c, old) !== undefined) deleteCookie(c, old, { path: STATE_PATH, secure });
-    }
+    // On https, a leftover of the name over http (before 1.0.52): a sign-in started before the upgrade fails once ("try again").
+    if (state.name !== STATE_COOKIE && getCookie(c, STATE_COOKIE) !== undefined) deleteCookie(c, STATE_COOKIE, { path: STATE_PATH, secure });
     const fail = (message: string) => c.redirect(consoleUrl({ error: message }), 302);
     let pending: PendingLogin;
     try {

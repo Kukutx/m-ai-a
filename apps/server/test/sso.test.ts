@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
@@ -14,7 +14,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { deriveKey, oldSaltKey, sha256 } from "../src/lib/crypto.js";
+import { sha256 } from "../src/lib/crypto.js";
 import { randomToken } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -65,15 +65,14 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
   const admin = (method: string, path: string, body?: unknown) => call(adminKey, method, path, body);
 
   /** Run the browser side of a sign-in; returns the console fragment parameters. */
-  async function signIn(claims: Record<string, unknown>, tamper?: { state?: string; oldCookie?: boolean }) {
+  async function signIn(claims: Record<string, unknown>, tamper?: { state?: string }) {
     const start = await app.request("/auth/oidc/start");
     expect(start.status).toBe(302);
     const loc = new URL(start.headers.get("location")!);
     if (!loc.href.startsWith(issuer)) return Object.fromEntries(new URLSearchParams(loc.hash.split("?")[1]));
     const set = start.headers.get("set-cookie")!.split(";")[0]!;
     expect(set).toMatch(/^ga_oidc=/);
-    // A sign-in started before the upgrade: the cookie under its old name, its state signed with the old HKDF salt.
-    const cookie = tamper?.oldCookie ? `ea_oidc=${await oldSaltState(set.slice("ga_oidc=".length))}` : set; // alias until 1.0.48
+    const cookie = set;
     expect(start.headers.get("set-cookie")).toMatch(/HttpOnly/i);
     expect(loc.searchParams.get("code_challenge_method")).toBe("S256");
     expect(loc.searchParams.get("redirect_uri")).toBe("http://localhost:8787/auth/oidc/callback");
@@ -82,16 +81,9 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     const state = tamper?.state ?? loc.searchParams.get("state")!;
     const cb = await app.request(`/auth/oidc/callback?code=${code}&state=${encodeURIComponent(state)}`, { headers: { cookie } });
     expect(cb.status).toBe(302);
-    if (tamper?.oldCookie) expect(cb.headers.get("set-cookie")).toMatch(/ea_oidc=;/); // alias until 1.0.48
     const back = new URL(cb.headers.get("location")!);
     expect(back.pathname).toBe("/admin/");
     return Object.fromEntries(new URLSearchParams(back.hash.split("?")[1]));
-  }
-
-  /** The state as a server before 1.0.45 signed it: the same claims, the key of the old HKDF salt (alias until 1.0.48). */
-  async function oldSaltState(jwt: string): Promise<string> {
-    const key = new Uint8Array(oldSaltKey(deriveKey(s.cfg.SECRET_KEY, "oidc-state"))!);
-    return new SignJWT(decodeJwt(jwt)).setProtectedHeader({ alg: "HS256" }).sign(key);
   }
 
   async function session(claims: Record<string, unknown>): Promise<string> {
@@ -265,12 +257,6 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await call(again, "GET", "/me")).status).toBe(401);
   });
 
-  it("accepts a sign-in started under the old cookie (alias until 1.0.48)", async () => {
-    const r = await signIn({ sub: "u1", email: "ed@acme.test", email_verified: true }, { oldCookie: true });
-    expect(r.error, r.error).toBeUndefined();
-    expect(r.code).toBeTruthy();
-  });
-
   it("refuses sessions and keys stored under the prefixes before 1.0.45, even when their hash is known", async () => {
     await signIn({ sub: "u1", email: "ed@acme.test", email_verified: true });
     const [user] = await sql<{ id: string }[]>`SELECT id FROM console_users WHERE email = 'ed@acme.test'`;
@@ -374,7 +360,7 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
         return web.request(`/auth/oidc/callback?code=${code}&state=${encodeURIComponent(loc.searchParams.get("state")!)}`, { headers: { cookie } });
       };
       // The http names carry no state on https (a sibling host could have set them).
-      for (const cookie of [`ga_oidc=${value}`, `ea_oidc=${value}`]) {
+      for (const cookie of [`ga_oidc=${value}`]) {
         const cb = await callback(cookie);
         expect(new URL(cb.headers.get("location")!).hash, cookie.slice(0, 7)).toMatch(/error=/);
       }

@@ -13,6 +13,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
   - **Metrics:** `/metrics` serves each metric once, under its `ga_` name; the `ea_` copies are gone. Switch any dashboard or alert that still reads `ea_runs_total` and the like.
   - **Admin keys and console sessions:** only `ga_admin_`, `ga_mcp_` and `ga_cs_` are accepted. A key made before 1.0.45 (`ea_admin_…`, `ea_mcp_…`) answers 401: make a new key in **Settings → API keys**, switch the integration to it, then revoke the old one. Logs no longer mask the old key shapes.
   - **Chat session tokens:** only those issued by `m-ai-a` for `m-ai-a:chat` are accepted (`embed-assistant` tokens of 1.0.44 or older are refused; the widget starts a new session by itself).
+  - **Single sign-on:** the sign-in state is read only from `ga_oidc` (`__Host-ga_oidc` on https); the `ea_oidc` cookie is no longer read or cleared.
 
 ### New
 

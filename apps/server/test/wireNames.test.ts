@@ -245,7 +245,6 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/src/mcp/server.ts", 'realm="m-ai-a"', "MCP WWW-Authenticate realm"],
   ["apps/server/src/http/routes/admin.ts", "`ga_whs_${", "widget identity and webhook secret prefix"],
   ["apps/server/src/http/routes/auth.ts", 'STATE_COOKIE = "ga_oidc"', "sign-in state cookie"],
-  ["apps/server/src/http/routes/auth.ts", 'OLD_STATE_COOKIE = "ea_oidc"', "sign-in state cookie before 1.0.45 (alias)"],
   ["apps/server/src/runs/events.ts", 'CHANNEL = "ga_run_events"', "notify channel shared across versions"],
   ["apps/server/src/runs/events.ts", 'CONV_CHANNEL = "ga_conversation_events"', "notify channel shared across versions"],
   ["apps/server/src/insights/topics.ts", "'m-ai-a:digests'", "advisory lock shared across versions"],
