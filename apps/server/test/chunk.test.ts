@@ -257,7 +257,7 @@ describe("chunkText headings without text", () => {
     expect(chunks.find((c) => c.heading === "Contributo affitto › Tempi e scadenze › Entro 10 giorni")?.content).toBe("Presa in carico");
     expect(chunks.find((c) => c.heading?.endsWith("Esito della domanda"))?.content).toBe("Ricevi l'esito via e-mail.");
     // «Contatti» heads a card with a heading of its own level: it is a line of the page's own text.
-    expect(chunks[0]).toEqual({ heading: "Contributo affitto", content: "Un contributo per pagare l'affitto della casa in cui vivi.\n\nContatti" });
+    expect(chunks[0]).toEqual({ heading: "Contributo affitto", content: "Un contributo per pagare l'affitto della casa in cui vivi.\n\nContatti", section: 0 });
     expect(chunks.find((c) => c.content.includes("Via Roma 1"))?.heading).toBe("Contributo affitto › Ufficio Servizi Sociali");
   });
 
