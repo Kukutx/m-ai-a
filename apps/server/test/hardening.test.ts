@@ -504,7 +504,8 @@ describe("sources quality", () => {
   });
 
   it("leaves out a section that repeats the end of the card's title, case, punctuation and brackets aside", () => {
-    // Pages of the demo portal (2,723 titles and headings: 9 cards repeated their section), and a law's article.
+    // Pages of the demo portal (of its 2,723 titles and headings, 30 cards on 8 page titles repeated a part; no other
+    // card changes), and a law's article.
     expect(citationTitle({ title: "Associazioni", heading: "Associazioni › Associazioni" })).toBe("Associazioni");
     expect(citationTitle({ title: "Aree amministrative", heading: "Aree amministrative › Aree Amministrative" })).toBe("Aree amministrative");
     expect(citationTitle({ title: "Tutti i Servizi", heading: "Tutti i Servizi › Tutti i Servizi › TUTTI I SERVIZI" })).toBe("Tutti i Servizi");
@@ -517,6 +518,19 @@ describe("sources quality", () => {
     expect(citationTitle({ title: "Servizi › Mensa", heading: "Servizi › Mensa › Costi › Esenzioni" })).toBe("Servizi › Mensa › Costi › Esenzioni");
     expect(citationTitle({ title: "Contributi", heading: "Contributi › Tributi" })).toBe("Contributi › Tributi");
     expect(citationTitle({ title: "TARI", heading: "TARIFFE › Scadenze" })).toBe("TARI › Scadenze");
+  });
+
+  it("keeps the sections of a heading that starts with the card's title, word for word", () => {
+    // A heading whose first part is longer than the title at a word's end is the page's own path: its middle parts
+    // stay, and nothing new repeats («Servizi › Costi» and «Carta d'identità › Carta d'identità elettronica» did).
+    expect(citationTitle({ title: "Tributi", heading: "Tributi comunali › IMU › Scadenze" })).toBe("Tributi comunali › IMU › Scadenze");
+    expect(citationTitle({ title: "Servizi", heading: "Servizi demografici › Carta d'identità › Costi" })).toBe("Servizi demografici › Carta d'identità › Costi");
+    expect(citationTitle({ title: "Carta d'identità", heading: "Carta d'identità elettronica" })).toBe("Carta d'identità elettronica");
+    expect(citationTitle({ title: "Carta d'identità", heading: "Carta d'identità elettronica › Costi" })).toBe("Carta d'identità elettronica › Costi");
+    // Its first parts that are the title's words, in other letters, read as the title writes them.
+    expect(citationTitle({ title: "Aree amministrative", heading: "Aree Amministrative › Area Tecnica" })).toBe("Aree amministrative › Area Tecnica");
+    expect(citationTitle({ title: "Servizi demografici", heading: "Servizi › Demografici › Anagrafe" })).toBe("Servizi demografici › Anagrafe");
+    expect(citationTitle({ title: "Mensa scolastica 2024", heading: "Mensa scolastica 2024 › Tariffe › 2024" })).toBe("Mensa scolastica 2024 › Tariffe › 2024");
   });
 
   it("strips HTML from help previews", () => {

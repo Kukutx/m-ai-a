@@ -364,17 +364,25 @@ const bareWords = (x: string) =>
     .trim();
 
 /**
- * "Doc title › Section" so several passages from one document stay distinguishable. A part that only repeats the end of
- * what comes before it, case, accents, punctuation and brackets aside, is left out: "X › X", "Servizio: X › X",
- * "Aree amministrative › Aree Amministrative", "… (D.Lgs. 82/2005, art. 64) › Art. 64" (a card shows two lines, and on
- * a phone the repeat takes the room the title needs).
+ * "Doc title › Section" so several passages from one document stay distinguishable. A heading path that starts with the
+ * page's title, word for word, keeps its own parts ("Servizi demografici › Carta d'identità › Costi" under "Servizi");
+ * any other gives the title and its last part ("TARIFFE › Scadenze" under "TARI": TARIFFE is another word). A part that
+ * only repeats the end of what comes before it, case, accents, punctuation and brackets aside, is left out: "X › X",
+ * "Servizio: X › X", "Aree amministrative › Aree Amministrative", "… (D.Lgs. 82/2005, art. 64) › Art. 64" (a card shows
+ * two lines, and on a phone the repeat takes the room the title needs).
  */
 export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): string {
   const heading = s.heading?.trim();
   if (!heading) return s.title;
-  // A heading path under the page's title keeps its sections; any other, its last one.
-  const rest = heading.startsWith(s.title) ? heading.slice(s.title.length) : null;
-  const path = rest !== null && (!rest || rest.startsWith(" › ")) ? [s.title, ...rest.split(" › ")] : [s.title, heading.split(" › ").at(-1)!];
+  const parts = heading.split(" › ");
+  const title = bareWords(s.title);
+  const all = bareWords(heading);
+  let path = [s.title, parts.at(-1)!];
+  if (title && (all === title || all.startsWith(`${title} `))) {
+    // Its first parts as the page's title writes them, when they are the title's words.
+    const lead = parts.findIndex((_, i) => bareWords(parts.slice(0, i + 1).join(" ")) === title);
+    path = lead < 0 ? parts : [s.title, ...parts.slice(lead + 1)];
+  }
   const kept: string[] = [];
   for (const part of path) {
     const words = bareWords(part);
