@@ -12,7 +12,7 @@ const MAX_ANSWER = 20000;
 const IMPORT_BATCH = 1000;
 
 /** The mark of a question line copied from a visitor and not yet rewritten. */
-const VISITOR_WORDS = () => tx("A visitor's words: rewrite them as the team would ask. Until then the answer is not offered as a suggested question.");
+const VISITOR_WORDS = () => tx("A person's words: rewrite them as the team would ask. Until then the answer is not offered as a suggested question.");
 /** One question line as the server stores it (a leading "#" would make it a heading), and the key two wordings match on. */
 const questionText = (line) => line.trim().replace(/^#+\s*/, "");
 const questionKey = (line) => questionText(line).toLowerCase().replace(/\s+/g, " ");
@@ -79,7 +79,7 @@ export async function answersDialog(s) {
             "td",
             { "data-label": tx("Question and answer") },
             h("strong", { class: "clamp", dir: "auto", title: main, text: main }),
-            a.questionFromVisitor ? h("span", { class: "badge warn", text: tx("A visitor's words") }) : null,
+            a.questionFromVisitor ? h("span", { class: "badge warn", text: tx("A person's words") }) : null,
             more.length ? h("div", { class: "small muted", dir: "auto", text: tx("Also asked as: {0}", more.join(" · ")) }) : null,
             h("div", { class: "small clamp", dir: "auto", title: a.answer.slice(0, 1000), text: a.answer }),
           ),
@@ -218,7 +218,7 @@ export async function answersDialog(s) {
           }
         }),
     },
-    field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
+    field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
     field(tx("Answer"), f.answer),
     msg,
     h("div", { class: "row" }, save, cancel),
@@ -227,7 +227,7 @@ export async function answersDialog(s) {
   const clean = editor ? guardUnsaved(editor) : () => {};
   // Read-only roles get no import hint, form title or form: "" there, since replaceChildren writes null as "null".
   body.replaceChildren(
-    h("p", { class: "muted small", text: tx("Questions with the answer your team checked. When a visitor's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.") }),
+    h("p", { class: "muted small", text: tx("Questions with the answer your team checked. When a person's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.") }),
     h(
       "div",
       { class: "row toolbar", style: "margin-bottom:8px" },
@@ -268,7 +268,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
     answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
   };
-  // A visitor's words stay marked until the first line is rewritten: not offered as a suggested question until then.
+  // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
   const asked = firstQuestion(question);
   const visitorsWords = (q) => fromVisitor && firstQuestion(q) === asked;
   const stillAsked = () => visitorsWords(f.question.value);
@@ -362,7 +362,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
         }),
       },
       field(tx("Save in"), pick),
-      field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
+      field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
       field(tx("Answer"), f.answer),
       useIn.length
         ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ a, box }) => h("label", { class: "check" }, box, a.name)))
@@ -393,12 +393,13 @@ export const handedOver = (m, trace) => m.role === "assistant" && !m.author && m
 export const offeredPerson = (m) => m.role === "assistant" && !m.author && !!m.handoffProposed;
 
 /**
- * "Correct this answer" for an assistant reply, with the visitor question before it; none for one that only handed over
- * (its run's trace), nor for an offer of a person.
+ * "Correct this answer" for an assistant reply, with the question before it. None for a line no run wrote (a fixed line
+ * such as «I passed your request on…», or one stored before 1.0.42), for one that only handed over (its run's trace),
+ * nor for an offer of a person: none of them answers the question.
  */
 export function correctButton(msgs, i, assistantId, trace) {
   const m = msgs[i];
-  if (m.role !== "assistant" || m.author || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
+  if (m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
   const question = msgs.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? "";
   return h("button", {
     class: "btn small",
