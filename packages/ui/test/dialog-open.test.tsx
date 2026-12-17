@@ -85,6 +85,27 @@ describe("a dialog that opens", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Delete" })));
   });
 
+  it("still loading, focuses its first field when it arrives, unless the person moved the focus meanwhile", async () => {
+    function Loading({ touch = false }: { touch?: boolean }) {
+      const [ready, setReady] = React.useState(false);
+      React.useEffect(() => {
+        const timer = setTimeout(() => {
+          if (touch) screen.getByRole("button", { name: "Cancel" }).focus();
+          setReady(true);
+        }, 30);
+        return () => clearTimeout(timer);
+      }, []);
+      return <Form>{ready ? <Fields /> : <button type="button">Help</button>}</Form>;
+    }
+    render(<Loading />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Note (optional)" })));
+    cleanup();
+    render(<Loading touch />);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Note (optional)" })).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Note (optional)" }));
+  });
+
   it("keeps the caller's own choice", async () => {
     function Own() {
       const cancel = React.useRef<HTMLButtonElement>(null);

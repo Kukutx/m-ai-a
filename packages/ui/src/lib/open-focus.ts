@@ -16,21 +16,50 @@ function usable(el: HTMLElement): boolean {
   return typeof el.checkVisibility === "function" ? el.checkVisibility() : true
 }
 
+const firstOf = (box: HTMLElement, selector: string) =>
+  [...box.querySelectorAll<HTMLElement>(selector)].find((el) => usable(el) && el.dataset.slot !== "field-help") ?? null
+
 /** The element a dialog's content should focus when it opens, or null to leave Radix's choice. */
 export function openingFocus(box: HTMLElement): HTMLElement | null {
-  const first = (selector: string) => [...box.querySelectorAll<HTMLElement>(selector)].find((el) => usable(el) && el.dataset.slot !== "field-help")
-  return first(FIELDS) ?? first(FOCUSABLE) ?? null
+  return firstOf(box, FIELDS) ?? firstOf(box, FOCUSABLE)
 }
 
-/** onOpenAutoFocus for a dialog's content: the caller's own handler first; if it leaves the default, our choice. */
+function place(target: HTMLElement) {
+  target.focus()
+  if (target instanceof HTMLInputElement && /^(text|search|url|email|tel|password|number)$/.test(target.type)) target.select?.()
+}
+
+/**
+ * onOpenAutoFocus for a dialog's content: the caller's own handler first; if it leaves the default, our choice. A
+ * dialog that opens while its form still loads (a skeleton) has no field yet: the focus goes to its first control, and
+ * to the first field when that arrives, unless the person has moved the focus meanwhile.
+ */
 export function focusOnOpen(own?: (e: Event) => void) {
   return (e: Event) => {
     own?.(e)
     if (e.defaultPrevented || !(e.currentTarget instanceof HTMLElement)) return
-    const target = openingFocus(e.currentTarget)
-    if (!target) return
-    e.preventDefault()
-    target.focus({ preventScroll: false })
-    if (target instanceof HTMLInputElement && /^(text|search|url|email|tel|password|number)$/.test(target.type)) target.select?.()
+    const box = e.currentTarget
+    const field = firstOf(box, FIELDS)
+    const target = field ?? firstOf(box, FOCUSABLE)
+    if (target) {
+      e.preventDefault()
+      place(target)
+    }
+    if (field || typeof MutationObserver === "undefined") return
+    const placed = document.activeElement
+    const watch = new MutationObserver(() => {
+      const arrived = box.isConnected ? firstOf(box, FIELDS) : null
+      if (!box.isConnected) return stop()
+      if (!arrived) return
+      const now = document.activeElement
+      if (now === placed || now === box || now === document.body || !now) place(arrived)
+      stop()
+    })
+    const timer = setTimeout(() => stop(), 15_000)
+    function stop() {
+      watch.disconnect()
+      clearTimeout(timer)
+    }
+    watch.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden", "open"] })
   }
 }
