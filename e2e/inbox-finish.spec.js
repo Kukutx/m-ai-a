@@ -332,6 +332,12 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
       const top = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2));
       return b.top >= 0 && b.right <= innerWidth && b.height > 30 && l.contains(top);
     }), "the list whole and on top").toBe(true);
+    // Under its button, ending where the button ends (or short of the screen's edge).
+    expect(await shown.locator(".ib-more").evaluate((d) => {
+      const s = d.querySelector("summary").getBoundingClientRect();
+      const b = d.querySelector(":scope > .ib-views").getBoundingClientRect();
+      return Math.abs(b.top - s.bottom) <= 4 && Math.abs(b.right - Math.min(s.right, innerWidth - 8)) <= 2;
+    }), "under its button").toBe(true);
   } finally {
     await drop([cid]);
     for (const x of extra) await page.request.delete(`/v1/admin/widgets/${x.id}`, { headers: headers() });
