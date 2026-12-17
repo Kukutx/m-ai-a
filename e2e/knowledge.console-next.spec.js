@@ -98,9 +98,12 @@ test.describe("Knowledge, computer", () => {
     await openKnowledge(page);
     await page.getByRole("button", { name: "Add knowledge" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Add knowledge" });
-    await expect(dialog.getByLabel("URL")).toBeFocused();
-    await dialog.getByLabel("URL").fill("https://www.example.invalid/e2e-add/");
+    await expect(dialog.getByLabel("URL", { exact: true })).toBeFocused();
+    await dialog.getByLabel("URL", { exact: true }).fill("https://www.example.invalid/e2e-add/");
     await expect(dialog.getByLabel("Name")).toHaveValue("example.invalid/e2e-add");
+    // Read daily by default, under «Advanced settings».
+    await expect(dialog.getByLabel("Keep in sync")).toBeHidden();
+    await dialog.getByText("Advanced settings", { exact: true }).click();
     await expect(dialog.getByLabel("Keep in sync")).toHaveValue("24");
     await expect(dialog.getByLabel("Keep in sync").locator("option:checked")).toHaveText("Daily");
     await dialog.getByLabel("Name").fill("E2E add website");
@@ -120,6 +123,7 @@ test.describe("Knowledge, computer", () => {
     await page.getByRole("menuitem", { name: "Edit" }).click();
     const edit = page.getByRole("dialog", { name: "Edit E2E add website" });
     await edit.getByRole("radio", { name: "Signed-in visitors only" }).check();
+    await edit.getByText("Advanced settings", { exact: true }).click();
     await edit.getByLabel("Keep in sync").selectOption({ label: "Weekly" });
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(edit).toBeHidden();

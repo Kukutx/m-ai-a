@@ -110,12 +110,20 @@ const audit = (root) =>
         const [a, b] = fields.map((f) => f.querySelector("input, select, textarea").getBoundingClientRect());
         const beside = Math.abs(a.top - b.top) < a.height;
         if (beside && (Math.abs(a.top - b.top) > 1 || Math.abs(a.height - b.height) > 1)) found.push("two fields of a row are not level");
+        // At half the row, a select shows each of its choices whole (else the row stacks: FormRow `whole`).
+        for (const select of beside ? row.querySelectorAll("select") : []) {
+          const style = getComputedStyle(select);
+          const context = document.createElement("canvas").getContext("2d");
+          context.font = style.font;
+          const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          for (const option of select.options) if (context.measureText(option.text).width > room + 1) found.push(`${named(select)}: «${option.text}» cut at half the row`);
+        }
       }
     }
     // Nothing shown under a field: no empty line taking a gap under its control.
     for (const below of root.querySelectorAll('[data-slot="field-below"]'))
       if (getComputedStyle(below).display !== "none" && ![...below.children].some(shown)) found.push(`${named(below.closest('[data-slot="field"]').querySelector("input, select, textarea"))}: an empty line under the field`);
-    for (const fold of root.querySelectorAll('details[data-slot="advanced"]')) if (fold.open) found.push("«Advanced settings» open before anything asks for it");
+    for (const fold of root.querySelectorAll('details[data-slot="advanced"]')) if (fold.open && !fold.dataset.opened) found.push("«Advanced settings» open before anything asks for it");
     return found;
   });
 
@@ -268,4 +276,66 @@ test("an assistant's name that half a row would cut: Assistant and Language one 
   expect(l.y).toBeGreaterThan(a.y + a.height);
   expect(Math.abs(a.width - l.width)).toBeLessThanOrEqual(1);
   expect(await audit(suggested)).toEqual([]);
+});
+
+/** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
+async function openAdvanced(dialog) {
+  const summary = dialog.locator('details[data-slot="advanced"] > summary');
+  await summary.click();
+  await summary.evaluate((s) => (s.parentElement.dataset.opened = "yes"));
+}
+
+/** The names of the fields under «Advanced settings», in order. */
+const folded = (dialog) =>
+  dialog.locator('details[data-slot="advanced"]').evaluate((d) => [...d.querySelectorAll("input, select, textarea")].map((c) => c.labels?.[0]?.textContent?.trim()));
+
+for (const width of [1366, 2576]) {
+  test(`Knowledge's source form at ${width} px: basics in view, the rest folded in the same place for every type, on the pattern`, async ({ page, request, baseURL }) => {
+    await setUp(request, baseURL);
+    await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+    await signIn(page);
+    await openFromMenu(page, "knowledge");
+    await page.getByRole("button", { name: "Add knowledge" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add knowledge" });
+    await expect(dialog.getByRole("textbox", { name: "URL", exact: true })).toBeFocused();
+    for (const [type, first, more] of [
+      ["website", "Max pages", []],
+      ["api", "Max items", ["ID field (optional)", "Pagination"]],
+      ["suggestions", "Max items", ["Rank field (optional)"]],
+    ]) {
+      await dialog.getByRole("combobox", { name: "Type" }).selectOption(type);
+      expect(await audit(dialog), type).toEqual([]);
+      const names = await folded(dialog);
+      expect(names.slice(0, 2), type).toEqual([first, "Keep in sync"]);
+      for (const name of more) expect(names, type).toContain(name);
+      await openAdvanced(dialog);
+      expect(await audit(dialog), `${type}, opened`).toEqual([]);
+      await dialog.locator('details[data-slot="advanced"] > summary').click();
+    }
+    // An API's Test says why it is off until there is an address.
+    await dialog.getByRole("combobox", { name: "Type" }).selectOption("api");
+    await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("");
+    await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Test" })).toHaveAccessibleDescription("Write the URL first.");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const leave = page.getByRole("button", { name: "Leave without saving" });
+    if (await leave.isVisible().catch(() => false)) await leave.click();
+    await expect(dialog).toBeHidden();
+  });
+}
+
+test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the pattern, folded and opened, no sideways scrolling", async ({ page, request, baseURL }) => {
+  await setUp(request, baseURL);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await signIn(page, "it");
+  await openFromMenu(page, "knowledge");
+  await page.getByRole("button", { name: "Aggiungi una fonte" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Aggiungi una fonte" });
+  await dialog.getByRole("combobox", { name: "Tipo" }).selectOption("api");
+  expect(await audit(dialog)).toEqual([]);
+  await openAdvanced(dialog);
+  expect(await audit(dialog)).toEqual([]);
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
 });
