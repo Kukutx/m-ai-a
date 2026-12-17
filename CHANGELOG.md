@@ -19,6 +19,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
   - **Type declarations:** `/widget/embed-assistant.d.ts` answers 404: TypeScript sites download `/widget/m-ai-a.d.ts`, the same file.
   - **The classic console in the browser:** what it kept under `embed-assistant-admin-` (sign-in, language, theme, brand, inbox state) is no longer moved to `m-ai-a-admin-`; a browser that has not opened the console since 1.0.44 signs in again and picks its language and theme again.
   - **Pages that embed the widget:** `window.EmbedAssistant` (and calls queued in it) and `window.EmbedAssistantConfig` are no longer read, the event `embed-assistant:loaded` no longer fires, the host element no longer carries `data-embed-assistant` and `data-ea-*`, `--ea-*` tokens set by a site (and `--ea-brand` on the page) no longer apply, the type declarations no longer declare `EmbedAssistantApi` and `EmbedAssistantConfig`, and what a browser kept under `embed-assistant:` is no longer moved to `m-ai-a:` (a visitor who has not opened the chat since 1.0.44 starts a new conversation). Switch such a page as the site integration guide says (**Pages with the code of an older version**). The loader is 0.8 KB smaller (its size limit is now 20.5 KB, 8.6 KB compressed).
+  - **PHP helper:** `m_ai_a.php` no longer defines `ea_widget()`: call `ga_widget()`, with the same arguments.
 
 ### New
 
