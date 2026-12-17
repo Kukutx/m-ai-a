@@ -304,7 +304,7 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
     await json(answer(token, runId, { callId: "call_q3", approved: true }), 409);
   });
 
-  it("refuses an answer to a question the run closed while it still runs, and keeps an older instance's answers apart", async () => {
+  it("refuses an answer to a question the run closed while it still runs, or to one it never recorded", async () => {
     hits.length = 0;
     const { token, runId } = await start("one call ids=call_0/call_0");
     const asked = await waitEvent(runId, "tool.input_required");
@@ -313,13 +313,10 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
     await closeQuestion(sql, runId, "call_closed");
     const closed = await json(answer(token, runId, { callId: "call_closed", approved: true }), 409);
     expect(closed.error.details).toMatchObject({ reason: "not_waiting" });
-    // A question an older instance asked (an event only, during a rolling update): answered as before, once, and never
-    // taken by this version's runs.
+    // A question known only as an event (an older version's run): not answered here, and nothing is stored for it.
     await sql`INSERT INTO run_events (run_id, seq, type, data) VALUES (${runId}, 9000, 'tool.input_required', ${sql.json({ callId: "call_legacy", name: "cancel_order", title: "x", kind: "confirmation", input: { orderId: "A-1" }, timeoutMs: 1 })})`;
-    await json(answer(token, runId, { callId: "call_legacy", approved: true }), 204);
-    await json(answer(token, runId, { callId: "call_legacy", approved: true }), 409);
-    expect(await takeAnswer(sql, runId, "call_legacy", b)).toBeNull();
-    expect((await sql`SELECT tool_name FROM run_inputs WHERE run_id = ${runId} AND call_id = 'call_legacy'`)[0]).toEqual({ tool_name: null });
+    await json(answer(token, runId, { callId: "call_legacy", approved: true }), 404);
+    expect(await sql`SELECT 1 FROM run_inputs WHERE run_id = ${runId} AND call_id = 'call_legacy'`).toHaveLength(0);
     // The run's own question is answered as usual.
     await json(answer(token, runId, { callId: asked.callId, approved: true }), 204);
     expect(await completed(runId)).toMatch(/^Done: /);

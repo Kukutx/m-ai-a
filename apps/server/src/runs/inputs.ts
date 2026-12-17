@@ -72,10 +72,10 @@ export async function answerQuestion(sql: Sql, runId: string, callId: string, da
       AND data IS NULL AND taken_at IS NULL AND expires_at > now()
     RETURNING call_id`;
   if (rows.length) return "accepted";
-  const [r] = await sql<{ answered: boolean; legacy: boolean }[]>`
-    SELECT data IS NOT NULL AS answered, tool_name IS NULL AS legacy FROM run_inputs WHERE run_id = ${runId} AND call_id = ${callId}`;
+  const [r] = await sql<{ answered: boolean }[]>`
+    SELECT data IS NOT NULL AS answered FROM run_inputs WHERE run_id = ${runId} AND call_id = ${callId}`;
   if (!r) return "unknown";
-  return r.answered || r.legacy ? "answered" : "closed";
+  return r.answered ? "answered" : "closed";
 }
 
 /** Takes the answer to a question, once, if it was given for this very call; null otherwise. */

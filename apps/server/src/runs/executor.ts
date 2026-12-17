@@ -97,6 +97,8 @@ export interface ExecutorOptions {
   perIpMax?: number;
   /** Reads a page of an official website (tests replace it); unset = readOfficialPage. */
   officialReader?: OfficialPageReader;
+  /** How long the visitor has to answer a question (confirm an action, run a page tool); unset = 2 minutes. */
+  inputTimeoutMs?: number;
 }
 
 /** A place for one run, taken before the run is stored and released when it ends. */
@@ -211,6 +213,11 @@ export class RunExecutor {
     private readonly log: Logger,
     private readonly opts: ExecutorOptions,
   ) {}
+
+  /** How long a question to the visitor waits for its answer. */
+  private get inputTimeoutMs(): number {
+    return this.opts.inputTimeoutMs ?? INPUT_TIMEOUT_MS;
+  }
 
   get activeCount(): number {
     return this.active.size;
@@ -366,7 +373,7 @@ export class RunExecutor {
 
   /** Wait for the widget's answer to a tool.input_required event: the answer given for this very call, taken once. */
   private async waitForInput(runId: string, callId: string, binding: CallBinding, signal: AbortSignal): Promise<Record<string, unknown> | null> {
-    const deadline = Date.now() + INPUT_TIMEOUT_MS;
+    const deadline = Date.now() + this.inputTimeoutMs;
     while (!signal.aborted && Date.now() < deadline) {
       const answer = await takeAnswer(this.sql, runId, callId, binding);
       if (answer) return answer;
@@ -1320,7 +1327,7 @@ export class RunExecutor {
       }
       // Recorded before it is asked: the answer applies to this call only (this tool, these arguments, this version).
       const binding = bindingOf(call.name, call.input, toolVersion(tool));
-      if (!(await recordQuestion(this.sql, job.runId, callId, binding, INPUT_TIMEOUT_MS))) {
+      if (!(await recordQuestion(this.sql, job.runId, callId, binding, this.inputTimeoutMs))) {
         this.log.error({ run: job.runId, callId }, "tool call id already used in the run");
         await send("tool.started", { callId, name: call.name, title: tool.title });
         await send("tool.completed", { callId, name: call.name, isError: true });
@@ -1333,7 +1340,7 @@ export class RunExecutor {
         title: tool.title,
         kind,
         input: call.input,
-        timeoutMs: INPUT_TIMEOUT_MS,
+        timeoutMs: this.inputTimeoutMs,
       });
       const answer = await this.waitForInput(job.runId, callId, binding, signal);
       if (!answer) {
