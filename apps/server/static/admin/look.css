@@ -250,8 +250,10 @@ fieldset.box{min-width:0}
   .page[data-route^="#/settings"]>.content{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto auto 1fr;
     grid-template-areas:"data theme vendor" "brand theme vendor" "brand theme keys" "brand theme erase" "brand theme ."}
 }
-/* A help line's «?» right after its last word, not at the end of its longest line. */
-.help-block>.hint-line{display:block}
+/* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own:
+   the line breaks only inside its text (1.0.55). */
+.help-block>.hint-line{display:block;white-space:nowrap}
+.help-block>.hint-line>:first-child{white-space:normal}
 .help-block>.hint-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-inline-start:6px}
 /* The logo's box without a logo: the console's own mark, as in the menu, on the card's colour in either theme. */
 .logo-box:has(>.mark){background:var(--panel)}
