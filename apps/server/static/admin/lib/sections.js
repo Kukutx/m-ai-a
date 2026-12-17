@@ -234,6 +234,17 @@ export function sectionFoot(notes, msg, save, extra = null) {
     };
     form?.addEventListener("input", show);
     form?.addEventListener("change", show);
+    // A phone scrolls the whole dialog under the row of categories and this footer, both sticky: their heights are the
+    // body's scroll padding (admin.css), so a field that gets the focus (the test chat's question) stops clear of both.
+    const body = foot.closest(".dlg-body");
+    const bar = form?.querySelector(":scope>.sf>.sf-side");
+    if (!body) return;
+    const sizes = new ResizeObserver(() => {
+      body.style.setProperty("--sf-foot-h", `${foot.offsetHeight}px`);
+      body.style.setProperty("--sf-bar-h", `${bar?.offsetHeight ?? 0}px`);
+    });
+    sizes.observe(foot);
+    if (bar) sizes.observe(bar);
   });
   return foot;
 }

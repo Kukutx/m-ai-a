@@ -896,7 +896,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 }
 @media (max-width:760px){
   dialog.sf-dialog{width:100vw;height:100vh;max-height:100vh;max-width:100vw;border-radius:0}
-  dialog.sf-dialog>.dlg-body{overflow:auto}
+  dialog.sf-dialog>.dlg-body{overflow:auto;scroll-padding-block:calc(var(--sf-bar-h,0px) + var(--space-2)) calc(var(--sf-foot-h,0px) + var(--space-2))}
   /* The body scrolls the whole form: the form and its categories take their full height (at least the screen's), so
      the categories' row stays at the top and Save at the bottom all the way down. */
   .sf-form,.sf{flex:1 0 auto}
