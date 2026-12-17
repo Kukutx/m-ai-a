@@ -110,6 +110,21 @@ export function publicTexts(p: TextsInput): PublicTexts {
   return { mainLocale: W, assistant, texts, languages };
 }
 
+/** Each AI notice the product writes itself (a new assistant's, the seed's), with the languages it is in. */
+const STOCK_NOTICES = new Map<string, Set<string>>();
+for (const [lang, file] of Object.entries(LANGUAGE_FILES))
+  for (const text of [file.newAssistant.disclaimer, file.seed.disclaimer]) STOCK_NOTICES.set(text, (STOCK_NOTICES.get(text) ?? new Set()).add(lang));
+
+/**
+ * The AI notice the widget shows in `lang` (1.0.54): a notice the product wrote in another language, saved unchanged, is
+ * left out, so the widget shows its own in the visitor's language (an English notice under an Italian chat before).
+ * The team's own words are kept as written.
+ */
+export function shownNotice(text: string | null, lang: string): string | null {
+  const stock = text ? STOCK_NOTICES.get(text.trim()) : undefined;
+  return stock && !stock.has(baseLanguage(lang) ?? lang) ? null : text;
+}
+
 /** The texts of the public config of a widget and its assistant, as saved (the public config, the readiness check). */
 export function publicTextsOf(a: AssistantRow, w: Pick<WidgetRow, "id" | "default_locale" | "texts">): PublicTexts {
   return publicTexts({
