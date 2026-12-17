@@ -1,5 +1,5 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, seed, test, widgetOnTop } from "./helpers.js";
-import { answerWithReplies, expectInOrder, partsOf, questionEnds } from "./answer-parts.js";
+import { answerWithReplies, ask, expectInOrder, heightWithoutLine, partsOf, questionEnds, withSettings } from "./answer-parts.js";
 
 // The widget as a visitor meets it on a website: the demo page embeds the seeded widget with the
 // real loader. The server has no model provider, so answers quote the seeded knowledge.
@@ -31,16 +31,21 @@ for (const colorScheme of ["light", "dark"]) {
   });
 }
 
-test("the line under an answer shows right under its words, its place kept; the quick replies end at the visitor's edge", async ({ page }) => {
+test("the line under an answer shows beside its copy and rating icons, taking no room; the quick replies end at the visitor's edge", async ({ page }) => {
   const answer = await answerWithReplies(page);
   const meta = answer.locator(".ga-meta");
-  // messageMetaShow "hover", the default: away from the answer the line is not seen, and its place is kept.
+  const question = page.locator(".ga-msg-user").last();
+  // messageMetaShow "hover", the default: away from the answer the line is not seen, and it takes no room.
   await page.mouse.move(0, 0);
   await expect(meta).toHaveCSS("opacity", "0");
   const away = await partsOf(answer);
   expectInOrder(away);
-  expect(await questionEnds(page.locator(".ga-msg-user").last())).toBeLessThan(1);
-  // The pointer on the words shows it where it was: nothing moves, and it is not under the quick replies.
+  for (const message of [answer, question]) {
+    const [height, without] = await heightWithoutLine(message);
+    expect(height).toBe(without);
+  }
+  expect(await questionEnds(question)).toBeLessThan(1);
+  // The pointer on the words shows it where it was: nothing moves.
   await answer.locator(".ga-content p").first().hover({ position: { x: 4, y: 4 } });
   await expect(meta).toHaveCSS("opacity", "1");
   expect(await partsOf(answer)).toEqual(away);
@@ -54,6 +59,69 @@ test("the line under an answer shows right under its words, its place kept; the 
   expect(new Set(replies.map((r) => r.right)).size).toBe(1);
   for (const r of replies) expect(r.right - r.left).toBeLessThanOrEqual(Math.ceil(width * 0.85));
 });
+
+for (const messageMetaShow of ["hover", "always"]) {
+  test(`an answer without sources or quick replies: its line beside its icons takes no room (${messageMetaShow})`, async ({ page }) => {
+    const answer = await answerWithReplies(page, { theme: { messageMetaShow } }, { replies: [], sources: false });
+    await page.mouse.move(0, 0);
+    await expect(answer.locator(".ga-meta")).toHaveCSS("opacity", messageMetaShow === "hover" ? "0" : "1");
+    const [height, without] = await heightWithoutLine(answer);
+    expect(height).toBe(without);
+    // Its last part is the row with the icons and the line: nothing after it to run into.
+    const p = await partsOf(answer);
+    expect(p.meta.top).toBeGreaterThanOrEqual(p.actions.top);
+    expect(p.meta.bottom).toBeLessThanOrEqual(p.actions.bottom);
+    expect(p.meta.left).toBeGreaterThanOrEqual(Math.max(...p.icons.map((i) => i.right)));
+  });
+}
+
+test("on a 320 px screen a long assistant name keeps the icons' row on one line, cut with an ellipsis", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const name = "Assistente virtuale dello Sportello unico per le attività produttive del Comune";
+  const answer = await answerWithReplies(page, { name });
+  const row = answer.locator(".ga-actions");
+  const [height, without] = await heightWithoutLine(answer);
+  expect(height).toBe(without);
+  const fit = await row.evaluate((r) => {
+    const line = r.querySelector(".ga-meta");
+    const b = line.querySelector("b");
+    const box = r.getBoundingClientRect();
+    const icons = [...r.querySelectorAll("button")].map((e) => e.getBoundingClientRect());
+    return {
+      oneLine: [...r.children].every((c) => Math.abs(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2 - (box.top + box.height / 2)) < 2),
+      rowHeight: box.height,
+      iconHeight: icons[0].height,
+      cut: b.scrollWidth > b.clientWidth,
+      inside: line.getBoundingClientRect().right <= r.closest(".ga-msg").getBoundingClientRect().right + 0.5,
+      name: b.textContent,
+    };
+  });
+  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: true, inside: true, name });
+});
+
+for (const messageMetaShow of ["hover", "always"]) {
+  test(`the panel never scrolls itself out of place: three exchanges, a screen reader moving to an answer (${messageMetaShow})`, async ({ page }) => {
+    await withSettings(page, { theme: { messageMetaShow } });
+    await page.goto(`/demo?widget=${seed().widgetId}`);
+    await page.getByRole("button", { name: "Virtual assistant" }).click();
+    await ask(page, ["How do I add the assistant to my website?", "How do signed-in users work?", "Which AI models are supported?"]);
+    const panel = page.locator(".ga-panel");
+    // The panel itself does not scroll (overflow hidden): no height hidden in it to move to.
+    const sizes = () => panel.evaluate((p) => [p.scrollHeight, p.clientHeight, p.scrollTop]);
+    const [scrollHeight, clientHeight] = await sizes();
+    expect(scrollHeight).toBe(clientHeight);
+    // What a screen reader moving to a node, or find-in-page, does, from the end of the conversation: the header stays
+    // at the panel's top.
+    const header = page.locator(".ga-header");
+    const at = await header.boundingBox();
+    for (const words of await page.locator(".ga-msg-assistant .ga-content p").all()) {
+      await page.locator(".ga-body").evaluate((b) => (b.scrollTop = b.scrollHeight));
+      await words.evaluate((e) => e.scrollIntoViewIfNeeded(true));
+      expect(await header.boundingBox()).toEqual(at);
+      expect((await sizes())[2]).toBe(0);
+    }
+  });
+}
 
 test("shows a person taking over while the chat is open, with no request and no reload", async ({ page, request }) => {
   const { widgetId, adminKey } = seed();

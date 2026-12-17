@@ -68,7 +68,7 @@ test("the language menu on a phone: inside the screen, and the choice applies at
   }
 });
 
-test("a tap on an answer shows its line right under the words, not under its quick replies; a second tap hides it, a tap on another message moves it", async ({ page }) => {
+test("a tap on an answer shows its line beside its icons, not under its quick replies; a second tap hides it, a tap on another message moves it", async ({ page }) => {
   const answer = await answerWithReplies(page);
   const meta = answer.locator(".ga-meta");
   await expect(meta).toHaveCSS("opacity", "0");

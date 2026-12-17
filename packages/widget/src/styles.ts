@@ -186,7 +186,10 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-suggestion svg{flex:none;color:var(--ga-faint)}
 .ga-panel[dir=rtl] :is(.ga-suggestion,.ga-link-card,.ga-notice,.ga-source,.ga-help-row,.ga-menu-item,.ga-content a) svg.ga-dir{transform:scaleX(-1)}
 
-.ga-msg{margin:0 0 18px;display:flex;flex-direction:column}
+/* position: the speaker read out before each message (.ga-sr, absolutely placed) stays inside it: else it hangs off the
+   panel, which then holds hidden scroll height, and a screen reader or find-in-page moving to a message shifts the
+   whole panel up out of reach. */
+.ga-msg{position:relative;margin:0 0 18px;display:flex;flex-direction:column}
 .ga-body:focus,.ga-msg:focus{outline:none}
 .ga-msg-user{align-items:flex-end}
 /* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
@@ -194,25 +197,20 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%}
 .ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
 .ga-meta b{font-weight:400}
+/* The line under an answer sits in its copy and rating row, after the icons (message-view.ts): under the whole answer,
+   in one place for every answer, and in a row that is there anyway. One line: a long name is cut with "…". Without that
+   row (a failed or stopped answer, a person's reply, rating as text) it is the message's last part, as under a
+   question. */
+.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}
+.ga-actions.ga-actions-meta{flex-wrap:nowrap}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
-   message, right under the words and the notes on them (before the sources and the quick replies), so nothing moves when
-   it comes; still read by screen readers. A reply by a person on the team and a question not sent keep theirs in view.
-   Its height comes out of the space already there, so the conversation at rest is spaced as without it: the space kept
-   under every message, and the space before the sources or the quick replies (4px more there, so the line clears them).
-   With the copy and rating icons right under the words it sits beside them, in their row (message-view.ts); above the
-   rating as text, too wide to share a row, it takes 6px more. Before an error or a handoff, too close to share, it keeps
-   its own height.
-   The pointer only where it can hover: on a touch screen the hover a tap leaves behind would keep the line once a second
-   tap hid it, so the tap alone shows and hides it there. */
+   message, so nothing moves when it comes; still read by screen readers. A reply by a person on the team and a question
+   not sent keep theirs in view. It takes no room of its own: in the icons' row, or last, over the space kept under every
+   message. The pointer only where it can hover: on a touch screen the hover a tap leaves behind would keep the line once
+   a second tap hid it, so the tap alone shows and hides it there. */
 :host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){margin-top:2px;opacity:0;pointer-events:none;transition:opacity .15s ease}
-:host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep):last-child{margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
-:host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep):has(+.ga-msg-icon:last-child){margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep)+:is(.ga-sources,.ga-followups){margin-top:calc(14px - var(--ga-fs-xs) * 1.3)}
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep):has(+.ga-actions){margin-top:0}
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep)+.ga-actions{margin-top:calc(16px - var(--ga-fs-xs) * 1.3)}
-:host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}
-.ga-actions:has(>.ga-meta){flex-wrap:nowrap}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
 @media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover .ga-meta{opacity:1;pointer-events:auto}}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;

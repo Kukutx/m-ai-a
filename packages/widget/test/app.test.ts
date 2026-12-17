@@ -209,7 +209,8 @@ describe("variants", () => {
     expect(user!.querySelector("b")!.textContent).toBe("Tu");
     expect(user!.querySelector("time")!.textContent).toBe(clock(user!.querySelector("time")!.getAttribute("datetime")!, { hour: "2-digit", minute: "2-digit" }));
     expect(bot!.querySelector("b")!.textContent).toBe("Assistente del Comune");
-    expect(bot!.previousElementSibling!.className).toBe("ga-content"); // the answer's line is under it, as in every preset
+    // Rating as text fills its row: the answer's line is the message's last part, in every preset.
+    expect([...bot!.parentElement!.children].filter((e) => !e.classList.contains("ga-msg-icon")).at(-1)).toBe(bot);
     expect(bot!.querySelector("time")!.getAttribute("datetime")).toBe(OLD);
     expect(bot!.querySelector("time")!.textContent).toBe(clock(OLD, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
   });
@@ -234,8 +235,8 @@ describe("variants", () => {
     expect(w.$$(".ga-section-title")).toHaveLength(0);
     expect(w.$(".ga-rate")).toBeNull();
     expect(w.$$(".ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
-    // Under each message: the visitor's time only, the assistant's name, tag and time.
-    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-content"]);
+    // Under each message: the visitor's time only, under the bubble; the assistant's name, tag and time after its icons.
+    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-icon-btn"]);
     expect(w.$(".ga-msg-user .ga-meta b")).toBeNull();
     expect(w.$(".ga-msg-user .ga-meta time")).not.toBeNull();
     expect(w.$$(".ga-msg > .ga-sr").map((e) => e.textContent)).toEqual(["Tu:", "Assistente del Comune:"]);
@@ -249,7 +250,7 @@ describe("variants", () => {
     await ask(w);
     expect(w.$(".ga-rate")).toBeNull();
     expect(w.$$(".ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
-    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-content"]); // under each message
+    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-icon-btn"]); // under each message
     expect(w.$(".ga-msg-user .ga-meta b")).toBeNull(); // the visitor's time only
   });
 
@@ -2158,8 +2159,8 @@ describe("the AI notice", () => {
     w.handle.open();
     await until(() => w.$$(".ga-msg-assistant").length === 2);
     const [bot, person] = w.$$(".ga-msg-assistant");
-    // "Assistente del Comune · IA · 11:39" directly under the answer (on hover beside the copy and rating icons right
-    // under it), nothing above it but the name read out.
+    // "Assistente del Comune · IA · 11:39" under the answer, at the end of its copy and rating row, nothing above it but
+    // the name read out.
     expect(bot!.querySelectorAll(".ga-meta")).toHaveLength(1);
     const line = bot!.querySelector(".ga-content + .ga-actions > .ga-meta")!;
     expect(line.querySelector("b")!.textContent).toBe("Assistente del Comune");
@@ -2185,7 +2186,7 @@ describe("the AI notice", () => {
     for (const dot of dots) expect([dot.textContent, dot.getAttribute("aria-hidden")]).toEqual(["·", "true"]);
   });
 
-  it("the line under an answer is there from its start and stays the same while the answer is written", async () => {
+  it("the line under an answer comes once, in its place with the icons: none while the answer is written, so it never moves", async () => {
     let push: ((type: string, data: Json) => void) | undefined;
     const w = mount(undefined, {}, (path) => {
       if (path !== "/v1/runs/run_1/events") return undefined;
@@ -2202,15 +2203,18 @@ describe("the AI notice", () => {
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => push);
     push!("message.started", { messageId: "msg_a" });
-    const line = () => w.$(".ga-msg-assistant .ga-content + .ga-meta");
-    await until(line); // before any text
-    const first = line()!.textContent;
+    await until(() => w.$(".ga-msg-assistant"));
     for (const text of ["L'anagrafe ", "è aperta ", "dalle 9."]) {
       push!("message.delta", { messageId: "msg_a", text });
       await until(() => w.$(".ga-msg-assistant .ga-content")!.textContent!.includes(text.trim()));
-      expect(line()!.textContent).toBe(first);
-      expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+      expect(w.$(".ga-msg-assistant .ga-meta")).toBeNull();
     }
+    const content = "L'anagrafe è aperta dalle 9.";
+    push!("message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: OLD } });
+    push!("run.completed", { usage: null });
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")!.textContent).toContain("Assistente del Comune");
   });
 
   it("an answer made of passages only says so after a reload too", async () => {
@@ -3556,45 +3560,86 @@ describe("a calm panel (1.0.50)", () => {
     const w = mount("institutional", {}, answered());
     await asked(w);
     expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
-    // Still there for screen readers, out of the way for the eye (styles.ts).
+    // Still there for screen readers, out of the way for the eye, and no room of its own (styles.ts; the e2e tests
+    // measure it): in the icons' row, or last, over the space kept under every message.
     expect(w.$$(".ga-meta").map((e) => e.className)).toEqual(["ga-meta", "ga-meta"]);
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){margin-top:2px;opacity:0;");
-    // Its height out of the space already there: none of its own under a question, the space before the sources and the
-    // quick replies shared (e2e/widget.spec.js and e2e/phone.spec.js measure it).
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep):last-child{margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}");
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep)+:is(.ga-sources,.ga-followups){margin-top:calc(14px - var(--ga-fs-xs) * 1.3)}");
-    // In the place it has with "always": right under the words, before the sources, the buttons and the quick replies,
-    // not laid under the whole message (e2e/widget.spec.js measures it in a browser).
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;");
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}");
+    // Under the whole answer, in its copy and rating row: not between the words and the sources, nor under the quick
+    // replies (e2e/widget.spec.js measures it in a browser).
     const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
-    expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-meta", "ga-sources", "ga-actions", "ga-followups"]);
+    expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-sources", "ga-actions", "ga-followups"]);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")).not.toBeNull();
     expect(STYLES).not.toMatch(/ga-meta[^{}]*\{[^}]*position:absolute/);
+    // Not with :has(), which the browsers the widget is built for (chrome90, firefox90, safari15) do not know.
+    expect(STYLES).not.toContain(":has(");
     // The pointer shows the line and the buttons only where it can hover; on touch screens the tap alone does.
     expect(STYLES).not.toMatch(/^[^@\n]*\.ga-msg:hover/m);
     expect(STYLES).toContain("@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover .ga-meta{opacity:1;");
     expect(STYLES).toContain("@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover>.ga-actions{opacity:1;");
     w.handle.destroy();
+    // "always": the same place, in view.
     const v = mount("institutional", { messageMetaShow: "always" }, answered());
     await asked(v);
     expect(v.host.getAttribute("data-ga-meta-show")).toBe("always");
+    expect(v.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
   });
 
-  it("on hover the line joins the copy and rating icons when they are right under the words; 'always' and text feedback keep it on its own", async () => {
-    const w = mount("institutional", {}, answered([], []));
-    await asked(w);
-    const row = w.$(".ga-msg-assistant .ga-actions")!;
-    expect(row.previousElementSibling!.className).toBe("ga-content");
-    expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-icon-btn", "ga-icon-btn", "ga-meta"]);
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}");
-    w.handle.destroy();
-    for (const theme of [{ messageMetaShow: "always" }, { feedbackStyle: "text" }]) {
-      const v = mount("institutional", theme, answered([], []));
-      await asked(v);
-      expect(v.$(".ga-msg-assistant .ga-content + .ga-meta + .ga-actions")).not.toBeNull();
-      v.handle.destroy();
+  it("the line in the icons' row with or without sources, in both modes; last where there is no such row", async () => {
+    for (const theme of [{}, { messageMetaShow: "always" }]) {
+      const w = mount("institutional", theme, answered([], []));
+      await asked(w);
+      const row = w.$(".ga-msg-assistant .ga-actions")!;
+      expect(row.previousElementSibling!.className).toBe("ga-content");
+      expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-icon-btn", "ga-icon-btn", "ga-meta"]);
+      // One line: the row does not wrap, a long name is cut with "…".
+      expect(row.className).toBe("ga-actions ga-actions-meta");
+      w.handle.destroy();
+    }
+    expect(STYLES).toContain(".ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}");
+    expect(STYLES).toContain(".ga-actions.ga-actions-meta{flex-wrap:nowrap}");
+    // Rating as text fills its row on a phone: the line is the message's last part.
+    const v = mount("institutional", { feedbackStyle: "text" }, answered());
+    await asked(v);
+    const answer = v.$(".ga-msg-assistant")!;
+    expect(answer.querySelector(".ga-actions .ga-meta")).toBeNull();
+    expect([...answer.children].filter((e) => !e.classList.contains("ga-msg-icon")).at(-1)!.className).toBe("ga-meta");
+  });
+
+  it("what is drawn is the same on hover and always: a change of 'When author and time show' with the chat open needs no redraw", async () => {
+    // The host attribute alone switches it (styles.ts); the messages are the same, so nothing on screen is left stale.
+    const shape = (e: Element): string => `${e.tagName}.${e.className}[${[...e.children].map(shape).join(",")}]`;
+    for (const feedbackStyle of ["icons", "text"]) {
+      const drawn: string[] = [];
+      for (const messageMetaShow of ["hover", "always"]) {
+        const w = mount("institutional", { feedbackStyle, messageMetaShow }, answered());
+        await asked(w);
+        expect(w.host.getAttribute("data-ga-meta-show")).toBe(messageMetaShow);
+        drawn.push(shape(w.$(".ga-body")!));
+        w.handle.destroy();
+      }
+      expect(drawn[1]).toBe(drawn[0]);
     }
   });
 
+  it("a mouse where the main pointer cannot hover (a tablet with a trackpad) shows the line as a tap does", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    const w = mount(undefined, {}, answered());
+    await asked(w);
+    const answer = w.$(".ga-msg-assistant")!;
+    const click = (target: Element) => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true }));
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    };
+    click(answer.querySelector(".ga-content")!);
+    expect(answer.classList.contains("ga-meta-on")).toBe(true);
+    click(answer.querySelector(".ga-content")!);
+    expect(answer.classList.contains("ga-meta-on")).toBe(false);
+  });
+
   it("a tap on a message shows its line, a tap elsewhere hides it; a mouse click or a tap on a button does nothing", async () => {
+    // A device whose main pointer can hover: the mouse's hover shows the line there, a click does not.
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
     const w = mount(undefined, {}, answered());
     await asked(w);
     const [user, answer] = w.$$(".ga-msg");

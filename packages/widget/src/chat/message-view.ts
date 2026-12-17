@@ -57,9 +57,11 @@ export class MessageView {
     body.addEventListener("touchmove", stopFollowing, { passive: true });
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
-    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does.
+    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A mouse counts
+    // as a tap too where the device's main pointer cannot hover (a tablet with a trackpad): the hover is not used there.
     let touch = false;
-    body.addEventListener("pointerdown", (e) => (touch = e.pointerType !== "mouse"), { passive: true });
+    const hoverable = () => typeof matchMedia !== "function" || matchMedia("(hover: hover)").matches;
+    body.addEventListener("pointerdown", (e) => (touch = e.pointerType !== "mouse" || !hoverable()), { passive: true });
     body.addEventListener("click", (e) => {
       if (!touch || this.d.env.vars?.metaShow !== "hover") return;
       const target = e.target as Element;
@@ -288,17 +290,13 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // Never an empty box: a failed answer with no text shows only the error, a step under way (an approval card) only itself.
   if (content.firstChild) wrap.appendChild(content);
   if (offer && !answered) wrap.appendChild(offer);
-  // Under the answer or reply, from its start, so it does not jump in. Shown on hover, under the notes on its words
-  // instead, so its height comes out of the space before what follows (styles.ts).
+  // Who wrote the answer and when: beside its copy and rating icons, or, without them, the message's last part (below).
   const meta = metaLine(env, vm);
-  const hover = env.vars!.metaShow === "hover" && !meta.classList.contains("ga-meta-keep");
-  if (!hover) wrap.appendChild(meta);
 
   const note = (text: string) => wrap.appendChild(h("div", { class: "ga-note", text }));
   // Only under passages: the "nothing found" answer of the same mode quotes none.
   if (done && vm.quotes && vm.citations.length) note(t.quotesOnly);
   if (stopped) note(t.stopped);
-  if (hover) wrap.appendChild(meta);
   // Stopped by a pause: what the paused screen says, and where to get help meanwhile (once the input is gone, under
   // the conversation instead: see the paused view in app.ts).
   if (stopped && vm.paused && d.nav.view !== "paused") wrap.appendChild(pausedScreen(env, true));
@@ -326,9 +324,12 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
   if (done && vm.content && !vm.author && !(said && text === said)) {
     const row = wrap.appendChild(actions(d, vm));
-    // Shown on hover with nothing between it and the icons: the line beside them, in the row it would otherwise push
-    // down, so the answer at rest is spaced as without it.
-    if (env.vars!.metaShow === "hover" && env.vars!.feedback === "icons" && row.previousElementSibling === meta) row.appendChild(meta);
+    // In the icons' row, after them: under the whole answer, in one place for every answer, and no room of its own
+    // (styles.ts). Rating as text fills its row on a phone already, so the line stays last there.
+    if (env.vars!.feedback === "icons") {
+      row.classList.add("ga-actions-meta");
+      row.appendChild(meta);
+    }
   }
   if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
     // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
@@ -341,6 +342,11 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     wrap.appendChild(box);
   }
   if (answered) wrap.appendChild(answered);
+  // Without the icons' row (failed, stopped, a person's reply, rating as text): last, where on hover it takes no room
+  // either (styles.ts), and nothing comes after it to collide with. Not while the answer is written: the line comes once,
+  // with the icons and in its place, rather than moving there from under the words when they come. A step waiting for
+  // the visitor's approval (its card) keeps it under the card meanwhile, however long the visitor takes.
+  if (!meta.parentNode && (!streaming || vm.confirm)) wrap.appendChild(meta);
   // The assistant's picture beside its answers (1.0.49), not beside a person's replies. Last, so it changes no
   // :first-child rule; placed by CSS.
   const pic = vm.author ? null : answerIcon(d, icon);
