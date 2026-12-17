@@ -256,3 +256,33 @@ test("the overview's lines for a channel open the channel, one channel not ready
     for (const w of [id, siteId, second].filter(Boolean)) await request.delete(`/v1/admin/widgets/${w}`, { headers: headers() });
   }
 });
+
+test("New channel, given up while it waits for the installation's languages (the page was left), opens nothing", async ({ page }) => {
+  await signIn(page);
+  // The languages are read once per page: unanswered until New channel asks, and then slow.
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  let asked = false;
+  let slow = false;
+  await page.route("**/v1/admin/defaults", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    if (!slow) return route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "not yet" } } });
+    asked = true;
+    await released;
+    await route.continue();
+  });
+  allowConsoleError(page, /status of 503 .*\/v1\/admin\/defaults$/);
+  await page.reload();
+  await openPage(page, "channels");
+  slow = true;
+  await page.getByRole("button", { name: "New channel" }).click();
+  await expect.poll(() => asked).toBe(true);
+  // A page that does not read the languages itself (Widgets would wait for the same read).
+  await openPage(page, "actions");
+  const answered = page.waitForResponse((r) => r.url().endsWith("/v1/admin/defaults"));
+  release();
+  await answered;
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

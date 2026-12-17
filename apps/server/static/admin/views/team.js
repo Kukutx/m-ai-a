@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
 
@@ -246,7 +246,7 @@ export async function team(main) {
                   text: tx("Remove"),
                   onclick: safely(async () => {
                     if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
-                    await api("DELETE", `/users/${u.id}`);
+                    await deleteItem(`/users/${u.id}`);
                     route();
                   }),
                 }),
