@@ -1,0 +1,211 @@
+// The new console's form pattern (docs/console-form-pattern.md) measured in a browser, where it can go wrong in ways a
+// unit test cannot see: at 1366 and 2576 px, Insights' windows and a readiness confirmation have every label in its
+// field's head with «?» right after the label's text, no hint repeating its placeholder, two fields of a row level
+// (within 1 px) and a field alone taking the whole row, «Advanced settings» closed; the window is filtered by the
+// assistant the page is. On a phone with the text at 125 %, Conversations folds the site, the assistant and the period
+// under «Filtri» beside the search. The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
+import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { preview } from "./preview.js";
+
+const OPENER = /^(Open the menu|Apri il menu)$/;
+const PAGES = /^(Pages|Pagine)$/;
+const QUESTION = "The form for the electronic identity card does not open: where do I find it?";
+
+test.beforeEach(() => clearSignInLimits(preview.database));
+
+/** Once per run: a visitor's question the knowledge does not cover, a second assistant with an English version and a
+ * site of its own, and a test set of each assistant (the other assistant's first in the list). */
+let ready;
+function setUp(request, origin) {
+  ready ??= (async () => {
+    const admin = { authorization: `Bearer ${seed(preview.state).adminKey}` };
+    const post = async (path, data, headers) => {
+      const res = await request.post(path, { headers: { origin, ...headers }, data });
+      expect(res.ok(), `${path}: ${res.status()} ${await res.text()}`).toBe(true);
+      return res.json();
+    };
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin })).json();
+    const { name: assistantName } = await (await request.get(`/v1/admin/assistants/${assistantId}`, { headers: admin })).json();
+    const other = await post(
+      "/v1/admin/assistants",
+      { name: "One-stop desk", greeting: "Good morning.", suggestions: ["How do I renew my identity card?"], mainLanguage: "en", texts: { it: { name: "Sportello unico", greeting: "Buongiorno.", suggestions: [] } } },
+      admin,
+    );
+    await post("/v1/admin/widgets", { name: "One-stop desk site", assistantId: other.id, allowedOrigins: [origin], defaultLocale: "en" }, admin);
+    await post("/v1/admin/evals", { name: "Aa one-stop desk questions", assistantId: other.id }, admin);
+    await post("/v1/admin/evals", { name: "Front desk questions", assistantId }, admin);
+    const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `console-forms-${Date.now()}-visitor` });
+    const conversation = await post("/v1/conversations", {}, { authorization: `Bearer ${token}` });
+    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: QUESTION }, { authorization: `Bearer ${token}` });
+    await expect
+      .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin, authorization: `Bearer ${token}` } })).json()).status, { timeout: 30_000 })
+      .not.toMatch(/^(queued|running)$/);
+    return { assistantId, assistantName };
+  })();
+  return ready;
+}
+
+async function signIn(page, lang = "en") {
+  await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
+  await page.goto("/console/overview");
+  const field = page.locator("#signin-key");
+  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
+  await expect(field.or(keyWay).first()).toBeVisible();
+  if (!(await field.isVisible())) await keyWay.click();
+  await field.fill(seed(preview.state).adminKey);
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+async function openFromMenu(page, id) {
+  const drawer = await page.getByRole("button", { name: OPENER }).isVisible();
+  if (drawer) await page.getByRole("button", { name: OPENER }).click();
+  await settled(page, async () => {
+    await page.getByRole("navigation", { name: PAGES }).locator(`a[href="/console/${id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/console/${id}(\\?.*)?$`));
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  });
+}
+
+/** What breaks the pattern inside `root`, in words: empty when nothing does. */
+const audit = (root) =>
+  root.evaluate((root) => {
+    const shown = (n) => n.getClientRects().length > 0;
+    const named = (c) => c.labels?.[0]?.textContent?.trim() || c.getAttribute("aria-label") || c.id;
+    const found = [];
+    for (const c of root.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+      if (!shown(c) || c.type === "checkbox" || c.type === "radio") continue;
+      const head = c.closest('[data-slot="field"]')?.querySelector(':scope > [data-slot="field-head"]');
+      if (!head?.querySelector("label")) found.push(`${named(c)}: its label is not in the field's head`);
+      const placeholder = (c.getAttribute("placeholder") ?? "").trim().toLowerCase();
+      for (const id of (c.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)) {
+        const hint = document.getElementById(id)?.textContent?.trim().toLowerCase();
+        if (placeholder && hint && (hint.includes(placeholder) || placeholder.includes(hint))) found.push(`${named(c)}: its hint repeats the placeholder`);
+      }
+    }
+    for (const help of root.querySelectorAll('[data-slot="field-help"]')) {
+      if (!shown(help)) continue;
+      const label = help.previousElementSibling;
+      if (help.closest('[data-slot="note"]')) continue;
+      if (!help.parentElement?.matches('[data-slot="field-head"]') || label?.tagName !== "LABEL") {
+        found.push(`«?» ${help.getAttribute("aria-label")}: not right after a label`);
+        continue;
+      }
+      // Right after the label's last word, on its line.
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const end = [...range.getClientRects()].at(-1);
+      const box = help.getBoundingClientRect();
+      if (box.left < end.right - 30 || box.left > end.right + 12 || Math.abs((box.top + box.bottom) / 2 - (end.top + end.bottom) / 2) > end.height / 2)
+        found.push(`«?» ${help.getAttribute("aria-label")}: not right after the label's text`);
+    }
+    for (const row of root.querySelectorAll('[data-slot="field-row"]')) {
+      if (!shown(row)) continue;
+      const fields = [...row.firstElementChild.children].filter(shown);
+      const width = row.getBoundingClientRect().width;
+      if (fields.length === 1 && Math.abs(fields[0].getBoundingClientRect().width - width) > 1) found.push("a field alone in a row leaves an empty cell");
+      if (fields.length === 2) {
+        const [a, b] = fields.map((f) => f.querySelector("input, select, textarea").getBoundingClientRect());
+        const beside = Math.abs(a.top - b.top) < a.height;
+        if (beside && (Math.abs(a.top - b.top) > 1 || Math.abs(a.height - b.height) > 1)) found.push("two fields of a row are not level");
+      }
+    }
+    for (const fold of root.querySelectorAll('details[data-slot="advanced"]')) if (fold.open) found.push("«Advanced settings» open before anything asks for it");
+    return found;
+  });
+
+for (const width of [1366, 2576]) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height: width > 2000 ? 1440 : 768 } });
+
+    test("Insights' windows: on the pattern, filtered by the page's assistant", async ({ page, request, baseURL }) => {
+      await setUp(request, baseURL);
+      await signIn(page);
+      await openFromMenu(page, "insights");
+      // The page filtered by the seed's assistant: its test set is chosen, not the first in the list.
+      const { assistantName } = await setUp(request, baseURL);
+      await settled(page, () => page.getByRole("combobox", { name: "Assistant" }).first().selectOption({ label: assistantName }));
+      const toSet = page.getByRole("button", { name: /^Add to a test set/ }).first();
+      await toSet.scrollIntoViewIfNeeded();
+      await toSet.click();
+      const sets = page.getByRole("dialog", { name: "Add to a test set" });
+      await expect(sets).toBeVisible();
+      await expect(sets.getByRole("combobox", { name: "Test set" }).locator("option:checked")).toHaveText("Front desk questions");
+      expect(await audit(sets)).toEqual([]);
+      await sets.getByRole("button", { name: "Cancel" }).click();
+      await expect(sets).toBeHidden();
+
+      const toSuggested = page.getByRole("button", { name: /^Add to suggested questions/ }).first();
+      await toSuggested.scrollIntoViewIfNeeded();
+      await toSuggested.click();
+      const suggested = page.getByRole("dialog", { name: "Add to suggested questions" });
+      await expect(suggested).toBeVisible();
+      expect(await audit(suggested)).toEqual([]);
+      // The assistant with another language: Assistant and Language side by side, level.
+      await suggested.getByRole("combobox", { name: "Assistant" }).selectOption({ label: "One-stop desk" });
+      await expect(suggested.getByRole("combobox", { name: "Language" })).toBeVisible();
+      expect(await audit(suggested)).toEqual([]);
+      const [a, l] = await Promise.all([suggested.getByRole("combobox", { name: "Assistant" }).boundingBox(), suggested.getByRole("combobox", { name: "Language" }).boundingBox()]);
+      expect(Math.abs(a.y - l.y)).toBeLessThanOrEqual(1);
+      expect(l.x).toBeGreaterThan(a.x + a.width);
+    });
+
+    test("a readiness confirmation: its note on the pattern, what is recorded behind «?»", async ({ page, request, baseURL }) => {
+      await setUp(request, baseURL);
+      await signIn(page);
+      const line = page.locator('li[data-kind="readiness"]');
+      await line.getByRole("button").click();
+      const list = page.getByRole("dialog", { name: /^Widgets not ready/ });
+      await expect(list).toBeVisible();
+      await list.getByRole("button", { name: "Confirm…" }).first().click();
+      const confirm = page.getByRole("dialog", { name: /^Confirm/ });
+      await expect(confirm).toBeVisible();
+      expect(await audit(confirm)).toEqual([]);
+      const note = confirm.getByRole("textbox", { name: "Note (optional)" });
+      await expect(note).toHaveAccessibleDescription("Who decided, and on which document.");
+      await confirm.getByRole("button", { name: "More about Note (optional)" }).click();
+      await expect(confirm.getByText("Your name and today's date are recorded with the confirmation and shown in the list.")).toBeVisible();
+    });
+  });
+}
+
+test.describe("on a phone, the text at 125 %", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+
+  test("Conversations: the search, and «Filtri» holding the site, the assistant and the period", async ({ page, request, baseURL }) => {
+    await setUp(request, baseURL);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await signIn(page, "it");
+    await openFromMenu(page, "conversations");
+    const filters = page.getByRole("button", { name: "Filtri" });
+    const period = page.getByRole("combobox", { name: "Ultima attività" });
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+    await expect(period).toBeHidden();
+    await expect(page.getByRole("combobox", { name: "Sito" })).toBeHidden();
+    // The button beside the search, on its line.
+    const [search, button] = await Promise.all([page.getByRole("searchbox").boundingBox(), filters.boundingBox()]);
+    expect(Math.abs(search.y + search.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(1);
+    await filters.click();
+    await expect(filters).toHaveAttribute("aria-expanded", "true");
+    for (const name of ["Sito", "Assistente", "Ultima attività"]) await expect(page.getByRole("combobox", { name })).toBeVisible();
+    // Each across the page's width.
+    const content = await page.locator("main#main > div").evaluate((c) => c.getBoundingClientRect().width - parseFloat(getComputedStyle(c).paddingLeft) - parseFloat(getComputedStyle(c).paddingRight));
+    expect(Math.abs((await period.boundingBox()).width - content)).toBeLessThanOrEqual(1);
+    await period.selectOption({ index: 1 });
+    await expect(page.getByRole("button", { name: "Filtri (1)" })).toBeVisible();
+    // No page wider than the screen.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
+test("Conversations at 1366 px: the filters in the row, no «Filtri»", async ({ page, request, baseURL }) => {
+  await setUp(request, baseURL);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openFromMenu(page, "conversations");
+  await expect(page.getByRole("button", { name: /^Filters/ })).toBeHidden();
+  const [search, period] = await Promise.all([page.getByRole("searchbox").boundingBox(), page.getByRole("combobox", { name: "Last activity" }).boundingBox()]);
+  expect(Math.abs(search.y - period.y)).toBeLessThanOrEqual(2);
+});
