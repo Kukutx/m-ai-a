@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -9,10 +9,11 @@ import { outboundProblem } from "./webhooks.js";
 export async function knowledge(main) {
   const list = await api("GET", "/sources");
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
-  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is
+  // drawn again.
   const forms = { opening: false };
   const edit = (s) => opener(async (e, signal) => {
-    const now = await api("GET", `/sources/${s.id}`);
+    const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
   const badge = (src) => {

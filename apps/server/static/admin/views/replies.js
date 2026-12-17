@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, DeletedMeanwhile, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
@@ -293,22 +293,23 @@ export async function replies(main) {
   };
   // Edit reads the reply as saved now (from the list: there is no read of one reply), not as this page read it: a save
   // made meanwhile shows in the form, and after Cancel the advice «close this window and open it again» shows it.
+  // Deleted meanwhile, it says so and the list is drawn again (see readItem).
   const forms = { opening: false };
   const edit = (r) => opener(async (e, signal) => {
     const now = (await api("GET", "/saved-replies")).find((x) => x.id === r.id);
     if (signal.aborted) return;
-    if (!now) throw new ApiError(404, { error: { code: "not_found", message: "quick reply not found" } });
+    if (!now) throw new DeletedMeanwhile(tx("The quick reply “{0}” was deleted meanwhile.", r.title));
     open(now);
   }, forms);
-  const move = (group, i, by) => async (e) => {
+  // Under safely(), which keeps the clicked button busy until the handler ends: a busy() of its own on that button
+  // would find it busy and do nothing.
+  const move = (group, i, by) => async () => {
     const ids = group.map((r) => r.id);
     const [id] = ids.splice(i, 1);
     ids.splice(i + by, 0, id);
-    await busy(e.currentTarget, async () => {
-      await api("PUT", "/saved-replies/order", { ids });
-      forget();
-      route();
-    });
+    await api("PUT", "/saved-replies/order", { ids });
+    forget();
+    route();
   };
   const item = (r, i, group) =>
     h(
@@ -329,14 +330,12 @@ export async function replies(main) {
               type: "button",
               text: tx("Delete"),
               "aria-label": tx("Delete: {0}", r.title),
-              onclick: safely(async (e) => {
-                const b = e.currentTarget;
+              // Busy until deleted through safely(), as the move buttons.
+              onclick: safely(async () => {
                 if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
-                await busy(b, async () => {
-                  await api("DELETE", `/saved-replies/${encodeURIComponent(r.id)}`);
-                  forget();
-                  route();
-                });
+                await api("DELETE", `/saved-replies/${encodeURIComponent(r.id)}`);
+                forget();
+                route();
               }),
             }),
           )

@@ -2924,8 +2924,17 @@
 "The action “{0}” was deleted. Untick it and save again.": "动作“{0}”已被删除。请取消勾选，然后重新保存。",
 "These actions were deleted: {0}. Untick them and save again.": "以下动作已被删除：{0}。请取消勾选，然后重新保存。",
 "The MCP server “{0}” was deleted. Untick it and save again.": "MCP 服务器“{0}”已被删除。请取消勾选，然后重新保存。",
-"These MCP servers were deleted: {0}. Untick them and save again.": "以下MCP 服务器已被删除：{0}。请取消勾选，然后重新保存。",
+"These MCP servers were deleted: {0}. Untick them and save again.": "以下 MCP 服务器已被删除：{0}。请取消勾选，然后重新保存。",
 "The playbook “{0}” was deleted. Untick it and save again.": "操作手册“{0}”已被删除。请取消勾选，然后重新保存。",
 "These playbooks were deleted: {0}. Untick them and save again.": "以下操作手册已被删除：{0}。请取消勾选，然后重新保存。",
-"{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.": "{0}：在此期间，此列表中的一项已被删除。请重新保存以忽略它，或关闭此窗口并重新打开。"
+"{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.": "{0}：在此期间，此列表中的一项已被删除。请重新保存以忽略它，或关闭此窗口并重新打开。",
+"No longer available": "已不存在",
+"The widget “{0}” was deleted meanwhile.": "聊天组件“{0}”在此期间已被删除。",
+"The assistant “{0}” was deleted meanwhile.": "助手“{0}”在此期间已被删除。",
+"The channel “{0}” was deleted meanwhile.": "渠道“{0}”在此期间已被删除。",
+"The playbook “{0}” was deleted meanwhile.": "操作手册“{0}”在此期间已被删除。",
+"The action “{0}” was deleted meanwhile.": "动作“{0}”在此期间已被删除。",
+"The MCP server “{0}” was deleted meanwhile.": "MCP 服务器“{0}”在此期间已被删除。",
+"The source “{0}” was deleted meanwhile.": "来源“{0}”在此期间已被删除。",
+"The quick reply “{0}” was deleted meanwhile.": "快捷回复“{0}”在此期间已被删除。"
 }
