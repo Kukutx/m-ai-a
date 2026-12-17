@@ -12,10 +12,10 @@ import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { crawl, crawlScope, fetchRobots, hopAllowed, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
-import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
+import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch } from "./safeFetch.js";
 import { privateNetworkMessage } from "../lib/outbound.js";
 import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
@@ -873,6 +873,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let cutLinks = 0;
     let cutUrl: string | null = null;
     let cutLinksUrl: string | null = null;
+    /**
+     * website: linked pages that stored a document before and now redirect where the crawl reads no link (see
+     * `linkHops`), with the first of them by address, for the console to name.
+     */
+    let movedOut = 0;
+    let movedOutUrl: string | null = null;
     /** A page was refused for being on a private network (INGEST_ALLOW_PRIVATE_NETWORKS is off). */
     let privateRefused = false;
     /**
@@ -979,13 +985,47 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         decide(undefined);
       };
     };
+    /** Pages a forward led to (see visit), with how many forwards in a row led there. */
+    const forwarded = new Map<string, number>();
+    /**
+     * A page with no text of its own whose `<meta http-equiv="refresh">` forwards at once, as some sites' start pages
+     * do, leads on to that address as one more link: a website crawl reads it only within its folder and robots.txt,
+     * once, through the same guard, and follows at most MAX_REDIRECTS such forwards in a row, as HTTP redirects. Such
+     * a page stores no document, so it is never remembered, and every sync reads it again.
+     */
+    const forwardOf = (url: string, to: string): string | null => {
+      const target = normalizeUrl(to);
+      const hops = (forwarded.get(url) ?? 0) + 1;
+      if (!target || hops > MAX_REDIRECTS) return null;
+      // Counted by the shortest way there, whichever page answers first.
+      forwarded.set(target, Math.min(hops, forwarded.get(target) ?? hops));
+      return target;
+    };
+    /**
+     * website: the requests a linked page's redirects may send (`allows`, see hopAllowed: addresses the crawl reads as
+     * links, robots.txt judging each as requested), and where they may end (`ends`: an address the crawl reads as a
+     * link). A redirect that leads elsewhere is skipped before that request is sent; one that ends elsewhere (on the
+     * other of http and https) is not read. The start page follows its own redirects, as the address typed in. Set
+     * once robots.txt is read.
+     */
+    let linkHops: { allows: (u: URL) => boolean; ends: (href: string) => boolean } | null = null;
     /** Fetch, extract and store one page; returns its links (for website crawls). */
     const visit = async (url: string): Promise<string[]> => {
       lease.check(); // outside the per-page catch: a lost lease ends the run, it is not a page failure
       attempted++;
       try {
         const known = await knownPage(deps.sql, sourceId, url);
-        const fetchPage = (headers: Record<string, string>) => safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers });
+        const hops = url === startUrl ? null : linkHops;
+        const onRequest = hops
+          ? (u: URL) => {
+              if (!hops.allows(u)) throw new LeftCrawl(u.href);
+            }
+          : undefined;
+        const fetchPage = async (headers: Record<string, string>) => {
+          const res = await safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers, ...(onRequest ? { onRequest } : {}) });
+          if (hops && !hops.ends(res.url)) throw new LeftCrawl(res.url);
+          return res;
+        };
         let res = await fetchPage(conditionalHeaders(known));
         if (res.status === 304) {
           // Validators only vouch for the page they came from: a 304 after a redirect elsewhere, or
@@ -1017,7 +1057,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (!page) return [];
         const externalId = page.canonical ?? res.url;
         let storedHash: string | null = null;
-        if (!page.noindex && page.text.trim().length >= 20) {
+        const hasText = page.text.trim().length >= 20;
+        if (!page.noindex && hasText) {
           if (seen.has(externalId)) {
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
@@ -1038,13 +1079,30 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         }
         // Which document the page stored is always remembered (a later failure of this url keeps it);
         // its validators only for a page read without a redirect, with all its links (not one read in part).
-        const links = page.links ?? [];
+        const forward = !hasText && page.forward ? forwardOf(url, page.forward) : null;
+        const links = forward ? [...(page.links ?? []), forward] : (page.links ?? []);
         const stored = storedHash ? { externalId, hash: storedHash } : null;
         const replayable = res.url === url && links.length <= MAX_REPLAY_LINKS && !page.truncated;
         await lease.write((tx) => rememberPage(tx, sourceId, url, stored, replayable, links, res.headers));
         return links;
       } catch (err) {
         if (err instanceof SyncLeaseLost) throw err;
+        if (err instanceof LeftCrawl) {
+          // A linked page that now leads where the crawl reads no link (another site, outside the folder, a path
+          // robots.txt disallows) is skipped, as one that is gone: its old document goes, and the source says so once.
+          // One never read before is a link elsewhere, as a link to another site: not a page of this crawl, so many of
+          // them do not look like a site that moved.
+          gone.add(url);
+          const before = await storedIds(deps.sql, sourceId, url).catch(() => null);
+          if (before && !before.length) attempted--;
+          else {
+            skipped++;
+            movedOut++;
+            if (movedOutUrl === null || url < movedOutUrl) movedOutUrl = url;
+          }
+          deps.log.info({ url, to: err.to }, "ingest: linked page skipped (it redirects outside the crawl)");
+          return [];
+        }
         failures++;
         if (isPrivateRefusal(err)) privateRefused = true;
         const kind = pageErrorOf(err, url, err instanceof PageFailure ? (err.status ?? null) : null);
@@ -1144,6 +1202,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         throw err;
       });
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
+      /** The addresses (normalized) the crawl reads: the start page, and those in its folder that robots.txt allows. */
+      const reads = (u: string) => u === startUrl || allowed(u);
+      const readsAddress = (href: string) => {
+        const n = normalizeUrl(href);
+        return !!n && reads(n);
+      };
+      linkHops = { allows: (u) => hopAllowed(u, scope, readsAddress, robots), ends: readsAddress };
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1172,7 +1237,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (filesLeft) readPart(`the sitemap files after the first ${MAX_SITEMAP_FILES} (a sitemap index the site lists has more than a sync reads)`, { code: "sitemap_files", params: { limit: MAX_SITEMAP_FILES } });
       // A site with more pages than the limit is read in part: the pages not read this time may still be there.
       // The same pages are read each time (crawl's order), and none is removed until the limit covers the site.
-      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: (u) => u === normalizeUrl(source.url!) || allowed(u) }, visit);
+      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: reads }, visit);
       if (more || overLimit) {
         readPart(`the pages after the first ${source.max_pages} (the site has more than the page limit: raise "Max pages" or narrow the start address)`, { code: "page_limit", params: { limit: source.max_pages } });
       }
@@ -1190,6 +1255,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           params: { count: cutLinks + cut, linked: cutLinks, ...(cutLinksUrl ? { url: cutLinksUrl } : {}) },
         });
       } else readBeginning();
+      if (movedOut) {
+        notes.push(`${movedOut} page(s) read before now redirect where the crawl reads no link (another site, outside the folder, a path robots.txt disallows), so they were not read`);
+        partialNotes.push({ code: "pages_moved_out", params: { count: movedOut, ...(movedOutUrl ? { url: movedOutUrl } : {}) } });
+        deps.log.warn({ sourceId, note: "pages_moved_out", count: movedOut, url: movedOutUrl }, "ingest: pages read before now redirect outside the crawl");
+      }
     } else {
       let pages: string[];
       /** sitemap and llms.txt: why the list is incomplete (null when complete). */
@@ -1415,7 +1485,7 @@ function isPrivateRefusal(err: unknown): boolean {
  * Version of the page reader (HTML to text; chunking has CHUNKER_VERSION). Bump it when a change alters what a page
  * yields, so re-syncs read every page again instead of trusting 304 Not Modified.
  */
-export const PAGE_READER_VERSION = 7;
+export const PAGE_READER_VERSION = 8;
 /** Pages with more links than this are always fetched in full, so a 304 never replays a cut list. */
 const MAX_REPLAY_LINKS = 2000;
 
@@ -1604,6 +1674,16 @@ interface KnownPage {
   external_id: string;
   content_hash: string;
   links: string[];
+}
+
+/**
+ * A linked page's redirect leads to an address the crawl reads no link to (the request is not sent), or ends on one
+ * (the page is not read).
+ */
+class LeftCrawl extends Error {
+  constructor(readonly to: string) {
+    super("redirects outside the crawl");
+  }
 }
 
 /** A page fetch that failed; `gone` (404, 410, or now behind a sign-in: 401, 403) means its old copy must go. */

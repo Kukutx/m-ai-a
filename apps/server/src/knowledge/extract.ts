@@ -25,6 +25,8 @@ export interface ExtractedDocument {
   /** HTML only: the days of the one event the page describes (schema.org markup), YYYY-MM-DD. */
   eventStart?: string | null;
   eventEnd?: string | null;
+  /** HTML: where the page's `<meta http-equiv="refresh">` forwards at once; null for a page read without an address (see ExtractedPage). */
+  forward?: string | null;
   /** Only the beginning was read: a PDF had more pages than the limit, an HTML page or a Word file more than HTML_LIMITS. */
   truncated?: boolean;
 }
@@ -132,6 +134,7 @@ async function extractAny(
         modified: page.modified,
         eventStart: page.eventStart,
         eventEnd: page.eventEnd,
+        forward: page.forward,
         ...(cut ? { truncated: true } : {}),
       };
     }

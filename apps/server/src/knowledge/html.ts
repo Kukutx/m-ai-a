@@ -16,6 +16,12 @@ export interface ExtractedPage {
   /** When the page is one event (schema.org Event markup): its first and last day (YYYY-MM-DD); end null for one day. */
   eventStart: string | null;
   eventEnd: string | null;
+  /**
+   * Where the page's `<meta http-equiv="refresh">` sends the reader within FORWARD_DELAY_MAX seconds: an http or
+   * https address other than the page's own, resolved as a browser does; null for none, and for a page read without
+   * an address (NO_BASE_URL).
+   */
+  forward: string | null;
 }
 
 /** The base address of HTML that has none (a Word file, an API field, an uploaded page): its relative links lead nowhere. */
@@ -143,13 +149,126 @@ function readableEnd(html: string, limits: typeof HTML_LIMITS, lowerCase: boolea
 }
 
 /**
- * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a feedback block written as
- * `<div role="form">`, a `<div role="navigation">`). ARIA menus and toolbars hold commands (share, print, options).
+ * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a `<div role="navigation">`).
+ * ARIA menus and toolbars hold commands (share, print, options). Forms are judged apart (see leftOut).
  */
 const DROP = [
-  "script,style,noscript,svg,canvas,iframe,form,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
-  ...["form", "navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
+  "script,style,noscript,svg,canvas,iframe,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
+  ...["navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
 ].join(",");
+
+/** A form, or a block that ARIA marks as one (a feedback block written as `<div role="form">`). */
+const FORM = "form,[role=form]";
+/** What a person fills in, picks or reads a result from: by tag, and by the ARIA roles that mean the same. */
+const CONTROLS = [
+  "input,select,textarea,button,output,meter,progress,datalist,[contenteditable]:not([contenteditable=false])",
+  ...["textbox", "searchbox", "combobox", "listbox", "spinbutton"].map((r) => `[role=${r}]`),
+].join(",");
+/**
+ * What a form that is the page's layout leaves out: its controls (hidden fields too) with their texts (a pre-filled
+ * box's, a list's options), their captions, and each `<fieldset>` that holds a control (its legend and choices, as in
+ * a rating block).
+ */
+const FIELDS = `${CONTROLS},label`;
+
+/**
+ * A form that holds this share of the content's text or more is the page's layout, not a control. Measured on 293
+ * pages of 159 public sites (fields aside, as leftOut counts): a form that wraps the whole page or its whole content
+ * holds 99 to 100% of the text; the largest control, a contact form under the page's heading and introduction, 78%;
+ * the others (cookie choices, feedback, contact) 31% at most.
+ */
+const LAYOUT_SHARE_MIN = 0.9;
+/**
+ * A form that holds the content's first `<h1>` (chrome aside) and this share of its text or more is the page's layout,
+ * also with an unmarked footer or side text outside it. A small form around the first `<h1>` (a search box in a top
+ * bar, with the site's name) is not.
+ */
+const HEADING_SHARE_MIN = 0.5;
+
+/**
+ * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
+ * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form:
+ * it holds the page's main landmark, nearly all of the content's text, or its first `<h1>` with half of its text
+ * (fields aside). Such a form stays, and only its fields go; so do the fields of a scope that lies inside a form (a
+ * `<main>` inside the page's form). Each form is judged on its own, one inside another too.
+ */
+function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
+  const chrome = selectInside(scope, DROP);
+  const forms = selectInside(scope, FORM);
+  const inForm = insideForm(scope);
+  if (!forms.length && !inForm) return chrome;
+  const fields = formFields(scope);
+  const opened = new Set<HTMLElement>();
+  if (forms.length) {
+    const own = new Map(forms.map((form) => [form, 0]));
+    const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+    const share = (form: HTMLElement) => (text > 0 ? own.get(form)! / text : 0);
+    const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
+    const aroundLandmark = ancestors(landmark);
+    for (const form of forms) {
+      if (aroundLandmark.has(form) || share(form) >= LAYOUT_SHARE_MIN || (aroundHeading.has(form) && share(form) >= HEADING_SHARE_MIN)) opened.add(form);
+    }
+  }
+  const gone = [...chrome, ...forms.filter((form) => !opened.has(form))];
+  return opened.size || inForm ? [...gone, ...fieldsIn(scope, inForm, opened, new Set(gone), fields)] : gone;
+}
+
+/** Whether `el` lies inside a form (see FORM). */
+function insideForm(el: HTMLElement): boolean {
+  for (let p = el.parentNode; p; p = p.parentNode) if (p.tagName === "FORM" || p.getAttribute?.("role") === "form") return true;
+  return false;
+}
+
+/** The fields in `scope` (FIELDS), and each `<fieldset>` that holds a control: one walk up from each control at most. */
+function formFields(scope: HTMLElement): Set<HTMLElement> {
+  const fields = new Set(selectInside(scope, FIELDS));
+  const holding = new Set<HTMLElement>();
+  for (const control of selectInside(scope, CONTROLS)) {
+    for (let p = control.parentNode; p && p !== scope && !holding.has(p); p = p.parentNode) {
+      holding.add(p);
+      if (p.tagName === "FIELDSET") fields.add(p);
+    }
+  }
+  return fields;
+}
+
+/** The first element named `tag` in `scope`, in the page's order, outside the elements in `skip`: without recursion. */
+function firstOutside(scope: HTMLElement, tag: string, skip: Set<HTMLElement>): HTMLElement | null {
+  const stack: HTMLElement[] = [scope];
+  for (let el = stack.pop(); el; el = stack.pop()) {
+    if (el !== scope && el.tagName === tag) return el;
+    for (let i = el.childNodes.length - 1; i >= 0; i--) {
+      const child = el.childNodes[i]!;
+      if (child.nodeType === NodeType.ELEMENT_NODE && !skip.has(child as HTMLElement)) stack.push(child as HTMLElement);
+    }
+  }
+  return null;
+}
+
+/** The elements around `el`, up to the top. */
+function ancestors(el: HTMLElement | null | undefined): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (let p = el?.parentNode; p; p = p.parentNode) all.add(p);
+  return all;
+}
+
+/**
+ * The fields inside the forms in `opened`, or anywhere in `scope` when it lies inside a form, outside the elements in
+ * `gone`: one walk down `scope`, without recursion.
+ */
+function fieldsIn(scope: HTMLElement, inForm: boolean, opened: Set<HTMLElement>, gone: Set<HTMLElement>, fields: Set<HTMLElement>): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const stack: [HTMLElement, boolean][] = [[scope, inForm]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [el, within] = next;
+    for (const child of el.childNodes) {
+      if (child.nodeType !== NodeType.ELEMENT_NODE || gone.has(child as HTMLElement)) continue;
+      if (within && fields.has(child as HTMLElement)) found.push(child as HTMLElement);
+      else stack.push([child as HTMLElement, within || opened.has(child as HTMLElement)]);
+    }
+  }
+  return found;
+}
 
 const TEXT_ELEMENTS = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
 /**
@@ -206,8 +325,10 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Read before the walk below removes parts of the tree.
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
-  const main = contentRoot(root, html);
-  removeAll(selectInside(main, DROP));
+  const forward = pageForward(root, ctx);
+  const landmark = mainLandmark(root);
+  const main = contentRoot(root, landmark, html);
+  removeAll(leftOut(main, landmark));
   dropPageIndexes(main, baseUrl);
   const out = new Written();
   walk(main, out, ctx);
@@ -228,7 +349,70 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     ...dates,
     eventStart: event?.start ?? null,
     eventEnd: event?.end ?? null,
+    forward,
   };
+}
+
+/** A refresh that waits longer than this, in seconds, moves on later (or reloads the page): it is not a forward. */
+export const FORWARD_DELAY_MAX = 5;
+
+/**
+ * The address the page's first `<meta http-equiv="refresh">` forwards to without waiting long (see ExtractedPage).
+ * One inside a `<template>` is not part of the page, as in a browser.
+ */
+function pageForward(root: HTMLElement, ctx: LinkContext): string | null {
+  if (!ctx.page) return null;
+  const content = root
+    .querySelectorAll("meta[http-equiv]")
+    .find((m) => m.getAttribute("http-equiv")!.trim().toLowerCase() === "refresh" && !inTemplate(m))
+    ?.getAttribute("content");
+  const refresh = content ? parseRefresh(content) : null;
+  if (!refresh?.url || refresh.delay > FORWARD_DELAY_MAX) return null;
+  let u: URL;
+  try {
+    u = new URL(refresh.url, ctx.base ?? ctx.page);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
+  const p = ctx.page;
+  // The page itself (a reload) is no forward.
+  if (u.origin === p.origin && u.pathname === p.pathname && u.search === p.search) return null;
+  return u.href;
+}
+
+function inTemplate(el: HTMLElement): boolean {
+  for (let p = el.parentNode; p; p = p.parentNode) if (p.tagName === "TEMPLATE") return true;
+  return false;
+}
+
+/**
+ * A refresh's `content` as HTML reads it (the "shared declarative refresh steps"): a delay in seconds (digits, then
+ * any digits and dots), then `;`, `,` or a space, then the address, optionally after `URL=` and in quotes. Null when
+ * it does not parse; `url` null for a reload of the page.
+ */
+export function parseRefresh(content: string): { delay: number; url: string | null } | null {
+  const space = /^[\t\n\f\r ]*/;
+  let rest = content.replace(space, "");
+  const time = /^(\d*)[\d.]*/.exec(rest)!;
+  if (!time[1] && !rest.startsWith(".")) return null;
+  const delay = time[1] ? Number(time[1]) : 0;
+  rest = rest.slice(time[0].length);
+  if (!rest) return { delay, url: null };
+  if (!/^[;,\t\n\f\r ]/.test(rest)) return null;
+  rest = rest.replace(space, "").replace(/^[;,]/, "").replace(space, "");
+  if (!rest) return { delay, url: null };
+  // `URL=` is skipped only whole; quotes are taken off after it, or when the address starts with one.
+  const named = /^url[\t\n\f\r ]*=[\t\n\f\r ]*/i.exec(rest);
+  if (!named && /^u/i.test(rest)) return { delay, url: rest };
+  if (named) rest = rest.slice(named[0].length);
+  const quote = rest[0] === "'" || rest[0] === '"' ? rest[0] : "";
+  if (quote) {
+    rest = rest.slice(1);
+    const end = rest.indexOf(quote);
+    if (end !== -1) rest = rest.slice(0, end);
+  }
+  return { delay, url: rest };
 }
 
 /** schema.org types of an event: Event and its subtypes (MusicEvent, ExhibitionEvent…), and Festival. */
@@ -465,14 +649,18 @@ const ARTICLE_SHARE_MIN = 0.25;
  * declares; else its `<article>` when it has only one (of several, the first is one card or one section) and that
  * holds a fair share of the page's text; else the body.
  */
-function contentRoot(root: HTMLElement, html: string): HTMLElement {
+function contentRoot(root: HTMLElement, landmark: HTMLElement | null, html: string): HTMLElement {
   const body = root.querySelector("body") ?? root;
-  const landmark = root.querySelector("main") ?? root.querySelector("[role=main]");
   if (landmark) return closedEarly(landmark, html) ? body : landmark;
   const articles = root.querySelectorAll("article");
   if (articles.length !== 1) return body;
-  const skip = new Set(root.querySelectorAll(DROP));
+  const skip = new Set(leftOut(body, null));
   return readableLength(articles[0]!, skip) < ARTICLE_SHARE_MIN * readableLength(body, skip) ? body : articles[0]!;
+}
+
+/** The main landmark the page declares (`<main>`, `role="main"`), if any. */
+function mainLandmark(root: HTMLElement): HTMLElement | null {
+  return root.querySelector("main") ?? root.querySelector("[role=main]");
 }
 
 /**
@@ -488,12 +676,22 @@ function closedEarly(landmark: HTMLElement, html: string): boolean {
   return found !== null && found.index >= landmark.range[1];
 }
 
-/** Characters of text (without spaces) outside the elements in `skip`. */
-function readableLength(node: Node, skip: Set<HTMLElement>): number {
-  if (node.nodeType === NodeType.TEXT_NODE) return node.rawText.replace(/\s+/g, "").length;
-  if (node.nodeType !== NodeType.ELEMENT_NODE || skip.has(node as HTMLElement)) return 0;
+/**
+ * Characters of text (without spaces) outside the elements in `skip`; each element that is a key of `own` gets its
+ * own count there. Without recursion: a deep chain inside a form that is left out is measured too.
+ */
+function readableLength(node: Node, skip: Set<HTMLElement>, own?: Map<HTMLElement, number>): number {
   let n = 0;
-  for (const child of node.childNodes) n += readableLength(child, skip);
+  // An element of `own` comes back after its children, with the count it started at.
+  const stack: (Node | [HTMLElement, number])[] = [node];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    if (Array.isArray(next)) own!.set(next[0], n - next[1]);
+    else if (next.nodeType === NodeType.TEXT_NODE) n += next.rawText.replace(/\s+/g, "").length;
+    else if (next.nodeType === NodeType.ELEMENT_NODE && !skip.has(next as HTMLElement)) {
+      if (own?.has(next as HTMLElement)) stack.push([next as HTMLElement, n]);
+      for (const child of next.childNodes) stack.push(child);
+    }
+  }
   return n;
 }
 
