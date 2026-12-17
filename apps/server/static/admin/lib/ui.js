@@ -5,6 +5,7 @@ import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./br
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
+import { bareLabel } from "./labels.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -1266,10 +1267,10 @@ export const opener = (handler, gate = { opening: false }) => {
 let fieldNames = 0;
 /**
  * A labelled control with an optional hint (a text, or an element such as a warning) and `more`, the details behind
- * «?» (docs/console-texts.md); the control remembers its label for error messages.
+ * «?» (docs/console-texts.md); the control remembers its label for error messages, without «(optional)» (bareLabel).
  */
 export function field(label, input, hint, more) {
-  if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = label;
+  if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = bareLabel(label);
   const shown = hint ? h("span", { class: "hint" }, hint) : null;
   if (!more) return h("label", {}, label, input, shown);
   const { button, text } = helpToggle(more);
