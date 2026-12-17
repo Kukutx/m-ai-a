@@ -31,7 +31,7 @@ import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
-import { AreaField, focusRefused, labelsIn, refusedOf } from "../fields";
+import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { useKnowledgeRights } from "../rights";
 
 const FORM = "answer";
@@ -538,7 +538,7 @@ function AnswerEditor({
   return (
     <form
       ref={form}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-6"
       aria-labelledby="answer-form-title"
       onSubmit={(e) => {
         e.preventDefault();
