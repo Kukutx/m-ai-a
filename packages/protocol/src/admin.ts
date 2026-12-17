@@ -423,6 +423,50 @@ export type OperatorHoursView = z.infer<typeof OperatorHoursView>;
 export const OperatorHoursInput = z.object({ hours: OperatorHours.nullable() });
 export type OperatorHoursInput = z.infer<typeof OperatorHoursInput>;
 
+// E-mail to the office when a person waits for the team (1.0.55).
+
+/** At most this many office addresses per organization. */
+export const HANDOFF_MAIL_MAX_ADDRESSES = 10;
+/** The reminder's default delay, in minutes from when the person started waiting. */
+export const DEFAULT_HANDOFF_REMINDER_MINUTES = 15;
+
+const OfficeAddress = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .refine((v) => z.email().safeParse(v).success, because("an e-mail address such as office@example.org", "office_email"));
+
+/**
+ * The office's addresses for requests for a person (1.0.55): one short e-mail when someone starts waiting and nobody who
+ * answers in the Inbox has the console open, or when someone leaves a contact; one reminder when nobody has taken the
+ * request after `reminderMinutes`. The e-mail names the site, the time and a link to the request, never what the person
+ * wrote. No address: nothing is sent (the default).
+ */
+export const HandoffMail = z.object({
+  /** Lower case, each once, in the order given; empty: off. */
+  addresses: z.array(z.string()),
+  /** Minutes from the start of the wait to the one reminder; null: no reminder. */
+  reminderMinutes: z.number().int().nullable(),
+  /** Whether this server can send e-mail (`SMTP_URL`). Without it the addresses are kept and nothing is sent. */
+  mailConfigured: z.boolean(),
+});
+export type HandoffMail = z.infer<typeof HandoffMail>;
+
+/** PUT /v1/admin/handoff-mail: the whole list (empty: off) and the reminder (omitted: unchanged, 15 for a first save). */
+export const HandoffMailInput = z.object({
+  addresses: z
+    .array(OfficeAddress)
+    .max(HANDOFF_MAIL_MAX_ADDRESSES)
+    .transform((list) => [...new Set(list)]),
+  reminderMinutes: z.number().int().min(5).max(240).nullable().optional(),
+});
+export type HandoffMailInput = z.infer<typeof HandoffMailInput>;
+
+/** POST /v1/admin/handoff-mail/test: how many of the saved addresses the mail server accepted the test e-mail for. */
+export const HandoffMailTest = z.object({ sent: z.number().int(), failed: z.number().int() });
+export type HandoffMailTest = z.infer<typeof HandoffMailTest>;
+
 export const DEFAULT_REFUSAL_MESSAGE = "Sorry, I can't help with that. Is there something else I can help you with?";
 export const DEFAULT_SUPPORT_MESSAGE =
   "It sounds like you may be going through a hard time. You don't have to face it alone: please reach out to someone you trust, " +

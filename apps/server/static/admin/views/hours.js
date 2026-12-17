@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ operator hours (when people answer requests for a person)
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed } from "../lib/auth.js";
-import { LANG, tx } from "../lib/i18n.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, field, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
@@ -95,8 +95,11 @@ export function inputOf(s) {
 }
 
 export async function hours(main) {
-  const view = await api("GET", "/operator-hours");
-  draw(main, view);
+  const [view, mail] = await Promise.all([api("GET", "/operator-hours"), api("GET", "/handoff-mail")]);
+  // The schedule redraws its own box after a save; the e-mail to the office is a form of its own below it.
+  const box = h("div");
+  main.append(box, mailCard(mail));
+  draw(box, view);
 }
 
 function draw(main, view, savedNotice = false) {
@@ -352,4 +355,94 @@ function draw(main, view, savedNotice = false) {
       form,
     ),
   );
+}
+
+// ------------------------------------------------------------------ e-mail to the office (1.0.55)
+// GET and PUT /v1/admin/handoff-mail: the office's addresses get an e-mail when someone waits and nobody has the console
+// open, or leaves a contact, and one reminder; POST .../test sends a test to the saved addresses.
+
+/** The reminder's choices, in minutes; a value saved through the API that is not among them is offered too. */
+const REMINDERS = [5, 10, 15, 30, 60, 120, 240];
+
+/** The addresses typed, one per line or separated by commas or spaces, lower case, each once. */
+export const addressesOf = (text) => [...new Set(text.split(/[\s,;]+/).map((a) => a.trim().toLowerCase()).filter(Boolean))];
+
+/** "After 15 minutes", "After 1 hour", "After 4 hours" (the API takes 5 to 240 minutes). */
+const reminderLabel = (m) => (m === 60 ? tx("After 1 hour") : m % 60 === 0 ? tx("After {0} hours", m / 60) : tx("After {0} minutes", m));
+
+export function mailCard(saved) {
+  const write = allowed("config:write");
+  const card = h("div", { class: "card", id: "handoff-mail" });
+  const drawCard = (view, savedNotice = null) => {
+    const msg = h("div", {}, savedNotice ? notice(savedNotice) : null);
+    const list = h("textarea", { name: "addresses", rows: 3, dir: "ltr", spellcheck: "false", autocomplete: "off", value: view.addresses.join("\n"), placeholder: "ufficio@example.org" });
+    const choices = [...new Set([...REMINDERS, ...(view.reminderMinutes ? [view.reminderMinutes] : [])])].sort((a, b) => a - b);
+    const reminder = h(
+      "select",
+      { name: "reminderMinutes" },
+      choices.map((m) => h("option", { value: String(m), text: reminderLabel(m), selected: view.reminderMinutes === m })),
+      h("option", { value: "", text: tx("No reminder"), selected: view.reminderMinutes === null }),
+    );
+    const test = h("button", {
+      class: "btn",
+      type: "button",
+      text: tx("Send a test e-mail"),
+      disabled: !view.mailConfigured || !view.addresses.length,
+      onclick: async () => {
+        // The test goes to the saved addresses: typed ones are saved first.
+        if (addressesOf(list.value).join(" ") !== view.addresses.join(" ")) {
+          msg.replaceChildren(notice(tx("Save the addresses first: the test goes to the saved ones."), true));
+          return;
+        }
+        test.disabled = true;
+        try {
+          const r = await api("POST", "/handoff-mail/test");
+          msg.replaceChildren(
+            r.failed
+              ? notice(tx("Test e-mail sent to {0} of {1} addresses. The mail server refused the others: whoever runs the server finds why in its log.", r.sent, r.sent + r.failed), true)
+              : notice(plural(r.sent, tx("Test e-mail sent. Check the inbox, and the spam folder."), tx("Test e-mail sent to {0} addresses. Check their inboxes, and the spam folder.", r.sent))),
+          );
+          announce(r.failed ? tx("Some test e-mails were not sent.") : tx("Test e-mail sent."));
+        } catch (err) {
+          msg.replaceChildren(errorNotice(err));
+        } finally {
+          test.disabled = false;
+        }
+      },
+    });
+    const form = h(
+      "form",
+      {
+        onsubmit: (e) =>
+          busySubmit(e, async () => {
+            try {
+              const next = await api("PUT", "/handoff-mail", { addresses: addressesOf(list.value), reminderMinutes: reminder.value ? Number(reminder.value) : null });
+              done();
+              announce(tx("Saved."));
+              drawCard(next, tx("Saved."));
+            } catch (err) {
+              msg.replaceChildren(errorNotice(err, form));
+            }
+          }),
+      },
+      h("div", { class: "two" }, field(tx("Addresses"), list, tx("One per line. Empty: no e-mail.")), field(tx("Reminder if nobody takes the request"), reminder)),
+      msg,
+      write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), view.mailConfigured ? test : null) : null,
+    );
+    const done = guardUnsaved(form);
+    if (!write) readOnly(form);
+    card.replaceChildren(
+      h("h2", { text: tx("E-mail to the office") }),
+      helpLine(
+        tx("When someone waits for a person and nobody has the console open."),
+        tx("One e-mail when someone starts waiting and nobody who answers has the console open, or when someone leaves a contact; one reminder if nobody takes the request. Requests close together come in one e-mail. It names the channel, the time and a link to the request, never what the person wrote."),
+      ),
+      view.mailConfigured
+        ? null
+        : h("p", { class: "notice warn", role: "status", text: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail.") }),
+      form,
+    );
+  };
+  drawCard(saved);
+  return card;
 }
