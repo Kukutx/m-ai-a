@@ -1,5 +1,6 @@
 // A row's actions sit on the line of its first text: each action's middle on the middle of the first line of the row's
-// first cell (look.css), on a laptop and a wide screen, in the lists that have row actions.
+// first cell (look.css), on a laptop and a wide screen, in the lists that have row actions; on a touch screen, where the
+// buttons are taller, at least 6 px from the row's lines, close to that line.
 import { expect, signIn, test } from "./helpers.js";
 
 async function go(page, view) {
@@ -33,7 +34,14 @@ const offsets = (page) =>
       const top = Math.min(...boxes.map(({ box }) => box.top));
       for (const { a, box } of boxes.filter(({ box }) => box.top < top + 4)) {
         const name = a.matches(".menu-box") ? a.querySelector("button").getAttribute("aria-label") : a.textContent;
-        out.push({ row: first.textContent.trim().slice(0, 30), action: (name ?? "").trim().slice(0, 30), off: Math.round(box.top + box.height / 2 - mid) });
+        const row = tr.getBoundingClientRect();
+        out.push({
+          row: first.textContent.trim().slice(0, 30),
+          action: (name ?? "").trim().slice(0, 30),
+          off: Math.round(box.top + box.height / 2 - mid),
+          above: Math.round(box.top - row.top),
+          below: Math.round(row.bottom - box.bottom),
+        });
       }
     }
     return out;
@@ -61,3 +69,26 @@ for (const [width, height] of [
     });
   });
 }
+
+test.describe("a touch screen, 1024 px", () => {
+  test.use({ viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  test("a row's actions keep room from the row's lines, near the line of its first text", async ({ page }) => {
+    await signIn(page);
+    const wrong = [];
+    let seen = 0;
+    for (const view of ["conversations", "knowledge", "widgets", "assistants"]) {
+      await go(page, view);
+      const all = await offsets(page);
+      seen += all.length;
+      for (const o of all) {
+        const what = `${view} «${o.row}» ${o.action}`;
+        if (o.above < 6) wrong.push(`${what}: ${o.above} px from the line above`);
+        if (o.below < 6) wrong.push(`${what}: ${o.below} px from the line below`);
+        if (Math.abs(o.off) > 6) wrong.push(`${what}: ${o.off} px from the first text line`);
+      }
+    }
+    expect(seen, "rows with actions were measured").toBeGreaterThan(2);
+    expect(wrong).toEqual([]);
+  });
+});
