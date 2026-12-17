@@ -235,7 +235,7 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .notice.lines ul{margin:4px 0 0;padding-left:20px}
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 td.bad,.bad{color:var(--danger)}
-td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px}
+td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
 td.row .btn{padding:4px 10px;font-size:.8125rem}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
@@ -896,8 +896,9 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .btn.icon-btn{padding:6px;line-height:0}
 /* A row's «⋯» menu (rowMenu in lib/ui.js), placed by its button in the top layer. */
 .row-more .icon{stroke-width:3}
-/* A text line of no width, so «⋯» is as tall as the text buttons beside it and sits on their line. */
-.btn.row-more{gap:0;line-height:1.35}
+/* A text line of no width, so «⋯» is as tall as the text buttons beside it; centred on their line, as they are (an
+   icon gives a button no text baseline to sit on). */
+.btn.row-more{gap:0;line-height:1.35;vertical-align:middle}
 .row-more::after{content:"\200b"}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:12rem;max-width:min(20rem,calc(100vw - 16px));padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
