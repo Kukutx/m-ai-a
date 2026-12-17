@@ -13,7 +13,7 @@ test("Resume in the list keeps the notice unless asked, and removes every notice
   const make = async (name) => {
     const res = await request.post("/v1/admin/widgets", {
       headers: headers(),
-      data: { assistantId, name, allowedOrigins: [new URL(baseURL).origin], theme: { notice: "The office is closed until 18:00." }, texts: { it: { notice: "Ufficio chiuso fino alle 18.", greeting: "Benvenuti" } } },
+      data: { assistantId, name, allowedOrigins: [new URL(baseURL).origin], theme: { notice: "The office is closed until 18:00." }, texts: { it: { notice: "Ufficio chiuso fino alle 18.", subtitle: "Sportello anagrafe" } } },
     });
     expect(res.status(), await res.text()).toBe(201);
     const { widget } = await res.json();
@@ -51,7 +51,7 @@ test("Resume in the list keeps the notice unless asked, and removes every notice
     expect(w.paused).toBeFalsy();
     expect(w.theme.notice ?? "").toBe("");
     expect(w.texts.it?.notice ?? "").toBe("");
-    expect(w.texts.it?.greeting).toBe("Benvenuti");
+    expect(w.texts.it?.subtitle).toBe("Sportello anagrafe");
   } finally {
     for (const id of ids) await request.delete(`/v1/admin/widgets/${id}`, { headers: headers() });
   }
