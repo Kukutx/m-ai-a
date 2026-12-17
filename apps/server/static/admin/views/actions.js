@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
@@ -10,6 +10,13 @@ export async function actions(main) {
   const list = await api("GET", "/actions");
   // Changing and testing actions needs config:write; other roles may look at them.
   const write = allowed("config:write");
+  // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
+  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  const forms = { opening: false };
+  const edit = (x) => opener(async (e, signal) => {
+    const now = await api("GET", `/actions/${x.id}`);
+    if (!signal.aborted) actionForm(now);
+  }, forms);
   main.append(
     helpLine(tx("Services the assistant can call, for example to look up an order."), tx("Requests are signed (GA-Signature) with the widget's identity secret."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
@@ -41,7 +48,7 @@ export async function actions(main) {
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", type: "button", onclick: () => actionForm(x), text: write ? tx("Edit") : tx("View") }),
+                    h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
                     write ? h("button", { class: "btn", type: "button", onclick: () => actionTest(x), text: tx("Test") }) : null,
                     write
                       ? h("button", {
@@ -85,6 +92,7 @@ function actionForm(x) {
   const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_order_status.");
   explainPattern(f.name, nameRule);
   const msg = h("div");
+  const rev = x ? { revision: x.revision } : null;
   const form = h(
     "form",
     {
@@ -105,7 +113,8 @@ function actionForm(x) {
               enabled: f.enabled.checked,
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
-            await api(x ? "PATCH" : "POST", x ? `/actions/${x.id}` : "/actions", body);
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            if (x ? !(await savedMeanwhile("PATCH", `/actions/${x.id}`, body, rev, { ask: tx("Someone else saved this action meanwhile. Replace their version with yours? To see their changes, close this window and open the action again."), notSaved: tx("Not saved. To see their changes, close this window and open the action again.") }, msg)) : !(await api("POST", "/actions", body))) return;
             dlg.close();
             route();
           } catch (err) {
