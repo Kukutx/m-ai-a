@@ -770,3 +770,51 @@ test.describe("on a phone with larger text", () => {
     }
   });
 });
+
+// A Delete that fails for another reason than "already gone" is not taken for done, and a widget gone while /me cannot
+// be read gets the words that say both.
+test("a Delete that fails for another reason (a server error) still says so, and the row stays", async ({ page, request }) => {
+  const tag = Math.random().toString(36).slice(2, 8);
+  const x = await api(request, "POST", "/playbooks", { name: `delfail-${tag}`, title: `Playbook delfail ${tag}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  try {
+    await signIn(page);
+    await openPage(page, "playbooks");
+    const row = page.locator("tr", { hasText: x.title });
+    await expect(row).toHaveCount(1);
+    await page.route(`**/v1/admin/playbooks/${x.id}`, (route) =>
+      route.request().method() === "DELETE" ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "internal error" } } }) : route.fallback(),
+    );
+    allowConsoleError(page, /status of 500/);
+    await row.getByRole("button", { name: "Delete" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByRole("dialog", { name: "Something went wrong" })).toBeVisible();
+    await expect(row).toHaveCount(1);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
+
+test("a widget gone while /me cannot be read: the words that say both", async ({ page, request }) => {
+  const [first] = await api(request, "GET", "/assistants");
+  const name = `Me fails ${Math.random().toString(36).slice(2, 8)}`;
+  const w = (await api(request, "POST", "/widgets", { assistantId: first.id, name, allowedOrigins: ["https://shop.example"] })).widget;
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/widgets/${w.id}`);
+    deleted = true;
+    await page.route("**/v1/admin/me", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "internal error" } } }));
+    allowConsoleError(page, /status of (404|500)/);
+    await row.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByRole("dialog", { name: "No longer available" }).locator(".notice")).toHaveText(
+      `The widget “${name}” is no longer available to you: it was deleted, or it is no longer one of your sites.`,
+    );
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    if (!deleted) await api(request, "DELETE", `/widgets/${w.id}`);
+  }
+});

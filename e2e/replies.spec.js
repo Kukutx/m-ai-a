@@ -126,3 +126,35 @@ test("Delete on a quick reply someone else already deleted: it goes from the lis
     await r.remove();
   }
 });
+
+test("↑ on a quick reply someone else already moved to the top leaves it at the top", async ({ page, request }) => {
+  const stamp = Date.now().toString(36);
+  const made = [];
+  for (const title of [`MvA ${stamp}`, `MvB ${stamp}`, `MvC ${stamp}`]) made.push(await api(request, "POST", "/saved-replies", { title, body: "Example text.", personal: false }));
+  const team = async () => (await api(request, "GET", "/saved-replies")).filter((r) => !r.personal).map((r) => r.id);
+  const [a, b, c] = made;
+  try {
+    await signIn(page);
+    await page.goto("/admin/#/replies");
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    const titles = page.locator(".rp-item b").filter({ hasText: stamp });
+    await expect(titles).toHaveText([a.title, b.title, c.title]);
+    await api(request, "PUT", "/saved-replies/order", { ids: [c.id, a.id, b.id] });
+    await page.getByRole("button", { name: `Move up: ${c.title}` }).click();
+    await expect(titles).toHaveText([c.title, a.title, b.title]);
+    expect((await team()).indexOf(c.id)).toBe(0);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  } finally {
+    const left = await team();
+    for (const r of made) if (left.includes(r.id)) await api(request, "DELETE", `/saved-replies/${r.id}`);
+  }
+});
+
+test("zh: the Variables line joins its sentences without a space after Chinese punctuation", async ({ page }) => {
+  await signIn(page, { lang: "zh" });
+  await page.goto("/admin/#/replies");
+  await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+  await page.getByRole("button", { name: "新建快捷回复" }).first().click();
+  const hint = page.locator("dialog[open] .hint, dialog[open] label span").filter({ hasText: "变量" }).first();
+  await expect(hint).toHaveText(/^变量：\{operator\} [^ ]+。方括号/);
+});

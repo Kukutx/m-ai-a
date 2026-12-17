@@ -1031,8 +1031,8 @@ export async function readItem(path, gone, hidden) {
 const someSitesOnly = () => api("GET", "/me").then((me) => !!me?.widgetScope, () => true);
 
 /**
- * Deletes one item of a list. One already gone (404: someone else deleted it meanwhile, or, for a person limited to some
- * sites, it is no longer one of theirs) is done as well: the page is drawn again without it, as after any delete.
+ * Deletes one item of a list. One already gone (404 not_found: most likely deleted meanwhile) is done as well: the page
+ * is drawn again without it, as after any delete. Any other failure is thrown, so the page says so.
  */
 export async function deleteItem(path) {
   try {
