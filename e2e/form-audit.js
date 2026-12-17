@@ -6,8 +6,11 @@ import { OPTIONAL_MARK } from "../apps/server/static/admin/lib/labels.js";
 /**
  * What breaks the pattern in `root` (a dialog or a form), in words; an empty list when nothing does.
  * `only: "fields"` checks only what each field says: «(optional)» on a field that may be left empty, no «*» or
- * «(required)» in a label (required is said by the control: required, aria-required), no placeholder
- * that repeats its label, no hint that repeats its placeholder (no layout: rows, short fields, tick boxes, «?»).
+ * «(required)» in a label (required is said by the control: required, aria-required; a field that is not required yet
+ * should not be left empty carries data-optional-unmarked="<why>" instead of «(optional)»), no placeholder
+ * that repeats its label, an example placeholder that starts «e.g.» («es.», «例如»), no hint that repeats its placeholder
+ * (no layout: rows, short fields, tick boxes, «?», nothing past a card's, a group's or a dialog's edge, at most two
+ * fields side by side).
  * «(optional)» is read in the console's languages: (optional), (facoltativo/a/i/e), （可选）, with the console's own
  * pattern (lib/labels.js).
  */
@@ -72,6 +75,49 @@ export const audit = (root, { only = null } = {}) =>
         const r = q.getBoundingClientRect();
         if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
       }
+      // Nothing sticks out sideways (a phone with large text above all): a card, a group of fields or a dialog holds
+      // what is in it, no part past its border and no sideways scrolling. Apart: what floats over the page (a menu, a
+      // tip), what a part cuts off on purpose (an ellipsis), and a block of code or a row of tabs that scrolls in its own
+      // box. A table is no exception: on a phone it is a stacked list.
+      const BOXES = ".card, fieldset, dialog";
+      const floats = (n, box) => {
+        for (let a = n; a && a !== box; a = a.parentElement) {
+          const s = getComputedStyle(a);
+          if (s.position === "fixed" || s.position === "absolute") return true;
+          if (a === n) continue;
+          if (/hidden|clip/.test(s.overflowX)) return true;
+          if (/auto|scroll/.test(s.overflowX) && a.matches(":has(> pre), pre, [role=tablist], :has(> [role=tablist])")) return true;
+        }
+        return false;
+      };
+      const what = (n) => (n.getAttribute("aria-label") || n.textContent || n.getAttribute("placeholder") || n.tagName).replace(/\s+/g, " ").trim().slice(0, 50);
+      for (const box of [el, ...el.querySelectorAll(BOXES)].filter((b) => b.matches(BOXES) && shown(b))) {
+        const r = box.getBoundingClientRect();
+        const s = getComputedStyle(box);
+        const left = r.left + parseFloat(s.borderLeftWidth);
+        const right = r.right - parseFloat(s.borderRightWidth);
+        const past = [...box.querySelectorAll("*")].filter((n) => {
+          if (!shown(n) || floats(n, box)) return false;
+          const b = n.getBoundingClientRect();
+          return b.width > 1 && (b.right > right + 1 || b.left < left - 1);
+        });
+        // The outermost part that sticks out names the place; the box scrolls sideways when its content is wider.
+        const first = past.find((n) => !past.includes(n.parentElement));
+        if (first) out.push(`past the edge of ${box.tagName === "FIELDSET" ? `«${box.querySelector(":scope > legend")?.textContent.trim() ?? "a group"}»` : box.tagName === "DIALOG" ? "the dialog" : "its card"}: ${what(first)} (${Math.round(Math.max(first.getBoundingClientRect().right - right, left - first.getBoundingClientRect().left))} px)`);
+        else if (box.scrollWidth > box.clientWidth + 1 && !/hidden|clip/.test(s.overflowX)) out.push(`${box.tagName === "DIALOG" ? "the dialog" : "a card"} scrolls sideways: ${what(box).slice(0, 30)} (${box.scrollWidth - box.clientWidth} px)`);
+      }
+      // At most two fields side by side (form pattern rule 4): a form on a wide screen stays two fields wide.
+      for (const form of [el, ...el.querySelectorAll("form")].filter((f) => f.matches("form:not(.row)") && shown(f))) {
+        const fields = [...form.querySelectorAll(".fm-field, form > label, .two > label")].filter((f) => shown(f) && f.closest("form") === form && !f.closest("form.row"));
+        const lines = [];
+        for (const f of fields) {
+          const top = Math.round(f.getBoundingClientRect().top);
+          const line = lines.find((x) => Math.abs(x.top - top) <= 2);
+          if (line) line.fields.push(f);
+          else lines.push({ top, fields: [f] });
+        }
+        for (const { fields: line } of lines) if (line.length > 2) out.push(`more than two fields side by side: ${line.map((f) => labelOf(f.querySelector(CONTROL) ?? f)).join(" | ")}`);
+      }
     }
     // A field that may be left empty says so in its label, «(optional)» (GOV.UK), or the name of its group does. A tick
     // box, a choice, a list (its empty choice has a name of its own: Automatic, Not set) and a field that cannot be
@@ -89,8 +135,17 @@ export const audit = (root, { only = null } = {}) =>
       // A placeholder does not say again the field's name.
       const p = (c.placeholder ?? "").toLowerCase().replace(/[…."«»“”]/g, "").trim();
       const n = name.toLowerCase().replace(OPTIONAL, "").replace(/\?$/, "").trim();
+      // An example in a placeholder says it is one: «es.», «e.g.», «例如» (GOV.UK: a placeholder is no value and no
+      // instruction). A placeholder that shows what an empty field takes instead (a default) carries data-placeholder="default".
+      if (c.placeholder.trim() && c.type !== "search" && c.dataset.placeholder !== "default" && !/^(es\.|e\.g\.|例如)/i.test(c.placeholder.trim()))
+        out.push(`example without «e.g.»: ${name.slice(0, 50)} «${c.placeholder.slice(0, 40)}»`);
       if (p && n.length > 2 && p.includes(n)) out.push(`placeholder repeats the label: ${name.slice(0, 50)} «${c.placeholder}»`);
       if (c.required || c.getAttribute("aria-required") === "true" || c.closest("[data-all-optional]")) continue;
+      // Not required, yet not to be left empty either (the websites a widget may run on): unmarked, with its reason.
+      if (c.hasAttribute("data-optional-unmarked")) {
+        if (!c.dataset.optionalUnmarked.trim()) out.push(`data-optional-unmarked without its reason: ${name.slice(0, 50)}`);
+        continue;
+      }
       if (c.tagName === "SELECT") continue;
       const group = c.closest("fieldset")?.querySelector(":scope > legend")?.textContent ?? "";
       if (!OPTIONAL.test(name) && !OPTIONAL.test(group)) out.push(`optional, not said in its label: ${name.slice(0, 50) || c.name}`);

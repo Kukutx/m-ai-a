@@ -8,7 +8,16 @@ import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
-const WIDTHS = [1366, 2576];
+const WIDTHS = [390, 1366, 2576];
+
+/**
+ * The screen of `width`: a phone (390 px) with the phone's text at 125 % (his everyday setting: 20 px text), a laptop
+ * (1366) or a wide screen (2576).
+ */
+async function atWidth(page, width) {
+  await page.setViewportSize({ width, height: width < 500 ? 844 : width > 2000 ? 1440 : 768 });
+  if (width < 500) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+}
 
 
 /** «Advanced settings» of a form: there, one, closed. */
@@ -48,7 +57,8 @@ async function holds(root, what, { folded = false } = {}) {
 /** A page of the console, those not in the menu too (quick replies, my account, one test set). */
 async function goTo(page, view) {
   const id = view.split("/")[0];
-  if (view === id && (await page.locator(`.nav [data-view="${id}"]`).count())) return openPage(page, id);
+  // By the menu where it is on screen; on a phone, where it is folded away, by the address.
+  if (view === id && (await page.locator(`.nav [data-view="${id}"]`).isVisible())) return openPage(page, id);
   await page.goto(`/admin/#/${view}`);
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
@@ -82,7 +92,7 @@ test.describe("the form pattern", () => {
 
   for (const width of WIDTHS) {
     test(`the model dialog, new and edited, at ${width} px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await atWidth(page, width);
       const saved = await (
         await page.request.post("/v1/admin/model-connections", {
           headers: auth(),
@@ -91,7 +101,7 @@ test.describe("the form pattern", () => {
       ).json();
       try {
         await signIn(page);
-        await openPage(page, "models");
+        await goTo(page, "models");
         for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), () => page.locator("main tr", { hasText: `Forms ${width}` }).getByRole("button", { name: "Edit" }).click()]) {
           await open();
           const dialog = page.locator("dialog[open]");
@@ -255,7 +265,7 @@ test.describe("the form pattern", () => {
   for (const width of WIDTHS) {
     test(`every other dialog and form of the console at ${width} px`, async ({ page }) => {
       test.setTimeout(180_000);
-      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await atWidth(page, width);
       const axe = width === 1366;
       const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: auth() })).json();
       const suite = await (await page.request.post("/v1/admin/evals", { headers: auth(), data: { name: `Forms ${width}`, assistantId: assistant.id } })).json();
@@ -330,7 +340,7 @@ test.describe("the form pattern", () => {
   for (const width of WIDTHS) {
     test(`Knowledge's dialogs and the verified answers' at ${width} px`, async ({ page }) => {
       test.setTimeout(150_000);
-      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await atWidth(page, width);
       const axe = width === 1366;
       const stamp = `${width}-${Date.now()}`;
       const made = { sources: [], assistant: null };
@@ -418,7 +428,7 @@ test.describe("the form pattern", () => {
     });
     await signInAs(page, "owner");
     for (const width of WIDTHS) {
-      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await atWidth(page, width);
       await goTo(page, "account");
       await expect(shownPage(page).getByLabel("New password")).toBeVisible();
       // Its own cards: the name people see in replies is the Inbox's form.
