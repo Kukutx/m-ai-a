@@ -183,7 +183,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
-  laptop (1366 × 768).
+  laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
+  switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
+  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count.
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -289,6 +291,9 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.
+- `sidebar.tsx`, `use-mobile.ts`: the menu stays beside the page from the tokens' `sidebar.breakpoint` (64rem: 1024 px,
+  1280 px at 125 % text), a drawer below it. The stylesheet reads it as the `side-menu:` variant (shadcn's `md:`) and
+  the script with the same media query in rem, so the two never disagree; the page beside the menu has `min-w-0`.
 - `sidebar.tsx`, `sheet.tsx`, `dialog.tsx`, `breadcrumb.tsx`, `spinner.tsx`: their few screen-reader texts ("Close",
   "Loading" …) go through `kitText`, so they are read in the console's language; translations in
   `packages/ui/src/texts/it.json`.

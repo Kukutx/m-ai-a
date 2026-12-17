@@ -81,20 +81,31 @@ for (const text of [1, 1.25]) {
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
 
     // The drawer, open: its entries, and the pages it opens here.
-    await page.getByRole("button", { name: "Open the menu" }).tap();
+    const opener = page.getByRole("button", { name: "Open the menu" });
+    await opener.tap();
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("link").first()).toBeVisible();
     await page.waitForTimeout(400);
     expect(await overlaps(page), "the drawer").toEqual([]);
-    const here = await drawer.locator('a[href^="/console/"]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute("href")))]);
+    const here = await drawer.locator('nav a[href^="/console/"]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute("href")))]);
     expect(here.length).toBeGreaterThan(0);
     await page.keyboard.press("Escape");
 
-    for (const path of [...here, "/console/gallery"]) {
-      await page.goto(path);
+    // Each page is opened from the drawer, as a person does: a new page load would sign out (the sign-in is kept in
+    // memory) and leave the sign-in page, with its own heading, to be checked in the page's place.
+    for (const path of here) {
+      await opener.tap();
+      await drawer.locator(`nav a[href="${path}"]`).tap();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(drawer).toBeHidden();
+      await expect(page.locator("#signin-key")).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.waitForLoadState("networkidle");
       expect(await overlaps(page), path).toEqual([]);
     }
+    // The gallery is outside the menu: opened by its address, so signed in again there.
+    await signIn(page, "/console/gallery");
+    await expect(page.locator("#signin-key")).toHaveCount(0);
+    expect(await overlaps(page), "/console/gallery").toEqual([]);
   });
 }

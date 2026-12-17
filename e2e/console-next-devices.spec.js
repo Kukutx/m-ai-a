@@ -58,8 +58,8 @@ async function signIn(page) {
 }
 
 /**
- * Opens a page from the menu: the drawer from the bar at the top below the side menu's breakpoint, else the side menu
- * itself. The page's link says it is the current one, and the drawer has closed.
+ * Opens a page from the menu: the drawer from the bar at the top below the side menu's breakpoint (it closes on the
+ * choice), else the side menu itself (the page's entry says it is the current one).
  */
 async function openFromMenu(page, id, drawer) {
   const pages = page.getByRole("navigation", { name: "Pages" });
@@ -71,8 +71,8 @@ async function openFromMenu(page, id, drawer) {
   await expect(link, `the menu's link to ${id}`).toBeVisible();
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/console/${id}$`));
-  await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(link).toHaveAttribute("aria-current", "page");
+  if (drawer) await expect(page.getByRole("dialog")).toBeHidden();
+  else await expect(link).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.waitForLoadState("networkidle");
 }
@@ -86,8 +86,10 @@ async function openFromMenu(page, id, drawer) {
  *   (WCAG 2.5.8, the tokens' targetMin);
  * - fields (a text box, a list to choose from, a check box or switch with its label): wide, and the label takes the
  *   tap too; at least 24 px;
- * - a link inside a sentence (WCAG 2.5.8's exception for inline targets).
- * Everything else (the menu's entries, tabs, segments, a menu's items, links on their own) is at least 44 px there.
+ * - links and disclosures drawn as a line of text, with no box of their own (WCAG 2.5.8's exception for targets
+ *   held to the line of the text around them).
+ * Everything else, a control with a box of its own (the menu's entries, tabs, segments, a menu's items, rows), is at
+ * least 44 px there. Hidden for screen readers only (sr-only, clipped to nothing) is not on the screen.
  */
 async function layout(page) {
   return page.evaluate(() => {
@@ -100,8 +102,9 @@ async function layout(page) {
       if (el.closest("[aria-hidden=true], [inert]")) continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.pointerEvents === "none") continue;
+      if (style.clipPath.startsWith("inset(50%") || style.clip === "rect(0px, 0px, 0px, 0px)") continue;
       const r = el.getBoundingClientRect();
-      // Not drawn, or visually hidden for screen readers only (sr-only: a 1 px box).
+      // Not drawn.
       if (r.width < 2 || r.height < 2) continue;
       if (r.left < -0.5 || r.right > innerWidth + 0.5) offScreen.push(`${name(el)} at ${Math.round(r.left)}–${Math.round(r.right)}`);
       if (!coarse || el.matches(":disabled")) continue;
@@ -111,11 +114,13 @@ async function layout(page) {
       const w = r.width + grow;
       const h = r.height + grow;
       if (w >= 44 && h >= 44) continue;
+      // Rows and segments: 44 px whatever their look.
+      const row = el.matches("[role=tab], [role=menuitem], [role=option], [data-sidebar=menu-button], [data-slot=toggle-group-item]");
       const field = el.matches("input, select, textarea, [role=combobox], [role=checkbox], [role=radio], [role=switch]");
       const button = el.classList.contains("touch-target");
-      const inline = el.matches("a[href]") && Boolean(el.closest("p"));
-      if (inline) continue;
-      if ((field || button) && w >= 24 && h >= 24) continue;
+      const boxless = style.backgroundColor === "rgba(0, 0, 0, 0)" && parseFloat(style.borderTopWidth) === 0;
+      if (!row && !field && !button && el.matches("a[href], button, summary") && boxless) continue;
+      if (!row && (field || button) && w >= 24 && h >= 24) continue;
       small.push(`${name(el)} ${Math.round(w)}×${Math.round(h)}`);
     }
     return { width: innerWidth, sideways: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth, offScreen, small };
@@ -143,4 +148,32 @@ test("each page from the menu fits the screen, with its controls on it and big e
     for (const c of seen.small) found.push(`${id}: ${c} is too small for a finger`);
   }
   expect(found, `${info.project.name}, ${width} px`).toEqual([]);
+});
+
+test("the menu follows a rotation and a change of text size, and opens each time", async ({ page }, info) => {
+  test.skip(info.project.name !== "tablet-landscape", "once, on the tablet held sideways");
+  await signIn(page);
+  const opener = page.getByRole("button", { name: "Open the menu" });
+  const sideMenu = page.getByRole("navigation", { name: "Pages" });
+  const drawer = page.getByRole("dialog");
+  // Sideways, 1024 px: the side menu.
+  await expect(sideMenu).toBeVisible();
+  await expect(opener).toBeHidden();
+  // Upright, 768 px: the drawer, which opens.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(opener).toBeVisible();
+  await opener.click();
+  await expect(drawer.getByRole("navigation", { name: "Pages" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  // Sideways again, then the browser's text at 125 %: 1024 px is under the breakpoint's 64rem then (1280 px).
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(sideMenu).toBeVisible();
+  await expect(opener).toBeHidden();
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await expect(opener).toBeVisible();
+  await opener.click();
+  await drawer.getByRole("navigation", { name: "Pages" }).locator('a[href="/console/knowledge"]').click();
+  await expect(page).toHaveURL(/\/console\/knowledge$/);
+  await expect(drawer).toBeHidden();
 });
