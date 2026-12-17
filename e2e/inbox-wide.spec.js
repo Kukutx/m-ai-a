@@ -1246,6 +1246,22 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       expect(Date.now() - left, `${what}: back within 10 s`).toBeLessThan(10_000);
       await expect(mine.locator(".ib-input"), what).toHaveValue("");
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
+      // Written, then resolved there: the text stays through its own action, is given up on leaving, and opened again
+      // within seconds the box is empty (what an action carries is for the drawing right after it only).
+      await mine.locator(".ib-input").fill("Testo da non riportare");
+      await mine.locator(".ib-head-top .ib-main").click();
+      const resolved = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&c=${cid}"]`);
+      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(resolved.locator(".ib-input"), what).toHaveValue("Testo da non riportare");
+      await (size.width > 900 ? resolved.locator('.ib-view[data-view="waiting"]') : resolved.locator(".ib-back")).click();
+      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
+      const left2 = Date.now();
+      await leave.getByRole("button", { name: "Esci senza salvare" }).click();
+      await expect(page, what).not.toHaveURL(/c=/);
+      await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=resolved&c=${cid}`);
+      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      expect(Date.now() - left2, `${what}: back within 10 s`).toBeLessThan(10_000);
+      await expect(resolved.locator(".ib-input"), what).toHaveValue("");
     }
   } finally {
     await drop(ids);
