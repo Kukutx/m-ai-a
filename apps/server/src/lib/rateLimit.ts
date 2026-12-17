@@ -102,8 +102,9 @@ export class RateLimiter {
   }
 
   /** Delete expired windows; called periodically. */
-  async sweep(): Promise<void> {
-    await this.sql`DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'`;
+  /** Counts of windows long past go; `db`: where to run it (maintenance passes its own connection). */
+  async sweep(db: Sql = this.sql): Promise<void> {
+    await db`DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'`;
   }
 }
 

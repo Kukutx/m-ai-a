@@ -40,6 +40,35 @@ const EnvSchema = z.object({
     .refine((v) => /^postgres(ql)?:\/\//i.test(v.trim()), "must start with postgres:// or postgresql://, e.g. postgres://user:password@db.example.org:5432/m_ai_a")
     .default("postgres://postgres:postgres@localhost:5432/m_ai_a"),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+  /**
+   * How long one statement of the server's pool may run in the database (ms), then PostgreSQL stops it; 0 = no limit.
+   * Migrations, vector index builds, maintenance tasks and streamed exports run without it. 60 s: a reverse proxy
+   * commonly gives up on a request after that long.
+   */
+  DATABASE_STATEMENT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(86_400_000)
+    .refine((v) => v === 0 || v >= 1_000, "0 for no limit, or at least 1000 (one second)")
+    .default(60_000),
+  /**
+   * How long a query, transaction or reserved connection waits for a free connection of the pool (ms); then the request
+   * is refused as busy (503 `busy`) instead of waiting in line; 0 = no limit. Queries the driver pipelines on a busy
+   * connection wait for the statements ahead of them instead, each within DATABASE_STATEMENT_TIMEOUT_MS.
+   */
+  DATABASE_POOL_WAIT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(600_000)
+    .refine((v) => v === 0 || v >= 100, "0 for no limit, or at least 100")
+    .default(10_000),
+  /**
+   * The longest /readyz waits for the database (ms), on a connection of its own: a database that does not answer
+   * `SELECT 1` within it is not ready (503). Below the probes' own limits (3 s in the image's HEALTHCHECK and the chart).
+   */
+  READYZ_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
   /** Root secret. Session tokens and stored widget secrets are derived from it. */
   SECRET_KEY: z.string().min(32, "SECRET_KEY must be at least 32 characters"),
   /**
