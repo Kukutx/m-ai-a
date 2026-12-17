@@ -255,8 +255,8 @@ function Figure(props: { title: string; value: string; detail: string; change: D
     <div className="@container/figure">
       <Card size="sm" className="relative h-full">
         <CardHeader>
-          {/* Two lines for every name in a row of five, so the values line up. */}
-          <CardDescription className="xl:min-h-10">
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. */}
+          <CardDescription>
             {link ? (
               <PageLink {...link} className="font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:underline">
                 {title}

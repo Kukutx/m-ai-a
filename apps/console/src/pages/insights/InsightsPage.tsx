@@ -134,8 +134,8 @@ function Figure({ title, value, ring, detail }: { title: string; value: string; 
   return (
     <Card size="sm" className="h-full">
       <CardHeader>
-        {/* Two lines for every name in a row of six, so the values line up. */}
-        <CardDescription className="xl:min-h-10">{title}</CardDescription>
+        {/* As tall as the longest name of its row (TileGrid), so the values line up. */}
+        <CardDescription>{title}</CardDescription>
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <CardTitle variant="figure">{value}</CardTitle>
           {ring !== undefined ? <ProgressRing value={ring} /> : null}
