@@ -116,10 +116,11 @@ export function inScope(url: string, scope: { origin: string; prefix: string }):
 export function hopAllowed(u: URL, scope: { origin: string }, reads: (href: string) => boolean, robots: Robots): boolean {
   if (!robotsAllows(robots, u.pathname + u.search)) return false;
   if (reads(u.href)) return true;
-  const own = new URL(scope.origin);
-  if (u.hostname !== own.hostname || u.port || own.port || u.protocol === own.protocol || (u.protocol !== "http:" && u.protocol !== "https:")) return false;
+  // `reads` asks for the start page's host and port: only the scheme is switched here.
+  const own = new URL(scope.origin).protocol;
+  if (u.port || u.protocol === own || (u.protocol !== "http:" && u.protocol !== "https:")) return false;
   const switched = new URL(u.href);
-  switched.protocol = own.protocol;
+  switched.protocol = own;
   return reads(switched.href);
 }
 

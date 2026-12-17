@@ -139,8 +139,8 @@ describe.skipIf(!DB)("website crawls across hosts and schemes", () => {
     );
 
     // Pages read before that now lead outside the crawl are no longer read, and the source says so, naming the
-    // first by address.
-    web.set(`${H}/dir/a/`, { html: page("Page A over http") });
+    // first by address (here the last to answer).
+    web.set(`${H}/dir/a/`, { html: page("Page A over http"), delayMs: 300 });
     web.set(`${S}/dir/g`, { to: "https://elsewhere.example/g" });
     await ingestSource(s.ingest, tenantId, src.id);
     expect(await titles(src.id)).toEqual(["Home", ...plainTitles]);
