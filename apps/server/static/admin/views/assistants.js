@@ -766,21 +766,20 @@ function suggestionsShown(v, a, show) {
   const when = v.checkedAt ? tx("Checked against the sources on {0}.", fmtDate(v.checkedAt)) : tx("Not checked against the sources yet.");
   const head = [tx("As saved."), when, v.checking ? tx("A check is under way: the marks may change in a moment.") : ""].filter(Boolean).join(" ");
   const badge = (kind, text) => h("span", { class: `badge${kind ? ` ${kind}` : ""}`, text });
+  // The marks and the button under the question, in its cell (GitHub's and Linear's list rows): the question keeps the
+  // width and shows whole, the marks wrap under it.
   const row = (x) =>
     h(
       "tr",
       {},
-      h("td", { dir: "auto", "data-label": tx("Suggested question"), text: x.text }),
-      h("td", { class: "small muted", "data-label": tx("Comes from"), text: SUGGESTION_ORIGINS[x.origin] ?? x.origin }),
-      // The marks wrap inside their own cell (a box of buttons and badges, not a row-actions cell that keeps one line), so
-      // the question keeps its room and shows whole.
       h(
         "td",
-        {},
+        { "data-label": tx("Suggested question") },
+        h("div", { dir: "auto", text: x.text }),
         h(
           "div",
-          { class: "row" },
-            x.hidden
+          { class: "row", style: "margin-top:var(--space-1)" },
+          x.hidden
             ? badge("", tx("Hidden by the team"))
             : [
                 x.answered === null ? badge("", tx("Not checked yet")) : x.answered ? badge("ok", tx("Answered by the sources")) : badge("warn", tx("No answer in the sources")),
@@ -797,6 +796,7 @@ function suggestionsShown(v, a, show) {
             : null,
         ),
       ),
+      h("td", { class: "small muted", "data-label": tx("Comes from"), text: SUGGESTION_ORIGINS[x.origin] ?? x.origin }),
     );
   const lists = v.lists.filter((l) => l.items.length);
   return [
