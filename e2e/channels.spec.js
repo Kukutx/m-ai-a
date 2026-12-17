@@ -1,4 +1,4 @@
-import { expect, expectAccessible, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 // Channels (1.0.52) in the console, with the simulator: no outside account and no model (extractive answers).
 // A channel starts off, is switched on from its form, answers what is written in Try it with its sources, and a
@@ -142,5 +142,85 @@ test("a test message's recipient is no unsaved change: closing asks nothing, whi
     await expect(form).toHaveCount(0);
   } finally {
     await withTestDatabase((sql) => sql`DELETE FROM widgets WHERE id = ${id}`);
+  }
+});
+
+test("the overview's lines for a channel open the channel, its readiness items at its readiness check; a website widget's open Widgets as before", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const name = unique("Overview channel");
+  const site = unique("Overview site");
+  const created = await request.post("/v1/admin/widgets", { headers: headers(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).widget.id;
+  const made = await request.post("/v1/admin/widgets", { headers: headers(), data: { name: site, assistantId: assistant.id, allowedOrigins: ["https://www.example.com"] } });
+  expect(made.status()).toBe(201);
+  const siteId = (await made.json()).widget.id;
+  try {
+    // On the simulator and off, as every new channel: paused, and a blocking readiness item. The website widget paused too.
+    expect((await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "simulator", settings: {} } })).status()).toBe(200);
+    expect((await request.post(`/v1/admin/widgets/${siteId}/pause`, { headers: headers(), data: { mode: "notice" } })).status()).toBe(200);
+    for (const w of [id, siteId]) expect((await (await request.get(`/v1/admin/widgets/${w}/readiness`, { headers: headers() })).json()).ready).toBe(false);
+    await signIn(page);
+    const form = page.locator("dialog[open]");
+    const close = async () => {
+      await form.locator(".top button", { hasText: "Close" }).click();
+      await expect(form).toHaveCount(0);
+    };
+    const line = async (text) => {
+      await openPage(page, "overview");
+      return page.locator(".attention li", { hasText: text });
+    };
+
+    // Off: named as a channel, with what people who write get; it opens the channel at its settings.
+    const off = await line(`Channel off: ${name}`);
+    await expect(off).toContainText(/Off since .+ by .+\. People who write are told that the assistant is paused\./);
+    await off.getByRole("link").click();
+    await expect(page).toHaveURL(/#\/channels$/);
+    await expect(form.locator(".top h2")).toHaveText(`Edit ${name}`);
+    await expect(form.locator("legend", { hasText: "State" })).toBeInViewport();
+    await close();
+    // Switched off by nobody named, and hidden: said so, without "by".
+    await withTestDatabase((sql) => sql`UPDATE widgets SET paused_by = NULL, pause_mode = 'hide' WHERE id = ${id}`);
+    const hidden = (await line(`Channel off: ${name}`)).locator(".small");
+    await expect(hidden).toHaveText(/^Off since [^]+\. People who write get no reply\.$/);
+    await expect(hidden).not.toContainText(" by ");
+
+    // Its readiness items: the channel opened at its readiness check, which has the focus, with the first item (the
+    // channel's own) wholly in view once they are listed.
+    await (await line(`readiness items to complete for the channel ${name}`)).getByRole("link").click();
+    await expect(page).toHaveURL(/#\/channels$/);
+    await expect(form.locator(".top h2")).toHaveText(`Edit ${name}`);
+    const heading = form.locator("h3.rd-heading");
+    await expect(heading).toBeFocused();
+    const item = form.locator('[data-check="channel"]');
+    await expect(item).toContainText("The channel is off");
+    await expect(heading).toBeInViewport();
+    await expect(item).toBeInViewport({ ratio: 1 });
+    await expect(form.locator(".rd-box")).not.toHaveAttribute("style", /min-height/);
+    await close();
+    // The check cannot be read: its error stays under the heading, which does not move down.
+    const check = `**/v1/admin/widgets/${id}/readiness?*`;
+    await page.route(check, (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "Internal error" } } }));
+    allowConsoleError(page, /status of 500 .*\/readiness\?/);
+    await (await line(`readiness items to complete for the channel ${name}`)).getByRole("link").click();
+    await expect(heading).toBeFocused();
+    await expect(form.locator(".rd-box")).not.toHaveAttribute("aria-busy");
+    expect(await heading.evaluate((h) => h.getBoundingClientRect().top - h.closest(".dlg-body").getBoundingClientRect().top)).toBeLessThan(8);
+    await page.unroute(check);
+    await close();
+
+    // A website widget, as before: its settings in Widgets, and its readiness.
+    const paused = await line(`Widget paused: ${site}`);
+    await expect(paused).toContainText("Visitors see that the chat is paused");
+    await paused.getByRole("link").click();
+    await expect(page).toHaveURL(/#\/widgets$/);
+    await expect(form.locator(".top h2")).toHaveText(`Edit ${site}`);
+    await close();
+    await (await line(`readiness items to complete for the widget ${site}`)).getByRole("link").click();
+    await expect(page).toHaveURL(/#\/widgets$/);
+    await expect(form.locator(".top h2")).toHaveText(`Readiness of ${site}`);
+    await close();
+  } finally {
+    for (const w of [id, siteId]) await request.delete(`/v1/admin/widgets/${w}`, { headers: headers() });
   }
 });

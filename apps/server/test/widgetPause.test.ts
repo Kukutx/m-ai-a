@@ -286,7 +286,7 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
 
   it("shows the pause on the overview and as a readiness warning nobody confirms", async () => {
     const at = (await admin("GET", `/widgets/${widgetId}`)).paused.at;
-    expect((await admin("GET", "/overview")).attention.pausedWidgets).toEqual([{ id: widgetId, name: "Shop (renamed)", pausedAt: at, pausedBy: "Admin User", mode: "notice" }]);
+    expect((await admin("GET", "/overview")).attention.pausedWidgets).toEqual([{ id: widgetId, name: "Shop (renamed)", kind: "website", pausedAt: at, pausedBy: "Admin User", mode: "notice" }]);
     // Paused longest first: a widget paused later comes after, though its name comes first.
     const assistantId = (await admin("GET", `/widgets/${widgetId}`)).assistantId;
     const later = (await admin("POST", "/widgets", { assistantId, name: "Aardvark", allowedOrigins: [ORIGIN] }, 201)).widget.id;
@@ -299,6 +299,28 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
     expect(readiness.open.advice).toBeGreaterThan(0);
     const refused = await admin("POST", `/widgets/${widgetId}/readiness/confirm`, { check: "paused", fingerprint: "x", revision: 0 }, 400);
     expect(refused.error.details).toMatchObject({ reason: "not_confirmable" });
+  });
+
+  it("names a channel that is off as a channel, on the overview and in the readiness list", async () => {
+    const assistantId = (await admin("GET", `/widgets/${widgetId}`)).assistantId;
+    // A channel starts off (paused, with the notice), by whoever created it.
+    const channel = (await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Bot desk" }, 201)).widget;
+    try {
+      const pausedWidgets = (await admin("GET", "/overview")).attention.pausedWidgets as { id: string; kind: string; mode: string; pausedBy: string | null }[];
+      expect(pausedWidgets.map(({ id, kind }) => ({ id, kind }))).toEqual([
+        { id: widgetId, kind: "website" },
+        { id: channel.id, kind: "channel" },
+      ]);
+      expect(pausedWidgets[1]).toMatchObject({ mode: "notice", pausedBy: "ops-key" });
+      // Every widget's readiness says its kind, so the console opens a channel on its own page.
+      const { items } = await admin("GET", "/readiness");
+      const kinds = Object.fromEntries((items as { widgetId: string; widgetKind: string }[]).map((r) => [r.widgetId, r.widgetKind]));
+      expect(kinds).toMatchObject({ [widgetId]: "website", [channel.id]: "channel" });
+      expect((await admin("GET", `/widgets/${channel.id}/readiness`)).widgetKind).toBe("channel");
+      expect((await admin("GET", `/widgets/${widgetId}/readiness`)).widgetKind).toBe("website");
+    } finally {
+      await admin("DELETE", `/widgets/${channel.id}`, undefined, 204);
+    }
   });
 
   it("resumes: everything works again, audited", async () => {
