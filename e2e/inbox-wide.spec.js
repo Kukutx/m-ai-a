@@ -7,7 +7,7 @@
 // their room on a laptop; the bar of a narrower screen holds two rows of channels; the focus follows the work; the
 // dialogs end in Cancel and Save.
 import { randomBytes } from "node:crypto";
-import { expect, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, expect, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const SCREENS = [
@@ -399,6 +399,7 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
       };
       return {
         besideTitle: acts.left >= t.right - 1 && acts.top < t.bottom,
+        buttonsInRow: buttons.every((b) => Math.abs(b.top - buttons[0].top) < 2),
         nameUnderButtons: as.top >= Math.max(...buttons.map((b) => b.bottom)) - 1 && as.left >= t.right - 1,
         metaLines: Math.round(r(".ib-head-meta").height / r(".ib-head-person").height),
         whyLines: line(".ib-head-why"),
@@ -409,6 +410,8 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
     });
     // No taller than before 1.0.53 on this laptop (195 px at 16 px text, 234 at 20), the thread with more room.
     expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true });
+    // Side by side at 16 px, as before; at 20 px there is room for them only one above the other.
+    if (px === 16) expect(m.buttonsInRow, "the buttons side by side").toBe(true);
     expect(m.head, `${px} px`).toBeLessThanOrEqual(px === 16 ? 195 : 234);
     expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 260 : 190);
   }
@@ -614,6 +617,32 @@ test("the channels' order comes from every request waiting, not from those a sea
   const all = await inboxAt(page, "#/inbox?tab=waiting");
   await expect(all.locator(".ib-sites > .ib-views > .ib-site .ib-view-name").first()).toHaveText(made.widgets[9].name);
   await expect(all.locator(".ib-sites > .ib-views > .ib-site .ib-view-name").nth(1)).toHaveText(made.widgets[8].name);
+});
+
+test("whoever signs in next in the same tab gets the channels in the order of the requests waiting now, not the one kept for whoever signed out", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  const names = (on) => on.locator(".ib-sites > .ib-views > .ib-site .ib-view-name").allTextContents();
+  const before = await names(await inboxAt(page, "#/inbox?tab=waiting"));
+  const idle = made.widgets[10];
+  expect(before).not.toContain(idle.name);
+  const ids = [await oneRequest(idle, 1000, "Nuova richiesta 1"), await oneRequest(idle, 2000, "Nuova richiesta 2"), await oneRequest(idle, 3000, "Nuova richiesta 3")];
+  try {
+    await page.locator("details.account summary").click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator(".login")).toBeVisible();
+    const form = await adminKeyForm(page);
+    await form.locator("input").fill(seed().adminKey);
+    await form.locator('button[type="submit"]').click();
+    await expect(title(page)).toBeVisible();
+    // In the same page (no reload): the order is set afresh, the three requests putting the channel third.
+    await page.evaluate(() => (location.hash = "#/inbox?tab=waiting"));
+    const shown = page.locator('section.page:not(.pending)[data-route="#/inbox?tab=waiting"]');
+    await expect(shown.locator(".ib")).toBeVisible();
+    expect((await names(shown)).slice(0, 3)).toEqual([made.widgets[9].name, made.widgets[8].name, idle.name]);
+  } finally {
+    await drop(ids);
+  }
 });
 
 test("from 901 to 1180 px the channels take two rows of the bar at most, the others behind «More channels» with their requests waiting; the messages and Send keep their room", async ({ page }) => {
