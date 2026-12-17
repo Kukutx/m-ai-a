@@ -25,7 +25,6 @@ import {
   readUnbound,
   refuseUnbound,
   seal,
-  sealProblem,
   SecretOpenError,
   unboundReadable,
   unseal,
@@ -122,7 +121,6 @@ describe("a stored secret is bound to its place and its key", () => {
     expect([isCurrent(ring, byPrevious), isCurrent(ring, seal(ring, HERE, "x"))]).toEqual([false, true]);
     const byOther = seal(deriveKey(OTHER, PURPOSE), HERE, "x");
     expect(problemOf(() => unseal(ring, HERE, byOther))).toBe("other_key");
-    expect([sealProblem(ring, byPrevious), sealProblem(ring, byOther)]).toEqual([null, "other_key"]);
   });
 
   it("reads what 1.0.54 and earlier wrote until the ring refuses that format, the old salt included", () => {
@@ -140,7 +138,6 @@ describe("a stored secret is bound to its place and its key", () => {
     expect(unboundReadable(ring)).toBe(false);
     for (const v of [own, oldSalt, previous]) {
       expect(problemOf(() => unseal(ring, HERE, v))).toBe("unbound");
-      expect(sealProblem(ring, v)).toBe("unbound");
     }
     // One no key reads stays "another key".
     expect(problemOf(() => unseal(ring, HERE, foreign))).toBe("other_key");
@@ -171,10 +168,10 @@ describe("stored secrets name their place by kind and row", () => {
     expect(readSecret(ring, value, { kind: "action", id: "whk_1" }, log)).toBeNull();
     expect(lines.map((l) => l.problem)).toEqual(["not_here"]);
     expect(lines[0]!.msg).toMatch(/not saved for the row that holds it/);
-    expect(isUnreadable(ring, value)).toBe(false);
     expect(isUnreadable(ring, value, { kind: "webhook", id: "whk_1" })).toBe(false);
     expect(isUnreadable(ring, value, { kind: "webhook", id: "whk_2" })).toBe(true);
-    expect(isUnreadable(keyring(deriveKey(OTHER, PURPOSE), []), value)).toBe(true);
+    expect(isUnreadable(ring, value, { kind: "action", id: "whk_1" })).toBe(true);
+    expect(isUnreadable(keyring(deriveKey(OTHER, PURPOSE), []), value, { kind: "webhook", id: "whk_1" })).toBe(true);
     // The pending authenticator moves to the confirmed column in one statement: one slot for both.
     expect(placeOf("console_user", "usr_1")).toEqual({ slot: "console_users.totp", id: "usr_1" });
   });
@@ -235,6 +232,8 @@ describe.skipIf(!DB)("stored secrets of earlier versions move once to the bound 
     }
   };
   const quiet = { info: () => {}, warn: () => {} };
+  /** GET on the admin API, as the console reads it. */
+  let read: (path: string) => Promise<unknown>;
 
   beforeAll(async () => {
     sql = createSql(DB!, 3);
@@ -254,6 +253,7 @@ describe.skipIf(!DB)("stored secrets of earlier versions move once to the bound 
       expect(res.status, await res.clone().text()).toBeLessThan(300);
       return res.json();
     };
+    read = async (path) => (await app.request(`/v1/admin${path}`, { headers: { authorization: `Bearer ${k.key}` } })).json();
     // One of every kind, saved through the product as a person saves it.
     const a = await admin("/assistants", { name: "Help" });
     const w = await admin("/widgets", { assistantId: a.id, name: "Site", allowedOrigins: ["https://shop.example"] });
@@ -392,7 +392,7 @@ describe.skipIf(!DB)("stored secrets of earlier versions move once to the bound 
     await sql`UPDATE model_connections SET api_key_enc = ${writtenToday(today(KEY), "sk-ant-planted")} WHERE id = ${row.id}`;
     const planted = (await stored())[k![0]]!;
     expect(readSecret(ring, planted.value, { kind: planted.kind, id: planted.id }, quiet)).toBeNull();
-    expect(isUnreadable(ring, planted.value)).toBe(true);
+    expect(isUnreadable(ring, planted.value, { kind: planted.kind, id: planted.id })).toBe(true);
     // A server started later learns it at start, and the step does nothing more.
     const later = fresh();
     await checkStoredSecrets(sql, later, quiet);
@@ -421,6 +421,9 @@ describe.skipIf(!DB)("stored secrets of earlier versions move once to the bound 
     expect(lines).toMatchObject([{ problem: "not_here", id: b![1].id }]);
     const listed = await unreadableSecrets(sql, ring, tenantId);
     expect(listed.map((u) => u.id)).toContain(b![1].id);
+    // The console shows it as a key to enter again, and A's as set.
+    const shown = (await read("/model-connections")) as { id: string; apiKeyUnreadable: boolean }[];
+    expect(Object.fromEntries(shown.map((c) => [c.id, c.apiKeyUnreadable]))).toMatchObject({ [a![1].id]: false, [b![1].id]: true });
     // An action's headers with a webhook's secret.
     const hook = Object.entries(now).find(([at]) => at.startsWith("webhooks.") && at !== foreign)![1];
     const action = Object.entries(now).find(([at]) => at.startsWith("actions."))![1];

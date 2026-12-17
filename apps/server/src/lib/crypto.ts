@@ -177,23 +177,6 @@ export function unseal(key: Buffer, place: SecretPlace, payload: string, opts: U
   throw new SecretOpenError(keys.length ? "not_here" : "other_key");
 }
 
-/**
- * What can be told of a stored value without its place: "other_key" when no configured key wrote it, "unbound"
- * when it is in the format before binding and the ring no longer reads it, "malformed", or null when a
- * configured key should open it (a bound value is checked against its place only when opened).
- */
-export function sealProblem(key: Buffer, payload: string): SecretProblem | null {
-  const p = parse(payload);
-  if (!p) return "malformed";
-  if (p.v === "v2") return ringOf(key).some((k) => keyId(k) === p.kid) ? null : "other_key";
-  try {
-    openUnbound(key, p);
-  } catch {
-    return "other_key";
-  }
-  return unboundReadable(key) ? null : "unbound";
-}
-
 /** True when the value is in the format from before binding (v1). */
 export const isUnbound = (payload: string): boolean => parse(payload)?.v === "v1";
 

@@ -3,7 +3,7 @@
  * backup restored on a server with a key of its own. Where one is needed it counts as missing: the
  * log says so once per stored value, the admin API marks it, and the console asks for it again.
  */
-import { seal, SecretOpenError, sealProblem, unseal, type SecretPlace, type SecretProblem } from "./crypto.js";
+import { seal, SecretOpenError, unseal, type SecretPlace, type SecretProblem } from "./crypto.js";
 import { badRequest, type ApiError } from "./errors.js";
 
 /**
@@ -146,12 +146,11 @@ export function openSecret(key: Buffer, payload: string, owner: SecretOwner, log
 }
 
 /**
- * True when a value is stored and cannot be read here: no configured key wrote it, or it is in a format this server
- * no longer reads (for the admin API; nothing is logged). With `at`, also when it was not saved for that row.
+ * True when a value is stored and cannot be read at `at`: no configured key wrote it, it was not saved for that row, or
+ * it is in a format this server no longer reads (for the admin API; nothing is logged).
  */
-export function isUnreadable(key: Buffer, payload: string | null | undefined, at?: { kind: SecretKind; id: string }): boolean {
+export function isUnreadable(key: Buffer, payload: string | null | undefined, at: { kind: SecretKind; id: string }): boolean {
   if (!payload) return false;
-  if (!at) return sealProblem(key, payload) !== null;
   try {
     unseal(key, placeOf(at.kind, at.id), payload);
     return false;
