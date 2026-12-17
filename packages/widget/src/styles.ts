@@ -97,12 +97,12 @@ export const STYLES = /* css */ `
 .ga-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* header */
-.ga-header{position:relative;z-index:2;display:flex;align-items:center;gap:4px;padding-block:12px;padding-inline:14px 8px;border-bottom:1px solid var(--ga-header-border);min-height:64px;flex:none;
+.ga-header{position:relative;z-index:2;display:flex;align-items:center;gap:0;padding-block:12px;padding-inline:14px 8px;border-bottom:1px solid var(--ga-header-border);min-height:64px;flex:none;
   background:var(--ga-header-bg);color:var(--ga-header-fg);box-shadow:var(--ga-header-shadow)}
-.ga-title{flex:1;min-width:0;display:flex;align-items:center;gap:12px}
+.ga-title{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin-inline-end:6px}
 .ga-title-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .ga-title h2{margin:0;font:inherit;font-weight:var(--ga-title-weight);font-size:var(--ga-fs-title);line-height:1.25;letter-spacing:normal;
-  overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. */
@@ -112,21 +112,19 @@ export const STYLES = /* css */ `
 .ga-ai>[title]{cursor:help}
 /* A long subtitle or name in a meta line is cut, never wrapped. */
 .ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ga-avatar{width:40px;height:40px;border-radius:var(--ga-avatar-radius);background:var(--ga-accent);color:var(--ga-accent-text);display:grid;place-items:center;flex:none;overflow:hidden}
+.ga-avatar{width:32px;height:32px;border-radius:var(--ga-avatar-radius);background:var(--ga-accent);color:var(--ga-accent-text);display:grid;place-items:center;flex:none;overflow:hidden}
 /* A picture (the button's or the header's own, headerIconUrl) on a round disc in the panel's colour (1.0.54): whole,
    and visible whatever its colours and the header's. */
 .ga-avatar.ga-avatar-img{background:var(--ga-bg);border-radius:var(--ga-avatar-radius);padding:4px;box-shadow:0 0 0 1px var(--ga-border)}
-.ga-avatar.ga-avatar-own{width:40px;height:40px}
+.ga-avatar.ga-avatar-own{width:32px;height:32px}
 .ga-avatar-own .ga-look-img{width:100%;height:100%}
-/* The name on one line, cut if long; on phones a smaller picture leaves it more room. */
-@media (max-width:640px){.ga-avatar,.ga-avatar.ga-avatar-own{width:34px;height:34px}.ga-title{gap:10px}}
 .ga-look-icon{display:grid;place-items:center}
 .ga-look-img{display:block;object-fit:contain}
 .ga-icon-btn{width:36px;height:36px;border:0;background:transparent;color:var(--ga-muted);border-radius:var(--ga-radius-control);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
 .ga-icon-btn:hover{background:var(--ga-surface);color:var(--ga-fg)}
 .ga-icon-btn[aria-disabled=true]{opacity:.6;cursor:default}
 .ga-icon-btn[aria-disabled=true]:hover{background:transparent}
-.ga-header .ga-icon-btn{color:var(--ga-header-button)}
+.ga-header .ga-icon-btn{width:34px;height:34px;color:var(--ga-header-button)}
 .ga-header .ga-icon-btn:hover,.ga-header .ga-icon-btn[aria-expanded=true]{background:var(--ga-header-button-hover);color:var(--ga-header-fg)}
 .ga-icon-btn[hidden]{display:none}
 /* On touch screens every round button answers a 44px touch around it, whatever its drawn size (1.0.54). */

@@ -345,9 +345,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 229.75 KB (2026-12-17, 1.0.54; measured 235,243 / 70,687 B gzip, 3,453 / 306 B more than 231,790 / 70,381, rounded
 // up to the next 256 B): the new look (bubbles, pills, the header's round picture, the start's fade, the pill field), the
 // AI notice on one line after the first answer and none while a person answers, the button to the newest content.
-// App 230.25 KB (2026-12-17, 1.0.54; measured 235,403 / 70,753 B gzip with #221's 56 B, 4,817 / 1,079 B more than 1.0.53's 230,586 / 69,674,
+// App 230.25 KB (2026-12-17, 1.0.54; measured 235,392 / 70,748 B gzip with #221's 56 B, 4,806 / 1,074 B more than 1.0.53's 230,586 / 69,674,
 // with under 1 KB over it): the redesign's visible changes after review, the AI notice in full on two lines, the name in the
-// header on one line, the cancel button under the waiting text, notices
+// header on two lines at most with room for one, the cancel button under the waiting text, notices
 // closer together and an answer's actions in view before one, Bootstrap Italia's blue for `institutional` without a site colour.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 230.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
