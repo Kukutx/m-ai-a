@@ -42,6 +42,13 @@ function bots() {
   const hooks = new Map<string, { url: string; secret: string }>();
   let refuseSetWebhook = false;
   const slow = new Map<string, number>();
+  /** After applying a token's setWebhook, answer only this much later (the provider answering out of order). */
+  const answerLate = new Map<string, number>();
+  /** The n-th setWebhook of a token (1 = its first) is refused with a 429. */
+  const refuseNth = new Map<string, Set<number>>();
+  const seen = new Map<string, number>();
+  /** Tokens in the order Telegram applied their setWebhook. */
+  const applied: string[] = [];
   const calls: string[] = [];
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     let raw = "";
@@ -57,9 +64,13 @@ function bots() {
       if (method === "getMe") return send(200, { ok: true, result: { id: Number(bot), is_bot: true, username: `desk_${bot}_bot` } });
       if (method === "setWebhook") {
         if (refuseSetWebhook) return send(400, { ok: false, error_code: 400, description: "Bad Request: bad webhook: Failed to resolve host" });
+        const n = (seen.get(token) ?? 0) + 1;
+        seen.set(token, n);
+        if (refuseNth.get(token)?.has(n)) return send(429, { ok: false, error_code: 429, description: "Too Many Requests: retry after 1", parameters: { retry_after: 1 } });
         setTimeout(() => {
           hooks.set(bot, { url: String(body?.url), secret: String(body?.secret_token) });
-          send(200, { ok: true, result: true });
+          applied.push(token);
+          setTimeout(() => send(200, { ok: true, result: true }), answerLate.get(token) ?? 0);
         }, slow.get(token) ?? 0);
         return;
       }
@@ -76,6 +87,9 @@ function bots() {
     calls,
     refuse: (v: boolean) => (refuseSetWebhook = v),
     slow,
+    answerLate,
+    refuseNth,
+    applied,
     start: () => new Promise<number>((ok) => server.listen(0, "127.0.0.1", () => ok((server.address() as AddressInfo).port))),
     close: () => server.close(),
   };
@@ -265,6 +279,65 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
       // The bot's calls pass with what Telegram holds, which is what is saved.
       expect((await c.call("633000111")).status).toBe(200);
       expect(await c.item()).toMatchObject({ state: "ok" });
+    } finally {
+      t.close();
+    }
+  });
+
+  it("registers one at a time: Telegram answering out of order and a refused re-register leave no newer fingerprint over an older secret", async () => {
+    // R1 of #164's re-check: A's register is slow, B's is applied before A's answer but answered late, and B's second
+    // try is refused. Registers that overlapped recorded B as registered while Telegram held A's secret (401).
+    const t = bots();
+    const port = await t.start();
+    try {
+      const OLD = "666000111:AAH-first-token-abcdefghijklmnopq";
+      const A = "666000111:AAH-tokenA-abcdefghijklmnopqrstu";
+      const B = "666000111:AAH-tokenB-abcdefghijklmnopqrstu";
+      const c = await onChannel(t, port, OLD, "out of order");
+      t.valid.add(A);
+      t.valid.add(B);
+      t.slow.set(A, 400);
+      t.answerLate.set(B, 1200);
+      t.refuseNth.set(B, new Set([2]));
+      const pa = c.save({ botToken: A });
+      await new Promise((r) => setTimeout(r, 60));
+      const pb = c.save({ botToken: B });
+      await Promise.all([pa, pb]);
+      // Whatever each answer said: the bot's calls pass with the secret Telegram holds, or the check says it is not set.
+      const status = (await c.call("666000111")).status;
+      const item = await c.item();
+      expect(status === 200 || item.state !== "ok", `call ${status}, readiness ${JSON.stringify(item)}`).toBe(true);
+      // And here, one at a time, the last setWebhook applied is the saved token's.
+      expect(t.applied.at(-1)).toBe(B);
+      expect(status).toBe(200);
+      expect(item).toMatchObject({ state: "ok" });
+    } finally {
+      t.close();
+    }
+  });
+
+  it("lets a register wait for one in progress on the same channel, in another process too", async () => {
+    const t = bots();
+    const port = await t.start();
+    try {
+      const OLD = "688000111:AAH-first-token-abcdefghijklmnopq";
+      const c = await onChannel(t, port, OLD, "lock held");
+      const setWebhooks = () => t.calls.filter((p) => p.endsWith("/setWebhook")).length;
+      const before = setWebhooks();
+      let done = false;
+      // Another process holds the channel's register lock: this register waits for it.
+      await sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel-register:${c.id}`}, 0))`;
+        void admin("POST", `/widgets/${c.id}/channel/register`, undefined, 200).then(() => (done = true));
+        await new Promise((r) => setTimeout(r, 400));
+        expect(done).toBe(false);
+        expect(setWebhooks()).toBe(before);
+      });
+      await (async () => {
+        for (let i = 0; i < 100 && !done; i++) await new Promise((r) => setTimeout(r, 30));
+      })();
+      expect(done).toBe(true);
+      expect(setWebhooks()).toBe(before + 1);
     } finally {
       t.close();
     }
