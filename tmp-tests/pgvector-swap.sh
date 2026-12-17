@@ -7,7 +7,7 @@ OLD=/opt/m2/pgvector-0.8.7-pg18
 PGPORT=$M2_PORT_FREE; EMB=$((M2_PORT_FREE + 1)); SRV=$((M2_PORT_FREE + 2))
 D=$TMPDIR/pgv; rm -rf "$D"; mkdir -p "$D"
 say() { printf '\n== %s\n' "$*"; }
-"$PGBIN/initdb" -q -D "$D/data" -U postgres --auth=trust >/dev/null
+"$PGBIN/initdb" -D "$D/data" -U postgres --auth=trust >/dev/null
 cat >> "$D/data/postgresql.conf" <<EOF
 listen_addresses = '127.0.0.1'
 port = $PGPORT
