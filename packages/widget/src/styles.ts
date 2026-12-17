@@ -69,17 +69,14 @@ export const STYLES = /* css */ `
   height:calc(100vh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top));
   height:calc(100dvh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top))}
 .ga-panel.ga-dark{color-scheme:dark}
-/* Scrollbars: thin, theme-coloured, no arrow buttons (the system default is a light bar with arrows, also in dark mode).
-   Only where there is more to scroll; the conversation's shows while the pointer or the keyboard is in it (1.0.54),
-   as overlay scrollbars do, and touch screens draw their own while scrolling. */
+/* Scrollbars: thin, theme-coloured, no arrow buttons (the system default is a light bar with arrows, also in dark mode),
+   only where there is more to scroll: then always, as the sign that more follows (8px since 1.0.54). */
 .ga-panel ::-webkit-scrollbar{width:8px;height:8px}
 .ga-panel ::-webkit-scrollbar-track,.ga-panel ::-webkit-scrollbar-corner{background:transparent}
 .ga-panel ::-webkit-scrollbar-button{display:none;width:0;height:0}
 .ga-panel ::-webkit-scrollbar-thumb{background:var(--ga-scroll);border-radius:4px;border:2px solid transparent;background-clip:padding-box}
 .ga-panel ::-webkit-scrollbar-thumb:hover{background:var(--ga-scroll-hover);background-clip:padding-box}
-.ga-body:not(:hover,:focus-within)::-webkit-scrollbar-thumb{background:#0000}
-@supports not selector(::-webkit-scrollbar){.ga-panel *{scrollbar-width:thin;scrollbar-color:var(--ga-scroll) transparent}
-  .ga-body:not(:hover,:focus-within){scrollbar-color:#0000 #0000}}
+@supports not selector(::-webkit-scrollbar){.ga-panel *{scrollbar-width:thin;scrollbar-color:var(--ga-scroll) transparent}}
 /* Full screen on phones and on short viewports (landscape phones, 200% zoom). Keep in sync with FULLSCREEN in app.ts. */
 @media (max-width:640px),(max-height:500px){
   .ga-panel,.ga-panel.ga-expanded{inset:0;width:100%;height:100%;border-radius:0;border:0;transform:translateY(16px)}
