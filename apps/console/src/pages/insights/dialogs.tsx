@@ -112,7 +112,9 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Add to a test set")}</DialogTitle>
-          <DialogDescription>{t("The question becomes a case of the test set: each run asks it again and checks the answer.")}</DialogDescription>
+          {/* Three lines on a phone at large text, not four: with the field's short label, every field and hint is in
+              sight above the footer as the window opens. */}
+          <DialogDescription>{t("Each run of the test set asks the question again and checks the answer.")}</DialogDescription>
         </DialogHeader>
         {suites.isPending ? (
           <Skeleton className="h-40 w-full" />
@@ -155,14 +157,16 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
                 />
               )}
             </FormField>
-            {/* Optional, said in the label as the console's other optional fields; the hint says how to write it. The
-                label names what must include them: the answer, not the question above it. */}
-            <FormField id={`${id}-must`} label={t("The answer must include (optional)")} hint={t("One phrase per line")}>
-              {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} />}
+            {/* A short label, the explanation in the hint (GOV.UK): on a phone at large text a longer label took two
+                lines and pushed the hint under the footer. Optional, said in the label as the console's other ones. On
+                a phone, where a longer question already takes the height, the field starts one line high and grows
+                with each phrase, as the textarea does everywhere. */}
+            <FormField id={`${id}-must`} label={t("In the answer (optional)")} hint={t("Expected phrases, one per line.")}>
+              {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} className="max-sm:min-h-0" />}
             </FormField>
             {/* The server names a case's fields under cases.0. */}
             <div aria-live="polite" className="empty:hidden">
-              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("The answer must include") }} /> : null}
+              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("In the answer") }} /> : null}
             </div>
           </form>
         )}
@@ -221,11 +225,10 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Add to suggested questions")}</DialogTitle>
-          {/* Where the question goes first, then what saving does to it; the language only when there is one to choose. */}
+          {/* Where the question goes; the language only when there is one to choose. What saving does to the text is
+              said under the field, where it is read while writing. */}
           <DialogDescription>
-            {versions.length
-              ? t("The question shows on the chat's start screen, in the language chosen. Personal data such as e-mail addresses and phone numbers is masked when saved.")
-              : t("The question shows on the chat's start screen. Personal data such as e-mail addresses and phone numbers is masked when saved.")}
+            {versions.length ? t("The question shows on the chat's start screen, in the language chosen.") : t("The question shows on the chat's start screen.")}
           </DialogDescription>
         </DialogHeader>
         {assistants.isPending ? (
@@ -282,9 +285,14 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
               id={`${id}-text`}
               label={t("Suggested question")}
               error={written.missing ? t("Write the question.") : undefined}
-              // While the text is the visitor's: one line on where it came from, announced as it comes and goes (the
-              // live region stays, empty, once the text is the team's).
-              hint={<span role="status">{visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}</span>}
+              // What saving does to the text, then, while the text is the visitor's, where it came from, announced as it
+              // comes and goes (the live region stays, empty, once the text is the team's).
+              hint={
+                <>
+                  {t("Email addresses and phone numbers are masked when saved.")}{" "}
+                  <span role="status">{visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}</span>
+                </>
+              }
               describedBy={`${id}-current`}
             >
               {(p) => (
