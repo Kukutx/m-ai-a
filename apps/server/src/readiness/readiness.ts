@@ -1,6 +1,6 @@
 /** Loads what the readiness checks read, for the widgets of one tenant, and keeps the confirmations by hand. */
 import { KEEP_DAYS_DEFAULT, ROLE_PERMISSIONS, TOPIC_REPORT_MAX_DAYS, type AssistantTextVersion, type ReadinessConfirmation, type ReadinessItem, type Role, type WidgetReadiness, type WidgetTextVersion } from "@m-ai-a/protocol";
-import { listActions } from "../actions/actions.js";
+import { listActions, writes } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import {
   assistantTextsOf,
@@ -230,6 +230,9 @@ export async function contexts(
         webhooks: dataHooks,
         weeklyDigest,
       },
+      writeActions: tools(actions, a.action_ids)
+        .filter((r) => writes(r.method))
+        .map((r) => ({ id: r.id, title: r.title, method: r.method, confirm: r.confirm })),
     });
     out.push({ w, a, ctx, confirmations: confirmationsFor(confirmations, w.id), revisions: revisionsFor(confirmations, w.id) });
   }
@@ -325,6 +328,7 @@ function contextOf(
     suggested: { checks: Pick<Checks, "get">; items: readonly ItemCandidate[] };
     feed: ReadinessSuggestions["feed"];
     dataFlows: ReadinessDataFlows;
+    writeActions: NonNullable<ReadinessContext["writeActions"]>;
     channel?: ReadinessChannel | null;
   },
 ): ReadinessContext {
@@ -380,6 +384,7 @@ function contextOf(
       ...(officialOn(a) ? { officialSources: true as const } : {}),
     },
     dataFlows: x.dataFlows,
+    writeActions: x.writeActions,
     template: def ? { id: def.id, ...(def.moderation !== undefined ? { moderation: def.moderation } : {}), ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}), ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}) } : null,
     tags: new Set(def?.tags ?? []),
     retentionDays: x.retention,

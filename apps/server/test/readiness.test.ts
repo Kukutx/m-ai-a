@@ -117,6 +117,27 @@ describe("readiness checks", () => {
     expect(item(ready({ retentionDays: null }), "retention", new Map([["retention", confirmation]]))!.state).toBe("todo");
   });
 
+  it("actions that may write and run without asking: advice, open until each asks or the list is confirmed", () => {
+    expect(state(ready(), "actions_confirm")).toBe("absent");
+    const asking = { id: "act_1", title: "Book", method: "POST", confirm: true };
+    expect(state(ready({ writeActions: [asking] }), "actions_confirm")).toBe("ok:");
+    const ctx = ready({ writeActions: [asking, { id: "act_2", title: "Lookup", method: "POST", confirm: false }] });
+    const open = item(ctx, "actions_confirm")!;
+    expect([open.state, open.reason, open.severity, open.confirmable, open.params, open.fix]).toEqual([
+      "todo",
+      "not_asking",
+      "advice",
+      true,
+      { actions: [{ id: "act_2", title: "Lookup", method: "POST" }] },
+      { page: "actions", id: "act_2" },
+    ]);
+    // A POST that only reads: the list is confirmed as it is, and opens again when another action joins it.
+    const confirmation = { by: "Anna", at: "2026-12-17T10:00:00.000Z", note: "reads only", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_confirm")!, ctx, "not_asking") };
+    expect(item(ctx, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("confirmed");
+    const more = ready({ writeActions: [...ctx.writeActions!, { id: "act_3", title: "Cancel", method: "DELETE", confirm: false }] });
+    expect(item(more, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+  });
+
   it("privacy notice and retention", () => {
     expect(state(ready({ widget: { ...ready().widget, id: "w", allowedOrigins: [ORIGIN], privacyUrl: null } }), "privacy_notice")).toBe("todo:missing");
     expect(state(ready({ retentionDays: null }), "retention")).toBe("todo:forever");

@@ -21,6 +21,7 @@ export const CHECK_TITLES: Record<string, string> = {
   safeguards: msg("Safeguards of the template"),
   handoff: msg("Someone receives requests for a person"),
   paused: msg("The chat is not paused"),
+  actions_confirm: msg("Actions that may change data ask the visitor first"),
   model_expiry: msg("End dates of the AI models"),
   output_marking: msg("Answers marked as AI-generated"),
   quality_tests: msg("Quality tests passed"),
@@ -203,6 +204,10 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("Requests are sent to your helpdesk by webhook.");
     case "paused:paused":
       return say(pauseText(w, { at: str(p.since), by: (p.by as string | null) ?? null, mode: str(p.mode) }), t("Questions are refused until it is resumed: open the widget to resume it."));
+    case "actions_confirm:not_asking":
+      return t("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_confirm:ok":
+      return t("Every action that may change data asks the visitor first.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
       return say(...(Array.isArray(p.models) ? (p.models as P[]) : []).map((m) => modelLine(w, m)), t("Connect the next model before that date, then run the quality tests."));

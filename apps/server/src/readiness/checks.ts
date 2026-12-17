@@ -222,6 +222,8 @@ export interface ReadinessContext {
   };
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
+  /** The assistant's actions that are on and may write (any method but GET), with whether each asks the visitor first (1.0.55). */
+  writeActions?: { id: string; title: string; method: string; confirm: boolean }[];
   /** The template the assistant was created from, if it still exists. */
   template: { id: string; moderation?: boolean; promptInjection?: boolean; redactPii?: boolean } | null;
   /** Audience and sector tags that apply (the template's). */
@@ -297,6 +299,9 @@ export interface CheckDef {
   applies?: (ctx: ReadinessContext) => boolean;
   evaluate?: (ctx: ReadinessContext) => CheckResult;
 }
+
+/** The assistant's actions that may write and run without asking the visitor. */
+const unaskedActions = (ctx: ReadinessContext) => (ctx.writeActions ?? []).filter((x) => !x.confirm);
 
 const ok = (reason: string | null = null, params: Record<string, unknown> = {}): CheckResult => ({ state: "ok", reason, params });
 const todo = (reason: string, params: Record<string, unknown> = {}, extra: Partial<CheckResult> = {}): CheckResult => ({ state: "todo", reason, params, ...extra });
@@ -577,6 +582,21 @@ export const CHECKS: CheckDef[] = [
       if (ctx.operators > 0) return ok("operators", { count: ctx.operators });
       if (ctx.handoffWebhooks > 0) return ok("webhook", { count: ctx.handoffWebhooks });
       return todo("nobody");
+    },
+  },
+  // 1.0.55: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
+  // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is.
+  {
+    id: "actions_confirm",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => unaskedActions(ctx).map((x) => `${x.id}:${x.method}`),
+    fixId: (ctx) => unaskedActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => (ctx.writeActions?.length ?? 0) > 0,
+    evaluate: (ctx) => {
+      const open = unaskedActions(ctx);
+      return open.length ? todo("not_asking", { actions: open.map(({ id, title, method }) => ({ id, title, method })) }) : ok();
     },
   },
   // 1.0.45: a paused widget answers nobody. A warning while it lasts, gone on resume; nobody confirms it.
