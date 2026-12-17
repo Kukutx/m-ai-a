@@ -16,7 +16,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 /* ------------------------------------------------------------ views */
 .ib-rail{display:flex;flex-direction:column;gap:16px;padding:12px 8px;background:var(--side);border-right:1px solid var(--border);overflow-y:auto;min-width:0}
 .ib-views{display:grid;gap:1px}
-.ib-view{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:500;min-width:0}
+.ib-view{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:var(--radius-control);color:var(--muted);text-decoration:none;font-weight:500;min-width:0}
 .ib-view:hover{background:var(--hover);color:var(--fg)}
 .ib-view.current{background:var(--fill-active);color:var(--active-fg);font-weight:600}
 .ib-view-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -44,7 +44,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-more-body{display:grid;gap:8px;padding:6px 10px 10px}
 .ib-more-body .check{align-items:flex-start}
 .ib-more-body .check input{margin-top:3px}
-.ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 10px;border-radius:8px;color:var(--muted);font-size:.8125rem;text-decoration:none}
+.ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 10px;border-radius:var(--radius-control);color:var(--muted);font-size:.8125rem;text-decoration:none}
 .ib-foot-link:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ib-foot-link:hover{background:var(--hover);color:var(--fg)}
 
@@ -73,7 +73,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-filters>form input{flex:1;min-width:0}
 .ib-listhead>.notice{margin:0;font-size:.78125rem}
 /* Two even rows that fit the list column: the count with its ×, then the actions side by side. */
-.ib-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;padding:6px;border-radius:8px;background:var(--fill-active)}
+.ib-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;padding:6px;border-radius:var(--radius-control);background:var(--fill-active)}
 .ib-bulk .btn{padding:4px 10px;font-size:.8125rem;min-height:0;order:2;flex:1 1 auto;min-width:0;white-space:normal;text-align:center;justify-content:center}
 .ib-bulk-n{flex:1 1 calc(100% - 48px);order:0}
 .ib-bulk .ib-bulk-x{order:1;flex:none}
@@ -81,9 +81,17 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-bulk[hidden]{display:none}
 .ib-bulk-n{font-weight:600;color:var(--active-fg);padding-left:4px}
 .ib-list{flex:1;min-height:0;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:2px}
-.ib-item{position:relative;display:flex;align-items:flex-start;gap:8px;padding:10px 10px 10px 12px;border-radius:8px}
-.ib-item:hover{background:var(--hover)}
+.ib-item{position:relative;display:flex;align-items:flex-start;gap:8px;padding:10px 10px 10px 12px;border-radius:var(--radius-control)}
+/* Only where a pointer hovers: after a tap on a touch screen the request would stay marked (1.0.54). */
+@media (hover:hover){.ib-item:hover{background:var(--hover)}}
 .ib-item.current{background:var(--fill-active)}
+/* A request just come in (1.0.55): its row lit up a moment; «1 new request ↓» when it lands out of sight (inbox.js). */
+.ib-item.ib-new{animation:ib-new 4s ease-out}
+@keyframes ib-new{from{background:var(--fill-active)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.ib-item.ib-new{animation:none}}
+.ib-listpane{position:relative}
+.ib-newpill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;border-radius:999px;box-shadow:var(--shadow-md)}
+@media (max-width:900px){.ib-newpill{position:fixed;bottom:16px}}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
 .ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
@@ -100,7 +108,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-filters-btn,.ib-back{min-height:44px}
 }
 .ib-open{flex:1;min-width:0;display:grid;gap:3px;color:var(--fg);text-decoration:none}
-.ib-open::after{content:"";position:absolute;inset:0;border-radius:8px}
+.ib-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-control)}
 .ib-check{position:relative;z-index:1}
 .ib-open:focus-visible{outline:none}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
@@ -197,6 +205,9 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-msg.person .ib-msg-body{background:color-mix(in srgb,var(--accent) 11%,var(--panel))}
 .ib-msg.ai .ib-msg-body{background:var(--panel);border:1px solid var(--border)}
 .ib-msg-body .body{white-space:pre-wrap;overflow-wrap:anywhere}
+.ib-msg-body .body.md{white-space:normal}
+/* On a team reply's tinted bubble the muted grey is too faint (under 4.5:1): the text's own colour. */
+.ib-msg.person .body.md .cite{color:inherit}
 .ib-msg-body .thumbs:empty{display:none}
 /* A channel conversation (1.0.52): under each reply, whether it reached the person. */
 .ib-slot:empty{display:none}
@@ -262,6 +273,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .qr-foot{display:flex;align-items:center;gap:8px;font-size:.75rem;color:var(--muted);padding:2px 4px 0}
 .qr-foot a{margin-left:auto}
 .qr-empty{padding:10px;color:var(--muted);font-size:.8125rem}
+.qr-again{margin:0;padding:6px 10px 2px;font-size:.8125rem}
 
 /* Quick replies page. */
 .rp-back{display:inline-flex;margin:-4px 0 12px -8px;padding:4px 8px}
@@ -341,6 +353,10 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
   .ib-head-rest .btn{white-space:normal;text-align:center}
   .ib-head-info{padding:8px 12px 10px}
+  /* Who asks and where from take the whole width; «Show all» goes beside the wait, under them, so a short channel and
+     assistant are not cut for its sake (inbox.js measures the parts it holds). */
+  .ib-head-lines{display:contents}
+  .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
   .ib-head>.chan-bar-slot{padding:0 12px 10px}
   .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
