@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -53,6 +53,33 @@ export async function assistants(main) {
   const canWrite = allowed("config:write");
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
+  /**
+   * A row's actions: Edit, History and Delete in a wide card; in a narrow one (admin.css .row-wide/.row-narrow, GitHub
+   * and Linear) Edit and «⋯» with History, then Delete after a line.
+   */
+  const assistantActions = (a) => {
+    const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
+    const remove = async () => {
+      const question = ask(tx("Delete assistant \"{0}\"? Its widgets (the chat disappears from every site that uses them), all their conversations, its quality tests and its version history are deleted too. This cannot be undone."), a.name);
+      if (!(await confirmAction(question, tx("Delete")))) return;
+      try {
+        await deleteItem(`/assistants/${a.id}`);
+        route();
+      } catch (err) {
+        showError(errorText(err));
+      }
+    };
+    const narrow = rowMenu(tx("More actions for {0}", a.name), [{ label: tx("History"), run: history }, canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null]);
+    narrow?.classList.add("row-narrow");
+    return h(
+      "td",
+      { class: "row" },
+      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
+      h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
+      canDelete ? h("button", { class: "btn danger row-wide", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
+      narrow,
+    );
+  };
   main.append(
     canWrite
       ? h(
@@ -82,30 +109,7 @@ export async function assistants(main) {
                   h("td", { "data-label": tx("Knowledge sources"), text: a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id).join(", ") || "—" }),
                   h("td", { "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),
                   h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(a.updatedAt) }),
-                  h(
-                    "td",
-                    { class: "row" },
-                    h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-                    h("button", { class: "btn", type: "button", onclick: () => versionHistory(a, { sources, actionList, mcpList, playbookList }), text: tx("History") }),
-                    canDelete
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
-                          onclick: (e) =>
-                            busy(e.currentTarget, async () => {
-                              const question = ask(tx("Delete assistant \"{0}\"? Its widgets (the chat disappears from every site that uses them), all their conversations, its quality tests and its version history are deleted too. This cannot be undone."), a.name);
-                              if (!(await confirmAction(question, tx("Delete")))) return;
-                              try {
-                                await deleteItem(`/assistants/${a.id}`);
-                                route();
-                              } catch (err) {
-                                showError(errorText(err));
-                              }
-                            }),
-                        })
-                      : null,
-                  ),
+                  assistantActions(a),
                 ),
               ),
             ),

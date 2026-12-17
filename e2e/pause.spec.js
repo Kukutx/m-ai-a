@@ -551,7 +551,14 @@ test("the Resume confirmation counts only notices, cuts a notice only past 80 ch
     const confirm = page.getByRole("dialog", { name: /^Resume "/ });
     const box = confirm.locator(".notice-stays .tool-text");
     const resume = async (key) => {
-      await widgetRow(page, W[key][0]).getByRole("button", { name: "Resume", exact: true }).click();
+      // In a narrow card (the phone below) Resume is in the row's «⋯».
+      const row = widgetRow(page, W[key][0]);
+      const inline = row.getByRole("button", { name: "Resume", exact: true });
+      if (await inline.isVisible()) await inline.click();
+      else {
+        await row.getByRole("button", { name: /^More actions for/ }).click();
+        await page.getByRole("menuitem", { name: "Resume", exact: true }).click();
+      }
       await expect(confirm.locator(".top h2")).toHaveText(`Resume "${W[key][0]}"?`);
       await expect(confirm.locator(".confirm > p")).toHaveText("Visitors can ask the assistant again at once; pages show the chat again within a minute.");
     };

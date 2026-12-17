@@ -36,6 +36,62 @@ export async function widgets(main) {
   };
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
+  /**
+   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first. In a wide card: Embed,
+   * Edit, Pause and «⋯» with the test page and what breaks what a site already uses and asks first (Rotate secret,
+   * Delete). In a narrow one (admin.css .row-wide/.row-narrow, GitHub and Linear): Edit and one «⋯» with the rest, safe
+   * first, destructive last.
+   */
+  const widgetActions = (w) => {
+    const label = tx("More actions for {0}", w.name);
+    const embed = opener((e, signal) => showSnippet(w, signal), forms);
+    const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
+    pause?.classList.add("row-wide");
+    // In the widget's language, else the console's: the test page itself is in English.
+    const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
+    const risky = [
+      canWrite
+        ? {
+            label: tx("Rotate secret"),
+            danger: true,
+            run: safely(async () => {
+              if (!(await confirmAction(tx("Rotate the identity secret? User tokens signed with the old secret stop working immediately."), tx("Rotate secret")))) return;
+              const r = await api("POST", `/widgets/${w.id}/rotate-secret`);
+              if (w.identitySecretUnreadable) route();
+              const secret = secretBox(r.identitySecret);
+              modal(tx("New identity secret"), secret);
+              // Copy is the only thing to do here.
+              secret.querySelector("button").focus();
+            }),
+          }
+        : null,
+      canDelete
+        ? {
+            label: tx("Delete"),
+            danger: true,
+            run: safely(async () => {
+              if (!(await confirmAction(ask(tx("Delete widget \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
+              await deleteItem(`/widgets/${w.id}`);
+              route();
+            }),
+          }
+        : null,
+    ];
+    const wide = rowMenu(label, [tryIt, ...risky]);
+    wide?.classList.add("row-wide");
+    // The same actions as the wide set: Pause through its own button (its dialogs and its focus).
+    const narrow = rowMenu(label, [{ label: tx("Embed"), run: () => embed() }, tryIt, pause ? { label: pause.textContent, run: () => pause.click() } : null, ...risky]);
+    narrow?.classList.add("row-narrow");
+    return h(
+      "td",
+      { class: "row keep-line" },
+      h("button", { class: "btn row-wide", type: "button", onclick: embed, text: tx("Embed") }),
+      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
+      pause,
+      wide,
+      narrow,
+    );
+  };
   main.append(
     canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistantsList.length, onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New widget") })) : "",
     h(
@@ -63,46 +119,7 @@ export async function widgets(main) {
                   ),
                   h("td", { dir: "auto", "data-label": tx("Assistant"), text: assistantsList.find((a) => a.id === w.assistantId)?.name ?? w.assistantId }),
                   h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
-                  h(
-                    "td",
-                    // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
-                    { class: "row keep-line" },
-                    h("button", { class: "btn", type: "button", onclick: opener((e, signal) => showSnippet(w, signal), forms), text: tx("Embed") }),
-                    h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-                    canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null,
-                    // The row's actions keep one line (Knowledge's and Conversations' rows): the test page, and Rotate
-                    // secret and Delete, which break what a site already uses and ask first, are behind «⋯».
-                    rowMenu(tx("More actions for {0}", w.name), [
-                      // In the widget's language, else the console's: the test page itself is in English.
-                      { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") },
-                      canWrite
-                        ? {
-                            label: tx("Rotate secret"),
-                            danger: true,
-                            run: safely(async () => {
-                              if (!(await confirmAction(tx("Rotate the identity secret? User tokens signed with the old secret stop working immediately."), tx("Rotate secret")))) return;
-                              const r = await api("POST", `/widgets/${w.id}/rotate-secret`);
-                              if (w.identitySecretUnreadable) route();
-                              const secret = secretBox(r.identitySecret);
-                              modal(tx("New identity secret"), secret);
-                              // Copy is the only thing to do here.
-                              secret.querySelector("button").focus();
-                            }),
-                          }
-                        : null,
-                      canDelete
-                        ? {
-                            label: tx("Delete"),
-                            danger: true,
-                            run: safely(async () => {
-                              if (!(await confirmAction(ask(tx("Delete widget \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
-                              await deleteItem(`/widgets/${w.id}`);
-                              route();
-                            }),
-                          }
-                        : null,
-                    ]),
-                  ),
+                  widgetActions(w),
                 ),
               ),
             ),

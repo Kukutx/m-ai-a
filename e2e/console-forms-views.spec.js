@@ -279,3 +279,41 @@ for (const size of [
     await expect(dialog.locator(".sf-nav")).toBeVisible();
     expect.soft(await cutOptions(dialog), "assistant editor").toEqual([]);
   });
+
+// In a narrow card (768 and 1024 px) a row shows its main action and «⋯» with the rest, safe first, destructive last
+// (GitHub, Linear); the wide set is out of the accessibility tree and the tab order (display:none).
+for (const width of [1024, 768])
+  test(`the widget and assistant lists at ${width} px: Edit and «⋯» on one line, the other actions in the menu`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await page.goto("/admin/#/widgets");
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    for (const [view, more, safe, risky] of [
+      ["widgets", ["Embed", "Pause", "Resume"], ["Embed", "Try", /^(Pause|Resume)$/], ["Rotate secret", "Delete"]],
+      ["assistants", ["History", "Delete"], ["History"], ["Delete"]],
+    ]) {
+      await page.goto(`/admin/#/${view}`);
+      await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"] .loading`)).toHaveCount(0);
+      const rows = page.locator("main tbody tr");
+      await expect(rows).not.toHaveCount(0);
+      for (const row of await rows.all()) {
+        const cell = row.locator("td.row");
+        const tops = await cell.evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
+        expect(tops, `${view}: actions on one line`).toHaveLength(1);
+        await expect(cell.getByRole("button", { name: /^(Edit|View)$/ })).toBeVisible();
+        for (const name of more) await expect(cell.getByRole("button", { name, exact: true }), `${view}: ${name} only in «⋯»`).toHaveCount(0);
+        const trigger = cell.getByRole("button", { name: /^More actions for/ });
+        await expect(trigger).toHaveCount(1);
+        await trigger.click();
+        const menu = page.getByRole("menu").last();
+        const texts = await menu.getByRole("menuitem").allInnerTexts();
+        // The safe ones first, then the destructive ones (Delete only for an Owner) after a line.
+        expect(texts.slice(0, safe.length).map((t, i) => (safe[i] instanceof RegExp ? safe[i].test(t) : t === safe[i]))).toEqual(safe.map(() => true));
+        const rest = texts.slice(safe.length);
+        expect(rest.every((t) => risky.includes(t)), `${view}: ${texts.join(", ")}`).toBe(true);
+        await expect(menu.getByRole("separator")).toHaveCount(rest.length ? 1 : 0);
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+      }
+    }
+  });
