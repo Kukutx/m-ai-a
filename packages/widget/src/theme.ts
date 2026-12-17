@@ -4,6 +4,7 @@
  * Contract: attributes on the host element [data-m-ai-a], for CSS and for debugging in DevTools.
  *   lang                  language of the button and hint (set by the loader; the panel sets its own)
  *   data-ga-scheme        light | dark
+ *   data-ga-preset        the preset's name       its own rules (styles/institutional.ts)
  *   data-ga-header        plain | solid          header in the brand colour
  *   data-ga-suggestions   cards | list           suggested questions as cards or as rows
  *   data-ga-messages      bubble | boxed         answers in bubbles, or in full-width soft boxes
@@ -112,6 +113,7 @@ export function applyTheme(root: ShadowRoot, state: ThemeState): Variants {
   const host = root.host as HTMLElement;
   const variants = resolveVariants(state);
   setHostAttr(host, "scheme", state.dark ? "dark" : "light");
+  setHostAttr(host, "preset", state.preset);
   // metaShow: data-ga-meta-show.
   for (const [k, v] of Object.entries(variants)) setHostAttr(host, k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), String(v));
   return variants;
