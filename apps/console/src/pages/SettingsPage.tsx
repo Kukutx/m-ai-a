@@ -13,6 +13,8 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, TriangleAlert } from "lucide-react";
 import { formats } from "../format";
+// The sign-in policy is the one section Owners change here (1.0.54).
+import { SignInPolicySection } from "./settings/SignInPolicy";
 import { api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { brandName } from "../brand";
@@ -60,6 +62,7 @@ export function SettingsPage() {
       ) : (
         <div className="flex flex-col gap-8">
           <DataAndUsage settings={settings.data!} />
+          <SignInPolicySection />
           <ConsoleLook brand={settings.data!.brand} />
           <Vendor view={vendor.data!} />
           <Keys keys={keys.data!} />
