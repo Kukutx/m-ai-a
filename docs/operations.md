@@ -44,9 +44,8 @@ helm install ga deploy/helm/m-ai-a \
   --set 'ingress.hosts[0].paths[0].path=/' --set 'ingress.hosts[0].paths[0].pathType=Prefix'
 ```
 
-A release installed before 1.0.45 sets `nameOverride` to the chart's name then, `embed-assistant`, to keep
-its resource names: see the [chart's README](../deploy/helm/m-ai-a/README.md), which also has the steps to go
-back below 1.0.45.
+A release keeps the `nameOverride` it was installed with, which names its resources: see the
+[chart's README](../deploy/helm/m-ai-a/README.md).
 
 The chart does not run Postgres. Use a managed Postgres 15+ with the
 `pgvector` extension, or your Postgres operator.
@@ -492,12 +491,31 @@ indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
 maintenance window.
 
 Rolling back the image is safe after an additive migration; the database is
-not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,
-1.0.45 moves the stored secrets to a key that earlier versions cannot read. Move
-them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
-1.0.45 or later does it; otherwise follow the steps for
-[a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
-Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
+not rolled back. Versions before 1.0.45 are outside this: their stored secrets use
+another key. A server refuses to start on a database last migrated by 1.0.44 or older,
+before changing anything, and says to upgrade through 1.0.53 first (any version from
+1.0.45 to 1.0.53, left running for 10 minutes, moves those secrets); `upgrade.sh`
+refuses to go back below 1.0.45.
+
+### Servers set up before 1.0.45
+
+A server set up with the [single-server kit](../deploy/single-server/README.md) before 1.0.45, and not moved since,
+runs the scripts of then: its deploy key may run only the actions under the old name, and its `upgrade.sh` pulls the
+image under the old name. It still takes new versions (its database has gone through 1.0.53), because the Deploy and
+Operations workflows fall back to the old action when the key may not run `m-ai-a`, and each release is still
+published under the old image name. Moving it takes an administrator's SSH access to it:
+
+1. Run the `install.sh` of 1.0.53 there once, with `VERSION=1.0.53` (from a checkout of the tag `v1.0.53`, or with
+   `RAW` pointing at that tag's `deploy/single-server`). It moves the install to `/opt/m-ai-a`, writes
+   `POSTGRES_DB` and `M_AI_A_VERSION` into `.env` and adds the `m-ai-a` deploy-gate actions.
+2. List `m-ai-a m-ai-a-status m-ai-a-backup` in the deploy key's `command=` line in
+   `/home/deploy/.ssh/authorized_keys` (or set the repository variable `DEPLOY_ACTION` to the old action's name).
+3. On Oracle Cloud with off-site backups, before running the `install.sh` of 1.0.54 or later there: run
+   [`offsite-backup.sh`](../deploy/oracle-cloud/offsite-backup.sh) of this version again, with `NAME` and `BUCKET`
+   set to the VM's and the bucket's names. It writes `m_ai_a_backup_url`, the only key `backup.sh` of 1.0.54 reads;
+   without it the daily backups stay on the VM.
+
+Once no such server is left, the workflows' fallback and the image under the old name are removed.
 
 ### The database image
 
@@ -866,9 +884,8 @@ names tenants and connections: keep its output out of logs that others can read.
 `/healthz` (process alive) and `/readyz` (database reachable, and not
 shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
-start): set the token, or block the path at the proxy. Until 1.0.48 at the earliest every metric
-is also served under its name before 1.0.45 (`ea_runs_total` for `ga_runs_total`...), so dashboards and
-alerts keep working while you switch them to the `ga_` names. Useful alerts:
+start): set the token, or block the path at the proxy. Every metric is named `ga_*` (the names
+before 1.0.45 are no longer served). Useful alerts:
 
 | Signal | Metric |
 | --- | --- |

@@ -12,8 +12,8 @@ export function generateAdminKey(scopes: string[] = ["admin"]): { key: string; h
   return { key, hash: sha256(key), prefix: key.slice(0, p.length + 6) };
 }
 
-/** Keys and console sessions made before 1.0.45 start with ea_ instead of ga_: still valid, an alias until 1.0.48. */
-export const hasKeyPrefix = (key: string, prefix: string): boolean => key.startsWith(prefix) || key.startsWith("ea_" + prefix.slice(3)); // alias until 1.0.48
+/** Whether a key or console session has this prefix (ga_admin_, ga_mcp_, ga_cs_). */
+export const hasKeyPrefix = (key: string, prefix: string): boolean => key.startsWith(prefix);
 
 export const isApiKey = (key: string): boolean => hasKeyPrefix(key, ADMIN_KEY_PREFIX) || hasKeyPrefix(key, MCP_KEY_PREFIX);
 

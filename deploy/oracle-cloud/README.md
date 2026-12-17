@@ -26,11 +26,9 @@ Always Free allowance) and installs the server on it with
 
 Settings: `NAME`, `OCPUS`, `MEMORY_GB`, `RETRY_MINUTES`, `COMPARTMENT_ID`
 (default: the tenancy root). Running it again reuses the network and does
-nothing if the instance exists. `NAME` is `m-ai-a`; a VM or network made before
-1.0.45 is named `embed-assistant`, and both scripts find it under that name
-(the bucket `embed-assistant-backups` too) until 1.0.48.
-The VM runs the [single-server kit](../single-server/): to go back to a version
-before 1.0.45, follow [its steps](../single-server/README.md#going-back-to-a-version-before-1045).
+nothing if the instance exists. `NAME` is `m-ai-a`: for a VM or network made
+under another name, set `NAME` to it (and `BUCKET` to its bucket for off-site backups).
+The VM runs the [single-server kit](../single-server/).
 
 ## Off-site backups
 

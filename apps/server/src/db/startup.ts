@@ -77,8 +77,15 @@ export function targetOf(sql: Sql, url: string): DatabaseTarget {
   };
 }
 
-/** The database's default names: today's, and the one installs before 1.0.45 keep (embed_assistant). */
-const DEFAULT_DATABASES = ["m_ai_a", "embed_assistant"]; // embed_assistant: installs before 1.0.45
+/**
+ * The first migration of 1.0.45. A database that has migrations but not this one was last migrated by 1.0.44 or
+ * older: its stored secrets are under the key of the name before 1.0.45, which 1.0.45 to 1.0.53 move and this
+ * version no longer reads.
+ */
+export const FIRST_MIGRATION_OF_1_0_45 = "046_widget_pause.sql";
+
+/** The database's default name (Docker Compose, install.sh). */
+const DEFAULT_DATABASES = ["m_ai_a"];
 
 /** A name as written in SQL. */
 const ident = (name: string) => (/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`);
@@ -232,12 +239,14 @@ export async function prepareDatabase(sql: Sql, url: string, warn: (message: str
   try {
     const [row] = await sql<{ version: string }[]>`SELECT current_setting('server_version_num') AS version`;
     major = Math.floor(Number(row?.version) / 10_000) || null;
+    await refuseBefore1045(sql);
     applied = await migrate(sql);
     // A version before 1.0.43, run again after a rollback, deletes widgets and assistants without their readiness
     // confirmations (the reviewer's name and note).
     const removed = await dropOrphanConfirmations(sql, null);
     if (removed) warn(`Removed ${removed} readiness confirmation${removed === 1 ? "" : "s"} of widgets that no longer exist (deleted by a version before 1.0.43, after a rollback).`);
   } catch (err) {
+    if (err instanceof DatabaseStartupError) throw err;
     const existing = (err as { code?: unknown })?.code === "3D000" ? await defaultDatabases(sql) : [];
     const problem = databaseProblem(err, targetOf(sql, url), major, existing);
     if (problem) throw problem;
@@ -250,6 +259,23 @@ export async function prepareDatabase(sql: Sql, url: string, warn: (message: str
   const warning = major ? postgresVersionWarning(major) : null;
   if (warning) warn(warning);
   return applied;
+}
+
+/**
+ * Refuses, before anything changes, a database last migrated by 1.0.44 or older (see FIRST_MIGRATION_OF_1_0_45).
+ * An empty database, or one without migrations, is a new install.
+ */
+export async function refuseBefore1045(sql: Sql): Promise<void> {
+  const [table] = await sql<{ name: string | null }[]>`SELECT to_regclass('schema_migrations')::text AS name`;
+  if (!table?.name) return;
+  const [row] = await sql<{ applied: number; latest: string | null; newer: number }[]>`
+    SELECT count(*)::int AS applied, max(version) AS latest, count(*) FILTER (WHERE version >= ${FIRST_MIGRATION_OF_1_0_45})::int AS newer
+    FROM schema_migrations`;
+  if (!row?.applied || row.newer) return;
+  throw new DatabaseStartupError(
+    "This database was last used by version 1.0.44 or older, which this version cannot upgrade: its stored secrets (model keys, webhook, widget and single sign-on secrets) are under a key this version no longer reads. Upgrade to 1.0.53 first (any version from 1.0.45 to 1.0.53 does it), keep it running for 10 minutes so that it moves them, then upgrade to this version. Nothing was changed.",
+    `latest migration applied: ${row.latest}`,
+  );
 }
 
 /** Databases of a default name on the pool's server, other than its own; empty when they cannot be listed. */
