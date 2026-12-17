@@ -27,10 +27,13 @@ class SlowModel implements ChatModel {
   readonly provider = "test";
   readonly model = "slow";
   delayMs = 800;
+  /** The questions it was asked, when it started on each. */
+  asked: string[] = [];
   available() {
     return true;
   }
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    this.asked.push(req.question);
     await new Promise<void>((ok, fail) => {
       const t = setTimeout(ok, this.delayMs);
       req.signal.addEventListener("abort", () => {
@@ -208,12 +211,44 @@ describe.skipIf(!DB)("messages at the same moment (postgres)", () => {
     const first = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content: "Orari dell'anagrafe?" } }), 202);
     expect((await admin("POST", `/conversations/${conv}/assign`, {})).status).toBe(200);
     await settled(conv);
-    expect((await sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${first.run.id}`)[0]!.status).toBe("cancelled");
+    const [stopped] = await sql<{ status: string }[]>`SELECT status, error_code, deployment_id, started_at, finished_at FROM runs WHERE id = ${first.run.id}`;
+    expect(stopped!.status, JSON.stringify(stopped)).toBe("cancelled");
     expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant' AND author_name IS NULL AND status = 'complete'`).toEqual([]);
     // After: 409 for a person, nothing stored as a question.
     const after = await req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content: "E il sabato?" } });
     expect(after.status).toBe(409);
     expect((await after.json()).error.details).toMatchObject({ reason: "human_mode" });
+  });
+
+  it("a take-over while the assistant is already writing its answer stops it: no answer is stored", async () => {
+    const conv = await newConversation();
+    const first = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content: "Come rinnovo il passaporto?" } }), 202);
+    await until(async () => model.asked.includes("Come rinnovo il passaporto?"));
+    expect((await admin("POST", `/conversations/${conv}/assign`, {})).status).toBe(200);
+    await settled(conv);
+    expect((await sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${first.run.id}`)[0]!.status).toBe("cancelled");
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant' AND author_name IS NULL AND status = 'complete'`).toEqual([]);
+  });
+
+  it("two questions sent at once with one idempotency key: the same question is one run, another question is refused", async () => {
+    const conv = await newConversation();
+    const key = "s3-same-key-0001";
+    const send = (content: string) => req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content, idempotencyKey: key } });
+    const [a, b] = await Promise.all([send("Serve la marca da bollo?"), send("Serve la marca da bollo?")]);
+    expect([a.status, b.status]).toEqual([202, 202]);
+    const [ra, rb] = [await a.json(), await b.json()];
+    expect(ra.run.id).toBe(rb.run.id);
+    // The same key with another question, at once with the same key's question: one stored, the other refused.
+    const conv2 = await newConversation();
+    const send2 = (content: string) => req("POST", `/v1/conversations/${conv2}/runs`, { token, body: { content, idempotencyKey: key } });
+    const both = await Promise.all([send2("Quanto costa?"), send2("Dove si trova l'ufficio?")]);
+    expect(both.map((r) => r.status).sort()).toEqual([202, 409]);
+    const refused = both.find((r) => r.status === 409)!;
+    expect((await refused.json()).error.details).toEqual({ reason: "idempotency_key_reused" });
+    const questions = await sql<{ content: string }[]>`SELECT content FROM messages WHERE conversation_id = ${conv2} AND role = 'user'`;
+    expect(questions.length).toBe(1);
+    await settled(conv);
+    await settled(conv2);
   });
 
   it("a message to a person sent while they hand the conversation back is refused, not stored where nobody reads it", async () => {
