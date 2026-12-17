@@ -1,5 +1,6 @@
-// The classic console's rows of figures are even, as the new console's TileGrid: rows differ by one tile at most (seven
-// are four and three, never five and two), and the tiles of a row share its width equally (admin.css .grid).
+// The classic console's rows of figures are even, as the new console's TileGrid: as few rows as fit at 170 px a tile, at
+// most eight to a row, the rows differing by one tile at most (seven are four and three, never five and two), and the
+// tiles of a row share its width equally (admin.css .grid).
 import { expect, signIn, test } from "./helpers.js";
 
 async function go(page, view) {
@@ -23,7 +24,8 @@ const grids = (page, selector = ".grid") =>
           rows.set(top, [...(rows.get(top) ?? []), Math.round(r.width)]);
         }
         const name = g.closest(".card")?.querySelector("h2")?.textContent.trim() ?? g.children[0]?.textContent.trim().slice(0, 30);
-        return { name, rows: [...rows.values()] };
+        const gap = parseFloat(getComputedStyle(g).columnGap) || 0;
+        return { name, rows: [...rows.values()], width: g.clientWidth, gap };
       }),
     selector,
   );
@@ -47,6 +49,9 @@ for (const [width, height] of [
         for (const g of await grids(page)) {
           seen++;
           const counts = g.rows.map((r) => r.length);
+          const n = counts.reduce((a, b) => a + b, 0);
+          const fit = Math.max(1, Math.min(8, Math.floor((g.width + g.gap) / (170 + g.gap))));
+          if (counts.length !== Math.ceil(n / fit)) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")} in ${g.width} px, where ${fit} fit to a row`);
           if (Math.max(...counts) - Math.min(...counts) > 1) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")}`);
           for (const r of g.rows) if (Math.max(...r) - Math.min(...r) > 2) wrong.push(`${view} «${g.name}»: a row's tiles ${r.join(", ")} px wide`);
         }
