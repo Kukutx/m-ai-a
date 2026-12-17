@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -44,7 +44,7 @@ export async function assistants(main) {
   // since this page loaded (a source attached since then shows, so a save keeps it). Not once the opener gave it up
   // (the person left the page, say): the form belongs to the page it was asked on.
   const edit = async (a, signal, section = null) => {
-    const [now, [s, m, acts, mcps, books, widgetList]] = await Promise.all([a && api("GET", `/assistants/${a.id}`), formLists()]);
+    const [now, [s, m, acts, mcps, books, widgetList]] = await Promise.all([a && readItem(`/assistants/${a.id}`, tx("The assistant “{0}” was deleted meanwhile.", a.name)), formLists()]);
     if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section);
   };
   // Read-only roles see the settings but get no buttons that would be refused.
@@ -95,7 +95,7 @@ export async function assistants(main) {
                               const question = ask(tx("Delete assistant \"{0}\"? Its widgets (the chat disappears from every site that uses them), all their conversations, its quality tests and its version history are deleted too. This cannot be undone."), a.name);
                               if (!(await confirmAction(question, tx("Delete")))) return;
                               try {
-                                await api("DELETE", `/assistants/${a.id}`);
+                                await deleteItem(`/assistants/${a.id}`);
                                 route();
                               } catch (err) {
                                 showError(errorText(err));
