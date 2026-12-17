@@ -279,18 +279,17 @@ export class Composer {
 
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes (they answer, not the AI): the footer says a person answers, with the assistant's own notice after it, never the
-   * widget's about answers written by AI; the notice comes back when the assistant does (1.0.54).
+   * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
+   * answers; the notice comes back when the assistant does (1.0.54).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
-    // Not set in the console: the widget's own notice, in the visitor's language.
-    const own = cfg?.assistant.disclaimer?.trim();
     const person = this.d.chat.human.mode === "human";
-    const text = person ? [t.personFooter, own].filter(Boolean).join(" ") : own || (cfg ? t.disclaimerDefault : "");
+    // Not set in the console: the widget's own notice, in the visitor's language.
+    const text = person ? t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     this.disclaimer.replaceChildren();
-    // The AI notice's own class only for that notice.
+    // The AI notice's own class only for that notice, not for the line that a person answers.
     if (text) this.disclaimer.append(h("span", person ? { title: text, text } : { class: "ga-disclaimer-text", title: text, text }));
     if (privacy) {
       if (text) this.disclaimer.append(" ");

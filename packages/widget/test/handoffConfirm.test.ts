@@ -2310,11 +2310,12 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     await until(() => s.handoffs().length === 1 && s.follows.length === 1);
     s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === IT.personFooter);
+    expect(w.$(".ga-disclaimer-text")).toBeNull();
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === IT.disclaimerDefault);
   });
 
-  it("the assistant's own notice stays while a person answers, after the line that a person answers", async () => {
+  it("the assistant's own notice gives way to the line that a person answers while a person does, and comes back after", async () => {
     const OWN = "Servizio informativo del Comune: non sostituisce gli atti ufficiali.";
     const cfg = config({ confirm: false });
     (cfg.assistant as Json).disclaimer = OWN;
@@ -2326,7 +2327,11 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     w.person()!.click();
     await until(() => s.handoffs().length === 1 && s.follows.length === 1);
     s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
-    await until(() => footer() === `${IT.personFooter} ${OWN}`);
+    await until(() => footer() === IT.personFooter);
+    expect(w.$(".ga-disclaimer")!.textContent).not.toContain(OWN);
+    expect(w.$(".ga-disclaimer-text")).toBeNull();
+    s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => footer() === OWN);
   });
 
   it("the contact link by the assistant's own name, in the request's notice and with the office's contacts", async () => {

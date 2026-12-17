@@ -353,14 +353,18 @@ test("on a phone with large text, nobody online: the card's two buttons show wit
       });
       // The note on what leaving the request leads to: under the buttons, in the card's words.
       await expect(card.locator(".ga-confirm-row + .ga-propose-note")).toHaveText(note);
-      // The office's contacts in the notices' look: the name in the link colour, the icon at the text's size.
+      // The office's contacts in the notices' look: the name in the link colour, the icon at the text's size on the link
+      // cards' round tint (1.0.54).
       const look = await card.locator(".ga-link-card").first().evaluate((a) => {
         const svg = a.querySelector("svg");
-        return { name: getComputedStyle(a.querySelector("b")).color, icon: svg.getBoundingClientRect().width / parseFloat(getComputedStyle(svg).fontSize) };
+        const s = getComputedStyle(svg);
+        const glyph = svg.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        return { name: getComputedStyle(a.querySelector("b")).color, icon: glyph / parseFloat(s.fontSize), disc: [s.borderRadius, s.backgroundColor !== "rgba(0, 0, 0, 0)"] };
       });
       const link = await card.locator(".ga-propose-icon").evaluate((el) => getComputedStyle(el).color);
       expect(look.name, `${locale}: the contact's name in the link colour`).toBe(link);
       expect(look.icon, `${locale}: the contact's icon at the text's size`).toBeLessThanOrEqual(1);
+      expect(look.disc, `${locale}: the contact's icon on the link cards' tint`).toEqual(["50%", true]);
     }
     // A request typed over two lines (1.0.54): the answer's card keeps both buttons in view too, the question scrolled
     // up as far as needed.
