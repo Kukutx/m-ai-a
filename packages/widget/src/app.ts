@@ -352,6 +352,7 @@ class App {
       modeChanged: () => {
         if (!this.built) return;
         this.composer.syncPlaceholder();
+        this.composer.renderDisclaimer();
         this.syncHandoff();
         this.composer.syncAttach();
         // A person joined while the paused screen was shown: their conversation goes on; nobody handles it any more: the
@@ -1274,10 +1275,11 @@ class App {
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
     const t = this.env.t;
-    // Outside operator hours (1.0.49): that the visitor waits and when the team is back, not the minutes waited.
+    // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nobody can answer now or
+    // nothing limits the wait (1.0.53): the request is left for the team, nobody is waited for.
     const team = availability(this.env);
     const closed = team && !team.open ? team.text : null;
-    const text = !closed && minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
+    const text = this.chat.human.left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
     this.waitMore.textContent = closed ?? t.handoffMeanwhile;
     this.waitMore.hidden = this.nav.view === "paused";
@@ -1305,11 +1307,14 @@ class App {
     }
   }
 
-  /** Since when the visitor waits (ms, the server's time), while the strip above the input says it; else null. */
+  /**
+   * Since when the visitor waits (ms, the server's time), while the strip above the input says it; else null. Not after
+   * they left a contact (1.0.53): the team gets back to them there, so the line of thanks is the one state shown.
+   */
   private waitShown(): number | null {
     const { human } = this.chat;
     const v = this.nav.view;
-    return human.pending && human.mode !== "human" && (v === "chat" || v === "paused") ? human.waitingSince : null;
+    return human.pending && human.mode !== "human" && !human.contactGiven && (v === "chat" || v === "paused") ? human.waitingSince : null;
   }
 
   private syncSubtitle() {
@@ -1325,7 +1330,9 @@ class App {
       : human.mode === "human" && human.agentName
         ? t.handoffWith.replace("{name}", human.agentName)
         : (human.pending || human.mode === "human") && this.waitShown() === null
-          ? t.handoffWaiting
+          ? human.left
+            ? t.requestLeft
+            : t.handoffWaiting
           : null;
     const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
     this.subtitle.textContent = text;

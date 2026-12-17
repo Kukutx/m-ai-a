@@ -174,6 +174,9 @@ describe.skipIf(!DB)("leave-a-contact form (postgres)", () => {
     expect(hooks[1]!.data.contact).toMatchObject({ email: null, phone: "+39 06 1234 5678", message: null });
     expect(hooks[1]!.data.outsideHours).toBeUndefined();
     expect((await admin("GET", `/conversations/${v.conv}`, undefined, 200)).handoffExpiresAt).toBeNull();
+    // The visitor's conversation says a contact was left (1.0.53: the widget shows no wait), never the contact itself.
+    const mine = await json(req("GET", `/v1/conversations/${v.conv}`, { token: v.token }), 200);
+    expect([mine.handoffContactLeft, mine.handoffExpiresAt, JSON.stringify(mine).includes("1234")]).toEqual([true, null, false]);
   });
 
   it("is in the visitor's data export (data access requests)", async () => {

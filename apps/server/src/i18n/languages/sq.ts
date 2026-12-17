@@ -32,7 +32,7 @@ export default {
     takeoverGreeting: "Mirëdita, jam {operator}. Si mund t'ju ndihmoj?",
     officialStep: "Po kontrollohen faqet zyrtare",
     officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
-    quotesModeNotice: "Asistenti përgjigjet me pjesë nga burimet, pa shkruar një përmbledhje.",
+    quotesModeNotice: "Për momentin përgjigjem duke cituar faqet e sajtit, pa i përmbledhur.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",
       line: "Kërkesa i shkon stafit të zyrës.",
@@ -40,12 +40,17 @@ export default {
       no: "Jo, dua të vazhdoj me asistentin",
       cancel: "Anulo kërkesën",
       busy: "Për momentin të gjithë operatorët janë të zënë. Mund të vazhdoni t'i shkruani këtu asistentit.",
+      away: "Për të kontaktuar drejtpërdrejt zyrën:",
+      leave: "Lëreni kërkesën për ekipin",
+      stay: "Dua të vazhdoj me asistentin",
+      none: "Askush nga ekipi nuk arriti të përgjigjej në kohë. Mund të vazhdoni t'i shkruani këtu asistentit.",
     },
     handoffUnavailable: "Për momentin nuk ka askënd nga ekipi të disponueshëm.",
     nextAvailable: "Ekipi do të jetë sërish në dispozicion: {when}.",
     availableNow: "Një person nga ekipi është i disponueshëm tani.",
     availableUntil: "Një person nga ekipi është i disponueshëm deri në orën {time}.",
     handoffRecorded: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: {when}.",
+    handoffRecordedSoon: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: nëse dikush lidhet së shpejti, do t'ju përgjigjet këtu.",
     when: {
       at: { today: "sot në orën {time}", tomorrow: "nesër në orën {time}", weekday: "{weekday} në orën {time}", date: "{weekday}, më {date}, në orën {time}" },
       from: {

@@ -32,15 +32,23 @@ function language(env: { cfg?: PublicWidgetConfig | null; lang?: string }): Publ
 
 /**
  * The card's texts (1.0.47): the run's (`own`), else the settings' in the language in use; null without either (an
- * older server). Outside operator hours `back` says when the team is back (in the language in use).
+ * older server). While nobody from the team can answer, `back` says so (when they are back, outside the hours), in the
+ * card's language: the run's own line, else the settings' (1.0.53); with `nobody`, what the card offers then.
  */
-export function cardTexts(env: { cfg?: PublicWidgetConfig | null; lang?: string }, own?: ProposalTexts): (ProposalTexts & { back?: string }) | null {
+export function cardTexts(
+  env: { cfg?: PublicWidgetConfig | null; lang?: string },
+  own?: ProposalTexts,
+): (ProposalTexts & { back?: string; nobody?: { lead: string; leave: string; stay: string } }) | null {
   const l = language(env);
   const x = own ?? l?.handoff;
   if (!x) return null;
-  const back = env.cfg?.handoff?.availability?.open === false ? l?.availability : undefined;
-  return { question: x.question, line: x.line, yes: x.yes, no: x.no, ...(own?.lang ? { lang: own.lang } : {}), ...(back ? { back } : {}) };
+  const back = own ? own.availability : env.cfg?.handoff?.availability?.open === false ? l?.availability : undefined;
+  const nobody = back && x.leave && x.stay ? { lead: x.away ?? "", leave: x.leave, stay: x.stay } : undefined;
+  return { question: x.question, line: x.line, yes: x.yes, no: x.no, ...(own?.lang ? { lang: own.lang } : {}), ...(back ? { back } : {}), ...(nobody ? { nobody } : {}) };
 }
+
+/** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
+export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: string }, said: "y" | "n" | "l") => (said === "n" ? t.offerNo : said === "l" ? t.offerLeft : t.offerYes);
 
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */
 export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)?.handoff;
@@ -82,6 +90,8 @@ export class Human {
   private expiresAt: number | null = null;
   /** When the visitor last asked for a person, as the server says (see askedAt): offers before it are answered. */
   private askedAt: string | null = null;
+  /** The visitor left a contact with the open request (1.0.53): the team gets back to them there, nobody is waited for. */
+  contactGiven = false;
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
   private checking: number | null = null;
@@ -106,11 +116,21 @@ export class Human {
   }
 
   /**
+   * The open request waits for the team while nobody is waited for (1.0.53): the server says it has no limit (left outside
+   * the hours or with a contact), or nobody from the team can answer now, as the settings last read say.
+   */
+  get left(): boolean {
+    const unlimited = this.waitingSince !== null && !this.expiresAt;
+    return this.waiting && this.mode !== "human" && (this.contactGiven || unlimited || availability(this.d.env)?.open === false);
+  }
+
+  /**
    * A new request for a person, by the visitor or the assistant; `r`: the server's answer, when this page asked (or the
    * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
     if (this.mode === "human") return;
+    if (!this.waiting) this.contactGiven = false;
     this.waiting = true;
     this.lastEnded = null;
     // Servers from 1.0.47 say when the wait ends (null: never). It waits from now, by the server's clock (from the
@@ -135,6 +155,7 @@ export class Human {
   contactLeft(conversationId: string, r: HandoffResult) {
     if (r.recorded === false || this.mode === "human") return;
     this.asked(r);
+    this.contactGiven = true;
     this.d.view.syncHandoff();
     this.follow(conversationId);
   }
@@ -234,6 +255,7 @@ export class Human {
     if (conv.handoffRequestedAt) this.askedAt = askedAt(conv);
     if (conv.handoffWaitingSince === undefined) return;
     const waiting = !!conv.handoffWaitingSince && (conv.mode ?? "assistant") === "assistant";
+    this.contactGiven = waiting && !!conv.handoffContactLeft;
     if (waiting && !this.waiting) {
       this.lastEnded = null;
       this.closeOffers();
@@ -250,9 +272,13 @@ export class Human {
     this.expiresAt = Date.parse(conv.handoffExpiresAt ?? "") || null;
   }
 
-  /** The text when nobody joined within the limit (the server's, in the language in use). */
+  /**
+   * The text when nobody joined within the limit (the server's, in the language in use): that they are busy only while
+   * someone from the team is online, else that nobody could answer (1.0.53).
+   */
   private busyText(): string {
-    return handoffTexts(this.d.env)?.busy || this.d.env.t.backToAssistant;
+    const h = handoffTexts(this.d.env);
+    return (availability(this.d.env)?.open === false && h?.none) || h?.busy || this.d.env.t.backToAssistant;
   }
 
   /**
@@ -345,6 +371,7 @@ export class Human {
           this.mode !== "human" &&
           (ended === undefined ? !this.chat.messages.some((m) => m.author) : ended === null || ended === "released");
     this.askedAt = askedAt(conv);
+    this.contactGiven = this.waiting && !!conv.handoffContactLeft;
     this.times(conv);
     for (const m of this.chat.messages) if (m.proposal) Object.assign(m.proposal, { open: this.offered(m), said: this.said(m) });
     this.missedEnd(conv);
@@ -380,9 +407,13 @@ export class Human {
     return newest === vm && !this.waiting && this.mode !== "human" && !askedSince && !this.said(vm);
   }
 
-  /** Whether the person button asks first (1.0.47): the settings say so and give the card's texts. */
+  /**
+   * Whether the person button asks first (1.0.47): the settings say so and give the card's texts. Not while a request
+   * would not reach the team (1.0.53, outside the hours in contact mode): it shows the office's contacts at once.
+   */
   confirming(): boolean {
-    return !!this.d.env.cfg?.handoff?.confirm && !!cardTexts(this.d.env);
+    const h = this.d.env.cfg?.handoff;
+    return !!h?.confirm && h.availability?.recorded !== false && !!cardTexts(this.d.env);
   }
 
   /** The person button's card in the conversation (nothing sent), or the card already open, which takes the focus again. */
@@ -415,9 +446,9 @@ export class Human {
     }
   }
 
-  /** How the visitor answered an offer in this browser: Yes (`y`), No (`n`), or not. */
-  private said(vm: ViewMessage): "y" | "n" | undefined {
-    return this.answers().find((x) => x.slice(1) === vm.id)?.[0] as "y" | "n" | undefined;
+  /** How the visitor answered an offer in this browser: Yes (`y`, `l` while nobody could answer), No (`n`), or not. */
+  private said(vm: ViewMessage): "y" | "n" | "l" | undefined {
+    return this.answers().find((x) => x.slice(1) === vm.id)?.[0] as "y" | "n" | "l" | undefined;
   }
 
   /**
@@ -425,7 +456,7 @@ export class Human {
    * in this browser so a reload shows it and offers it no more: in the person button's card's place, or in the
    * assistant's card (a card gone by shows its question). The person button's card gone by goes.
    */
-  closeOffer(vm: ViewMessage, said?: "y" | "n") {
+  closeOffer(vm: ViewMessage, said?: "y" | "n" | "l") {
     const p = vm.proposal;
     if (!p) return;
     if (said && vm.id) this.d.client.set("offers", JSON.stringify([...this.answers().filter((x) => x.slice(1) !== vm.id), said + vm.id].slice(-ANSWERS_KEPT)));
@@ -433,7 +464,7 @@ export class Human {
       this.chat.remove(vm);
       const last = this.chat.messages.at(-1);
       if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
-      if (said) this.chat.append(localMessage("notice", this.d.env.t[said === "y" ? "offerYes" : "offerNo"]));
+      if (said) this.chat.append(localMessage("notice", saidText(this.d.env.t, said)));
       return;
     }
     Object.assign(p, { open: false, busy: false, focus: false, said: said ?? this.said(vm) });
@@ -451,7 +482,7 @@ export class Human {
    * over a No: a person was asked. An offer whose answer is not kept (none, or pushed out by newer ones) keeps what it shows.
    */
   answersKept() {
-    for (const m of this.chat.messages) if (m.proposal && this.said(m) && this.said(m) !== m.proposal.said) this.closeOffer(m, m.proposal.said === "y" ? "y" : undefined);
+    for (const m of this.chat.messages) if (m.proposal && this.said(m) && this.said(m) !== m.proposal.said) this.closeOffer(m, m.proposal.said !== "n" ? m.proposal.said : undefined);
   }
 
   /** A new conversation: the assistant answers, nobody asked for. */
@@ -460,6 +491,7 @@ export class Human {
     this.waiting = false;
     this.lastEnded = null;
     this.waitingSince = this.expiresAt = this.askedAt = null;
+    this.contactGiven = false;
     this.setMode("assistant", null, false);
   }
 
@@ -610,7 +642,7 @@ export class Human {
     if (left()) return true;
     // Asked: the card answered Yes becomes its line, also when something closed it while the request was sent (only now,
     // a request that failed asked nobody); other offers go by. Before the request's notice.
-    if (offer) this.closeOffer(offer, "y");
+    if (offer) this.closeOffer(offer, cardTexts(this.d.env, offer.proposal?.texts)?.nobody ? "l" : "y");
     this.closeOffers();
     const handoff = handoffOf(r);
     chat.append(localMessage("notice", "", { handoff }));
@@ -619,9 +651,11 @@ export class Human {
       view.announce(handoffParts(handoff));
       return true;
     }
-    // As the box shows it, each part in its language, then that the visitor waits (the strip's first line).
-    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.d.env.t.handoffWaiting}.` }]);
     this.asked(r);
+    // As the box shows it, each part in its language, then the strip's first line: the visitor waits, or the request was
+    // left for the team (1.0.53).
+    const t = this.d.env.t;
+    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? t.requestLeft : t.handoffWaiting}.` }]);
     this.follow(conversationId);
     return true;
   }

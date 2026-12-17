@@ -318,7 +318,32 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     it("reach the widget's public config with the card's texts per language", async () => {
       const cfg = await json(req("GET", `/v1/widgets/${sites.seven!.widgetId}/config`), 200);
       expect(cfg.handoff).toMatchObject({ enabled: true, confirm: true, waitMinutes: 7, afterWait: "contacts", phone: "+39 06 1234 5678", email: "ufficio@comune.example" });
-      expect(cfg.languages.it.handoff).toEqual(IT);
+      expect(cfg.languages.it.handoff).toEqual({
+        ...IT,
+        away: "Per contattare direttamente l'ufficio:",
+        leave: "Lascia la richiesta al team",
+        stay: "Continua con l'assistente",
+        none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
+      });
+    });
+
+    it("the contact link's own text (1.0.53): absent until set, then in the public config with its version per language", async () => {
+      const config = () => json(req("GET", `/v1/widgets/${sites.seven!.widgetId}/config`), 200);
+      expect((await config()).handoff).not.toHaveProperty("urlLabel");
+      const a = await admin("GET", `/assistants/${sites.seven!.assistantId}`, undefined, 200);
+      const texts = { ...a.texts, en: { ...(a.texts.en ?? {}), handoffUrlLabel: "Request form" } };
+      const set = await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...a.handoff, urlLabel: "  Modulo di richiesta  " }, texts }, 200);
+      expect(set.handoff.urlLabel).toBe("Modulo di richiesta");
+      // An update without it keeps it.
+      const kept = await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: HANDOFF }, 200);
+      expect(kept.handoff.urlLabel).toBe("Modulo di richiesta");
+      const cfg = await config();
+      expect(cfg.handoff.urlLabel).toBe("Modulo di richiesta");
+      expect(cfg.texts.en?.handoffUrlLabel).toBe("Request form");
+      await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...HANDOFF, urlLabel: "x".repeat(61) } }, 400);
+      // Cleared: the widget's own name again.
+      await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...kept.handoff, urlLabel: null }, texts: a.texts }, 200);
+      expect((await config()).handoff).not.toHaveProperty("urlLabel");
     });
   });
 
@@ -450,6 +475,65 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
       const { questions } = await collectQuestions(sql, period as unknown as Parameters<typeof collectQuestions>[1], s.models);
       expect(questions.filter((q) => q.conversations.has(conv)).map((q) => q.text)).toEqual(["Come rinnovo il contrassegno disabili?"]);
       expect(questions.find((q) => q.text === "Come rinnovo il contrassegno disabili?")).toMatchObject({ count: 1, handoffs: 1 });
+    });
+  });
+
+  describe("while nobody from the team can answer (1.0.53)", () => {
+    const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+    const openNow = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY } };
+    const closedNow = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "contact" };
+    const setHours = (hours: unknown) => admin("PUT", "/operator-hours", { hours }, 200);
+    const NOBODY = "Al momento non c'è nessuno del team disponibile.";
+    const AWAY = { away: "Per contattare direttamente l'ufficio:", leave: "Lascia la richiesta al team", stay: "Continua con l'assistente" };
+
+    it("within the hours with nobody online: the model offers no person, the card says so with what to do; Yes leaves the request, promising nothing", async () => {
+      await setHours(openNow);
+      try {
+        const token = await session("main");
+        const conv = await conversation(token);
+        const r = await ask(token, conv, "Vorrei parlare con un operatore: quali documenti servono per il passaporto?");
+        const messageId = r.of("message.started")!.data.messageId;
+        expect(r.of("handoff.proposed")!.data).toEqual({ messageId, question: IT.question, line: IT.line, yes: IT.yes, no: IT.no, lang: "it", availability: NOBODY, ...AWAY });
+        const call = answer.calls.at(-2)!;
+        expect(call.system).toMatch(/Nobody from the team is available to answer right now: never offer to pass the user to a person/);
+        expect(call.system).not.toMatch(/a person from the team could, say so/);
+        const result = (answer.calls.at(-1)!.messages.at(-1) as { results: { content: string }[] }).results[0]!.content;
+        expect(result).toMatch(/nobody from the team is available right now/);
+        expect(result).toMatch(/do not offer a person yourself/);
+        const yes = await handoff(token, conv, { proposalId: messageId });
+        expect(yes).toMatchObject({ recorded: true, available: false, opensAt: null, lang: "it" });
+        expect(yes.message).toMatch(/^Ho inoltrato la tua richiesta al team\. Al momento non c'è nessuno disponibile/);
+        expect(yes.expiresAt).not.toBeNull();
+        // A typed request: the same card, with no model call.
+        const typed = await ask(token, await conversation(token), "operatore per favore");
+        expect(typed.of("handoff.proposed")!.data).toMatchObject({ availability: NOBODY, ...AWAY });
+      } finally {
+        await setHours(null);
+      }
+      // Without hours: the card and the prompt as before.
+      const token = await session("main");
+      const plain = await ask(token, await conversation(token), "operatore per favore");
+      expect(Object.keys(plain.of("handoff.proposed")!.data).sort()).toEqual(["lang", "line", "messageId", "no", "question", "yes"]);
+    });
+
+    it("outside the hours with only the contacts: no card nobody could accept, the contacts at once; the model is told nothing is passed on", async () => {
+      await setHours(closedNow);
+      try {
+        const cfg = await json(req("GET", `/v1/widgets/${sites.main!.widgetId}/config`), 200);
+        expect(cfg.handoff.availability).toMatchObject({ open: false, recorded: false });
+        const token = await session("main");
+        for (const content of ["operatore per favore", "Vorrei parlare con un operatore: quali documenti servono per il passaporto?"]) {
+          const conv = await conversation(token);
+          const r = await ask(token, conv, content);
+          expect(r.types).not.toContain("handoff.proposed");
+          expect(r.of("handoff.requested")!.data).toMatchObject({ recorded: false, available: false });
+          expect((await visitorConv(token, conv)).handoffRequestedAt ?? null).toBeNull();
+        }
+        expect(answer.calls.at(-2)!.system).toMatch(/a request cannot be passed on to them: never offer to pass the user or their request to a person/);
+        expect((answer.calls.at(-1)!.messages.at(-1) as { results: { content: string }[] }).results[0]!.content).toMatch(/NOT passed on/);
+      } finally {
+        await setHours(null);
+      }
     });
   });
 

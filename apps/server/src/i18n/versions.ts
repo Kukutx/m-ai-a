@@ -17,6 +17,8 @@ export interface MainAssistantTexts {
   disclaimer: string | null;
   /** The handoff button (`handoff.label`); null = the widget's own. */
   handoffLabel: string | null;
+  /** The handoff's contact link (`handoff.urlLabel`, 1.0.53); null or absent = the widget's own. */
+  handoffUrlLabel?: string | null;
 }
 
 export interface TextsInput {
@@ -38,7 +40,7 @@ export interface PublicTexts {
 }
 
 /** Fields of an assistant version the widget shows (the others the server picks itself). */
-export const ASSISTANT_FIELDS = ["name", "greeting", "placeholder", "disclaimer", "suggestions", "handoffLabel"] as const;
+export const ASSISTANT_FIELDS = ["name", "greeting", "placeholder", "disclaimer", "suggestions", "handoffLabel", "handoffUrlLabel"] as const;
 
 /** A field holds something: a list some items, a text some characters. */
 export const holds = (x: unknown): boolean => (Array.isArray(x) ? x.length > 0 : x !== undefined && x !== null && x !== "");
@@ -95,6 +97,7 @@ export function publicTexts(p: TextsInput): PublicTexts {
       disclaimer: v.disclaimer ?? main.disclaimer,
       suggestions: v.suggestions ?? [],
       handoffLabel: v.handoffLabel ?? main.handoffLabel,
+      handoffUrlLabel: v.handoffUrlLabel ?? main.handoffUrlLabel,
     };
   }
   const candidates = new Set([...Object.keys(p.assistant.texts), ...Object.keys(p.widget.texts), ...(A !== W ? [A] : [])]);
@@ -114,7 +117,7 @@ export function publicTexts(p: TextsInput): PublicTexts {
 export function publicTextsOf(a: AssistantRow, w: Pick<WidgetRow, "id" | "default_locale" | "texts">): PublicTexts {
   return publicTexts({
     assistant: {
-      main: { name: a.name, greeting: a.greeting, suggestions: a.suggestions, placeholder: a.placeholder, disclaimer: a.disclaimer, handoffLabel: a.handoff.label },
+      main: { name: a.name, greeting: a.greeting, suggestions: a.suggestions, placeholder: a.placeholder, disclaimer: a.disclaimer, handoffLabel: a.handoff.label, handoffUrlLabel: a.handoff.urlLabel ?? null },
       texts: assistantTextsOf(a),
       mainLanguage: mainLanguageOf(a),
     },

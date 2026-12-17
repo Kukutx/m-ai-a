@@ -21,8 +21,6 @@ import {
   handoffEndedAt,
   handoffOf,
   insertMessage,
-  operatorOnline,
-  tenantOperatorHours,
   toConversation,
   toMessage,
   touchConversation,
@@ -42,9 +40,9 @@ import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
-import { requestHandoff } from "../runs/handoff.js";
+import { requestHandoff, teamNow } from "../runs/handoff.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
-import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
+import { availabilityText } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
@@ -1036,20 +1034,27 @@ export class ChannelService {
     return [{ text: line ? `${notice}\n${line}` : notice, convert: this.plain(ctx) }];
   }
 
-  /** The card offering a person (1.0.47), as text with its two options; outside operator hours, when the team is back. */
+  /**
+   * The card offering a person (1.0.47), as text with its two options. While nobody from the team can answer (1.0.53):
+   * that line (when the team is back, outside the hours), the office's contacts and the options to leave the request or
+   * go on with the assistant.
+   */
   private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
-    const hours = await tenantOperatorHours(this.s.sql, ctx.t.tenant_id);
     const now = new Date();
-    const scheduled = hours ? hoursStatus(hours, now) : null;
-    const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(this.s.sql, ctx.t.tenant_id)) : scheduled;
-    const back = status && !status.open ? availabilityText(status, hours!.timeZone, lang, now) : null;
+    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now);
+    const away = team && !team.status.open ? messages(lang).handoffCard : null;
+    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now) : null;
+    const contacts = away ? this.contactLines(ctx, messages(lang).channel) : [];
     return {
-      parts: [{ text: [c.question, c.line, back].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      parts: [
+        { text: (away ? [back] : [c.question, c.line]).filter(Boolean).join("\n"), convert: this.plain(ctx) },
+        ...(contacts.length ? [{ text: [away!.away, ...contacts].join("\n"), convert: this.plain(ctx) }] : []),
+      ],
       choices: [
-        { id: choiceId(), label: c.yes, action: { type: "handoff", proposalId } },
-        { id: choiceId(), label: c.no, action: { type: "no" } },
+        { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
+        { id: choiceId(), label: away?.stay ?? c.no, action: { type: "no" } },
       ],
     };
   }

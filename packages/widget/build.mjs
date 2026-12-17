@@ -338,7 +338,12 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line fading out before the next fades in, its width easing between them, closed under the pointer and kept closed
 // there until the pointer leaves, a question asked only once read and aimed at, the × kept on touch screens with a
 // finger-sized target. Only the widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 27.5 * 1024 };
+// App 227.25 KB (2026-12-16, 1.0.53; measured 232,494 / 70,656 B gzip, rounded up to the next 256 B; 1,908 / 528 B
+// more than 230,586 / 70,128): while nobody from the team can answer, the card with that line, the office's contacts
+// and leaving the request (from its start when it is taller than the panel), one state after a contact left, the
+// footer that says a person answers, the contact link's own text and the contact form's errors under their field (five
+// more texts in each language). The loader is unchanged.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 227.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

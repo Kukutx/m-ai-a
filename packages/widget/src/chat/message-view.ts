@@ -15,7 +15,7 @@ import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
 import { contactForm } from "./contact-form.js";
-import { cardTexts } from "./human.js";
+import { cardTexts, saidText } from "./human.js";
 import { handoffParts, type Handoff, type ViewMessage } from "./model.js";
 import { openImage } from "../image-viewer.js";
 
@@ -156,7 +156,7 @@ export class MessageView {
    */
   private followAnswer() {
     const b = this.body;
-    let target = b.scrollHeight - b.clientHeight;
+    let target = Math.min(b.scrollHeight - b.clientHeight, this.cardTop());
     // The latest question, also when the whole answer arrived before this frame.
     const last = [...this.d.chat.messages].reverse().find((m) => m.role === "user");
     const question = last ? this.els.get(last) : undefined;
@@ -174,8 +174,17 @@ export class MessageView {
     return this.body.scrollHeight - this.body.scrollTop - this.body.clientHeight < 80;
   }
 
+  /** The end of the conversation; a card offering a person that is taller than the panel shows from its start. */
   private scrollToEnd() {
-    this.body.scrollTop = this.body.scrollHeight;
+    const b = this.body;
+    b.scrollTop = Math.min(b.scrollHeight, this.cardTop());
+  }
+
+  /** Where the person button's open card starts, when it is the latest message (Infinity otherwise). */
+  private cardTop(): number {
+    const last = this.d.chat.messages.at(-1);
+    const card = last?.role === "notice" && last.proposal?.open ? this.els.get(last) : undefined;
+    return card ? card.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12 : Infinity;
   }
 }
 
@@ -240,8 +249,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     else if (vm.handoff) wrap.appendChild(handoffBox(env, vm.handoff));
     else if (vm.contacts) wrap.appendChild(busyBox(env, vm.content));
     else if (vm.content) wrap.appendChild(h("div", { class: "ga-system", text: vm.content }));
-    // Where only the office's contacts are offered, the leave-a-contact form follows (1.0.49, when the widget has it on).
-    if (!vm.proposal && (vm.contacts || vm.handoff?.recorded === false)) appendForm(d, wrap, vm);
+    // Where only the office's contacts are offered, or nobody from the team can answer now (1.0.53), the leave-a-contact
+    // form follows (1.0.49, when the widget has it on).
+    if (!vm.proposal && (vm.contacts || formAfter(vm.handoff))) appendForm(d, wrap, vm);
     return;
   }
   // Nothing to read (e.g. only a request for a person, or an offer of one): its notice or card alone, else nothing at all.
@@ -250,7 +260,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (blank) {
     if (vm.proposal) wrap.appendChild(proposalCard(d, vm, kept));
     else if (vm.handoff) wrap.appendChild(handoffBox(env, vm.handoff));
-    if (!vm.proposal && vm.handoff?.recorded === false) appendForm(d, wrap, vm);
+    if (!vm.proposal && formAfter(vm.handoff)) appendForm(d, wrap, vm);
     return;
   }
   wrap.appendChild(speakerLabel(env, vm));
@@ -318,7 +328,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const text = bare(vm.content);
   const repeats = !!said && text.includes(said);
   if (vm.handoff && (!repeats || vm.handoff.url || vm.handoff.recorded === false)) wrap.appendChild(handoffBox(env, vm.handoff, repeats));
-  if (vm.handoff?.recorded === false && done) appendForm(d, wrap, vm);
+  if (formAfter(vm.handoff) && done) appendForm(d, wrap, vm);
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
   if (done && vm.content && !vm.author && !(said && text === said)) wrap.appendChild(actions(d, vm));
   if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
@@ -408,9 +418,15 @@ function handoffBox(env: Env, ho: Handoff, linkOnly?: boolean): HTMLElement {
   }
   const href = ho.url ? webUrl(ho.url) : null;
   // Named as the contacts at the limit name it: one link, one name.
-  if (href) box.appendChild(link(t, href, "inline", {}, t.contactPage));
+  if (href) box.appendChild(link(t, href, "inline", {}, pageName(env)));
   return box;
 }
+
+/** The contact link's name: the assistant's own (1.0.53), else the widget's. */
+const pageName = (env: Env) => env.cfg?.handoff?.urlLabel?.trim() || env.t.contactPage;
+
+/** A request's notice followed by the leave-a-contact form: not passed on, or passed on while nobody could answer (1.0.53). */
+const formAfter = (ho: Handoff | null | undefined) => ho?.recorded === false || ho?.available === false;
 
 /** A link's short text: its site's name (an address of mailto: by itself), breaking over lines only after . @ / and -. */
 const site = (href: string) => ((u) => breakable(u.host || u.pathname))(new URL(href));
@@ -432,19 +448,24 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   const x = cardTexts(d.env, p.texts);
   if (!x) return h("span");
   // Answered: what the visitor chose, in the widget's language; else its question, in the card's.
-  if (!p.open) return h("div", { class: "ga-system", lang: p.said ? undefined : x.lang, text: p.said ? d.env.t[p.said === "y" ? "offerYes" : "offerNo"] : x.question });
-  const q = h("p", { class: "ga-propose-q", id: `ga-pq-${vm.key}`, text: x.question });
-  const line = h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: x.line });
-  // Outside operator hours: when the team is back, in the language in use (the run's texts may be in another).
-  const back = x.back ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, lang: d.env.lang, text: x.back }) : null;
+  if (!p.open) return h("div", { class: "ga-system", lang: p.said ? undefined : x.lang, text: p.said ? saidText(d.env.t, p.said) : x.question });
+  // While nobody from the team can answer (1.0.53): that line first, then the office's contacts, then leaving the request
+  // for the team or going on with the assistant; no question whether to talk to a person.
+  const away = x.nobody;
+  const cards = away ? contactCards(d.env) : null;
+  const q = h("p", { class: "ga-propose-q", id: `ga-pq-${vm.key}`, text: away ? x.back : x.question });
+  const line = away && !cards ? null : h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: away ? away.lead : x.line });
+  // Nobody can answer, from an older card: that line under the question, in the card's language.
+  const back = x.back && !away ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, text: x.back }) : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
-  const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: x.yes, "aria-disabled": p.busy && "true", "data-k": "yes" });
-  const no = h("button", { class: "ga-btn", type: "button", text: x.no, "aria-disabled": p.busy && "true", "data-k": "no" });
+  const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: away?.leave ?? x.yes, "aria-disabled": p.busy && "true", "data-k": "yes" });
+  const no = h("button", { class: "ga-btn", type: "button", text: away?.stay ?? x.no, "aria-disabled": p.busy && "true", "data-k": "no" });
+  const described = [line?.id, back?.id].filter(Boolean).join(" ");
   const card = h(
     "div",
-    { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", lang: x.lang, "aria-labelledby": q.id, "aria-describedby": back ? `${line.id} ${back.id}` : line.id, "data-k": "card" },
+    { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", lang: x.lang, "aria-labelledby": q.id, "aria-describedby": described || undefined, "data-k": "card" },
     h("span", { class: "ga-propose-icon", "aria-hidden": "true", html: I.person }),
-    h("div", { class: "ga-propose-body" }, q, line, back, h("div", { class: "ga-confirm-row" }, yes, no)),
+    h("div", { class: "ga-propose-body" }, q, line, back, cards, h("div", { class: "ga-confirm-row" }, yes, no)),
   );
   yes.addEventListener("click", () => d.answer(vm, true));
   no.addEventListener("click", () => d.answer(vm, false));
@@ -489,7 +510,7 @@ function contactCards(env: Env, url?: string | null): HTMLElement | null {
   const items: [icon: string, label: string, detail: (Node | string)[], href: string][] = [];
   const page = webUrl(url ?? ho?.url);
   // The page by its site's name: a long path would take lines.
-  if (page) items.push(["link", t.contactPage, site(page), page]);
+  if (page) items.push(["link", pageName(env), site(page), page]);
   // Phone and e-mail as the server checked them when they were saved.
   if (ho?.phone) items.push(["phone", t.contactCall, [ho.phone], `tel:${ho.phone.replace(/[^\d+]/g, "")}`]);
   if (ho?.email) items.push(["mail", t.contactMail, breakable(ho.email), `mailto:${ho.email}`]);

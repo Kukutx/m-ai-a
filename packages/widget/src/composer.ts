@@ -284,10 +284,11 @@ export class Composer {
   }
 
   /** The footer notice, and the privacy link next to it. */
-  private renderDisclaimer() {
+  renderDisclaimer() {
     const { cfg, t } = this.d.env;
-    // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    // Not set in the console: the widget's own notice, in the visitor's language. While a person from the team answers
+    // (1.0.53): that a person answers, not the notice about answers written by AI.
+    const text = this.d.chat.human.mode === "human" ? t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     this.disclaimer.replaceChildren();
     if (text) this.disclaimer.append(text);

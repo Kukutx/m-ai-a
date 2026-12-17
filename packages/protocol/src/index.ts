@@ -148,6 +148,8 @@ export const PublicTextVersion = z
     suggestionsQuotesReady: z.array(z.boolean()).max(6),
     /** The handoff button's label. */
     handoffLabel: z.string(),
+    /** The name of the handoff's contact link (1.0.53): its page, form or booking page; absent: the widget's own. */
+    handoffUrlLabel: z.string(),
     subtitle: z.string(),
     intro: z.string(),
     notice: z.string(),
@@ -182,8 +184,26 @@ export const PublicLanguage = z.object({
    * The texts of a request for a person, in this language (1.0.47), with handoff on: the confirmation card (`question`,
    * `line` on what "yes" leads to, the buttons `yes` and `no`), `cancel` for a waiting request and `busy` when the wait
    * ended at the limit. Outside operator hours the card also shows `availability`.
+   *
+   * While nobody from the team can answer (1.0.53, `handoff.availability.open` false): the card says so (`availability`)
+   * and offers the office's contacts first, with `away` before them, `leave` to leave the request for the team and `stay`
+   * to go on with the assistant; `none` replaces `busy` when a wait ends at the limit while nobody is there. Absent on
+   * older servers: the card as before.
    */
-  handoff: z.object({ question: z.string(), line: z.string(), yes: z.string(), no: z.string(), cancel: z.string(), busy: z.string() }).optional(),
+  handoff: z
+    .object({
+      question: z.string(),
+      line: z.string(),
+      yes: z.string(),
+      no: z.string(),
+      cancel: z.string(),
+      busy: z.string(),
+      away: z.string().optional(),
+      leave: z.string().optional(),
+      stay: z.string().optional(),
+      none: z.string().optional(),
+    })
+    .optional(),
 });
 export type PublicLanguage = z.infer<typeof PublicLanguage>;
 
@@ -294,12 +314,18 @@ export const PublicWidgetConfig = z.object({
       /** Optional contact page shown with the handoff message. */
       url: z.string().nullable(),
       label: z.string().nullable(),
+      /** The name of the contact link `url` (1.0.53), in the visitor's language when it has one; absent or null: the widget's own. */
+      urlLabel: z.string().nullable().optional(),
       /**
        * Whether someone from the team answers now (1.0.47), only when the organization set operator hours: `opensAt`
        * when closed, `closesAt` when open (absent or null: not within 400 days; a closing, 8 days). Read when the config is (up to a
-       * minute late): pressing the button always asks the server.
+       * minute late): pressing the button always asks the server. `recorded` (1.0.53): whether a request made now
+       * reaches the team; false outside the hours when the organization shows only the contacts then, so a client offers
+       * no request (absent: as true).
        */
-      availability: z.object({ open: z.boolean(), opensAt: Timestamp.nullable().optional(), closesAt: Timestamp.nullable().optional() }).optional(),
+      availability: z
+        .object({ open: z.boolean(), opensAt: Timestamp.nullable().optional(), closesAt: Timestamp.nullable().optional(), recorded: z.boolean().optional() })
+        .optional(),
       /**
        * Ask before passing the visitor to a person (1.0.47): the button shows the confirmation card (texts in
        * `languages[L].handoff`) and only "yes" calls POST /v1/conversations/{id}/handoff; a typed request and the model
@@ -516,6 +542,11 @@ export const Conversation = z.object({
    * limit or cancelled, or handed back. null while `handoffEnded` is null.
    */
   handoffEndedAt: Timestamp.nullable().optional(),
+  /**
+   * The visitor left a contact with the latest request (1.0.53, the leave-a-contact form): the team gets back to them
+   * there, so a client shows no wait. Never the contact itself. Absent on older servers and when none was left.
+   */
+  handoffContactLeft: z.boolean().optional(),
   /**
    * `assistant`: questions go to POST /runs. `human`: a person on the team is handling the
    * conversation; send messages with POST /messages and follow GET /events for replies.
@@ -872,11 +903,24 @@ export const RunEvent = z.discriminatedUnion("type", [
    * The assistant offers the visitor a person instead of handing over (1.0.47, with `handoff.confirm`): show the card
    * on message `messageId` (which then has `handoffProposed`) with these texts, in the visitor's language. Nothing was
    * sent to the team: "yes" is POST /v1/conversations/{id}/handoff with `proposalId: messageId`; "no" sends nothing.
+   * With operator hours (1.0.53), in the same language: `availability` while nobody from the team can answer, and the
+   * card's texts for then (`away`, `leave`, `stay`, as `languages[L].handoff`).
    */
   z.object({
     ...base,
     type: z.literal("handoff.proposed"),
-    data: z.object({ messageId: Id, question: z.string(), line: z.string(), yes: z.string(), no: z.string(), lang: z.string().optional() }),
+    data: z.object({
+      messageId: Id,
+      question: z.string(),
+      line: z.string(),
+      yes: z.string(),
+      no: z.string(),
+      lang: z.string().optional(),
+      availability: z.string().optional(),
+      away: z.string().optional(),
+      leave: z.string().optional(),
+      stay: z.string().optional(),
+    }),
   }),
   /** The assistant handed the conversation to a human. */
   z.object({

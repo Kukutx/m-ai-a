@@ -55,9 +55,10 @@ export interface Messages {
    * Asking before passing the visitor to a person (1.0.47): the card's question, its line on what "yes" leads to (true in
    * every case: no promise of a reply), its two buttons, the button that cancels a waiting request, and the line shown
    * when nobody joined within the limit. Sent to clients in the public config (`languages[L].handoff`) and with the
-   * `handoff.proposed` run event.
+   * `handoff.proposed` run event. While nobody of the team can answer now (1.0.53): `away` leads the office's contacts,
+   * `leave` and `stay` replace yes and no, and `none` replaces `busy` after a wait nobody could answer.
    */
-  handoffCard: { question: string; line: string; yes: string; no: string; cancel: string; busy: string };
+  handoffCard: { question: string; line: string; yes: string; no: string; cancel: string; busy: string; away: string; leave: string; stay: string; none: string };
   /** Operator hours (1.0.47): a request for a person outside them, when it is not recorded. */
   handoffUnavailable: string;
   /** When the team is back: `{when}` is the opening, from `when.at` (i18n/phrases.ts whenText). */
@@ -68,6 +69,8 @@ export interface Messages {
   availableUntil: string;
   /** A request recorded outside hours: `{when}` is when replies start, from `when.from` (never a promise of a reply at that time). */
   handoffRecorded: string;
+  /** A request recorded within the hours while nobody of the team is online (1.0.53): no time is promised. */
+  handoffRecordedSoon: string;
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;
   /** Answer languages (1.0.47): the question is in a language the widget does not answer in. `{languages}`: the list of languageInList, joined as the language joins a list. */

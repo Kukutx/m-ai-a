@@ -275,6 +275,17 @@ Three handoff settings (1.0.47; an assistant saved before reads as the defaults,
 
 **Cancelling.** `POST /v1/conversations/{id}/handoff/cancel` (the visitor's session) ends a waiting request as `cancelled` («Annulla la richiesta» in the widget): `conversation.updated` to every tab and the `handoff.cancelled` webhook. Without a waiting request (none, ended, or a person joined) nothing changes; it answers with the conversation either way.
 
+### While nobody from the team can answer
+
+With operator hours set (1.0.49), nobody from the team can answer outside the hours, and within them while nobody who answers in the Inbox is online. Since 1.0.53 the assistant and the widget then say so instead of offering a person:
+
+- The model is told that nobody can answer now: it does not offer to pass the visitor to a person and does not promise a reply. The person button, a typed request for a person and the model's handoff tool show the card in its away form: one line saying that nobody is available (or when the team is back), the office's contacts (the contact page, phone and e-mail that are set) and the buttons «Lascia la richiesta al team» and «Continua con l'assistente». «Lascia la richiesta al team» records the request (`POST /v1/conversations/{id}/handoff`), and the reply says that nobody is available now and that someone who comes online soon will reply there; outside the hours in `message` mode it says when replies start, as before. The waiting line then reads «Richiesta lasciata al team» instead of the minutes waited, still with «Annulla la richiesta»; within the hours the request still ends at the wait limit, with «Nessuno del team ha potuto rispondere in tempo…» and the contacts, and outside them it has no limit.
+- Outside the hours in `contact` mode a request would reach nobody, so there is nothing to confirm: the person button, a typed request and the model's tool show at once when the team is back and the office's contacts, with the leave-a-contact form when it is on (`handoff.requested` with `recorded: false`, no card).
+- «In questo momento gli operatori sono tutti occupati» shows only at the limit of a request made while someone was online.
+- After a contact left with the form, the chat shows one state: the confirmation in the chat and «Richiesta lasciata al team» in the header, without the waiting line.
+- While a person answers, the footer says so («Ti risponde una persona del team, non l'intelligenza artificiale.») in place of the AI notice.
+- On a messaging channel the card is the same, as text: the line, the contacts, and the options to leave the request or go on with the assistant.
+
 ### Live takeover from the console (or your helpdesk)
 
 Handed-off conversations wait in the console's **Inbox**. A person with the `agent` role (or higher) opens one and takes over, or simply replies, which takes over automatically:

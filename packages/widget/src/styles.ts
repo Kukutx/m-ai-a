@@ -161,7 +161,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-notice-text{flex:1;min-width:0;overflow-wrap:anywhere}
 .ga-icon-btn[data-open]{position:relative}
-.ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
+.ga-icon-btn[data-open]::after{content:"";position:absolute;top:4px;inset-inline-end:4px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-header-bg)}
 .ga-icon-btn[data-open=true]::after{background:#16a34a}
 .ga-contact-form{display:flex;flex-direction:column;gap:8px;margin:6px 0;padding:12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-bg);font-size:var(--ga-fs-sm)}
 .ga-contact-form p{margin:0}

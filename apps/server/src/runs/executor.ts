@@ -20,7 +20,8 @@ import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
-import { requestHandoff } from "./handoff.js";
+import { requestHandoff, teamNow } from "./handoff.js";
+import { availabilityText } from "./hours.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
@@ -560,6 +561,10 @@ export class RunExecutor {
       const askFirst = a.handoff.enabled && handoffOf(a.handoff).confirm!;
       const confirm =
         askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
+      // Nobody of the team can answer now (1.0.53, operator hours): the model offers no person and promises no reply,
+      // and the card says so, with the office's contacts; "closed" when a request would not reach the team either.
+      const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date()) : null;
+      const away = team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
       const offer: { proposal: { reason: string | null } | null } = { proposal: null };
       const propose = async (reason: string | null): Promise<void> => {
@@ -567,9 +572,18 @@ export class RunExecutor {
         offer.proposal = { reason };
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
-        // The card's texts in the visitor's language (a language the server has texts for).
+        // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
+        // answer (1.0.53), that line and what the card offers instead.
         const card = messages(spoken.language).handoffCard;
-        await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
+        await send("handoff.proposed", {
+          messageId: assistantMsg.id,
+          question: card.question,
+          line: card.line,
+          yes: card.yes,
+          no: card.no,
+          lang: spoken.language,
+          ...(team && away ? { availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date()), away: card.away, leave: card.leave, stay: card.stay } : {}),
+        });
       };
       const onHandoff = async (reason: string): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
@@ -581,7 +595,7 @@ export class RunExecutor {
           : await requestHandoff({ sql, models, log: this.log, bus: this.bus }, asked);
         if (!r) {
           await propose(reason || null);
-          return proposalResult(answerIn);
+          return proposalResult(answerIn, !!away);
         }
         if (!handedOff) {
           handedOff = true;
@@ -789,6 +803,7 @@ export class RunExecutor {
           ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin"), official: tools.has(OFFICIAL_TOOL) }
           : undefined,
         handoffConfirm: confirm,
+        ...(away ? { handoffAway: away } : {}),
         memory: memory !== undefined,
         style: styleOf(a),
         playbooks,

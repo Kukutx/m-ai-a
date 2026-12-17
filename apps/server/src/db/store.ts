@@ -478,6 +478,7 @@ export function handoffOf(h: HandoffConfig): Assistant["handoff"] {
     afterWait: h.afterWait ?? "contacts",
     phone: h.phone ?? null,
     email: h.email ?? null,
+    urlLabel: h.urlLabel ?? null,
   };
 }
 
@@ -574,6 +575,8 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffAskedAt: isoOrNull(askedAt(r)),
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
+  // Whether the open request has a contact (1.0.53): only that, never the contact.
+  ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
@@ -827,7 +830,7 @@ export async function updateAssistant(
           ...patch.handoff,
           agentName: patch.handoff.agentName !== undefined ? patch.handoff.agentName : (current.handoff.agentName ?? null),
           messages: patch.handoff.messages ?? current.handoff.messages ?? {},
-          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email"]),
+          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel"]),
         })
       : current.handoff,
     followUps: patch.followUps ?? current.follow_ups,

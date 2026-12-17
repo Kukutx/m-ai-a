@@ -27,11 +27,11 @@ export interface ContactDeps {
 const forms = new WeakMap<ViewMessage, HTMLElement>();
 let ids = 0;
 
-/** What is wrong with the fields, as a text for the visitor; null when they can be sent. */
-export function contactProblem(t: Env["t"], email: string, phone: string): string | null {
-  if (!email && !phone) return t.contactFormNeeded;
-  if (email && (email.length > 254 || !EMAIL.test(email))) return t.contactFormInvalid;
-  if (phone && (phone.length > 30 || !PHONE.test(phone) || phone.replace(/\D/g, "").length < 5)) return t.contactFormInvalid;
+/** What is wrong with the fields, as a text for the visitor, and the field to correct; null when they can be sent. */
+export function contactProblem(t: Env["t"], email: string, phone: string): [text: string, field: "email" | "phone"] | null {
+  if (!email && !phone) return [t.contactFormNeeded, "email"];
+  if (email && (email.length > 254 || !EMAIL.test(email))) return [t.contactFormEmailInvalid, "email"];
+  if (phone && (phone.length > 30 || !PHONE.test(phone) || phone.replace(/\D/g, "").length < 5)) return [t.contactFormPhoneInvalid, "phone"];
   return null;
 }
 
@@ -63,11 +63,14 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     h("p", { class: "ga-contact-privacy" }, `${t.contactFormPrivacy} `, privacy ? link(t, privacy, "inline", {}, t.privacy) : null),
     send,
   );
+  // The error under the field to correct (1.0.53), which alone is marked and described by it.
   const fail = (text: string, focus: HTMLElement) => {
     error.textContent = text;
     error.hidden = false;
+    focus.closest("label")!.after(error);
     for (const el of [email, phone]) {
-      el.setAttribute("aria-describedby", error.id);
+      if (el === focus) el.setAttribute("aria-describedby", error.id);
+      else el.removeAttribute("aria-describedby");
       el.setAttribute("aria-invalid", String(el === focus));
     }
     focus.focus();
@@ -77,8 +80,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     if (send.disabled) return;
     const body = { email: email.value.trim(), phone: phone.value.trim(), message: message.value.trim() };
     const problem = contactProblem(t, body.email, body.phone);
-    // The field to correct: the e-mail when it is empty with no phone or it is wrong, else the phone.
-    if (problem) return fail(problem, !body.phone || (body.email && !EMAIL.test(body.email)) ? email : phone);
+    if (problem) return fail(problem[0], problem[1] === "email" ? email : phone);
     const id = d.chat.conversationId;
     if (!id) return fail(t.contactFormFailed, email);
     send.disabled = true;

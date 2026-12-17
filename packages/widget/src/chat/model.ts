@@ -8,13 +8,20 @@ export interface ToolChip {
   state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
 }
 
-/** The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language. */
+/**
+ * The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language; while nobody
+ * from the team can answer (1.0.53), that line and what the card offers instead (see the run event handoff.proposed).
+ */
 export interface ProposalTexts {
   question: string;
   line: string;
   yes: string;
   no: string;
   lang?: string;
+  availability?: string;
+  away?: string;
+  leave?: string;
+  stay?: string;
 }
 
 /**
@@ -28,7 +35,8 @@ export interface Proposal {
   focus?: boolean;
   /** Opened with a pointer: keeps screen-reader/Esc focus without drawing a card outline. */
   quiet?: boolean;
-  said?: "y" | "n" | undefined;
+  /** `l`: Yes to the card while nobody from the team could answer (1.0.53), the request left for the team. */
+  said?: "y" | "n" | "l" | undefined;
   texts?: ProposalTexts;
 }
 
@@ -85,6 +93,8 @@ export interface Handoff {
   lead?: { text: string; lang: string };
   /** Not passed on to the team (outside operator hours, 1.0.49): the message is followed by the office's contacts. */
   recorded?: boolean;
+  /** Passed on while nobody from the team could answer (1.0.53): the leave-a-contact form follows, when on. */
+  available?: boolean;
 }
 
 /** The handoff as the server sent it: only the parts it has. */
@@ -94,6 +104,7 @@ export const handoffOf = (r: Handoff): Handoff => ({
   ...(r.lang ? { lang: r.lang } : {}),
   ...(r.lead ? { lead: r.lead } : {}),
   ...(r.recorded === false ? { recorded: false } : {}),
+  ...(r.available === false ? { available: false } : {}),
 });
 
 /** A text shown or read out, with its language when the server gave one. */

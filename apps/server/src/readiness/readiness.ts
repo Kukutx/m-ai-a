@@ -468,6 +468,7 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
     ["placeholder", filled(a.placeholder), (v) => holds(v.placeholder)],
     ["disclaimer", filled(a.disclaimer), (v) => holds(v.disclaimer)],
     ["handoffLabel", handoff && filled(a.handoff.label), (v) => holds(v.handoffLabel)],
+    ["handoffUrlLabel", handoff && !!a.handoff.url && filled(a.handoff.urlLabel), (v) => holds(v.handoffUrlLabel)],
     ["teamName", handoff && filled(a.handoff.agentName), (v) => holds(v.teamName)],
     ["refusalMessage", !translatesItself(guardrailsOf(a).refusalMessage, "guardrailRefusal"), (v) => holds(v.refusalMessage)],
     ["handoffMessage", handoff && !translatesItself(a.handoff.message, "handoff"), (_, l) => Object.hasOwn(messages, l)],

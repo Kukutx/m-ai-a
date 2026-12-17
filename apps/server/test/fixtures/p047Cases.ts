@@ -4,8 +4,19 @@
  * inputs on that code; its system prompts were written again with the sentence 1.0.47 adds to the citation rule
  * (cited sources are shown under the answer), the one change made on purpose.
  */
+import { LANGUAGE_FILES } from "../../src/i18n/languages/index.js";
 import type { SourcePassage } from "../../src/models/types.js";
 import type { buildSystemPrompt, buildUserTurn } from "../../src/runs/prompt.js";
+
+/** The quotes-only notice as worded before 1.0.53 (made plainer then), in the languages of the configs pinned before it. */
+const NOTICE_BEFORE = {
+  it: "L'assistente risponde con i passaggi delle fonti, senza scrivere un riassunto.",
+  en: "The assistant answers with passages from its sources, without writing a summary.",
+} as const;
+
+/** A public config as text with the quotes-only notice worded as before 1.0.53: the one change made on purpose since. */
+export const withNoticeBefore = (text: string): string =>
+  Object.entries(NOTICE_BEFORE).reduce((s, [l, old]) => s.replaceAll(JSON.stringify(LANGUAGE_FILES[l as keyof typeof NOTICE_BEFORE].messages.quotesModeNotice).slice(1, -1), old), text);
 
 /** An assistant and a widget, as created through the admin API. */
 export const PUBLIC_CASES: Record<string, { assistant: Record<string, unknown>; widget: Record<string, unknown> }> = {

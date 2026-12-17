@@ -1487,11 +1487,20 @@ describe("operator hours (1.0.49)", () => {
       expect([error.hidden, error.getAttribute("role"), error.textContent]).toEqual([false, "alert", IT.contactFormNeeded]);
       expect([email.getAttribute("aria-invalid"), email.getAttribute("aria-describedby")]).toEqual(["true", error.id]);
       expect(w.root.activeElement).toBe(email);
-      // A wrong phone: on the phone field.
+      // Under the e-mail field (1.0.53), which alone it describes.
+      expect([error.previousElementSibling, phone.getAttribute("aria-describedby")]).toEqual([email.closest("label"), null]);
+      // A wrong phone: under the phone field, which alone is marked.
       phone.value = "chiamatemi";
       submit();
       await tick();
-      expect([error.textContent, phone.getAttribute("aria-invalid"), w.root.activeElement]).toEqual([IT.contactFormInvalid, "true", phone]);
+      expect([error.textContent, phone.getAttribute("aria-invalid"), w.root.activeElement]).toEqual([IT.contactFormPhoneInvalid, "true", phone]);
+      expect([error.previousElementSibling, email.getAttribute("aria-invalid"), email.getAttribute("aria-describedby")]).toEqual([phone.closest("label"), "false", null]);
+      // A wrong e-mail with a right phone: under the e-mail field.
+      phone.value = "+39 06 1234 5678";
+      email.value = "mario.rossi@";
+      submit();
+      await tick();
+      expect([error.textContent, error.previousElementSibling, w.root.activeElement]).toEqual([IT.contactFormEmailInvalid, email.closest("label"), email]);
       expect(sent()).toHaveLength(0);
       phone.value = "";
       email.value = " mario.rossi@example.com ";
@@ -1503,8 +1512,11 @@ describe("operator hours (1.0.49)", () => {
       expect([done.textContent, w.root.activeElement]).toEqual([IT.contactFormSent, done]);
       expect(w.$(".ga-contact-form")).toBeNull();
       await until(() => w.said.join(" ").includes(IT.contactFormSent));
-      // The request it made is waited for (no limit), as one passed on outside hours.
-      await until(() => !w.waitBar().hidden);
+      // The request it made is left for the team (1.0.53): the thanks is the one state shown, no wait above the input, and
+      // the header says the request was left.
+      await tick(80);
+      expect([w.waitBar().hidden, w.$(".ga-subtitle")!.textContent]).toEqual([true, IT.requestLeft]);
+      expect(w.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
     });
 
     const fill = (w: ReturnType<typeof tab>) => {
@@ -1567,13 +1579,14 @@ describe("operator hours (1.0.49)", () => {
     await until(() => w.button(HO.yes));
     w.button(HO.yes)!.click();
     await until(() => s.handoffs().length === 1 && !w.waitBar().hidden);
-    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.handoffWaiting, BACK]);
+    // Left for the team (1.0.53): nobody is waited for now.
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.requestLeft, BACK]);
     expect(JSON.parse(localStorage.getItem(NOTE)!)).toMatchObject({ c: "conv_1", o: Date.parse(opensAt) });
     // Hours later, still before the opening: no minutes counted.
     await until(() => s.follows.length === 1);
     s.update({ handoffRequestedAt: iso(-5 * 3600_000), handoffWaitingSince: iso(-5 * 3600_000), handoffExpiresAt: null });
     await tick(80);
-    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.handoffWaiting, BACK]);
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.requestLeft, BACK]);
   });
 
   it("a request kept for the opening: until a day after the later of its last activity and the opening; else as before", () => {
@@ -1637,5 +1650,186 @@ describe("operator hours (1.0.49)", () => {
       expect(s.sent.filter((r) => r.path.endsWith("/config")).length).toBe(reads);
       unmount();
     }
+  });
+});
+
+describe("nobody from the team can answer now (1.0.53)", () => {
+  const HANDOFF = "/v1/conversations/conv_1/handoff";
+  const NOBODY = "Al momento non c'è nessuno del team disponibile.";
+  const AWAY = {
+    ...HO,
+    away: "Per contattare direttamente l'ufficio:",
+    leave: "Lascia la richiesta al team",
+    stay: "Continua con l'assistente",
+    none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
+  };
+  const SOON = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: se qualcuno si collega a breve, ti risponderà qui.";
+  const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
+  /** Within the hours with nobody online: a request is still taken and waits with its limit. */
+  const nobody = (extra: Json = {}) => {
+    const c = config({ availability: { open: false, opensAt: null, closesAt: null, recorded: true }, ...extra }, { availability: NOBODY, handoff: AWAY });
+    (c.features as Json).contactForm = true;
+    return c;
+  };
+  const taken: Route = (path, method) =>
+    path === HANDOFF && method === "POST" ? json({ message: SOON, url: PAGE, requestedAt: iso(-1000), expiresAt: iso(179_000), recorded: true, available: false, opensAt: null }) : undefined;
+  const hrefs = (el: Element) => [...el.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+
+  it("outside the hours with nothing passed on: the person button shows the office's contacts at once, no card and no Yes", async () => {
+    const s = server({
+      config: config({ availability: { open: false, opensAt: iso(3600_000), recorded: false } }, { availability: BACK, handoff: AWAY }),
+      route: (path, method) =>
+        path === HANDOFF && method === "POST" ? json({ message: CLOSED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: false, available: false, opensAt: iso(3600_000) }) : undefined,
+    });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.busy().length === 1);
+    await tick(50);
+    expect(w.card()).toBeNull();
+    expect(w.$$("button").some((b) => b.textContent === HO.yes || b.textContent === AWAY.leave)).toBe(false);
+    expect(w.busy()[0]!.firstElementChild!.textContent).toBe(CLOSED);
+    expect(hrefs(w.busy()[0]!)).toEqual([PAGE, "tel:+390612345678", "mailto:urp@comune.example.com"]);
+    expect([s.handoffs().length, w.waitBar().hidden]).toEqual([1, true]);
+  });
+
+  it("the card says nobody is there, then the office's contacts, Leave and Continue; Leave leaves the request, nobody is waited for", async () => {
+    const s = server({ config: nobody(), route: taken });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    listen(w);
+    w.person()!.click();
+    await until(() => w.card());
+    const card = w.card()!;
+    // Named by what is true now, described by where the contacts are; no question whether to talk to a person.
+    expect(w.root.getElementById(card.getAttribute("aria-labelledby")!)!.textContent).toBe(NOBODY);
+    expect(w.root.getElementById(card.getAttribute("aria-describedby")!)!.textContent).toBe(AWAY.away);
+    expect(card.textContent).not.toContain(HO.question);
+    expect(hrefs(card)).toEqual([PAGE, "tel:+390612345678", "mailto:urp@comune.example.com"]);
+    expect(w.$$(".ga-propose button").map((b) => b.textContent)).toEqual([AWAY.leave, AWAY.stay]);
+    expect(s.handoffs()).toHaveLength(0);
+    w.button(AWAY.leave)!.click();
+    await until(() => s.handoffs().length === 1 && !w.waitBar().hidden);
+    // The card becomes what the visitor did; the request's notice says nobody is there now, the leave-a-contact form follows.
+    expect(w.notices()).toContain(IT.offerLeft);
+    expect(w.$(".ga-handoff")!.textContent).toContain(SOON);
+    expect(w.$(".ga-contact-form")).not.toBeNull();
+    // Left for the team: no wait for a person, no minutes.
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.requestLeft, NOBODY]);
+    await until(() => w.said.join(" ").includes(IT.requestLeft));
+    expect(w.said.join(" ")).not.toContain(IT.handoffWaiting);
+    // Nobody came within the limit: not that they are busy, but that nobody could answer; then the contacts.
+    await until(() => s.follows.length === 1);
+    s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => w.busy().length === 1);
+    expect(w.busy()[0]!.firstElementChild!.textContent).toBe(AWAY.none);
+    expect(w.notices()).not.toContain(HO.busy);
+  });
+
+  it("busy only while someone was online: a wait that ends at its limit then says the operators are busy", async () => {
+    const s = server({ config: config({ availability: { open: true, closesAt: iso(3600_000), recorded: true } }, { availability: "Una persona del team è disponibile ora.", handoff: AWAY }) });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    expect(w.$$(".ga-propose button").map((b) => b.textContent)).toEqual([HO.yes, HO.no]);
+    w.button(HO.yes)!.click();
+    await until(() => s.handoffs().length === 1 && !w.waitBar().hidden);
+    expect(w.$(".ga-wait-text")!.textContent).toBe(IT.handoffWaiting);
+    await until(() => s.follows.length === 1);
+    s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => w.busy().length === 1);
+    expect(w.busy()[0]!.firstElementChild!.textContent).toBe(HO.busy);
+  });
+
+  it("the run's card in the visitor's language: its own line on who answers, never the site's language", async () => {
+    const proposal = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true };
+    const EN = {
+      question: "Would you like to talk to a person?",
+      line: "Your request goes to the office's staff.",
+      yes: "Yes, talk to a person",
+      no: "No, continue with the assistant",
+      lang: "en",
+      availability: "Nobody from the team is available right now.",
+      away: "To contact the office directly:",
+      leave: "Leave my request for the team",
+      stay: "Continue with the assistant",
+    };
+    server({
+      config: nobody(),
+      runs: [[
+        ["run.started", {}],
+        ["message.started", { messageId: "msg_a" }],
+        ["handoff.proposed", { messageId: "msg_a", ...EN }],
+        ["message.completed", { message: proposal }],
+        ["run.completed", { usage: null }],
+      ]],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("I want to talk to a person");
+    await until(() => w.$(".ga-msg-assistant .ga-propose"));
+    const card = w.$(".ga-msg-assistant .ga-propose")!;
+    expect(card.getAttribute("lang")).toBe("en");
+    expect(card.querySelector(".ga-propose-q")!.textContent).toBe(EN.availability);
+    expect(card.textContent).not.toContain(NOBODY);
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual([EN.leave, EN.stay]);
+  });
+
+  it("a contact left: the thanks is the one state, with no wait above the input, also after an update of the conversation", async () => {
+    const CONTACT = "/v1/conversations/conv_1/handoff/contact";
+    const s = server({
+      config: nobody(),
+      route: (path, method, body) =>
+        path === CONTACT && method === "POST"
+          ? json({ message: SOON, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null })
+          : taken(path, method, body),
+    });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(AWAY.leave));
+    w.button(AWAY.leave)!.click();
+    await until(() => w.$(".ga-contact-form"));
+    const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+    form.querySelector<HTMLInputElement>("input[type=email]")!.value = "mario.rossi@example.com";
+    form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+    await until(() => w.$(".ga-contact-sent"));
+    await tick(50);
+    expect([w.waitBar().hidden, w.$(".ga-subtitle")!.textContent]).toEqual([true, IT.requestLeft]);
+    // The server says so with the conversation (no limit, a contact left): still one state.
+    await until(() => s.follows.length === 1);
+    s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffContactLeft: true });
+    await tick(80);
+    expect(w.waitBar().hidden).toBe(true);
+    expect(w.person()!.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("while a person answers, the footer says so instead of the notice on AI answers; back to the assistant, the notice again", async () => {
+    const s = server({ config: config({ confirm: false }) });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    const footer = () => w.$(".ga-disclaimer")!.firstChild!.textContent;
+    expect(footer()).toBe(IT.disclaimerDefault);
+    w.person()!.click();
+    await until(() => s.handoffs().length === 1 && s.follows.length === 1);
+    s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => footer() === IT.personFooter);
+    s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => footer() === IT.disclaimerDefault);
+  });
+
+  it("the contact link by the assistant's own name, in the request's notice and with the office's contacts", async () => {
+    const NAME = "Modulo di richiesta assistenza";
+    server({
+      config: config({ confirm: false, urlLabel: NAME }),
+      route: (path, method) => (path === HANDOFF && method === "POST" ? json({ message: "Un operatore ti risponderà qui.", url: PAGE, requestedAt: iso(-1000), expiresAt: iso(179_000) }) : undefined),
+    });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.$(".ga-handoff a"));
+    expect(w.$(".ga-handoff a")!.textContent!.startsWith(NAME)).toBe(true);
+    expect(w.$$("a").some((a) => a.textContent!.startsWith(IT.contactPage))).toBe(false);
   });
 });

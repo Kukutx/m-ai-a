@@ -219,6 +219,11 @@ export const HandoffConfig = z.object({
   /** Label of the handoff button in the widget (default: localized "Talk to a person"). */
   label: z.string().max(60).nullable(),
   /**
+   * The name of the contact link `url` in the widget (1.0.53), e.g. "Request form"; null: the widget's own ("Contact
+   * page"). Omitted on update: unchanged.
+   */
+  urlLabel: z.string().trim().max(60).nullable().optional(),
+  /**
    * Name visitors see when the person answering has no name of their own (e.g. an API key).
    * null: a localized "Support team". Omitted on update: unchanged.
    */
@@ -473,6 +478,8 @@ export const AssistantTextVersion = z
     suggestions: z.array(z.string().trim().min(1).max(120)).max(6),
     /** The handoff button (main: `handoff.label`). */
     handoffLabel: z.string().trim().min(1).max(60),
+    /** The name of the contact link (main: `handoff.urlLabel`, 1.0.53). */
+    handoffUrlLabel: z.string().trim().min(1).max(60),
     /** The team's name (main: `handoff.agentName`); the server picks it by the language the visitor writes in. */
     teamName: VisibleLine().min(1).max(80),
     /** Main: `guardrails.refusalMessage` and `.supportMessage`; the server picks them as the team's name. */
