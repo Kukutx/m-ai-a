@@ -287,7 +287,7 @@ export class Composer {
   renderDisclaimer() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language. While a person from the team answers
-    // (1.0.53): that a person answers, with the assistant's own notice, never the widget's about answers written by AI.
+    // (1.0.54): that a person answers, with the assistant's own notice, never the widget's about answers written by AI.
     const own = cfg?.assistant.disclaimer?.trim();
     const text = this.d.chat.human.mode === "human" ? [t.personFooter, own].filter(Boolean).join(" ") : own || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
@@ -301,12 +301,18 @@ export class Composer {
     this.notesBtn.hidden = this.disclaimer.hidden;
   }
 
-  /** The input's placeholder (and name): dictation, the person handling the chat, or the assistant. */
+  /**
+   * The input's placeholder (and name): dictation, the person handling the chat, an invitation to say what the visitor
+   * needs while their request is left for the team and they have not written since (1.0.54, in its language), or the
+   * assistant.
+   */
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
-    const { human } = this.d.chat;
+    const { human, messages } = this.d.chat;
     const person = human.mode === "human" && human.agentName?.trim() ? personPlaceholder(t, human.agentName) : null;
-    this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
+    let invite = human.left;
+    for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
+    this.input.placeholder = this.recognition ? t.listening : person || (invite && this.d.env.in(human.lang)[0].writeNeed) || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
   }

@@ -2398,6 +2398,7 @@
 "Request for a person": "Richiesta di un operatore",
 "Asked the visitor whether they want to talk to a person.": "Ha chiesto al visitatore se vuole parlare con un operatore.",
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "Ha chiesto al visitatore se vuole parlare con un operatore: al personale non arriva nulla prima del suo Sì.",
+"Told the visitor that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.": "Ha detto al visitatore che nessuno del team era disponibile e gli ha proposto di lasciare la richiesta: al personale non arriva nulla se non la lascia.",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "Nel frattempo la richiesta si è chiusa senza un operatore. Una risposta arriva comunque al visitatore finché ha la chat aperta.",
 "A request for a person ends because nobody joined in time": "Una richiesta di un operatore si chiude perché nessuno ha risposto in tempo",
 "A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore",

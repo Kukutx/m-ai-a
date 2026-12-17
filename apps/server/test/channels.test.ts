@@ -534,7 +534,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await admin("PUT", "/operator-hours", { hours: closedNow() }, 200);
     try {
       await play([msg("+390070", "I want to talk to a person")], { widget: w.id, secret: w.secret });
-      // No card to confirm (1.0.53: a "yes" would reach nobody): when the team is back and the office's contacts at once.
+      // No card to confirm (1.0.54: a "yes" would reach nobody): when the team is back and the office's contacts at once.
       const [closed] = await waitFor(() => sentTo("+390070", w.id).length === 1 && sentTo("+390070", w.id));
       expect(closed).toContain(EN.handoffUnavailable);
       expect(closed).not.toContain(EN.handoffCard.question);
@@ -554,7 +554,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
-  it("within the hours with nobody of the team online, the card says so, gives the contacts and offers to leave the request (1.0.53)", async () => {
+  it("within the hours with nobody of the team online, the card says so, gives the contacts and offers to leave the request (1.0.54)", async () => {
     const a = await admin(
       "POST",
       "/assistants",
@@ -575,7 +575,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await play([msg("+390072", "I want to talk to a person")], { widget: w.id, secret: w.secret });
       const [offer] = await waitFor(() => sentTo("+390072", w.id).length === 1 && sentTo("+390072", w.id));
       expect(offer).not.toContain(EN.handoffCard.question);
-      expect(offer).toContain(`${EN.handoffUnavailable}\n\n${EN.handoffCard.away}\nPhone: +1 555 0100`);
+      // What leaving the request leads to, as a condition before the options (pressing Continue records nothing).
+      expect(offer).toContain(`${EN.handoffUnavailable}\n\n${EN.handoffCard.away}\nPhone: +1 555 0100\n\n${EN.handoffCard.leaveNote}`);
       expect(optionsOf("+390072", w.id).map((c) => c.label)).toEqual([EN.handoffCard.leave, EN.handoffCard.stay]);
       // Left: recorded for the team, and the person is told nobody is there now.
       await pickOption("+390072", EN.handoffCard.leave, w);
@@ -588,7 +589,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
-  it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.53)", async () => {
+  it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.54)", async () => {
     const a = await admin(
       "POST",
       "/assistants",
@@ -620,6 +621,12 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       expect(await expireWaits({ sql, bus: s.bus, log: s.log })).toBe(1);
       await waitFor(() => sentTo("+390073", w.id).length === 3, 10_000, "the end at the limit");
       expect(sentTo("+390073", w.id)[2]).toBe(`${EN.handoffCard.none}\n\nHelp desk form: https://example.com/contact\nPhone: +1 555 0100`);
+      // Someone writing in Italian, which the assistant has no version of: its card, all in Italian, names the link in
+      // Italian, not by the English text.
+      await play([msg("+390074", "Vorrei parlare con un operatore, per favore")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo("+390074", w.id).length === 1 && sentTo("+390074", w.id));
+      expect(card).toContain(`${messages("it").handoffCard.away}\n${messages("it").channel.contactPage}: https://example.com/contact`);
+      expect(card).not.toContain("Help desk form");
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);
     }

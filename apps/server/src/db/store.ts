@@ -575,7 +575,7 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffAskedAt: isoOrNull(askedAt(r)),
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
-  // Whether the open request has a contact (1.0.53): only that, never the contact.
+  // Whether the open request has a contact (1.0.54): only that, never the contact.
   ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,
@@ -1258,7 +1258,7 @@ export const channelProvider = (sql: Tx, table = "c") =>
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
 
 /**
- * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.53), for those who may
+ * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
  * reply to visitors; the others see neither.
  */
 export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({

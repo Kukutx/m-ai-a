@@ -42,7 +42,7 @@ export default {
       leave: "把请求留给工作人员",
       stay: "继续和助手对话",
       none: "工作人员未能及时回复。您可以继续在这里向助手提问。",
-      leaveNote: "有工作人员在线时，会在这里回复您。",
+      leaveNote: "如果您留下请求，有工作人员在线时，会在这里回复您。",
     },
     contactNames: { page: "联系页面", call: "拨打电话", mail: "发送电子邮件", newTab: "（在新标签页中打开）" },
     handoffUnavailable: "目前没有工作人员在线。",

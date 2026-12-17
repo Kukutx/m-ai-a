@@ -8,6 +8,7 @@
 import { ApiError, type Client } from "../client.js";
 import { h, link } from "../dom.js";
 import { webUrl } from "../links.js";
+import { RTL } from "../shared.js";
 import type { Env } from "../state.js";
 import type { ChatController } from "./controller.js";
 import type { ViewMessage } from "./model.js";
@@ -18,7 +19,9 @@ const PHONE = /^\+?[0-9][0-9 ()./-]*[0-9]$/;
 const MESSAGE_MAX = 500;
 
 export interface ContactDeps {
+  /** Its texts (`env.t`) in `lang` (1.0.54: the request's language). */
   env: Env;
+  lang: string;
   client: Client;
   chat: ChatController;
   announce(text: string): void;
@@ -37,7 +40,7 @@ export function contactProblem(t: Env["t"], email: string, phone: string): [text
 
 /**
  * The form under the notice `vm`; null when the widget does not offer it or there is no conversation to leave it on.
- * `given` (1.0.53): a contact was left for the open request; on this notice (true) the line of thanks, not an empty form
+ * `given` (1.0.54): a contact was left for the open request; on this notice (true) the line of thanks, not an empty form
  * again (a reload), and on an older one (false) nothing.
  */
 export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): HTMLElement | null {
@@ -47,8 +50,10 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
   // This page's own line once sent, or its form while it is sent; else a contact left elsewhere (another tab, before a
   // reload) wins over a form kept here.
   if (kept && (kept.tagName !== "FORM" || kept.getAttribute("aria-busy") === "true")) return kept;
-  if (given !== undefined) return given ? h("p", { class: "ga-contact-sent", text: t.contactFormSent }) : null;
-  if (kept) return kept;
+  const lang = { lang: d.lang, dir: RTL.has(d.lang) ? "rtl" : "ltr" };
+  if (given !== undefined) return given ? h("p", { class: "ga-contact-sent", ...lang, text: t.contactFormSent }) : null;
+  // Drawn again in the request's language once its texts are here (an untouched form).
+  if (kept?.lang === d.lang) return kept;
   const n = ++ids;
   const field = (name: string, label: string, input: HTMLElement) =>
     h("label", { class: "ga-contact-field", for: `ga-cf${n}-${name}` }, h("span", { text: label }), input);
@@ -62,7 +67,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
   const note = h("p", { class: "ga-contact-privacy" }, `${t.contactFormPrivacy} `, privacy ? link(t, privacy, "inline", {}, t.privacy) : null);
   const form = h(
     "form",
-    { class: "ga-contact-form", novalidate: true, "aria-labelledby": `ga-cf${n}-title` },
+    { class: "ga-contact-form", novalidate: true, "aria-labelledby": `ga-cf${n}-title`, ...lang },
     h("b", { id: `ga-cf${n}-title`, text: t.contactFormTitle }),
     h("p", { text: t.contactFormIntro }),
     field("email", t.contactFormEmail, email),
@@ -72,7 +77,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
     note,
     send,
   );
-  // The error under the field to correct (1.0.53), which alone is marked and described by it; one that is no field's (not
+  // The error under the field to correct (1.0.54), which alone is marked and described by it; one that is no field's (not
   // sent, refused by the server) is the form's, before its button, with no field marked.
   const fail = (text: string, field: HTMLElement | null) => {
     error.textContent = text;
@@ -100,7 +105,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
     // once, by the live region.
     const closed = (text: string) => {
-      const done = h("p", { class: "ga-contact-sent", tabindex: -1, text });
+      const done = h("p", { class: "ga-contact-sent", tabindex: -1, ...lang, text });
       form.replaceWith(done);
       forms.set(vm, done);
       done.focus();

@@ -68,7 +68,7 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
-    // 1.0.53: the rule on asking for a person comes last, after the playbooks (its variants share all before it); put
+    // 1.0.54: the rule on asking for a person comes last, after the playbooks (its variants share all before it); put
     // back where it was, before the rule on tool results.
     const last = /\n\nA person from the team:\n- ([^]*)$/;
     const back = (t: string) => {

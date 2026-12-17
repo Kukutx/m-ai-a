@@ -44,7 +44,7 @@ export default {
       leave: "Deixar minha solicitação à equipe",
       stay: "Continuar com o assistente",
       none: "Ninguém da equipe conseguiu responder a tempo. Você pode continuar escrevendo para o assistente aqui.",
-      leaveNote: "A equipe vai responder aqui quando alguém estiver disponível.",
+      leaveNote: "Se você deixar sua solicitação, a equipe vai responder aqui quando alguém estiver disponível.",
     },
     contactNames: { page: "Página de contato", call: "Ligar", mail: "Enviar um e-mail", newTab: "(abre em uma nova aba)" },
     handoffUnavailable: "No momento, não há ninguém da equipe disponível.",

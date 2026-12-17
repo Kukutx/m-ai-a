@@ -160,7 +160,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // Built-in texts show in the console's language; left as they are, each visitor reads them in their own.
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
     handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: "https://example.com/contact" }),
-    // The link's own name (1.0.53), e.g. the name of the office's form; empty: "Contact page" in the visitor's language.
+    // The link's own name (1.0.54), e.g. the name of the office's form; empty: "Contact page" in the visitor's language.
     handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), dir: "auto" }),
     handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.

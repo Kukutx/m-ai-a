@@ -219,7 +219,7 @@ export const HandoffConfig = z.object({
   /** Label of the handoff button in the widget (default: localized "Talk to a person"). */
   label: z.string().max(60).nullable(),
   /**
-   * The name of the contact link `url` in the widget (1.0.53), e.g. "Request form"; null: the widget's own ("Contact
+   * The name of the contact link `url` in the widget (1.0.54), e.g. "Request form"; null: the widget's own ("Contact
    * page"). Omitted on update: unchanged.
    */
   urlLabel: z.string().trim().max(60).nullable().optional(),
@@ -478,7 +478,7 @@ export const AssistantTextVersion = z
     suggestions: z.array(z.string().trim().min(1).max(120)).max(6),
     /** The handoff button (main: `handoff.label`). */
     handoffLabel: z.string().trim().min(1).max(60),
-    /** The name of the contact link (main: `handoff.urlLabel`, 1.0.53). */
+    /** The name of the contact link (main: `handoff.urlLabel`, 1.0.54). */
     handoffUrlLabel: z.string().trim().min(1).max(60),
     /** The team's name (main: `handoff.agentName`); the server picks it by the language the visitor writes in. */
     teamName: VisibleLine().min(1).max(80),
@@ -2437,7 +2437,7 @@ export const AdminConversation = z.object({
   /** The open request was recorded outside the operator hours (1.0.47): nobody could answer it then. Absent otherwise. */
   handoffOutsideHours: z.boolean().optional(),
   /**
-   * What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none, or (1.0.53) the
+   * What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none, or (1.0.54) the
    * caller may not reply to visitors (as the channel's name and address).
    */
   handoffContact: HandoffContactLeft.optional(),
@@ -4406,6 +4406,11 @@ export const RunTrace = z.object({
   handoff: z.boolean(),
   /** The run offered the visitor a person (the Yes/No card, 1.0.47) instead of handing over. Absent otherwise. */
   handoffProposed: z.boolean().optional(),
+  /**
+   * With `handoffProposed` (1.0.54): the offer came while nobody from the team could answer, so the card told the visitor
+   * so and offered to leave the request for the team instead of asking whether to talk to a person. Absent otherwise.
+   */
+  handoffAway: z.literal(true).optional(),
   guardrail: z.object({ kind: GuardrailKind, detail: z.string().nullable() }).nullable(),
   error: z.object({ code: z.string(), message: z.string().nullable() }).nullable(),
   /** Every event except text deltas, with its time from the start of the run. */

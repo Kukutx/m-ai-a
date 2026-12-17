@@ -44,7 +44,7 @@ export default {
       leave: "Pustite zahtevo ekipi",
       stay: "Nadaljujte s pomočnikom",
       none: "Nihče iz ekipe ni mogel pravočasno odgovoriti. Tukaj lahko še naprej pišete pomočniku.",
-      leaveNote: "Ekipa vam bo odgovorila tukaj, ko bo kdo na voljo.",
+      leaveNote: "Če pustite zahtevo, vam bo ekipa odgovorila tukaj, ko bo kdo na voljo.",
     },
     contactNames: { page: "Stran s kontakti", call: "Pokliči", mail: "Pošlji e-pošto", newTab: "(odpre se v novem zavihku)" },
     handoffUnavailable: "Trenutno ni na voljo nikogar iz ekipe.",

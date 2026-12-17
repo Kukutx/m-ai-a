@@ -44,7 +44,7 @@ export default {
       leave: "Anfrage dem Team hinterlassen",
       stay: "Weiter mit dem Assistenten",
       none: "Niemand aus dem Team konnte rechtzeitig antworten. Sie können hier weiter dem Assistenten schreiben.",
-      leaveNote: "Das Team antwortet Ihnen hier, wenn jemand erreichbar ist.",
+      leaveNote: "Falls Sie Ihre Anfrage hinterlassen, antwortet Ihnen das Team hier, wenn jemand erreichbar ist.",
     },
     contactNames: { page: "Kontaktseite", call: "Anrufen", mail: "E-Mail schreiben", newTab: "(öffnet in einem neuen Tab)" },
     handoffUnavailable: "Im Moment ist niemand aus dem Team erreichbar.",

@@ -20,7 +20,7 @@ const HISTORY_CHAR_BUDGET = 24_000;
 
 /**
  * When the model calls handoff_to_human: `confirm`, it only offers a person on a card (1.0.47); `away`, nobody from the
- * team can answer now (1.0.53), so it never offers or promises a person, and the tool shows what the visitor can do.
+ * team can answer now (1.0.54), so it never offers or promises a person, and the tool shows what the visitor can do.
  */
 function handoffRules(confirm: boolean, away: "recorded" | "closed" | undefined): string {
   const asks = "When the user explicitly asks to talk to or write to a person (a human, an operator, a member of staff), in any language or words, call handoff_to_human right away. ";
@@ -70,7 +70,7 @@ export function buildSystemPrompt(
      */
     handoffConfirm?: boolean | undefined;
     /**
-     * Nobody from the team can answer now (1.0.53, operator hours): a request is still passed on (`recorded`, it waits
+     * Nobody from the team can answer now (1.0.54, operator hours): a request is still passed on (`recorded`, it waits
      * for someone to come online or to be back) or not at all (`closed`: outside the hours, only the contacts). The
      * model then offers no person and promises no reply. Absent: someone answers, or no hours are set.
      */

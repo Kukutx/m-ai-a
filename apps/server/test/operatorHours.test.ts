@@ -165,7 +165,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     const opensAt = `${dayAhead(3)}T09:00:00.000Z`;
     expect(view.status).toEqual({ open: false, opensAt, closesAt: null });
     const cfg = await config();
-    // Nothing reaches the team now (1.0.53): the widget offers no request.
+    // Nothing reaches the team now (1.0.54): the widget offers no request.
     expect(cfg.handoff.availability).toEqual({ open: false, opensAt, closesAt: null, recorded: false });
     expect(cfg.languages.it.availability).toMatch(/^Il team torna .+ alle 9:00\.$/);
     const v = await visitor();
@@ -243,7 +243,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null, recorded: true });
     expect(JSON.stringify(cfg)).not.toMatch(/Operatore|agent@/);
     // A request is still taken, with no limit on its wait (it waits in the Inbox for someone to come); the visitor reads
-    // that it was passed on and nobody is there now, not the assistant's message that someone will reply (1.0.53).
+    // that it was passed on and nobody is there now, not the assistant's message that someone will reply (1.0.54).
     const v = await visitor();
     const r = await handoff(v);
     expect(r).toMatchObject({ recorded: true, available: false, opensAt: null, message: messages("it").handoffRecordedSoon, lang: "it" });

@@ -5,7 +5,7 @@ import { handoffWidget } from "./handoff-widget.js";
 
 // Operator hours and the leave-a-contact form (1.0.49) as a visitor meets them on a website (the demo page, in
 // Italian): outside the hours the start screen says when the team is back; a request then gets the office's contacts
-// and, only with the widget's form on, the form, which reaches the Inbox. While nobody from the team can answer (1.0.53)
+// and, only with the widget's form on, the form, which reaches the Inbox. While nobody from the team can answer (1.0.54)
 // nothing offers a person: outside the hours with only the contacts, the person button shows them at once; within the
 // hours with nobody online, the card says so and offers the contacts and leaving the request, in the visitor's language.
 
@@ -68,7 +68,7 @@ async function ownTenant(request, { online = false } = {}) {
   return { key, remove };
 }
 
-/** The person button pressed; the box the visitor then gets (1.0.53: at once, nothing would reach the team: no card). */
+/** The person button pressed; the box the visitor then gets (1.0.54: at once, nothing would reach the team: no card). */
 async function askOutside(page, widgetId) {
   await page.goto(`/demo?widget=${widgetId}&locale=it`);
   await page.getByRole("button", { name: "Assistente virtuale" }).click();
@@ -123,7 +123,7 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     const email = form.getByRole("textbox", { name: "E-mail" });
     await expect(email).toBeFocused();
     await expect(email).toHaveAttribute("aria-invalid", "true");
-    // A wrong phone: its own error, under the phone field (1.0.53).
+    // A wrong phone: its own error, under the phone field (1.0.54).
     const phone = form.getByRole("textbox", { name: "Telefono" });
     await phone.fill("chiamatemi");
     await form.getByRole("button", { name: "Invia" }).click();
@@ -151,7 +151,7 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(panel.locator(".ga-contact-sent")).toBeFocused();
     await expect(form).toHaveCount(0);
-    // The request it made is left for the team (1.0.53): the thanks is the one state, no wait above the input.
+    // The request it made is left for the team (1.0.54): the thanks is the one state, no wait above the input.
     await expect(panel.locator(".ga-wait")).toBeHidden();
     await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta inviata");
     await expectAccessible(page);
@@ -159,14 +159,14 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     const conv = await w.admin("GET", `/conversations/${id}`);
     expect(conv.handoffContact).toMatchObject({ email: "mario.rossi@example.com", phone: null, message: "Vorrei sapere lo stato della mia pratica." });
     expect(conv.handoffOutsideHours).toBe(true);
-    // A reload (1.0.53): the thanks under the office's contacts again, not an empty form.
+    // A reload (1.0.54): the thanks under the office's contacts again, not an empty form.
     await page.reload();
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
     await expect(panel.locator(".ga-busy").last()).toBeVisible();
     await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(panel.locator(".ga-contact-form")).toHaveCount(0);
     await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta inviata");
-    // In the console's Inbox (1.0.53): the contact for those who answer visitors (an agent), never for an editor.
+    // In the console's Inbox (1.0.54): the contact for those who answer visitors (an agent), never for an editor.
     for (const [role, sees] of [["agent", true], ["editor", false]]) {
       const staff = await page.context().newPage();
       await signInAs(staff, role);
@@ -215,9 +215,14 @@ test("within the hours with nobody online: the card says so, the office's contac
     await card.getByRole("button", { name: "Lascia la richiesta al team" }).click();
     await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.");
     await expect(panel.getByText("Hai lasciato la richiesta al team.")).toBeVisible();
-    // Nobody is waited for (1.0.53): no limit, no minutes; the team answers here once someone is there, at no set time.
+    // The office's contacts follow the notice, in the card's look; the card itself gave way to the answer chosen.
+    await expect(panel.locator(".ga-handoff").last().locator(".ga-contacts .ga-link-card")).toHaveCount(3);
+    await expect(panel.locator(".ga-propose")).toHaveCount(0);
+    // Nobody is waited for (1.0.54): no limit, no minutes, one line (the notice says the team answers here once someone
+    // is there, at no set time); the input invites the visitor to say what they need.
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata al team");
-    await expect(panel.locator(".ga-wait-more")).toHaveText("Il team ti risponderà qui quando qualcuno sarà disponibile.");
+    await expect(panel.locator(".ga-wait-more")).toBeHidden();
+    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Scrivi qui cosa ti serve…");
     await expect(panel.locator(".ga-wait")).not.toContainText("In attesa di un operatore");
     const conv = await w.admin("GET", `/conversations/${await w.conversation(page)}`);
     expect([conv.handoffExpiresAt, conv.waitingSince === null]).toEqual([null, false]);
@@ -330,9 +335,9 @@ test("on a phone with large text, nobody online: the card's two buttons show wit
     await w.admin("PUT", "/operator-hours", { hours: openNow() });
     await page.setViewportSize(SCREENS[1][1]);
     for (const [locale, launcher, leave, stay, note] of [
-      ["it", "Assistente virtuale", "Lascia la richiesta al team", "Continua con l'assistente", "Il team ti risponderà qui quando qualcuno sarà disponibile."],
-      ["en", "Virtual assistant", "Leave my request for the team", "Continue with the assistant", "The team will answer you here when someone is available."],
-      ["ja", /アシスタント/, "担当者にリクエストを残す", "アシスタントを続ける", "対応できる担当者がいるときに、こちらで返信します。"],
+      ["it", "Assistente virtuale", "Lascia la richiesta al team", "Continua con l'assistente", "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile."],
+      ["en", "Virtual assistant", "Leave my request for the team", "Continue with the assistant", "If you leave your request, the team will answer you here when someone is available."],
+      ["ja", /アシスタント/, "担当者にリクエストを残す", "アシスタントを続ける", "リクエストを残すと、対応できる担当者がいるときに、こちらで返信します。"],
     ]) {
       await newVisitor(page);
       await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);

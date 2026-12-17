@@ -33,7 +33,7 @@ import {
 import type { Services } from "../http/env.js";
 import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
-import { publicTextsOf } from "../i18n/versions.js";
+import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
 import { recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
@@ -907,9 +907,12 @@ export class ChannelService {
     return [h.url ? `${await this.pageName(ctx, t)}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
   }
 
-  /** The contact link's name, as the widget names it: the assistant's own in the person's language (1.0.53), else the channel's. */
+  /**
+   * The contact link's name, as the widget's card names it: the assistant's own in the person's language (1.0.54), else
+   * the channel's, in that language (never the main text in another one).
+   */
   private async pageName(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string> {
-    return (await this.assistantTexts(ctx)).handoffUrlLabel?.trim() || t.contactPage;
+    return urlLabelIn(ctx.assistant, ctx.widget.default_locale, await this.language(ctx)) ?? t.contactPage;
   }
 
   /** A question the server did not take: it waits and is asked again; after a minute one line asks to try later. */
@@ -1040,9 +1043,9 @@ export class ChannelService {
   }
 
   /**
-   * The card offering a person (1.0.47), as text with its two options. While nobody from the team can answer (1.0.53):
-   * that line (when the team is back, outside the hours), the office's contacts and the options to leave the request or
-   * go on with the assistant.
+   * The card offering a person (1.0.47), as text with its two options. While nobody from the team can answer (1.0.54):
+   * that line (when the team is back, outside the hours), the office's contacts, what leaving the request leads to, and
+   * the options to leave it or go on with the assistant.
    */
   private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
@@ -1056,6 +1059,7 @@ export class ChannelService {
       parts: [
         { text: (away ? [back] : [c.question, c.line]).filter(Boolean).join("\n"), convert: this.plain(ctx) },
         ...(contacts.length ? [{ text: [away!.away, ...contacts].join("\n"), convert: this.plain(ctx) }] : []),
+        ...(away ? [{ text: away.leaveNote, convert: this.plain(ctx) }] : []),
       ],
       choices: [
         { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
@@ -1252,7 +1256,7 @@ export class ChannelService {
     const source = `end:${conv.id}:${ended}:${at.getTime()}`;
     if (ended === "expired") {
       // Nobody joined within the limit: that they are busy, or that nobody could answer while nobody of the team is online
-      // now (1.0.53), and the office's contacts, as the widget (and the option to leave the request to the team, with the
+      // now (1.0.54), and the office's contacts, as the widget (and the option to leave the request to the team, with the
       // leave-a-contact form on).
       const card = messages(await this.language(ctx)).handoffCard;
       const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date());

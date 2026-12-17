@@ -1,9 +1,9 @@
 import { withSpan } from "../lib/telemetry.js";
 import type { Logger } from "pino";
-import { inLanguage, type ClientToolDef, type PageContext } from "@m-ai-a/protocol";
+import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { assistantTextsOf, finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
@@ -43,6 +43,7 @@ import {
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
+import { contactNamesIn } from "../i18n/versions.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
@@ -561,7 +562,7 @@ export class RunExecutor {
       const askFirst = a.handoff.enabled && handoffOf(a.handoff).confirm!;
       const confirm =
         askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
-      // Nobody of the team can answer now (1.0.53, operator hours): the model offers no person and promises no reply,
+      // Nobody of the team can answer now (1.0.54, operator hours): the model offers no person and promises no reply,
       // and the card says so, with the office's contacts; "closed" when a request would not reach the team either.
       const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date()) : null;
       const away = team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
@@ -573,10 +574,10 @@ export class RunExecutor {
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
         // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
-        // answer (1.0.53), that line and what the card offers instead, with the office's contacts' names in that language:
-        // the contact link's own text in its version there (else its main text), as the channels give it.
+        // answer (1.0.54), that line and what the card offers instead, with the office's contacts' names in that language
+        // (the contact link's own text there, else "Contact page" in it: never the main text in another language).
         const card = messages(spoken.language).handoffCard;
-        const urlLabel = inLanguage(assistantTextsOf(a), spoken.language)?.handoffUrlLabel?.trim() || a.handoff.urlLabel?.trim();
+        const [w] = team && away ? await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets WHERE id = ${job.widgetId}` : [];
         await send("handoff.proposed", {
           messageId: assistantMsg.id,
           question: card.question,
@@ -591,7 +592,7 @@ export class RunExecutor {
                 leave: card.leave,
                 stay: card.stay,
                 leaveNote: card.leaveNote,
-                contacts: { ...messages(spoken.language).contactNames, ...(urlLabel ? { page: urlLabel } : {}) },
+                contacts: contactNamesIn(a, w?.default_locale, spoken.language),
               }
             : {}),
         });

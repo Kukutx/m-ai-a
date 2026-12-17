@@ -44,7 +44,7 @@ export default {
       leave: "Lăsați solicitarea echipei",
       stay: "Continuați cu asistentul",
       none: "Nimeni din echipă nu a putut răspunde la timp. Puteți continua să scrieți aici asistentului.",
-      leaveNote: "Echipa vă va răspunde aici când va fi cineva disponibil.",
+      leaveNote: "Dacă lăsați solicitarea, echipa vă va răspunde aici când va fi cineva disponibil.",
     },
     contactNames: { page: "Pagina de contact", call: "Sunați", mail: "Trimiteți un e-mail", newTab: "(se deschide într-o filă nouă)" },
     handoffUnavailable: "Momentan nu este disponibil nimeni din echipă.",

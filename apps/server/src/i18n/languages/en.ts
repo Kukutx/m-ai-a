@@ -44,7 +44,7 @@ export default {
       leave: "Leave my request for the team",
       stay: "Continue with the assistant",
       none: "Nobody from the team could answer in time. You can keep writing to the assistant here.",
-      leaveNote: "The team will answer you here when someone is available.",
+      leaveNote: "If you leave your request, the team will answer you here when someone is available.",
     },
     contactNames: { page: "Contact page", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
     handoffUnavailable: "Nobody from the team is available right now.",

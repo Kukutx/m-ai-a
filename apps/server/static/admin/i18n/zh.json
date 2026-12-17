@@ -2398,6 +2398,7 @@
 "Request for a person": "联系工作人员的请求",
 "Asked the visitor whether they want to talk to a person.": "已询问访客是否要联系工作人员。",
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "已询问访客是否要联系工作人员：访客选“是”之前，团队收不到任何内容。",
+"Told the visitor that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.": "已告知访客当时没有工作人员可以回复，并提议留下请求：访客不留下请求，团队就收不到任何内容。",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "该请求在此期间已结束，没有工作人员接入。只要访客的聊天窗口还开着，回复仍会送达。",
 "A request for a person ends because nobody joined in time": "联系工作人员的请求因无人及时接入而结束",
 "A visitor cancels their request for a person": "访客取消了联系工作人员的请求",

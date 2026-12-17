@@ -7,7 +7,7 @@ import { ApiError, needsSignIn, notTheirs } from "../client.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
-import { fromMessage, handoffOf, handoffParts, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
+import { fromMessage, handoffOf, handoffParts, langOf, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
 
 /** A notice's text, or its text and what is read out after it. */
 type Notice = string | [text: string, more: string];
@@ -24,38 +24,38 @@ export const EXPIRY_CHECK_MS = 6000;
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;
 
-/** The settings' entry of the language in use (texts of a request for a person, availability), else the main language's. */
-function language(env: { cfg?: PublicWidgetConfig | null; lang?: string }): PublicLanguage | undefined {
+/** The settings' language in use if they have it, else the main language: its code and its entry (texts of a request for a person, availability). */
+function language(env: { cfg?: PublicWidgetConfig | null; lang?: string }): [code?: string, entry?: PublicLanguage] {
   const langs = env.cfg?.languages;
-  return langs?.[env.lang ?? ""] ?? langs?.[env.cfg?.mainLocale ?? ""];
+  const code = langs?.[env.lang ?? ""] ? env.lang : env.cfg?.mainLocale;
+  return [code, langs?.[code ?? ""]];
 }
 
 /**
  * The card's texts (1.0.47): the run's (`own`), else the settings' in the language in use; null without either (an
- * older server). While nobody from the team can answer, `back` says so (when they are back, outside the hours), in the
- * card's language: the run's own line, else the settings' (1.0.53); with `nobody`, what the card offers then, all in
- * that language: the note under its buttons and, from a run, the office's contacts' names.
+ * older server). `lang`: the language they are in (the run's, else that of the settings' entry used). While nobody from
+ * the team can answer, `back` says so (when they are back, outside the hours), in the card's language: the run's own
+ * line, else the settings' (1.0.54); with `nobody`, what the card offers then, all in that language: the note under its
+ * buttons and the office's contacts' names. `question` is the card's heading: its question, else, with `nobody`, `back`
+ * (no question is asked then), as the card, its past line and what is read out say it.
  */
 export function cardTexts(
   env: { cfg?: PublicWidgetConfig | null; lang?: string },
   own?: ProposalTexts,
 ): (ProposalTexts & { back?: string; nobody?: { lead: string; leave: string; stay: string; note?: string; contacts?: ContactNames } }) | null {
-  const l = language(env);
+  const [code, l] = language(env);
   const x = own ?? l?.handoff;
   if (!x) return null;
   const back = own ? own.availability : env.cfg?.handoff?.availability?.open === false ? l?.availability : undefined;
-  const nobody =
-    back && x.leave && x.stay
-      ? { lead: x.away ?? "", leave: x.leave, stay: x.stay, ...(x.leaveNote ? { note: x.leaveNote } : {}), ...(own?.contacts ? { contacts: own.contacts } : {}) }
-      : undefined;
-  return { question: x.question, line: x.line, yes: x.yes, no: x.no, ...(own?.lang ? { lang: own.lang } : {}), ...(back ? { back } : {}), ...(nobody ? { nobody } : {}) };
+  const nobody = back && x.leave && x.stay ? { lead: x.away ?? "", leave: x.leave, stay: x.stay, note: x.leaveNote, contacts: x.contacts } : undefined;
+  return { question: nobody ? back! : x.question, line: x.line, yes: x.yes, no: x.no, lang: own ? own.lang : code, back, nobody };
 }
 
 /** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
 export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: string }, said: "y" | "n" | "l") => (said === "n" ? t.offerNo : said === "l" ? t.offerLeft : t.offerYes);
 
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */
-export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)?.handoff;
+export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)[1]?.handoff;
 
 /**
  * Whether someone from the team answers now, as the settings last read say (1.0.49), with its text in the language in
@@ -63,7 +63,7 @@ export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: stri
  */
 export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: string }): { open: boolean; text: string } | null {
   const a = env.cfg?.handoff?.enabled ? env.cfg.handoff.availability : undefined;
-  const text = a && language(env)?.availability?.trim();
+  const text = a && language(env)[1]?.availability?.trim();
   return a && text ? { open: a.open, text } : null;
 }
 
@@ -94,9 +94,9 @@ export class Human {
   private expiresAt: number | null = null;
   /** When the visitor last asked for a person, as the server says (see askedAt): offers before it are answered. */
   private askedAt: string | null = null;
-  /** The visitor left a contact with the open request (1.0.53): the team gets back to them there, nobody is waited for. */
+  /** The visitor left a contact with the open request (1.0.54): the team gets back to them there, nobody is waited for. */
   contactGiven = false;
-  /** The server's answer to the request: nobody from the team could answer then (1.0.53), until it says the wait's times. */
+  /** The server's answer to the request: nobody from the team could answer then (1.0.54), until it says the wait's times. */
   private away = false;
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
@@ -122,7 +122,15 @@ export class Human {
   }
 
   /**
-   * The open request waits for the team while nobody is waited for (1.0.53), as the server says: it has no limit (left
+   * The language a request for a person goes on in (1.0.54): that of the visitor in the newest request's notice (the
+   * card's answer, the person button's, the assistant's), so what follows it is in that language too; else none.
+   */
+  get lang(): string | undefined {
+    return langOf([...this.chat.messages].reverse().find((m) => m.handoff)?.handoff);
+  }
+
+  /**
+   * The open request waits for the team while nobody is waited for (1.0.54), as the server says: it has no limit (left
    * outside the hours, while nobody of the team was online or with a contact); until it says the wait's times (a request
    * of the assistant's), its answer that nobody could answer.
    */
@@ -285,7 +293,7 @@ export class Human {
 
   /**
    * The text when nobody joined within the limit (the server's, in the language in use): that they are busy only while
-   * someone from the team is online, else that nobody could answer (1.0.53).
+   * someone from the team is online, else that nobody could answer (1.0.54).
    */
   private busyText(): string {
     const h = handoffTexts(this.d.env);
@@ -313,7 +321,7 @@ export class Human {
     this.d.view.modeChanged();
     if ((joined || back) && notify) {
       const t = this.d.env.t;
-      // At the limit, whether someone of the team is online is as the settings say once read again (1.0.53).
+      // At the limit, whether someone of the team is online is as the settings say once read again (1.0.54).
       const text = () =>
         joined
           ? t.agentJoined.replace("{name}", agentName ?? "")
@@ -428,7 +436,7 @@ export class Human {
 
   /**
    * Whether the person button asks first (1.0.47): the settings say so and give the card's texts. Not while a request
-   * would not reach the team (1.0.53, outside the hours in contact mode): it shows the office's contacts at once.
+   * would not reach the team (1.0.54, outside the hours in contact mode): it shows the office's contacts at once.
    */
   confirming(): boolean {
     const h = this.d.env.cfg?.handoff;
@@ -472,18 +480,27 @@ export class Human {
 
   /**
    * An offer answered (`said`: No, or Yes once a person was asked) or gone by. The visitor's answer stays as a line, kept
-   * in this browser so a reload shows it and offers it no more: in the person button's card's place, or in the
-   * assistant's card (a card gone by shows its question). The person button's card gone by goes.
+   * in this browser so a reload shows it and offers it no more: after the person button's card, or in the assistant's
+   * card (a card gone by shows its heading), in the card's language (1.0.54). The person button's card goes, unless it
+   * offered the office's contacts while nobody could answer (1.0.54): it stays with them, without its buttons, unless the
+   * request was left (its notice has them then).
    */
   closeOffer(vm: ViewMessage, said?: "y" | "n" | "l") {
     const p = vm.proposal;
     if (!p) return;
     if (said && vm.id) this.d.client.set("offers", JSON.stringify([...this.answers().filter((x) => x.slice(1) !== vm.id), said + vm.id].slice(-ANSWERS_KEPT)));
     if (vm.role === "notice") {
-      this.chat.remove(vm);
+      const { env } = this.d;
+      const ho = env.cfg?.handoff;
+      const x = cardTexts(env, p.texts);
+      if (said !== "l" && x?.nobody && (ho?.url || ho?.phone || ho?.email)) {
+        Object.assign(p, { open: false, busy: false, focus: false });
+        this.d.view.changed(vm);
+      } else this.chat.remove(vm);
+      const t = env.in?.(x?.lang)[0] ?? env.t;
       const last = this.chat.messages.at(-1);
-      if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
-      if (said) this.chat.append(localMessage("notice", saidText(this.d.env.t, said)));
+      if (said === "n" && last?.role === "notice" && last.content === t.offerNo) return;
+      if (said) this.chat.append(localMessage("notice", saidText(t, said)));
       return;
     }
     Object.assign(p, { open: false, busy: false, focus: false, said: said ?? this.said(vm) });
@@ -672,9 +689,9 @@ export class Human {
     }
     this.asked(r);
     // As the box shows it, each part in its language, then the strip's first line: the visitor waits, or the request was
-    // left for the team (1.0.53).
-    const t = this.d.env.t;
-    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? t.requestLeft : t.handoffWaiting}.` }]);
+    // left for the team (1.0.54), in the request's language (1.0.54).
+    const [t, lang] = this.d.env.in?.(langOf(handoff)) ?? [this.d.env.t];
+    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? t.requestLeft : t.handoffWaiting}.`, lang }]);
     this.follow(conversationId);
     return true;
   }

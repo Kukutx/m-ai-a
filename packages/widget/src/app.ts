@@ -38,6 +38,7 @@ import {
   offeredLanguages,
   renderLauncher,
   resolveLook,
+  RTL,
   safeImageUrl,
   type AppHandle,
   type Look,
@@ -54,8 +55,6 @@ import { linkList, welcome, type HomeDeps } from "./views/home.js";
 import { pausedScreen } from "./views/paused.js";
 import { signInScreen, signInText } from "./views/signin.js";
 
-/** Languages written right to left: the panel mirrors for them. */
-const RTL = new Set(["ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug"]);
 /** When the panel fills the screen (phones, short or zoomed windows). Same media query as in styles.ts. */
 const FULLSCREEN = "(max-width: 640px), (max-height: 500px)";
 /** Key of the history entry added while the full-screen chat is open (Back closes the chat). */
@@ -195,7 +194,7 @@ class App {
     this.langs.put(first, data);
     const t = this.langs.now(first);
     if (t) this.lang = first;
-    this.env = { ...texts(o, t ?? en, t ? first : "en"), cfg: null, vars: null };
+    this.env = { ...texts(o, t ?? en, t ? first : "en"), cfg: null, vars: null, in: (l) => this.textsIn(l) };
     if (ctx.initial.identify) client.setTokenProvider(ctx.initial.identify);
     // Any request or stream refused because the visitor must sign in shows the sign-in screen,
     // after the view that made it has handled its own error.
@@ -269,6 +268,15 @@ class App {
     else if (v === "article") void this.help.article(this.help.shown, this.help.from, false);
   }
 
+  /** See Env.in. */
+  private textsIn(l?: string | null): [Strings, string] {
+    const { env } = this;
+    const t = l && l !== env.lang && ships(l) ? this.langs.now(l) : env.t;
+    // Its file once here: what shows the request's texts is drawn again in it.
+    if (!t) void this.langs.get(l!).then((x) => x && this.built && (this.keepFocus(() => this.chat.messages.forEach((m) => m.role !== "user" && this.list.update(m))), this.syncHandoff()));
+    return t ? [t, t === env.t ? env.lang : l!] : [env.t, env.lang];
+  }
+
   /** The visitor chose a language in the menu: kept (with the visitor's other data) and used. */
   private pick(lang: string) {
     this.closeMenu(true);
@@ -334,6 +342,8 @@ class App {
       added: (vm) => {
         this.list.add(vm);
         this.syncPausedText();
+        // A message after a request left for the team: the input's invitation to write what is needed goes (1.0.54).
+        this.composer.syncPlaceholder();
       },
       removed: (vm) => this.keepFocus(() => this.list.remove(vm)),
       changed: (vm) => this.keepFocus(() => this.list.update(vm)),
@@ -1240,9 +1250,11 @@ class App {
   /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
-    const t = this.env.t;
     const { human } = this.chat;
     const requested = human.pending || human.mode === "human";
+    // Asked for: in the request's language (1.0.54), as the strip and the header.
+    const [t, l] = requested ? this.env.in(human.lang) : [this.env.t, this.env.lang];
+    this.handoffBtn.lang = l;
     // With operator hours (1.0.49): a dot on the button says whether someone answers now, its name says when (the text).
     const team = requested ? null : availability(this.env);
     const name = this.env.cfg?.handoff?.label || t.talkToHuman;
@@ -1255,6 +1267,7 @@ class App {
     } else this.handoffBtn.removeAttribute("aria-disabled");
     this.syncSubtitle();
     this.syncWait();
+    this.composer.syncPlaceholder();
   }
 
   /**
@@ -1263,7 +1276,9 @@ class App {
    */
   private syncWait() {
     const since = this.waitShown();
-    const cancel = handoffTexts(this.env)?.cancel;
+    // In the request's language (1.0.54), as its notice: the settings' cancel text says the server can cancel one.
+    const [t, l] = this.env.in(this.chat.human.lang);
+    const cancel = handoffTexts(this.env) && t.cancelRequest;
     if (since === null) {
       clearInterval(this.waitTick);
       this.waitTick = 0;
@@ -1274,16 +1289,20 @@ class App {
       return;
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
-    const t = this.env.t;
-    // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nothing limits the wait (1.0.53):
-    // the request is left for the team, nobody is waited for; the team answers here once someone is there, at no set time.
+    // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nothing limits the wait (1.0.54):
+    // the request is left for the team, nobody is waited for: one line (its notice says the team answers here once someone
+    // is there), and outside the hours when the team is back.
     const team = availability(this.env);
     const closed = team && !team.open ? team.text : null;
     const left = this.chat.human.left;
-    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
+    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
+    this.waitBar.lang = l;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    this.waitMore.textContent = left ? ((this.raw?.handoff?.availability?.opensAt && closed) || t.answerWhenBack) : (closed ?? t.handoffMeanwhile);
-    this.waitMore.hidden = this.nav.view === "paused";
+    // The settings' availability is in the interface's language.
+    const more = left ? this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
+    this.waitMore.textContent = more || "";
+    this.waitMore.lang = more === closed ? this.env.lang : l;
+    this.waitMore.hidden = !more || this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
     this.waitBar.hidden = false;
@@ -1310,7 +1329,7 @@ class App {
 
   /**
    * Since when the visitor waits (ms, the server's time), while the strip above the input says it; else null. Not after
-   * they left a contact (1.0.53): the team gets back to them there, so the line of thanks is the one state shown.
+   * they left a contact (1.0.54): the team gets back to them there, so the line of thanks is the one state shown.
    */
   private waitShown(): number | null {
     const { human } = this.chat;
@@ -1321,7 +1340,8 @@ class App {
   private syncSubtitle() {
     const { env } = this;
     const { human } = this.chat;
-    const t = env.t;
+    // A request's status in its language (1.0.54), as the strip.
+    const [t, l] = env.in(human.lang);
     const v = this.nav.view;
     const main = v === "chat" || v === "home" || v === "signin" || v === "paused";
     // Waiting: said once, by the strip where it shows. Nothing of a conversation the open may ask about (decide), as
@@ -1332,11 +1352,12 @@ class App {
         ? t.handoffWith.replace("{name}", human.agentName)
         : (human.pending || human.mode === "human") && this.waitShown() === null
           ? human.left
-            ? // Short enough for the header on a phone with large text, in every language (1.0.53).
+            ? // Short enough for the header on a phone with large text, in every language (1.0.54).
               t.handoffRequested
             : t.handoffWaiting
           : null;
     const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
+    this.subtitle.lang = status ? l : env.lang;
     this.subtitle.textContent = text;
     this.subtitle.hidden = !text;
     this.titleSub.hidden = !text;
@@ -1725,7 +1746,7 @@ class App {
     }
     const { human } = this.chat;
     await this.ready().catch(() => {});
-    // With operator hours (1.0.53): whether someone of the team can answer, read again now (it changes at any time), for
+    // With operator hours (1.0.54): whether someone of the team can answer, read again now (it changes at any time), for
     // what the card offers; not waited for longer than a notice waits.
     if (this.raw?.handoff?.availability) await Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.

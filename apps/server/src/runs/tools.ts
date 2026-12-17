@@ -99,7 +99,7 @@ export const handoffToolFor = (confirm: boolean): ToolDef => (confirm ? proposeT
 /**
  * The result of proposeToolDef: the user sees the card (its question and buttons, in their language); nothing was sent
  * to the team, so the model must not say so, nor repeat the question. Anything else it writes is in the question's
- * language (`answerIn`, when known). `away` (1.0.53): nobody from the team can answer now, and the card says so.
+ * language (`answerIn`, when known). `away` (1.0.54): nobody from the team can answer now, and the card says so.
  */
 export function proposalResult(answerIn: string | undefined, away = false): string {
   const language = answerIn ? `in ${answerIn}, the language of their question` : "in the language of their question";
@@ -137,7 +137,7 @@ export function handoffResult(...args: [HandoffOutcome, string | undefined, bool
       `Do not say that the team was notified or that someone will reply, and do not repeat, paraphrase or translate it${url ? " or the link" : ""}. ` +
       `If the sources give the office's own contacts or opening hours, give them, ${language}. If the user also asked something else, answer only that, ${language}.`
     );
-  // Outside the hours, the message says when the team is back; within them, nobody is online now (1.0.53).
+  // Outside the hours, the message says when the team is back; within them, nobody is online now (1.0.54).
   const later =
     r.recorded && r.available === false
       ? r.opensAt

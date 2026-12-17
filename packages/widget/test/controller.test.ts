@@ -2828,7 +2828,7 @@ describe("the limit on a wait for a person (1.0.47)", () => {
   it("the end at the limit while the chat is closed: one unread item, read out as the busy text", async () => {
     const s = await asked();
     s.conversation.push(cev("conversation.updated", { conversation: ended("expired") }));
-    // With the text of the notice, once the settings are read again (1.0.53: who is online then).
+    // With the text of the notice, once the settings are read again (1.0.54: who is online then).
     await vi.advanceTimersByTimeAsync(10);
     expect(s.view.unread).toHaveBeenCalledExactlyOnceWith(BUSY);
     // A cancel is the visitor's own doing: nothing unread.

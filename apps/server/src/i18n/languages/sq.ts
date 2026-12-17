@@ -44,7 +44,7 @@ export default {
       leave: "Dua ta lë kërkesën për ekipin",
       stay: "Dua të vazhdoj me asistentin",
       none: "Askush nga ekipi nuk arriti të përgjigjej në kohë. Mund të vazhdoni t'i shkruani këtu asistentit.",
-      leaveNote: "Ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
+      leaveNote: "Nëse e lini kërkesën, ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
     },
     contactNames: { page: "Faqja e kontakteve", call: "Telefono", mail: "Dërgo një e-mail", newTab: "(hapet në një skedë të re)" },
     handoffUnavailable: "Për momentin nuk ka askënd nga ekipi të disponueshëm.",

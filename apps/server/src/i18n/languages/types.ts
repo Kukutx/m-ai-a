@@ -55,9 +55,10 @@ export interface Messages {
    * Asking before passing the visitor to a person (1.0.47): the card's question, its line on what "yes" leads to (true in
    * every case: no promise of a reply), its two buttons, the button that cancels a waiting request, and the line shown
    * when nobody joined within the limit. Sent to clients in the public config (`languages[L].handoff`) and with the
-   * `handoff.proposed` run event. While nobody of the team can answer now (1.0.53): `away` leads the office's contacts,
-   * `leave` and `stay` replace yes and no, `leaveNote` says under them what leaving the request leads to (the widget's
-   * own line on it, word for word), and `none` replaces `busy` after a wait nobody could answer.
+   * `handoff.proposed` run event. While nobody of the team can answer now (1.0.54): `away` leads the office's contacts,
+   * `leave` and `stay` replace yes and no, `leaveNote` says under them what leaving the request leads to (under both
+   * buttons, so as a condition, «If you leave your request», before the widget's own line on when the team answers), and
+   * `none` replaces `busy` after a wait nobody could answer.
    */
   handoffCard: {
     question: string;
@@ -73,7 +74,7 @@ export interface Messages {
     leaveNote: string;
   };
   /**
-   * The office's contacts on the card of a run while nobody of the team can answer (1.0.53, the `handoff.proposed` run
+   * The office's contacts on the card of a run while nobody of the team can answer (1.0.54, the `handoff.proposed` run
    * event's `contacts`), so the card is all in the visitor's language: the contact page (when the assistant gives its link
    * no text of its own), a phone call, an e-mail, and what screen readers hear after a link that opens a new tab. The
    * widget's own words, word for word.
@@ -89,7 +90,7 @@ export interface Messages {
   availableUntil: string;
   /** A request recorded outside hours: `{when}` is when the team is back, from `when.at` (no reply promised at that time). */
   handoffRecorded: string;
-  /** A request recorded within the hours while nobody of the team is online (1.0.53): as the widget's strip says, no time. */
+  /** A request recorded within the hours while nobody of the team is online (1.0.54): as the widget's strip says, no time. */
   handoffRecordedSoon: string;
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;

@@ -324,11 +324,13 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         leave: "Lascia la richiesta al team",
         stay: "Continua con l'assistente",
         none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
-        leaveNote: "Il team ti risponderà qui quando qualcuno sarà disponibile.",
+        leaveNote: "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.",
+        // The office's contacts named in Italian too (1.0.54), so the card from these texts is in one language.
+        contacts: { page: "Pagina dei contatti", call: "Chiama", mail: "Scrivi un'e-mail", newTab: "(si apre in una nuova scheda)" },
       });
     });
 
-    it("the contact link's own text (1.0.53): absent until set, then in the public config with its version per language", async () => {
+    it("the contact link's own text (1.0.54): absent until set, then in the public config with its version per language", async () => {
       const config = () => json(req("GET", `/v1/widgets/${sites.seven!.widgetId}/config`), 200);
       expect((await config()).handoff).not.toHaveProperty("urlLabel");
       const a = await admin("GET", `/assistants/${sites.seven!.assistantId}`, undefined, 200);
@@ -341,6 +343,11 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
       const cfg = await config();
       expect(cfg.handoff.urlLabel).toBe("Modulo di richiesta");
       expect(cfg.texts.en?.handoffUrlLabel).toBe("Request form");
+      // The settings' card names the contact page by it too, in each language by its own text there.
+      expect([cfg.languages.it.handoff.contacts.page, cfg.languages.en.handoff.contacts]).toEqual([
+        "Modulo di richiesta",
+        { page: "Request form", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
+      ]);
       await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...HANDOFF, urlLabel: "x".repeat(61) } }, 400);
       // Cleared: the widget's own name again.
       await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...kept.handoff, urlLabel: null }, texts: a.texts }, 200);
@@ -479,7 +486,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     });
   });
 
-  describe("while nobody from the team can answer (1.0.53)", () => {
+  describe("while nobody from the team can answer (1.0.54)", () => {
     const ALL_DAY = [{ from: "00:00", to: "24:00" }];
     const openNow = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY } };
     const closedNow = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "contact" };
@@ -489,7 +496,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
       away: "Per contattare direttamente l'ufficio:",
       leave: "Lascia la richiesta al team",
       stay: "Continua con l'assistente",
-      leaveNote: "Il team ti risponderà qui quando qualcuno sarà disponibile.",
+      leaveNote: "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.",
       // The office's contacts named in the card's language, so the card is in one language throughout.
       contacts: { page: "Pagina dei contatti", call: "Chiama", mail: "Scrivi un'e-mail", newTab: "(si apre in una nuova scheda)" },
     };
@@ -521,7 +528,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         expect(english.of("handoff.proposed")!.data).toMatchObject({
           lang: "en",
           leave: "Leave my request for the team",
-          leaveNote: "The team will answer you here when someone is available.",
+          leaveNote: "If you leave your request, the team will answer you here when someone is available.",
           contacts: { page: "Contact page", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
         });
         // The contact link's own text, in the card's language: its English version in English, its main text in Italian.
@@ -532,6 +539,11 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
           expect(own.of("handoff.proposed")!.data).toMatchObject({ lang: "en", contacts: { page: "Request form", call: "Call" } });
           const main = await ask(token, await conversation(token), "operatore per favore");
           expect(main.of("handoff.proposed")!.data).toMatchObject({ lang: "it", contacts: { page: "Modulo di richiesta", call: "Chiama" } });
+          // Without an English version, an English card names the page in English, never by the Italian text.
+          expect(a.texts.en?.handoffUrlLabel).toBeUndefined();
+          await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { texts: a.texts }, 200);
+          const none = await ask(token, await conversation(token), "I would like to talk to a person, please");
+          expect(none.of("handoff.proposed")!.data).toMatchObject({ lang: "en", contacts: { page: "Contact page", call: "Call" } });
         } finally {
           await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { handoff: { ...a.handoff, urlLabel: a.handoff.urlLabel ?? null }, texts: a.texts }, 200);
         }

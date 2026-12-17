@@ -15,7 +15,7 @@ import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, 
 import { availabilityText } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { messages } from "../../i18n/messages.js";
-import { publicTextsOf } from "../../i18n/versions.js";
+import { contactNamesIn, publicTextsOf } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
@@ -128,7 +128,12 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
               l,
-              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+              {
+                ...v,
+                // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
+                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l) },
+                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
+              },
             ]),
           )
         : local.languages;
@@ -174,12 +179,12 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           enabled: handoff.enabled,
           url: handoff.url,
           label: local.assistant.handoffLabel,
-          // The contact link's own name (1.0.53): only when set, so the other configs are as before.
+          // The contact link's own name (1.0.54): only when set, so the other configs are as before.
           ...(local.assistant.handoffUrlLabel ? { urlLabel: local.assistant.handoffUrlLabel } : {}),
           ...(handoff.enabled
             ? { confirm: handoff.confirm!, waitMinutes: handoff.waitMinutes!, afterWait: handoff.afterWait!, phone: handoff.phone ?? null, email: handoff.email ?? null }
             : {}),
-          // `recorded` (1.0.53): whether a request made now reaches the team (not outside the hours in contact mode).
+          // `recorded` (1.0.54): whether a request made now reaches the team (not outside the hours in contact mode).
           ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded: team!.recorded } } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),

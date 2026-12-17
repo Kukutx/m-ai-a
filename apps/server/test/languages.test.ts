@@ -510,7 +510,7 @@ describe("base answering rules", () => {
     expect(buildSystemPrompt(base)).not.toContain("handoff_to_human");
   });
 
-  it("while nobody from the team can answer (1.0.53): never a promise of a reply; the three variants differ only at the end", () => {
+  it("while nobody from the team can answer (1.0.54): never a promise of a reply; the three variants differ only at the end", () => {
     const t = { search: true, handoff: true, actions: false };
     for (const handoffConfirm of [false, true]) {
       const [someone, recorded, closed] = ([undefined, "recorded", "closed"] as const).map((handoffAway) => buildSystemPrompt({ ...base, tools: t, handoffConfirm, handoffAway, playbooks: [{ name: "certificates", description: "How to ask for a certificate" }] }));
@@ -537,23 +537,33 @@ describe("base answering rules", () => {
     expect(handoffToolDef.description).toMatch(/right away when the user explicitly asks for a person/);
     expect(handoffToolDef.description).toMatch(/offer it first and use it only if they accept/);
     expect(handoffToolDef.description).not.toMatch(/Use it when[^.]*or when you cannot solve/);
-    // One description whoever can answer (1.0.53): it promises no person, and says what shows while nobody can.
+    // One description whoever can answer (1.0.54): it promises no person, and says what shows while nobody can.
     for (const d of [handoffToolDef.description, proposeToolDef.description]) {
       expect(d).toMatch(/when nobody from the team can answer now/);
       expect(d).not.toMatch(/Hand the conversation over to a human/);
     }
   });
 
-  it("the texts while nobody from the team can answer (1.0.53): the widget's line on when the team answers, one form of address, one mood per card", () => {
-    // The reply to a request left while nobody is there ends as the widget's strip does: no time, no «soon», nobody «logs in».
+  it("the texts while nobody from the team can answer (1.0.54): one line on when the team answers, one form of address, one mood per card", () => {
     const plain = (s: string) => s.replace(/’/g, "'");
-    for (const l of LANGUAGES) expect(plain(messages(l).handoffRecordedSoon).endsWith(` ${plain(STRINGS[l].answerWhenBack)}`) || plain(messages(l).handoffRecordedSoon).endsWith(`。${STRINGS[l].answerWhenBack}`), l).toBe(true);
-    // The card's note under its buttons and the names of the office's contacts on a run's card are the widget's own, so
-    // a card is in one language and says what the strip says.
+    // The reply to a request left while nobody is there ends saying when the team answers: no time, no «soon», nobody «logs in».
+    const reply = (l: (typeof LANGUAGES)[number]) => plain(messages(l).handoffRecordedSoon).split(/(?<=[.。])\s*/).filter(Boolean).at(-1)!;
+    // The card's note sits under both buttons, so it says whose choice it follows (1.0.54): a condition, then what that
+    // reply says once the request is left (its words; German and Slovenian put the verb or its clitics first after the
+    // condition, so there its last clause, on when). The names of the office's contacts on a card are the widget's own, so
+    // a card is in one language.
+    const REORDERED = new Set(["de", "sl"]);
     for (const l of LANGUAGES) {
-      expect(messages(l).handoffCard.leaveNote, l).toBe(STRINGS[l].answerWhenBack);
+      const note = plain(messages(l).handoffCard.leaveNote);
+      const line = reply(l);
+      expect(note, l).not.toBe(line);
+      const end = REORDERED.has(l) ? line.slice(line.lastIndexOf(",")) : line.charAt(0).toLocaleLowerCase(l) + line.slice(1);
+      expect(note.endsWith(end), `${l}: ${note} / ${end}`).toBe(true);
       expect(messages(l).contactNames, l).toEqual({ page: STRINGS[l].contactPage, call: STRINGS[l].contactCall, mail: STRINGS[l].contactMail, newTab: STRINGS[l].newTab });
+      // The strip's cancel button in a request's language is the widget's own (1.0.54), the server's word for word.
+      expect(STRINGS[l].cancelRequest, l).toBe(messages(l).handoffCard.cancel);
     }
+    expect(messages("it").handoffCard.leaveNote).toBe("Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.");
     expect(messages("it").handoffRecordedSoon).not.toMatch(/a breve|si collega/);
     expect(messages("en").handoffRecordedSoon).not.toMatch(/soon|comes online/);
     for (const text of [messages("zh").handoffCard.busy, messages("zh").handoffCard.none, messages("zh").handoffRecordedSoon]) expect([text.includes("您"), text.includes("你")], text).toEqual([true, false]);
