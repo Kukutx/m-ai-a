@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
 import { because, isStorableText, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
 import { ChannelConnection, ChannelMark, WidgetKind } from "./channels.js";
-import { TenantLifecycleFields, TenantLifecyclePatch, TokenCeilingView } from "./lifecycle.js";
+import { TenantLifecycleFields, TenantLifecyclePatch } from "./lifecycle.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -3485,8 +3485,6 @@ export const CapacityAlertCode = z.enum([
   "budget_runs_out_today",
   "budget_average_high",
   "budget_trend",
-  "ceiling_used_up",
-  "ceiling_runs_out_today",
   "storage_high",
   "source_sync_failed",
   "source_sync_partial",
@@ -3613,8 +3611,6 @@ export const CapacityReport = z.object({
   /** Deployments that answered, failed over or served helper calls in `current`, most answers first. */
   deployments: z.array(CapacityDeployment),
   budgets: z.array(CapacityBudget),
-  /** The daily token ceiling the provider set for the whole organization (1.0.55); null or absent: none. */
-  ceiling: TokenCeilingView.nullable().optional(),
   storage: z.object({
     attachmentBytes: Count,
     /** UPLOAD_STORAGE_PER_TENANT; null when there is no cap. */

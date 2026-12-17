@@ -17,7 +17,6 @@ import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import type { SourceRow } from "../db/store.js";
 import { inSiteConversations, inSites, type Sites } from "../lib/siteFilter.js";
 import { iso } from "../lib/time.js";
-import { tenantCeiling } from "../platform/ceiling.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { unreadableSecrets, type SecretKind, type UnreadableSecret } from "../ops/rotateSecrets.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
@@ -127,8 +126,6 @@ export interface AlertInput {
   /** The deployment that failed over most often in the period, and its most frequent cause. */
   topFailure: { id: string; name: string; cause: FailoverCause } | null;
   budgets: CapacityBudget[];
-  /** The daily token ceiling the provider set for the whole organization (1.0.55), when there is one. */
-  ceiling?: { ceiling: number; usedToday: number; usedUp: boolean; resetsAt: string; runsOutAt: string | null } | null;
   storage: CapacityReport["storage"];
   /** `documents`: what the source holds now (0 when nothing was ever read, so answers have nothing from it). */
   failedSources: { id: string; name: string; error: string | null; documents?: number }[];
@@ -157,14 +154,12 @@ const CODE_ORDER: CapacityAlert["code"][] = [
   "alias_missing",
   "secret_unreadable",
   "budget_used_up",
-  "ceiling_used_up",
   "storage_high",
   "model_fallbacks",
   "search_keyword_only",
   "vector_index_invalid",
   "failed_answers",
   "budget_runs_out_today",
-  "ceiling_runs_out_today",
   "source_sync_failed",
   "source_sync_partial",
   "slow_first_token",
@@ -232,13 +227,6 @@ export function capacityAlerts(i: AlertInput, t: CapacityThresholds): CapacityAl
     } else if (b.daysToBudget !== null && b.daysToBudget <= t.budgetDays) {
       out.push({ code: "budget_trend", severity: "warning", params: { ...base, average: Math.round(b.averageDaily), days: b.daysToBudget }, target });
     }
-  }
-  const cl = i.ceiling;
-  if (cl) {
-    // Every site together: past it, every site answers with quotes until the next UTC day.
-    const base = { ceiling: cl.ceiling, used: cl.usedToday };
-    if (cl.usedUp) out.push({ code: "ceiling_used_up", severity: "critical", params: { ...base, resetsAt: cl.resetsAt }, target: null });
-    else if (cl.runsOutAt) out.push({ code: "ceiling_runs_out_today", severity: "warning", params: { ...base, runsOutAt: cl.runsOutAt, resetsAt: cl.resetsAt }, target: null });
   }
   const s = i.storage;
   if (s.attachmentCap && (s.attachmentBytes / s.attachmentCap) * 100 >= t.storagePercent) {
@@ -631,21 +619,6 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
   });
   budgets.sort((a, b) => (b.budget ? b.usedToday / b.budget : -1) - (a.budget ? a.usedToday / a.budget : -1) || a.widgetName.localeCompare(b.widgetName));
 
-  // The provider's ceiling for the whole organization (1.0.55): every site's tokens of the ledger, deleted sites
-  // included, as it is enforced. Not for a person limited to some sites: it is a figure of every site.
-  const ceilingTokens = sites ? null : await tenantCeiling(sql, tenantId);
-  let ceiling: AlertInput["ceiling"] = null;
-  if (ceilingTokens) {
-    const total = new Array<number>(BUDGET_HISTORY_DAYS + 1).fill(0);
-    for (const r of widgetDays) {
-      const i = r.day + BUDGET_HISTORY_DAYS;
-      if (i >= 0 && i < total.length) total[i]! += r.tokens;
-    }
-    const usedToday = total[BUDGET_HISTORY_DAYS]!;
-    const f = budgetForecast({ budget: ceilingTokens, usedToday, lastDays: total.slice(0, BUDGET_HISTORY_DAYS), now });
-    ceiling = { ceiling: ceilingTokens, usedToday, usedUp: f.usedUp, resetsAt: iso(f.resetsAt), runsOutAt: f.runsOutAt ? iso(f.runsOutAt) : null };
-  }
-
   const storage: CapacityReport["storage"] = {
     attachmentBytes: store?.bytes ?? 0,
     // The organization's cap: compared with every site's files, never with some sites'.
@@ -673,7 +646,6 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
       fallbacks,
       topFailure: top && topCause ? { id: top.id, name: top.name, cause: topCause } : null,
       budgets,
-      ceiling,
       storage,
       failedSources,
       // One alert per reason; the pages found gone that a read in part removed are said in each.
@@ -706,7 +678,6 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
     daily: [...byDay.values()].map((x) => ({ ...x, cost: x.cost === null ? null : round6(x.cost) })),
     deployments: deploymentList,
     budgets,
-    ...(ceiling ? { ceiling: { dailyTokenCeiling: ceiling.ceiling, usedToday: ceiling.usedToday, usedUp: ceiling.usedUp, resetsAt: ceiling.resetsAt } } : {}),
     storage,
     cost,
     alerts,

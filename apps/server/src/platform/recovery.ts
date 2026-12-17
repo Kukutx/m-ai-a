@@ -13,7 +13,7 @@ import type { Recovery, RecoveryInput, RecoveryStatus } from "@m-ai-a/protocol";
 import { createUser } from "../auth/console.js";
 import { issueLink } from "../auth/links.js";
 import type { Sql } from "../db/pool.js";
-import { newId } from "../lib/ids.js";
+import { ulid } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 
 type Tx = import("postgres").TransactionSql<{}>;
@@ -99,7 +99,7 @@ export async function startRecovery(
     const [row] = await tx<RecoveryRow[]>`
       INSERT INTO tenant_recoveries (id, tenant_id, email, user_id, new_address, written_request, reason, ticket,
                                      requested_by_id, requested_by, approved_by_id, approved_by, approved_at, send_after)
-      VALUES (${newId("rcv")}, ${tenantId}, ${input.email}, ${person?.id ?? null}, ${fresh}, ${input.newAddress?.writtenRequest ?? null},
+      VALUES (${`rcv_${ulid()}`}, ${tenantId}, ${input.email}, ${person?.id ?? null}, ${fresh}, ${input.newAddress?.writtenRequest ?? null},
               ${input.reason}, ${input.ticket}, ${by.id}, ${by200},
               ${fresh ? null : by.id}, ${fresh ? null : by200},
               CASE WHEN ${fresh} THEN NULL ELSE now() END,

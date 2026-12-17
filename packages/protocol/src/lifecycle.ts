@@ -29,7 +29,7 @@ export const TenantDeletion = z.object({
 });
 export type TenantDeletion = z.infer<typeof TenantDeletion>;
 
-/** Tokens per UTC day for the whole organisation, every site together. Past it, answers are quotes of the sources. */
+/** Tokens per UTC day for the whole organisation, every site together; enforced by the usage meter's limit check. */
 export const DailyTokenCeiling = z.number().int().positive().max(2_000_000_000);
 
 /** Read with each tenant of the platform API. */
@@ -101,14 +101,12 @@ export const Recovery = z.object({
 export type Recovery = z.infer<typeof Recovery>;
 export const RecoveryList = z.object({ items: z.array(Recovery) });
 
-/** The organisation's ceiling as its own people see it (read-only, set by the provider). */
+/**
+ * The organisation's ceiling as its own people see it (read-only, set by the provider). What was used against it is
+ * the usage meter's (its own route).
+ */
 export const TokenCeilingView = z.object({
   /** null = the provider set none. */
   dailyTokenCeiling: DailyTokenCeiling.nullable(),
-  /** Tokens every site of the organisation used today (UTC). */
-  usedToday: z.number().int(),
-  usedUp: z.boolean(),
-  /** When today's count starts again (the next UTC midnight). */
-  resetsAt: When,
 });
 export type TokenCeilingView = z.infer<typeof TokenCeilingView>;

@@ -9,7 +9,6 @@ import { RecoveryInput, RecoveryList, Recovery, Tenant, TenantDeletionInput, Tok
 import { inBackground } from "../../lib/background.js";
 import { badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { trySend } from "../../lib/mail.js";
-import { ceilingView } from "../../platform/ceiling.js";
 import { lifecycleLog } from "../../platform/lifecycleLog.js";
 import { lifecycleMailText, type LifecycleMail } from "../../platform/lifecycleMail.js";
 import { approveRecovery, cancelRecovery, getRecovery, listRecoveries, startRecovery, toRecovery, type Acting, type RecoveryRow } from "../../platform/recovery.js";
@@ -208,12 +207,13 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/usage/ceiling", tag: "Admin: usage", summary: "The daily token ceiling the provider set",
-      description:
-        "Tokens per UTC day for the whole organization, every site together, set by the provider (`null`: none). Past it, answers are passages " +
-        "of the sources until `resetsAt`, as past a site's own daily budget.",
+      description: "Tokens per UTC day for the whole organization, every site together, set by the provider (`null`: none).",
       auth: "admin", response: { status: 200, schema: TokenCeilingView },
     },
-    async (c) => c.json(await ceilingView(sql, c.get("tenantId"))));
+    async (c) => {
+      const [t] = await sql<{ daily_token_ceiling: number | null }[]>`SELECT daily_token_ceiling FROM tenants WHERE id = ${c.get("tenantId")}`;
+      return c.json({ dailyTokenCeiling: t?.daily_token_ceiling ?? null } satisfies TokenCeilingView);
+    });
 }
 
 /** What a recovery's entries record: never a link. */

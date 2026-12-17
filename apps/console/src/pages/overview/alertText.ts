@@ -146,21 +146,6 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
         action: t("Raise the daily budget, or let your colleagues know that for the rest of the day answers will be quotes only."),
         link: WIDGETS,
       };
-    // The provider's ceiling for the whole organization (1.0.55): only the provider changes it, so no page to open.
-    case "ceiling_used_up":
-      return {
-        title: t("Your organization used up today's token limit set by your service provider"),
-        meaning: t("Until {0} every site answers with quotes from your knowledge, not written answers.", f.when(s(p.resetsAt))),
-        action: t("The limit is set by your service provider: if this happens often, ask them to raise it."),
-        link: null,
-      };
-    case "ceiling_runs_out_today":
-      return {
-        title: t("At this pace, your organization reaches today's token limit at about {0}", f.clock(s(p.runsOutAt))),
-        meaning: t("{0} of {1} tokens used so far today by every site together. From then until {2}, answers are quotes only.", f.num(n(p.used)), f.num(n(p.ceiling)), f.when(s(p.resetsAt))),
-        action: t("The limit is set by your service provider: ask them to raise it, or let your colleagues know that for the rest of the day answers will be quotes only."),
-        link: null,
-      };
     case "budget_average_high":
       return {
         title: t("\"{0}\" uses on average {1}% of its daily token budget", p.widget, p.percent),
