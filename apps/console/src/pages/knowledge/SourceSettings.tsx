@@ -168,8 +168,11 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
           refused={refused}
         />
       </FormRow>
+      {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
+          until a result arrives. */}
+      <div className="flex flex-col">
       <TestButton id={form} url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} />
-      <div aria-live="polite" className="flex flex-col gap-2">
+      <div aria-live="polite" className="flex flex-col gap-2 not-empty:mt-3">
         {test.isPending ? <p className="text-sm text-muted-foreground">{t("Reading the API…")}</p> : null}
         {test.isError ? <TestError error={test.error} /> : null}
         {test.isSuccess ? (
@@ -199,6 +202,7 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
             )}
           </>
         ) : null}
+      </div>
       </div>
     </FieldSet>
   );
@@ -416,8 +420,11 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
         <ItemsPathField form={form} path={f("itemsPath")} value={fd.itemsPath} onChange={(itemsPath) => set({ itemsPath })} refused={refused} />
         <TextField form={form} path={f("fields.text")} label={t("Text field")} required spellCheck={false} placeholder="title" value={fd.text} onChange={(text) => set({ text })} hint={t("The phrase visitors see.")} refused={refused} />
       </FormRow>
+      {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
+          until a result arrives. */}
+      <div className="flex flex-col">
       <TestButton id={form} url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} />
-      <div aria-live="polite" className="flex flex-col gap-2">
+      <div aria-live="polite" className="flex flex-col gap-2 not-empty:mt-3">
         {test.isPending ? <p className="text-sm text-muted-foreground">{t("Reading the feed…")}</p> : null}
         {test.isError ? <TestError error={test.error} /> : null}
         {test.isSuccess ? (
@@ -462,6 +469,7 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
             )}
           </>
         ) : null}
+      </div>
       </div>
     </FieldSet>
   );
