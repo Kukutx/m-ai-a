@@ -159,7 +159,12 @@ describe.skipIf(!DB)("a question that waits holds nothing (spike, postgres)", ()
     if (status !== undefined) expect(r.status, text).toBe(status);
     return text ? JSON.parse(text) : null;
   };
-  const admin = (method: string, path: string, body?: unknown) => json(req(method, `/v1/admin${path}`, { token: adminKey, body, admin: true }));
+  const admin = async (method: string, path: string, body?: unknown) => {
+    const r = await req(method, `/v1/admin${path}`, { token: adminKey, body, admin: true });
+    const text = await r.text();
+    if (r.status >= 300) throw new Error(`${method} ${path}: ${r.status} ${text}`);
+    return text ? JSON.parse(text) : null;
+  };
   const until = async <T>(f: () => Promise<T | null | undefined | false>, what: string, ms = 10_000): Promise<T> => {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
@@ -323,8 +328,9 @@ describe.skipIf(!DB)("a question that waits holds nothing (spike, postgres)", ()
     const assistant = async (name: string, handoff: Record<string, unknown>) =>
       (await admin("POST", "/assistants", { name, modelAlias: "agent", sourceIds: [src.id], actionIds: [status.id, cancel.id], mcpServerIds: [server.id], handoff })).id as string;
     const widget = async (assistantId: string) => (await admin("POST", "/widgets", { assistantId, name: "Shop", allowedOrigins: [ORIGIN] })).widget.id as string;
-    widgets.shop = await widget(await assistant("Shop", { enabled: true, message: "Our team will email you.", confirm: false }));
-    widgets.askFirst = await widget(await assistant("Shop, asking first", { enabled: true, message: "Our team will email you.", confirm: true }));
+    const handoff = { enabled: true, message: "Our team will email you.", url: "https://shop.example/contact", label: null };
+    widgets.shop = await widget(await assistant("Shop", { ...handoff, confirm: false }));
+    widgets.askFirst = await widget(await assistant("Shop, asking first", { ...handoff, confirm: true }));
   });
 
   afterAll(async () => {

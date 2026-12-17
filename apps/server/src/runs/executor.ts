@@ -93,6 +93,8 @@ export interface ParkedState {
   sources: SourcePassage[];
   /** The handoff tool asked first when the run started (the conversation's state may have changed since). */
   confirm: boolean;
+  /** The question it parked at: its journal row (run_inputs) holds the binding. */
+  callId: string;
   /** What the quotes mode searches with, if a model call fails over to it. */
   quotesQuery: string;
   /** Passages found only by the previous question (for unanswered). */
@@ -126,7 +128,7 @@ interface Resumed {
 
 /** Spike: thrown by runTool once a question is asked while parking is on; execute() parks the run. */
 class RunParked extends Error {
-  constructor() {
+  constructor(readonly callId: string) {
     super("parked");
   }
 }
@@ -449,7 +451,7 @@ export class RunExecutor {
 
   /** Parked runs that can go on (answered, expired or cancelled), each continued once across instances. */
   private static readonly READY = `finished_at IS NULL AND parked_at IS NOT NULL AND (status = 'cancelled' OR EXISTS (
-      SELECT 1 FROM run_inputs i WHERE i.run_id = runs.id AND i.taken_at IS NULL AND i.tool_name IS NOT NULL
+      SELECT 1 FROM run_inputs i WHERE i.run_id = runs.id AND i.call_id = runs.parked->>'callId' AND i.taken_at IS NULL AND i.tool_name IS NOT NULL
         AND (i.data IS NOT NULL OR i.expires_at <= now())))`;
 
   /** Spike: continue the parked runs that can go on (an answer, the question's expiry, a cancel). Returns how many. */
@@ -499,7 +501,7 @@ export class RunExecutor {
       const assistant = conv && (await getAssistant(this.sql, r.tenant_id, conv.assistant_id));
       const [w] = await this.sql<{ call_id: string; tool_name: string; args_digest: string; tool_version: string }[]>`
         SELECT call_id, tool_name, args_digest, tool_version FROM run_inputs
-        WHERE run_id = ${r.id} AND taken_at IS NULL AND tool_name IS NOT NULL ORDER BY created_at DESC LIMIT 1`;
+        WHERE run_id = ${r.id} AND call_id = ${p.callId} AND tool_name IS NOT NULL`;
       const [ev] = await this.sql<{ seq: number | null; calls: string[] | null; handed: boolean }[]>`
         SELECT max(seq) AS seq, array_agg(DISTINCT data->>'callId') FILTER (WHERE type LIKE 'tool.%') AS calls,
           bool_or(type = 'handoff.requested') AS handed
@@ -1157,6 +1159,7 @@ export class RunExecutor {
             r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, waiting);
           } catch (err) {
             if (!(err instanceof RunParked)) throw err;
+            const parkedAt = err.callId;
             // Spike: park. Every event sent is stored first; the run keeps its status (running) and frees its slot.
             await appending;
             if (appendFailed) throw appendFailed;
@@ -1167,6 +1170,7 @@ export class RunExecutor {
               transcript: [...withoutImages(transcript), { role: "tool", results }],
               sources,
               confirm,
+              callId: parkedAt,
               quotesQuery: quotesQueryOf(turn, query, visitor.question),
               earlierOnly,
               access: job.access,
@@ -1531,7 +1535,7 @@ export class RunExecutor {
         input: call.input,
         timeoutMs: INPUT_TIMEOUT_MS,
       });
-      if (this.parkQuestions) throw new RunParked();
+      if (this.parkQuestions) throw new RunParked(callId);
       answer = await this.waitForInput(job.runId, callId, binding, signal);
       }
       if (!answer) {
@@ -1553,8 +1557,9 @@ export class RunExecutor {
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);
-      // Changed, turned off, detached or removed while the visitor was asked: the confirmation was for the version shown.
-      if (tool.stillCurrent && !(await tool.stillCurrent())) {
+      // Changed, turned off, detached or removed while the visitor was asked: the confirmation was for the version shown
+      // (parked: the tool was built again, so its version is held against the one the journal row recorded).
+      if ((waiting && toolVersion(tool) !== waiting.binding.version) || (tool.stillCurrent && !(await tool.stillCurrent()))) {
         await send("tool.completed", { callId, name: call.name, isError: true });
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: CHANGED_MEANWHILE, isError: true };
