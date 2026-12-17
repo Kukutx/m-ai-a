@@ -177,7 +177,13 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   return (
     <>
       <Dialog open onOpenChange={(o) => o || saving || guard.leave(onClose)}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
+        {/* A form with a long answer: the whole screen on a phone, so «Save in» shows its choice whole (also with large
+            text); from sm a dialog, its footer in view as in every dialog (the kit's default size). */}
+        <DialogContent
+          size="reader"
+          onCloseAutoFocus={onCloseAutoFocus}
+          className="[container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-2xl sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21"
+        >
           <DialogHeader>
             <DialogTitle>{t("Save as verified answer")}</DialogTitle>
             <DialogDescription>{t("Assistants that read the answers follow this answer over other sources the next time someone asks.")}</DialogDescription>
@@ -292,7 +298,8 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               ) : null}
             </form>
           )}
-          <DialogFooter>
+          {/* On a phone the dialog's padding is 4, not 6: the footer still reaches its edges. */}
+          <DialogFooter className="max-sm:-bottom-4 max-sm:-mx-4 max-sm:-mb-4 max-sm:px-4 max-sm:pb-4">
             <Button variant="outline" disabled={saving} onClick={() => guard.leave(onClose)}>
               {t("Cancel")}
             </Button>
