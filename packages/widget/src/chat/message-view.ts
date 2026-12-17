@@ -41,14 +41,8 @@ export interface MessageDeps {
 }
 
 export class MessageView {
-  /** The streaming answer is kept in view (until its question reaches the top, or the visitor scrolls). */
+  /** The streaming answer is kept in view (until its question reaches the top, the visitor scrolls, or it is written). */
   following = false;
-  /**
-   * Where the view was last put while the run goes on (the question at its top, once the answer outgrew the view): what
-   * comes once the answer is written is followed from there, unless the visitor scrolled away from it (wheel, touch,
-   * keys, scrollbar, find-in-page alike).
-   */
-  private capped?: number;
   private readonly els = new Map<ViewMessage, HTMLElement>();
   private readonly queued = new Set<ViewMessage>();
   private raf = 0;
@@ -63,8 +57,9 @@ export class MessageView {
     body.addEventListener("touchmove", stopFollowing, { passive: true });
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
-    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A mouse counts
-    // as a tap too where the device's main pointer cannot hover (a tablet with a trackpad): the hover is not used there.
+    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A pen hovers
+    // as a mouse does; either counts as a tap where the device's main pointer cannot hover (a tablet with a trackpad):
+    // the hover is not used there.
     // On a screen with both (a touch laptop), the hover a finger leaves behind is not used either: .ga-touch from a finger
     // until a mouse or a pen moves again (styles.ts).
     let touch = false;
@@ -72,7 +67,7 @@ export class MessageView {
     body.addEventListener(
       "pointerdown",
       (e) => {
-        touch = e.pointerType !== "mouse" || !hoverable();
+        touch = e.pointerType === "touch" || !hoverable();
         if (e.pointerType === "touch") body.classList.add("ga-touch");
       },
       { passive: true },
@@ -152,15 +147,22 @@ export class MessageView {
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       const { running } = this.d.chat;
-      // Also once the answer is written where the view stopped at its question meanwhile, and the visitor did not scroll.
-      const stick = (running ? this.following : this.nearBottom()) || (this.capped === this.body.scrollTop && !!this.written());
+      const b = this.body;
+      // Measured before what came is drawn.
+      const left = b.scrollHeight - b.scrollTop - b.clientHeight;
+      // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
+      // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
+      // reads, so a long answer does not move when it ends.
+      const written = !!this.written();
+      const stick = written ? this.following || left <= 1 : running ? this.following : left < 80;
       for (const m of this.queued) {
         const el = this.els.get(m);
         if (el) fillMessage(this.d, el, m);
       }
       this.queued.clear();
       if (stick) this.followAnswer();
-      if (!running) this.capped = undefined;
+      // Followed once written: from then on, from the end only.
+      if (written) this.following = false;
     });
   }
 
@@ -180,27 +182,24 @@ export class MessageView {
   /**
    * Keeps a streaming answer in view, but only until the question reaches the top of the panel:
    * a long answer then stays where it starts, to be read from the beginning. Once it is written, what comes under it
-   * (its icons, rating and quick replies) is brought into view as far as the answer's own start stays in view.
+   * (its icons, rating and quick replies) is brought into view past the question only where the whole answer then
+   * shows, its end too: a long answer does not move when it ends, wherever its end is.
    */
   private followAnswer() {
     const b = this.body;
     let target = b.scrollHeight - b.clientHeight;
-    // The latest question, also when the whole answer arrived before this frame; the answer itself once written.
-    const last = this.written() ?? [...this.d.chat.messages].reverse().find((m) => m.role === "user");
-    const question = last ? this.els.get(last) : undefined;
-    if (question) {
-      const top = question.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12;
-      if (top < target) {
-        target = top;
-        this.following = false;
-      }
+    const top = (m?: ViewMessage) => {
+      const e = m && this.els.get(m);
+      return e ? e.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12 : target;
+    };
+    const written = this.written();
+    // The latest question, also when the whole answer arrived before this frame.
+    const question = top([...this.d.chat.messages].reverse().find((m) => m.role === "user"));
+    if (question < target && !(written && target <= top(written))) {
+      target = question;
+      this.following = false;
     }
     if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
-    this.capped = b.scrollTop;
-  }
-
-  private nearBottom(): boolean {
-    return this.body.scrollHeight - this.body.scrollTop - this.body.clientHeight < 80;
   }
 
   private scrollToEnd() {

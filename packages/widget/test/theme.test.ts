@@ -161,11 +161,11 @@ describe("styles", () => {
     expect(line).toContain("color:var(--ga-muted)");
     // On a header in the brand colour, the header's text colour.
     expect(rules.find((r) => r.sel === ":host([data-ga-header=solid]) .ga-title-sub")?.body).toBe("color:inherit");
-    // A long subtitle or name in a meta line is cut on one line, never wrapped.
-    const cut = rules.find((r) => r.sel.split(",").includes(".ga-meta b") && r.body.includes("text-overflow:ellipsis"));
-    expect(cut?.sel.split(",")).toContain(".ga-subtitle");
+    // A long subtitle is cut on one line, never wrapped; the name in a meta line is never cut: whole or left out (e2e).
+    const cut = rules.find((r) => r.sel.split(",").includes(".ga-subtitle") && r.body.includes("text-overflow:ellipsis"));
     expect(cut?.body).toContain("white-space:nowrap");
     expect(cut?.body).toContain("overflow:hidden");
+    expect(rules.filter((r) => r.sel.includes(".ga-meta b") && r.body.includes("text-overflow"))).toEqual([]);
     expect(rules.find((r) => r.sel === ".ga-meta")?.body).toContain("white-space:nowrap");
     // Names in meta lines in the line's own weight; a person's dot never squeezed by a long name.
     expect(rules.find((r) => r.sel === ".ga-meta b")?.body).toBe("font-weight:400");
@@ -175,6 +175,8 @@ describe("styles", () => {
     // "Assistente · IA · 11:39": the name and its dot laid out in the line's direction, so a right-to-left panel keeps the dot
     // between the name and the tag (the dot itself: app.test.ts).
     expect(rules.find((r) => r.sel === ".ga-who")?.body).toContain("display:flex");
+    // The line's second row, where what does not fit goes, is clipped: not a scroll box a find-in-page could move.
+    expect(rules.find((r) => r.sel === ".ga-meta")?.body).toContain("overflow:clip");
   });
 });
 

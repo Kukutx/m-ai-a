@@ -100,14 +100,14 @@ export const STYLES = /* css */ `
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. The name and its dots are one item (the dot stays between the
-   name and the tag in a right-to-left panel too), whole or at least 14ch wide (about 15 letters): where it has less room
-   (a narrow phone with large text) it goes, with its dots, and "IA · 11:39" stays rather than a stub such as
-   "Assistente d…" (the line is laid out from its end and wraps onto a second line it hides). A short name shows whole
-   or not at all. */
-.ga-who{display:flex;gap:6px;flex:1 1 14ch;min-width:0;max-width:max-content}
+   name and the tag in a right-to-left panel too), whole or not at all: where it does not fit beside the tag and the
+   time (a narrow phone with large text, a long name) it goes, with its dots, and "IA · 11:39" stays rather than a stub
+   such as "Assistente d…" (the line is laid out from its end and wraps onto a second line it hides). Decided by the
+   room alone, at any width, language and text size; the name is read out before the answer anyway. */
+.ga-who{display:flex;gap:6px;flex:none}
 .ga-ai>[title]{cursor:help}
-/* A long subtitle or name in a meta line is cut, never wrapped. */
-.ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A long subtitle is cut, never wrapped. */
+.ga-subtitle{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-avatar{width:30px;height:30px;border-radius:var(--ga-radius-sm);background:var(--ga-accent);color:var(--ga-accent-text);display:grid;place-items:center;flex:none;overflow:hidden}
 .ga-avatar.ga-avatar-img{background:transparent;border-radius:var(--ga-radius-sm)}
 /* The header's own image (headerIconUrl): larger, whole, without the tile or the ring. */
@@ -197,7 +197,7 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 /* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
 .ga-msg.ga-with-icon,.ga-greet.ga-with-icon{position:relative;padding-inline-start:38px}
 .ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%}
-.ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:6px;height:1.3em;overflow:hidden;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
+.ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:6px;height:1.3em;overflow:hidden;overflow:clip;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
 .ga-meta>.ga-ai{order:-1}
 .ga-meta>:nth-last-child(2){order:-2}
 .ga-meta>:last-child{order:-3}
@@ -206,12 +206,13 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
    with rating as text, at the start of the copy button's part, the button at its end. Under the whole answer, in one
    place for every answer. That part goes under the rating when it does not fit beside it, in both modes, so the line is
    read whole and nothing moves when it shows. Shown always, the line goes under the icons too when it does not fit
-   beside them, its name whole, and with rating as text the copy button goes under the line (on hover both keep one
-   line, below). A name still too long is cut first ("…": the AI tag and the time stay whole) and shows whole on hover
-   (app.ts). Without a copy button (a failed or stopped answer, a person's reply) the line is the message's last part,
-   as under a question. */
+   beside them (on hover their row keeps one line, below). With rating as text the line and the copy button keep one
+   line, so the button never stands alone. Where the name does not fit, it goes whole (.ga-who). Without a copy button
+   (a failed or stopped answer, a person's reply) the line is the message's last part, as under a question. A button's
+   focus ring keeps a clear gap from the line's words: 8px at least (the ring is 4px out of the button). */
 .ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}
-.ga-copy-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.ga-actions>button:last-of-type{margin-inline-end:4px}
+.ga-copy-row{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0}
 .ga-copy-row>.ga-meta{margin:0;min-width:0}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
    message, so nothing moves when it comes; still read by screen readers. A reply by a person on the team and a question
@@ -220,7 +221,7 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
    and not after a touch (.ga-touch, message-view.ts): the hover a tap leaves behind would keep the line once a second
    tap hid it, so the tap alone shows and hides it there. */
 :host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
-:host([data-ga-meta-show=hover]) :is(.ga-actions-meta:not(.ga-actions-text),.ga-copy-row){flex-wrap:nowrap}
+:host([data-ga-meta-show=hover]) .ga-actions-meta:not(.ga-actions-text){flex-wrap:nowrap}
 :host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
 :host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
@@ -298,7 +299,7 @@ button.ga-source{font:inherit;font-size:var(--ga-fs-sm);width:100%;text-align:st
 /* Pressed: filled icon and a background, not only another colour. */
 .ga-actions .ga-icon-btn[aria-pressed="true"]{color:var(--ga-accent-link);background:var(--ga-surface)}
 .ga-actions .ga-icon-btn[aria-pressed="true"] svg{fill:currentColor}
-.ga-actions.ga-actions-text{gap:6px 10px;margin-inline-start:0;margin-top:10px}
+.ga-actions.ga-actions-text{gap:6px 12px;margin-inline-start:0;margin-top:10px}
 .ga-actions-text .ga-copy{margin-inline-start:auto}
 .ga-rate{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}
 .ga-rate-btn{display:inline-flex;align-items:center;gap:4px;min-width:48px;justify-content:center;font:inherit;font-weight:600;padding:3px 12px;

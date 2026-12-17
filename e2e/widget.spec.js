@@ -2,12 +2,19 @@ import { addOverlays, allowConsoleError, bilingualWidget, expect, expectAccessib
 import {
   answerWithReplies,
   ask,
+  endAnswer,
   expectInOrder,
   expectPanelStill,
   expectTextRating,
   heightWithoutLine,
+  heldAnswer,
+  LONG_ANSWER,
+  leftUnder,
+  lineSeen,
   partsOf,
   questionEnds,
+  settledScroll,
+  streamedAnswer,
   withSettings,
 } from "./answer-parts.js";
 
@@ -85,7 +92,7 @@ for (const messageMetaShow of ["hover", "always"]) {
   });
 }
 
-test("on a 320 px screen a long assistant name keeps the icons' row on one line, cut with an ellipsis, the AI tag and the time whole", async ({ page }) => {
+test("on a 320 px screen a long assistant name keeps the icons' row on one line: the name left out whole, the AI tag and the time whole", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const name = "Assistente virtuale dello Sportello unico per le attività produttive del Comune";
   const answer = await answerWithReplies(page, { name });
@@ -109,8 +116,74 @@ test("on a 320 px screen a long assistant name keeps the icons' row on one line,
       name: b.textContent,
     };
   });
-  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: true, shown: true, rest: true, inside: true, name });
+  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: false, shown: false, rest: true, inside: true, name });
+  expect((await lineSeen(answer)).text).toMatch(/^AI · \d{1,2}:\d{2}\s[AP]M$/);
+  // On a laptop the same name is left out beside the icons too: it does not fit there either.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect.poll(async () => (await lineSeen(answer)).text).toMatch(/^AI · /);
+  expect((await lineSeen(answer)).cut).toBe(false);
 });
+
+// A keyboard's focus ring on a button of the row stays clear of the line's words beside it.
+for (const [feedbackStyle, messageMetaShow] of [["icons", "hover"], ["icons", "always"], ["text", "always"]]) {
+  test(`a button's focus ring in the row under an answer keeps clear of the line (${feedbackStyle}, ${messageMetaShow})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const answer = await answerWithReplies(page, { name: "Assistente del Comune", theme: { feedbackStyle, messageMetaShow } }, { locale: "it" });
+    const buttons = answer.locator(".ga-actions button");
+    const n = await buttons.count();
+    expect(n).toBe(3);
+    for (let i = 0; i < n; i++) {
+      // Reached with the keyboard, as a keyboard user does.
+      await buttons.nth(i).focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      const gap = await buttons.nth(i).evaluate((b) => {
+        if (!b.matches(":focus-visible")) return "no ring";
+        const s = getComputedStyle(b);
+        const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
+        const r = b.getBoundingClientRect();
+        const ring = { left: r.left - out, right: r.right + out, top: r.top - out, bottom: r.bottom + out };
+        const line = b.closest(".ga-msg").querySelector(".ga-meta");
+        const box = line.getBoundingClientRect();
+        // The line's parts in view, beside the ring (on its rows).
+        const parts = [...line.children].map((p) => p.getBoundingClientRect()).filter((p) => p.width > 0 && p.top >= box.top - 0.5 && p.bottom <= box.bottom + 0.5);
+        const beside = parts.filter((p) => p.bottom > ring.top && p.top < ring.bottom);
+        return Math.min(Infinity, ...beside.map((p) => (p.left >= ring.right ? p.left - ring.right : p.right <= ring.left ? ring.left - p.right : -1)));
+      });
+      expect(gap, `button ${i + 1}`).toBeGreaterThanOrEqual(6);
+    }
+  });
+}
+
+// On a laptop: an answer longer than the panel does not move once written; the panel made larger meanwhile (its expand
+// button) brings its end into view once written.
+for (const expand of [false, true]) {
+  test(`a long answer written in parts on a laptop: ${expand ? "the panel made larger meanwhile, its end in view once written" : "it does not move once written"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    // Expanded, the panel holds the conversation with a shorter answer whole.
+    const words = expand ? LONG_ANSWER.split("\n\n").slice(0, 4).join("\n\n") : LONG_ANSWER;
+    await streamedAnswer(page, words);
+    await page.goto(`/demo?widget=${seed().widgetId}`);
+    await page.getByRole("button", { name: "Virtual assistant" }).click();
+    const question = Array.from({ length: 6 }, (_, i) => `Point ${i + 1}: how do I change the colours, the button and the texts so that they match my website?`).join(" ");
+    await heldAnswer(page, question, words);
+    await expect.poll(() => leftUnder(page)).toBeGreaterThan(0);
+    const stopped = await settledScroll(page);
+    if (expand) {
+      await page.locator(".ga-expand").first().click();
+      await expect.poll(() => leftUnder(page)).toBe(0);
+    }
+    await endAnswer(page);
+    if (expand) {
+      await expect.poll(() => leftUnder(page)).toBe(0);
+      const [body, start] = await Promise.all([page.locator(".ga-body").boundingBox(), page.locator(".ga-msg-assistant").last().boundingBox()]);
+      expect(start.y).toBeGreaterThanOrEqual(body.y);
+    } else {
+      expect(await page.locator(".ga-body").evaluate((b) => b.scrollTop)).toBe(stopped);
+      expect(await leftUnder(page)).toBeGreaterThan(0);
+    }
+  });
+}
 
 test("shown always, on a 320 px screen a name that does not fit beside the icons goes under them, whole", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });

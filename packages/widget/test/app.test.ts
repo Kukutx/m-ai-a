@@ -2142,7 +2142,7 @@ describe("the AI notice", () => {
     expect(title.title).toBe("");
   });
 
-  it("a name cut with an ellipsis (the subtitle, the name under a message) is shown whole on hover, only then", async () => {
+  it("a subtitle cut with an ellipsis is shown whole on hover, only then; the name under a message is never cut, so has no tooltip", async () => {
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
     const team = "Ufficio Relazioni con il Pubblico";
     const w = mount(
@@ -2158,9 +2158,9 @@ describe("the AI notice", () => {
       width(120); // it fits: no tooltip
       hover(e);
       expect(e.title).toBe("");
-      width(260); // cut with "…"
+      width(260); // the subtitle cut with "…"; the name under a message shows whole or not at all (styles.ts)
       hover(e);
-      expect(e.title).toBe(team);
+      expect(e.title).toBe(e.matches(".ga-subtitle") ? team : "");
     }
     // The name under a message is not read out there (it is read before the message), so neither is its tooltip.
     expect(w.$(".ga-msg-assistant .ga-meta b")!.closest("[aria-hidden=true]")).not.toBeNull();
@@ -3745,6 +3745,9 @@ describe("a calm panel (1.0.50)", () => {
     tap(answer!.querySelector(".ga-copy")!);
     expect(answer!.classList.contains("ga-meta-on")).toBe(false);
     tap(answer!.querySelector(".ga-content")!, "mouse");
+    expect(answer!.classList.contains("ga-meta-on")).toBe(false);
+    // A pen hovers as a mouse does: its tap does not pin the line either.
+    tap(answer!.querySelector(".ga-content")!, "pen");
     expect(answer!.classList.contains("ga-meta-on")).toBe(false);
   });
 

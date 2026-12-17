@@ -902,10 +902,11 @@ class App {
       this.tabBar,
       this.live,
     );
-    // A name cut by CSS (title, subtitle, the name under a message) is shown whole on hover; nothing more is read out.
+    // A name cut by CSS (title, subtitle) is shown whole on hover; nothing more is read out. The name under a message is
+    // never cut: whole or not shown (styles.ts).
     this.panel.addEventListener("pointerover", (ev) => {
       const e = ev.target as HTMLElement;
-      if (e.matches("h2,.ga-subtitle,.ga-meta b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
+      if (e.matches("h2,.ga-subtitle")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
     });
     // What has the focus in the panel; none once the visitor moves it out (what had it is still there, see showPaused).
     // Checked once the change is over: Chromium tells the removal of what had it as a focusout too.

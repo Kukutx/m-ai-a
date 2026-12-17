@@ -115,12 +115,11 @@ export const heightWithoutLine = (message) =>
   });
 
 /**
- * Rating as text: the line at the start of the copy button's part, the copy button at the row's end, on one line, the
- * name whole (shown always, the button goes under the line where the line needs the whole width); that part beside the
- * rating, or, where it does not fit there, under it at the row's start. In both modes: on hover the line is laid out the
- * same, only not seen.
+ * Rating as text: the line at the start of the copy button's part, the copy button at the row's end, on one line (never
+ * alone on a row of its own), the name whole (`named`) or not shown, never cut; that part beside the rating, or, where it
+ * does not fit there, under it at the row's start. In both modes: on hover the line is laid out the same, only not seen.
  */
-export async function expectTextRating(answer) {
+export async function expectTextRating(answer, { named = true } = {}) {
   const p = await answer.evaluate((a) => {
     const box = (s) => {
       const r = a.querySelector(s).getBoundingClientRect();
@@ -134,15 +133,15 @@ export async function expectTextRating(answer) {
       meta: box(".ga-meta"),
       copy: box(".ga-copy"),
       followups: box(".ga-followups"),
-      whole: b.scrollWidth <= b.clientWidth && name.top >= line.top - 0.5 && name.bottom <= line.bottom + 0.5,
-      always: a.getRootNode().host.getAttribute("data-ga-meta-show") !== "hover",
+      cut: b.scrollWidth > b.clientWidth,
+      shown: name.top >= line.top - 0.5 && name.bottom <= line.bottom + 0.5,
     };
   });
-  const besideLine = Math.abs(p.meta.middle - p.copy.middle) < 2 && p.meta.right <= p.copy.left;
-  expect(besideLine || (p.always && p.copy.top >= p.meta.bottom)).toBe(true);
+  expect(Math.abs(p.meta.middle - p.copy.middle)).toBeLessThan(2);
+  expect(p.meta.right).toBeLessThanOrEqual(p.copy.left);
   expect(Math.abs(p.copy.right - p.row.right)).toBeLessThan(1);
   expect(p.row.bottom).toBeLessThanOrEqual(p.followups.top);
-  expect(p.whole).toBe(true);
+  expect({ cut: p.cut, shown: p.shown }).toEqual({ cut: false, shown: named });
   const under = p.meta.top >= p.rate.bottom && Math.abs(p.meta.left - p.row.left) < 1;
   const beside = Math.abs(p.meta.middle - p.rate.middle) < 2 && p.meta.left >= p.rate.right;
   expect(under || beside).toBe(true);
@@ -231,6 +230,42 @@ export async function streamedAnswer(page, answer) {
   );
 }
 
+// An answer longer than the conversation's view on a phone or a laptop.
+export const LONG_ANSWER = Array.from({ length: 8 }, (_, i) => `Paragraph ${i + 1}. Open the console, choose the widget and change its colours, its button and its texts in Appearance; the website shows them at once.`).join("\n\n");
+
+/** Two frames: what the widget queued is drawn. */
+export const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+/**
+ * Sends `question`, answered as `streamedAnswer` (set before the page opened) writes `answer`, and holds the answer once
+ * its words are all written and drawn, before it is complete.
+ */
+export async function heldAnswer(page, question, answer) {
+  await page.evaluate(() => (window.__gaHold = true));
+  const input = page.getByRole("textbox").last();
+  await input.fill(question);
+  await input.press("Enter");
+  await page.waitForFunction(() => window.__gaWritten === true);
+  await expect(page.locator(".ga-msg-assistant").last().locator(".ga-content")).toContainText(answer.split("\n\n").at(-1).slice(0, 12));
+  await frames(page);
+}
+
+/** Lets the held answer end: its buttons, its quick replies and the run's end come, and are drawn. */
+export async function endAnswer(page) {
+  await page.evaluate(() => (window.__gaHold = false));
+  await expect(page.locator(".ga-msg-assistant").last().locator(".ga-followup")).toHaveCount(REPLIES.length);
+  await page.waitForFunction(() => window.__gaSent === true);
+  await frames(page);
+}
+
+/** The conversation's scroll position, settled (the same in two reads a frame apart). */
+export async function settledScroll(page) {
+  const body = page.locator(".ga-body");
+  let read = await body.evaluate((b) => b.scrollTop);
+  await expect.poll(async () => read === (read = await body.evaluate((b) => b.scrollTop))).toBe(true);
+  return read;
+}
+
 /**
  * What the line under an answer shows: the text of its parts in view (in their order on screen, not those it hides on a
  * second line), and whether its name is cut.
@@ -249,7 +284,9 @@ export const lineSeen = (answer) =>
       return [...copy.childNodes].map((n) => n.textContent.trim()).filter(Boolean).join(" ");
     };
     const name = line.querySelector("b");
-    return { text: seen.map(words).join(" "), cut: !!name && seen.some(({ part }) => part.contains(name)) && name.scrollWidth > name.clientWidth };
+    // The widest space between two parts in view (the line's gap is 6px).
+    const gap = Math.max(0, ...seen.slice(1).map(({ r }, i) => (rtl ? seen[i].r.left - r.right : r.left - seen[i].r.right)));
+    return { text: seen.map(words).join(" "), cut: !!name && seen.some(({ part }) => part.contains(name)) && name.scrollWidth > name.clientWidth, gap };
   });
 
 /**
