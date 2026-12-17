@@ -847,6 +847,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:200px minmax(0,1fr)}
   .sf-peek{display:block;margin:0 10px 14px}
   .sf-aside{display:none;position:absolute;inset:0 0 0 auto;z-index:2;width:min(400px,calc(100% - 200px));box-shadow:var(--shadow-lg)}
+  /* The assistant's test chat as well: its own display above is more specific (1.0.53: it stayed open over the form). */
+  .sf-aside:has(>.pv){display:none}
   .sf.peek>.sf-aside{display:grid}
   .sf.peek>.sf-aside:has(>.pv){display:flex}
   .sf-aside>.sf-aside-close{display:block;position:absolute;top:14px;right:14px;z-index:1;width:32px;height:32px;padding:0;font-size:1.125rem;line-height:1}
@@ -871,6 +873,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf-nav.more-start.more-end{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
   .sf-main{overflow:visible;padding:18px 16px 24px}
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
+  .sf-aside:has(>.pv){display:flex}
   .sf-foot{position:sticky;bottom:0;padding:10px 16px}
 }
 /* Hover and focus, as mature consoles show them: what can be pointed at answers the pointer. */

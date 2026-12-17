@@ -180,6 +180,40 @@ test("a role that may only read opens and closes the preview on a medium screen"
   await expect(peek).toBeFocused();
 });
 
+// A tablet or a small laptop: the assistant's test chat opens over the form only on «Try it» and closes with its ×, so a
+// tap on the form reaches its fields (1.0.53: it stayed open over the form, whatever was pressed).
+for (const width of [768, 1024]) {
+  test(`the assistant's test chat at ${width} px opens with Try it and closes with its ×, the form free under it`, async ({ page, request }) => {
+    const [first] = await api(request, "GET", "/assistants");
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("tr", { hasText: first.name }).first().getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${first.name}` });
+    const chat = dialog.locator(".sf-aside");
+    const name = dialog.getByRole("textbox", { name: /^Name\b/ });
+    await expect(name).toBeVisible();
+    await expect(chat).toBeHidden();
+    // The field's right end, where the chat opened before: the tap reaches the field.
+    const box = await name.boundingBox();
+    await name.click({ position: { x: box.width - 12, y: box.height / 2 }, timeout: 3000 });
+    await expect(name).toBeFocused();
+    const peek = dialog.getByRole("button", { name: "Try it", exact: true });
+    await peek.click();
+    await expect(chat.locator(".pv")).toBeVisible();
+    await expect(peek).toHaveAttribute("aria-expanded", "true");
+    const close = dialog.getByRole("button", { name: "Close preview" });
+    await expect(close).toBeFocused();
+    await close.click();
+    await expect(chat).toBeHidden();
+    await expect(peek).toBeFocused();
+    await peek.click();
+    await expect(chat.locator(".pv")).toBeVisible();
+    await peek.click();
+    await expect(chat).toBeHidden();
+  });
+}
+
 test("on a phone the categories' row fades where more of them are, and Save stays at the bottom of the screen", async ({ page }) => {
   const { widgetId } = seed();
   await page.setViewportSize({ width: 390, height: 844 });
