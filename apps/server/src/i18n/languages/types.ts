@@ -46,6 +46,12 @@ export interface Messages {
    * (1.0.50): the model fills in `{source}` (the body, e.g. Normattiva) and `{link}` (the page as a link).
    */
   officialNotOnSite: string;
+  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows the server's title). */
+  lawStep: string;
+  /** Said when the answer check took out a part that relied on a law the run did not read (1.0.54). */
+  lawNotRead: string;
+  /** Added after lawNotRead when an article was read: its link, `{link}`. */
+  lawNotReadLink: string;
   /**
    * Shown on the start screen while answers come only as quotes (no language model answers): they are passages of
    * the sources, not a written summary. Sent to clients in the public config (`languages[L].quotesNotice`).

@@ -170,7 +170,7 @@ The tests and the comparison with reference answers need a language model; with 
 | The **Inbox** shows requests but no **Take over** button or reply box | The person's role can read requests but not answer (**Editor**, **Analyst**) | Give them the **Agent** role in **Team and sign-in** |
 | **Draft with AI** gives an error | No language model available, or it did not answer | Write the reply by hand; check **AI models** |
 | The visitor still sees "Waiting for an operator" | Nobody has taken over or resolved the request yet, or the visitor's page is offline | Take it over or resolve it in the **Inbox**: their chat updates as soon as it is back online |
-| The visitor sees an odd name | **Your name for visitors** was left with an unwanted value | Correct the field before the next reply; for a team name, set **Team name shown to visitors** in the assistant |
+| The person sees an odd name | **Your name in replies** was left with an unwanted value | Correct the field before the next reply; for a team name, set **Team name people see** in the assistant |
 | A resolved request is back in **Waiting** | The visitor asked for a person again, or someone pressed **Hand back to assistant** (which puts it back in the queue) | Normal; use **Resolve** to close |
 
 ## Console

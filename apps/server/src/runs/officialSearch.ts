@@ -28,8 +28,11 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
     name: OFFICIAL_TOOL,
     description:
       `Search official public websites outside this organization's own site (${shown}) and return numbered passages you can cite. ` +
-      "Use it only when the sources (and search_knowledge, when you have it) do not answer a question about rules, fees, documents, deadlines or procedures " +
-      "set by a national or regional body (laws, identity documents, residence and registry, taxes, benefits, vehicles, health, school). " +
+      "Use it for a question about a procedure, rule, fee, document or deadline set by a national or regional body " +
+      "(laws, identity documents, residence and registry, taxes, benefits, vehicles, health, school) when the sources (and search_knowledge, when you have it) " +
+      "answer it only in part or not at all: a passage that only mentions the subject, or gives only this organization's part (booking, office), " +
+      "does not answer what it leaves out, typically the documents needed, the cost, the time it takes, the steps or who issues it. Search for the missing part. " +
+      "Do not use it when the sources already answer everything the question asks. " +
       "Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees). " +
       "Write the query as a few search words in the language of those websites. Do not repeat a search with the same query. " +
       "The words go to a search engine: keep personal data out of them (no names, tax codes, addresses, case or file numbers), only the subject.",
@@ -216,6 +219,7 @@ export function officialNote(language: string | null | undefined): string {
   return (
     "These passages come from official public websites outside this organization's own site (official_site names each one). " +
     `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the official_site of the passage you take it from, exactly as written there (e.g. interno.gov.it, normattiva.it), and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
+    "That sentence is about what you take from these passages only: when the answer also gives this organization's own part from its sources (booking, office, local fees), keep that part as they state it, cited with their numbers, and put the sentence before the part taken from these passages, not before the whole answer. " +
     "When a fee, deadline or requirement has a national part and a local part (e.g. the state fee of an identity card plus the municipality's own fees), never add them into one sum unless this organization's own sources state that sum: give the national part as the official website states it, and say that the local part is set by this organization (give it only as its own sources state it). " +
     "For this organization's own procedures, offices and local rules, its own sources come first: if they differ, follow them and mention the difference."
   );
