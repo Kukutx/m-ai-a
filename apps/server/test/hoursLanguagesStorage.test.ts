@@ -376,14 +376,14 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
 
   it("stores operator hours per organization; an unreadable value is always open", async () => {
     expect(await tenantOperatorHours(sql, tenantId)).toBeNull();
-    expect(await saveOperatorHours(sql, tenantId, { ...week, weekly: { mon: week.weekly.mon, tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, exceptions: [], outsideHours: "message", message: null })).toBe(true);
+    expect(await saveOperatorHours(sql, tenantId, { ...week, weekly: { mon: week.weekly.mon, tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, exceptions: [], outsideHours: "message", message: null })).toBe(1);
     expect(await tenantOperatorHours(sql, tenantId)).toMatchObject({ timeZone: "Europe/Rome", outsideHours: "message", weekly: { mon: [{ from: "09:00", to: "13:00" }] } });
-    expect(await saveOperatorHours(sql, "ten_none", null)).toBe(false);
+    expect(await saveOperatorHours(sql, "ten_none", null)).toBeNull();
     await sql`UPDATE tenants SET operator_hours = '{"timeZone": "Nowhere/City", "weekly": {}}'::jsonb WHERE id = ${tenantId}`;
     unreadable.length = 0;
     expect(await tenantOperatorHours(sql, tenantId)).toBeNull();
     expect(unreadable).toEqual([{ table: "tenants", id: tenantId, column: "operator_hours" }]);
-    expect(await saveOperatorHours(sql, tenantId, null)).toBe(true);
+    expect(await saveOperatorHours(sql, tenantId, null)).toBe(2);
     const [t] = await sql<{ operator_hours: unknown }[]>`SELECT operator_hours FROM tenants WHERE id = ${tenantId}`;
     expect(t!.operator_hours).toBeNull();
   });

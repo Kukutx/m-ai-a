@@ -110,7 +110,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
   });
 
   it("without hours: always open, and the config and the request are as before", async () => {
-    expect(await admin("GET", "/operator-hours", undefined, 200)).toEqual({ hours: null, status: null });
+    expect(await admin("GET", "/operator-hours", undefined, 200)).toEqual({ hours: null, status: null, revision: 0 });
     const cfg = await config();
     expect(cfg.handoff).not.toHaveProperty("availability");
     expect(cfg.languages.it).not.toHaveProperty("availability");

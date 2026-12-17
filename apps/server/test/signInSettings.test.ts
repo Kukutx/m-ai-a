@@ -38,7 +38,7 @@ describe("the theme on a console's page", () => {
 
 describe("the sign-in page's mark in a signed-in console", () => {
   const page = { title: "Accedi", logo: "/immagini/marchio.png", logoName: "Marchio" } as unknown as StoredSignInPage["page"];
-  const saved = (updatedByTenant: string | null, updatedBy: string | null = "owner user"): StoredSignInPage => ({ page, updatedAt: new Date(), updatedBy, updatedByTenant });
+  const saved = (updatedByTenant: string | null, updatedBy: string | null = "owner user"): StoredSignInPage => ({ page, updatedAt: new Date(), updatedBy, updatedByTenant, revision: 1 });
   const tenants = (n: number) => (async () => [{ n }]) as unknown as Sql;
   const kept = { logo: page.logo, logoName: "Marchio" };
   const left = { logo: null, logoName: null, title: "Accedi" };
@@ -52,7 +52,7 @@ describe("the sign-in page's mark in a signed-in console", () => {
     expect(await signInPageFor(tenants(2), saved(null, null), "t1")).toMatchObject(left);
     expect(await signInPageFor(tenants(1), saved(null, null), "t1")).toMatchObject(kept);
     // Never saved: the page as it is (the product's, without a mark).
-    expect(await signInPageFor(tenants(2), { page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
+    expect(await signInPageFor(tenants(2), { page, updatedAt: null, updatedBy: null, updatedByTenant: null, revision: 0 }, "t1")).toMatchObject(kept);
   });
 });
 
@@ -116,7 +116,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
   });
 
   it("starts with nothing set (the product's texts, no images) and keeps each field until it is changed or cleared", async () => {
-    expect(await admin("GET", "/settings/sign-in-page")).toEqual({ page: EMPTY, editable: true, updatedAt: null, updatedBy: null });
+    expect(await admin("GET", "/settings/sign-in-page")).toEqual({ page: EMPTY, editable: true, updatedAt: null, updatedBy: null, revision: 0 });
     expect((await call(app, null, "GET", "/auth/brand")).body).toMatchObject({ page: EMPTY, theme: "m-ai-a" });
 
     const saved = await admin("PATCH", "/settings/sign-in-page", { title: "Gestisci l'assistente", logo: "/immagini/logo.png", mascot: "/immagini/m@2x.png?v=2" });
