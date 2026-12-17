@@ -1496,6 +1496,7 @@ export const WidgetSecret = z.object({ widgetId: Id, identitySecret: z.string() 
  * indexed: assistants show its items through `suggestionSources.feedSourceId`, never through `sourceIds`.
  */
 export const SourceType = z.enum(["url", "sitemap", "website", "manual", "answers", "api", "suggestions"]);
+export type SourceType = z.infer<typeof SourceType>;
 export const IngestStatus = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
 
 /** Dotted path into a JSON value: `title`, `author.name`, `tags.0`. Empty = the value itself. */
@@ -1831,6 +1832,29 @@ export const KnowledgeSource = z.object({
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
 
+/** A source kind's settings, as sent: each kind checks them against its own schema (SourceKindInfo.config.schema). */
+export const SourceSettingsInput = z.record(z.string(), z.unknown());
+
+/** What a kind of knowledge source is (GET /v1/admin/source-kinds), for clients that draw a source's form from it. */
+export const SourceKindInfo = z.object({
+  type: SourceType,
+  /** `read` by a sync at its address; pushed and never read: `documents` (uploads, PUT .../documents) or `answers` (PUT .../answers). */
+  intake: z.enum(["read", "documents", "answers"]),
+  /** What its sources hold one by one, and what `maxPages` limits. */
+  unit: z.enum(["pages", "items"]),
+  /** Its sources need an address (`url`). */
+  address: z.boolean(),
+  /** Its sources keep request headers: saving one needs config:write. */
+  credentials: z.boolean(),
+  /** Its sync reads a list, and a much shorter one is refused until accepted (see ShorterList). */
+  list: z.boolean(),
+  /** Read on its own every `defaultHours` for a new source (null: only by hand), at most every `maxHours` (null: the API's limit). */
+  schedule: z.object({ defaultHours: z.number().int().nullable(), maxHours: z.number().int().nullable() }),
+  /** Its settings (`config` of a source's input): whether they are required, and their JSON Schema; null when it has none. */
+  config: z.object({ required: z.boolean(), schema: z.record(z.string(), z.unknown()) }).nullable(),
+});
+export type SourceKindInfo = z.infer<typeof SourceKindInfo>;
+
 export const KnowledgeSourceInput = z
   .object({
     name: z.string().min(1).max(200),
@@ -1844,8 +1868,11 @@ export const KnowledgeSourceInput = z
     maxPages: z.number().int().min(1).max(SOURCE_MAX_PAGES).default(200),
     /** Crawled sources: re-crawl every N hours (null = only on demand). Omitted: only on demand, a suggestions feed daily. */
     syncIntervalHours: z.number().int().min(1).max(720).nullable().optional(),
-    /** api sources only (required there): how to read the API at `url`. */
-    config: ApiSourceConfig.optional(),
+    /**
+     * The settings of the source's kind, checked against that kind's schema (GET /v1/admin/source-kinds): an `api`
+     * source's are ApiSourceConfig, required there.
+     */
+    config: SourceSettingsInput.optional(),
     /** suggestions sources only: how to read the feed at `url` (omitted: the defaults). */
     feed: SuggestionFeedConfig.optional(),
   })
@@ -1869,8 +1896,8 @@ export const KnowledgeSourcePatch = z
     access: z.array(AccessTag).min(1).max(20),
     maxPages: z.number().int().min(1).max(SOURCE_MAX_PAGES),
     syncIntervalHours: z.number().int().min(1).max(720).nullable(),
-    /** api sources: replaces the settings. Without `headers`, the stored headers are kept; `{}` removes them. */
-    config: ApiSourceConfig,
+    /** Replaces the settings of a kind that has some (an `api` source's: without `headers`, the stored headers are kept; `{}` removes them). */
+    config: SourceSettingsInput,
     /** suggestions sources: replaces the settings, headers as for `config`. */
     feed: SuggestionFeedConfig,
   })
