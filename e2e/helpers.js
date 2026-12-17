@@ -85,33 +85,14 @@ export const test = base.extend({
 export { expect };
 
 /**
- * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: no request to the server
- * for half a second and no loading placeholder left. The app opens pages without loading a new document, so
- * waitForLoadState("networkidle") has nothing to wait for then.
+ * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: what is still loading
+ * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. The app opens pages
+ * without loading a new document, so waitForLoadState("networkidle") has nothing to wait for then.
  */
 export async function settled(page, act) {
-  let busy = 0;
-  let since = Date.now();
-  const start = () => {
-    busy++;
-    since = Date.now();
-  };
-  const end = () => {
-    busy = Math.max(0, busy - 1);
-    since = Date.now();
-  };
-  page.on("request", start);
-  page.on("requestfinished", end);
-  page.on("requestfailed", end);
-  try {
-    await act();
-    await expect.poll(() => busy === 0 && Date.now() - since >= 500, { timeout: 15_000, intervals: [100] }).toBe(true);
-    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
-  } finally {
-    page.off("request", start);
-    page.off("requestfinished", end);
-    page.off("requestfailed", end);
-  }
+  await act();
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(250);
 }
 
 /**
