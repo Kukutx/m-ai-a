@@ -177,7 +177,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
     // Optional, said in its placeholder: the label stays one line in the save bar on a phone.
-    changeNote: h("input", { maxlength: 300, placeholder: tx("Optional: what changed and why") }),
+    changeNote: h("input", { maxlength: 300, placeholder: tx("Optional: what and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("visitor's time zone"), list: "ga-timezones" }),

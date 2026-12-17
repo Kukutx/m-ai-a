@@ -2935,7 +2935,7 @@
 "Already reads this source.": "已在使用这个来源。",
 "In use": "正在使用",
 "{0} (Owner and Admin only)": "{0}（仅限所有者和管理员）",
-"Optional: what changed and why": "可选：改了什么、为什么",
+"Optional: what and why": "可选：改了什么、为什么",
 "Change note": "修改说明",
 "The verified answers people use most": "最常用的核定答案",
 "Cited for at least 3 people in the last 30 days, from sources everyone may read, as the team wrote their question.": "过去 30 天内至少为 3 人引用过、来自所有人都能阅读的来源，使用团队写的问题。",

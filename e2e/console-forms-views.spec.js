@@ -184,7 +184,7 @@ test.describe("the assistant editor on a phone with larger text", () => {
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
     const note = dialog.getByRole("textbox", { name: "Change note", exact: true });
-    await expect(note).toHaveAttribute("placeholder", "Optional: what changed and why");
+    await expect(note).toHaveAttribute("placeholder", "Optional: what and why");
     const label = dialog.locator(".sf-foot .fm-label", { hasText: "Change note" });
     expect(await label.evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
     const peek = dialog.getByRole("button", { name: "Try it", exact: true });
