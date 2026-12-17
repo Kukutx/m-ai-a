@@ -17,7 +17,7 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions: all of them as buttons from a laptop's width (1366 px) up; on a narrower screen (a tablet, a phone),
+  // A row's actions: all of them as buttons on a laptop or wider (1200 px up); on a narrower screen (a tablet, a phone),
   // where the list's columns share less width, the main one (the documents, or the answers) and the rest under «⋯», as
   // GitHub's and Linear's lists, instead of a stack of buttons four high.
   const rowActions = (s) => {
@@ -105,7 +105,8 @@ export async function knowledge(main) {
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                   ),
                   h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
-                  h("td", { class: "row" }, rowActions(s)),
+                  // On a narrower screen its main action and «⋯» on one line, the column as wide as both.
+                  h("td", { class: "row", style: NARROW?.matches ? "flex-wrap:nowrap" : null }, rowActions(s)),
                 ),
               ),
             ),
@@ -573,8 +574,8 @@ async function searchTester() {
   );
 }
 
-/** Below a laptop's width a list row keeps its main action and puts the others under «⋯» (rowActions). */
-const NARROW = globalThis.matchMedia?.("(max-width: 1365px)");
+/** Below a laptop's width (a tablet, a phone) a list row keeps its main action and puts the others under «⋯» (rowActions). */
+const NARROW = globalThis.matchMedia?.("(max-width: 1199px)");
 // Crossing it while the page shows draws the list again.
 NARROW?.addEventListener?.("change", () => {
   if (location.hash.startsWith("#/knowledge")) route();

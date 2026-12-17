@@ -41,9 +41,12 @@ export const shownText = (kind, stored) => (isStandardText(kind, stored) ? stand
  * it, which the control's name leaves out (the label's own words name it, as in the other dialogs).
  */
 function step(n, label) {
-  label.querySelector(".fm-label").style.cssText = "font-weight:600;font-size:var(--text-sm)";
-  // Inside the label's text, so its «?» still follows the last word (form.css).
-  label.fmParts.name.prepend(h("span", { "aria-hidden": "true", text: `${n}. ` }));
+  const line = label.querySelector(".fm-label");
+  line.style.cssText = "font-weight:600;font-size:var(--text-sm)";
+  // Before the label's own words, outside what names the control.
+  line.prepend(h("b", { "aria-hidden": "true", style: "font-weight:inherit", text: `${n}. ` }));
+  // The room for its «?» at the end of the words (form.css gives it to the line's first span, now the number).
+  if (label.fmParts.help) label.fmParts.name.style.paddingInlineEnd = "24px";
   return h("div", { class: "qs-step", style: "margin-bottom:16px" }, label);
 }
 

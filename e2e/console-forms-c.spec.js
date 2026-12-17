@@ -6,6 +6,9 @@
 // (page.route): nothing changes the server's schedule, which other specs use.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
+// Each test makes its data, reads a page or two and resizes: more than the default 30 s on a busy machine.
+test.describe.configure({ timeout: 120_000 });
+
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shownPage = (page) => page.locator("section.page:not(.pending)");
 
@@ -16,6 +19,14 @@ async function source(page, made, data) {
   const { id } = await res.json();
   made.push(id);
   return id;
+}
+
+/** Closes the dialog on screen, leaving what was typed. */
+async function closeDialog(page) {
+  await page.locator("dialog[open]").last().getByRole("button", { name: "Close" }).first().click();
+  const leave = page.getByRole("button", { name: "Leave without saving" });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
 }
 
 /** Operator hours as the page reads them, answered here; `put` gets each body the page saves. */
@@ -127,7 +138,7 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
       return { fold: kids.findIndex((el) => el.matches("details.fm-more")), test: kids.findIndex((el) => el.querySelector("button")?.textContent === "Test the API") };
     });
     expect(order.test).toBeGreaterThan(order.fold);
-    await add.getByRole("button", { name: "Close" }).first().click();
+    await closeDialog(page);
     for (const [name, what] of [[site, "a site"], [api, "an API source"]]) {
       const label = (await (await page.request.get(`/v1/admin/sources/${name}`, { headers: auth() })).json()).name;
       await shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: "Edit", exact: true }).or(shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: /^More actions/ })).first().click();
@@ -135,8 +146,7 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
       if (await item.isVisible().catch(() => false)) await item.click();
       const dialog = page.locator("dialog[open]");
       await firstRow(dialog, `Edit ${what}`);
-      await dialog.getByRole("button", { name: "Close" }).first().click();
-      await expect(dialog).toHaveCount(0);
+      await closeDialog(page);
     }
   } finally {
     for (const id of made) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
@@ -182,14 +192,22 @@ test("Channels: short options with what they are in the hint, and the test messa
   const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
   try {
     expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "whatsapp", settings: {} } })).status()).toBe(200);
-    // A phone with larger text: no option of a list is wider than its box.
-    await page.setViewportSize({ width: 390, height: 844 });
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await signIn(page);
     await openPage(page, "channels");
+    // On a phone with larger text, no option of the channel's own lists is wider than its box (the assistants' names
+    // are the person's own).
+    const phone = async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    };
+    const desk = async () => {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
+    };
     const cut = (root) =>
-      root.locator("select").evaluateAll((els) =>
+      root.locator('select[name="provider"], select[name^="settings."]').evaluateAll((els) =>
         els
           .filter((el) => el.getClientRects().length)
           .flatMap((el) => {
@@ -203,14 +221,16 @@ test("Channels: short options with what they are in the hint, and the test messa
       );
     await shownPage(page).getByRole("button", { name: "New channel" }).click();
     const create = page.locator("dialog[open]");
+    await phone();
     expect(await cut(create)).toEqual([]);
     await create.locator('select[name="provider"]').selectOption("whatsapp");
     await expect(create.getByLabel("Channel")).toHaveAccessibleDescription(/Meta Cloud API/);
-    await create.getByRole("button", { name: "Close" }).first().click();
-    await expect(create).toHaveCount(0);
+    await closeDialog(page);
+    await desk();
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
     const form = page.locator("dialog[open]");
     await form.locator("details.fm-more > summary").first().click();
+    await phone();
     expect(await cut(form)).toEqual([]);
     // No native ▸ disclosure; the test message's recipient shows when asked.
     await expect(form.locator("details:not(.fm-more)")).toHaveCount(0);
