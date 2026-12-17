@@ -2210,6 +2210,12 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       const said = w.$$(".ga-system").find((e) => e.textContent === STRINGS.ar.offerLeft)!;
       const dirs = [said, w.$(".ga-handoff .ga-contacts")!, w.$(".ga-contact-form")!, w.waitBar()].map((e) => e.getAttribute("dir"));
       expect([dirs, w.$(".ga-panel")!.getAttribute("dir")]).toEqual([["rtl", "rtl", "rtl", "rtl"], "ltr"]);
+      // The input's invitation too, while it is empty; what the visitor types takes its own direction.
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      expect([input.placeholder, input.dir]).toEqual([STRINGS.ar.writeNeed, "rtl"]);
+      input.value = "Buongiorno";
+      input.dispatchEvent(new Event("input"));
+      expect(input.dir).toBe("auto");
       // An Italian card in it stays left to right.
       server({ config: nobody() });
       const v = tab();
@@ -2217,6 +2223,26 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       v.person()!.click();
       await until(() => v.card());
       expect([v.card()!.getAttribute("lang"), v.card()!.getAttribute("dir")]).toEqual(["it", "ltr"]);
+    });
+
+    it("an English card on an Italian page keeps its language after a reload: its heading, the office's contacts and the answer chosen", async () => {
+      server({ config: nobody(), runs: [offerRun(RUN_EN)] });
+      const w = tab();
+      await until(() => w.$(".ga-input"));
+      w.type("I want to talk to a person");
+      await until(() => w.button(RUN_EN.stay));
+      w.button(RUN_EN.stay)!.click();
+      await until(() => !w.button(RUN_EN.stay));
+      // What a reload loads: the stored message, which has no texts of its own.
+      const asked = { id: "msg_u", conversationId: "conv_1", role: "user", content: "I want to talk to a person", citations: [], status: "complete", feedback: null, createdAt: iso(-1500) };
+      server({ config: nobody(), messages: [asked, proposal] });
+      localStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+      const r = tab();
+      await until(() => r.$(".ga-msg-assistant .ga-propose")?.textContent?.includes(EN.offerNo));
+      const past = r.$(".ga-msg-assistant .ga-propose")!;
+      expect([past.getAttribute("lang"), past.querySelector(".ga-propose-q")!.textContent]).toEqual(["en", RUN_EN.availability]);
+      expect(names(past)).toEqual([EN.contactPage, EN.contactCall, EN.contactMail]);
+      expect(past.textContent).not.toContain(NOBODY);
     });
 
     it("the settings' card on a page in English whose texts are only in Italian: marked Italian, its contacts named in Italian", async () => {

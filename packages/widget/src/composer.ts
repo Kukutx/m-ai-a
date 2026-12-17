@@ -13,6 +13,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_MESSAGE,
   QUESTION_MAX_CHARS,
+  RTL,
 } from "./shared.js";
 import type { Env, Nav } from "./state.js";
 
@@ -131,6 +132,8 @@ export class Composer {
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
+  /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
+  private rtl = false;
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -312,7 +315,9 @@ export class Composer {
     const person = human.mode === "human" && human.agentName?.trim() ? personPlaceholder(t, human.agentName) : null;
     let invite = human.left;
     for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
-    this.input.placeholder = this.recognition ? t.listening : person || (invite && this.d.env.in(human.lang)[0].writeNeed) || cfg?.assistant.placeholder || t.placeholder;
+    const [need, l] = invite ? this.d.env.in(human.lang) : [];
+    this.rtl = !this.recognition && !person && !!l && RTL.has(l);
+    this.input.placeholder = this.recognition ? t.listening : person || need?.writeNeed || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
   }
@@ -325,6 +330,7 @@ export class Composer {
       input.value = input.value.slice(0, QUESTION_MAX_CHARS);
       this.cutNotice();
     }
+    input.dir = this.rtl && !input.value ? "rtl" : "auto";
     this.fit();
     // Near the limit: how much is left.
     const n = input.value.length;
