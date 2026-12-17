@@ -167,6 +167,14 @@ let railOrder = null;
  */
 let focusNext = null;
 const wantFocus = (to) => (focusNext = { to, at: Date.now() });
+/**
+ * What is being written in an open request's reply box when one's own action on it (taking it over, resolving it,
+ * handing it back) draws the page again: the reply box drawn anew takes its text, cursor and focus, and the conversation
+ * stays where it was read (act). For a few seconds at most.
+ */
+let carried = null;
+let lastFocused = null;
+document.addEventListener("focusin", (e) => (lastFocused = e.target));
 // Someone else signs in in this tab: the Inbox opens for them as for anyone new (filters closed, the channels' order set
 // from their own requests, no focus left to move from the one before). Where it was goes too (replies.js).
 onIdentityChange(() => {
@@ -289,12 +297,16 @@ export async function inbox(main) {
   const q = params.get("q") ?? "";
   const filtered = !!(site || assistant || q);
   const state = { tab, c: openId, site, assistant, q };
-  const go = (next) => {
+  const go = (next, quiet = false) => {
     const s = { ...state, ...next };
     const p = new URLSearchParams();
     p.set("tab", s.tab);
     for (const k of ["site", "assistant", "q", "c"]) if (s[k]) p.set(k, s[k]);
-    location.hash = `#/inbox?${p}`;
+    const hash = `#/inbox?${p}`;
+    // After one's own action the address follows without asking about leaving what is written: the page drawn again
+    // keeps it (act).
+    if (!quiet) location.hash = hash;
+    else if (location.hash !== hash) history.pushState(null, "", hash);
   };
   const filterQuery = () => {
     const p = new URLSearchParams();
@@ -770,7 +782,7 @@ export async function inbox(main) {
       return null;
     });
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
-    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next) => go({ tab: next ?? view.id }) });
+    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet) });
     else
       pane.append(
         h(
@@ -1213,13 +1225,22 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
     giveBack?.();
   };
+  /**
+   * After one's own action on this request, drawn again with what it changed (the header and its buttons, the reply box's
+   * hint, the list) and moved to `nextTab`: what is being written meanwhile, its cursor and where the conversation is read
+   * stay, taken when the new page takes this one's place (carried), and nothing asks about leaving.
+   */
+  const redraw = (nextTab) => {
+    carried = { id, at: Date.now(), from: form ? input : null, anchor: () => anchor };
+    ctx.follow(nextTab, true);
+    route();
+  };
   const act = async (fn, nextTab) => {
     try {
       // False: the person chose not to go on.
       if ((await fn()) === false) return;
       checkWaitingNow();
-      ctx.follow(nextTab);
-      route();
+      redraw(nextTab);
     } catch (err) {
       showError(errorText(err));
     }
@@ -1460,14 +1481,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 await api("POST", `/conversations/${id}/reply`, { content });
                 checkWaitingNow();
                 wantFocus("reply");
-                ctx.follow("mine");
-                return route();
+                return redraw("mine");
               }
               if (!human) {
                 checkWaitingNow();
                 wantFocus("reply");
-                ctx.follow("mine");
-                return route();
+                return redraw("mine");
               }
               await draw();
             } catch (err) {
@@ -1532,12 +1551,28 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // another page, a link or a reload alike, and after a slow load too, whose page shows early and moves when done.
   const page = pane.closest(".page");
   const ready = () => !!page && !page.classList.contains("pending") && !page.hasAttribute("aria-busy");
-  if (ready()) toNewest();
+  // Drawn again after one's own action on this request (act): what was being written, with its cursor and the focus,
+  // and where the conversation was read stay, as the page before had them when this one took its place.
+  const kept = carried?.id === id && Date.now() - carried.at < 10_000 ? carried : null;
+  if (kept) carried = null;
+  const place = () => {
+    const from = kept?.from;
+    if (form && from?.value && !input.value) {
+      input.value = from.value;
+      // An edit, as typed: the reply box counts as unsaved, so leaving still asks.
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (lastFocused === from) input.focus({ preventScroll: true });
+      input.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
+    }
+    if (kept) anchor = kept.anchor();
+    toAnchor();
+  };
+  if (ready()) place();
   else if (page) {
     const shown = new MutationObserver(() => {
       if (!ready()) return;
       shown.disconnect();
-      toNewest();
+      place();
     });
     shown.observe(page, { attributes: true, attributeFilter: ["class", "aria-busy"] });
   }

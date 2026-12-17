@@ -1119,3 +1119,66 @@ test("on a phone a channel conversation's refresh does not move the page after i
     await request.delete(`/v1/admin/widgets/${widgetId}`, { headers: headers() });
   }
 });
+
+test("typing while «Prendi in carico» takes a moment: the text, the cursor and the place read stay, nothing asks about leaving, and leaving the request still asks; on a phone at 20 px and on a laptop", async ({ page }) => {
+  test.setTimeout(120_000);
+  const ids = [];
+  for (const n of [0, 1]) ids.push(await withMessages(await oneRequest(made.widgets[0], (250 + n) * MIN, `Carta d'identità da prendere in carico ${n + 1}`, { handoff_reason: "Rinnovo della carta d'identità di un minore" }), Array.from({ length: 14 }, (_, i) => (i % 2 ? A : Q))));
+  // How far the conversation is scrolled from its start, on a phone (the page) and on a laptop (the thread).
+  const fromStart = (s) => {
+    const t = s.querySelector(".ib-thread");
+    return Math.round(getComputedStyle(t).overflowY !== "visible" ? t.scrollTop : scrollY);
+  };
+  try {
+    await phoneAt(page, 20);
+    for (const [size, cid] of [
+      [{ width: 390, height: 844 }, ids[0]],
+      [{ width: 1366, height: 768 }, ids[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+      // Read from its start: the first question, not the newest message where it opened.
+      await shown.evaluate((s) => {
+        const t = s.querySelector(".ib-thread");
+        if (getComputedStyle(t).overflowY !== "visible") t.scrollTop = 0;
+        else scrollTo(0, 0);
+      });
+      await page.waitForTimeout(200);
+      expect(await shown.evaluate(fromStart), what).toBe(0);
+      // The server takes 2.5 s to say it is taken over.
+      const assign = `**/v1/admin/conversations/${cid}/assign`;
+      await page.route(assign, async (route) => {
+        await new Promise((r) => setTimeout(r, 2500));
+        await route.continue();
+      });
+      await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+      await shown.locator(".ib-input").click();
+      await page.keyboard.type("Buongiorno, la aiuto subito");
+      for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowLeft");
+      // Still before the answer: the cursor was moved in the box being replaced.
+      await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
+      const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&c=${cid}"]`);
+      await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta", { timeout: 15_000 });
+      await page.unroute(assign);
+      await page.keyboard.type(",");
+      await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto, subito");
+      await expect(mine.locator(".ib-input"), what).toBeFocused();
+      await expect(page.locator("dialog[open]"), what).toHaveCount(0);
+      await expect(page, what).toHaveURL(new RegExp(`tab=mine&c=${cid}$`));
+      expect(await mine.evaluate(fromStart), `${what}: the conversation stays where it was read`).toBeLessThanOrEqual(1);
+      // What is written still counts as unsaved: going back to the list asks first, and staying keeps it.
+      await mine.locator(".ib-back").click();
+      const leave = page.locator("dialog[open]");
+      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
+      await leave.getByRole("button", { name: "Annulla" }).click();
+      await expect(page, what).toHaveURL(new RegExp(`tab=mine&c=${cid}$`));
+      await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto, subito");
+      // Emptied, so the next round leaves without a question.
+      await mine.locator(".ib-input").fill("");
+    }
+  } finally {
+    await drop(ids);
+  }
+});
