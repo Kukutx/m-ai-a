@@ -1,0 +1,66 @@
+# The provider console
+
+The provider's operators (the staff of whoever runs a multi-tenant installation, each with a platform role) work in
+a section of the new console at `/console/platform/`. It shows every organisation the installation serves, its
+state, its activity and what needs a look, with figures only: an operator never sees a conversation, a visitor, a
+person's address or the content of a knowledge source there. Support access to one organisation's own console is
+separate: the customer approves it, and it is off on an installation until `SUPPORT_ACCESS` is turned on.
+
+It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [operations.md](operations.md#tenants))
+and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). Operators sign in on
+the console's usual sign-in page and land on **Customers**. The section opens only for an operator with two-step
+verification; one without it is asked to set it up in **My account** first. Anyone else who opens the address sees
+"Page not found": the server refuses every `/v1/platform/` call to a customer's session (403) whatever the page
+does. The section's code is downloaded only when an operator opens it.
+
+## Pages and roles
+
+Each page needs one platform permission; the menu shows only the pages the operator's role holds, and the server
+checks every call against the role as well.
+
+| Page | What it shows | Permission | Roles |
+| --- | --- | --- | --- |
+| Customers | Every organisation, 50 at a time, searchable by name and filtered by state, with its [health](#health) | `platform:tenants.read` | all |
+| A customer | Tabs: Overview, People, Sites, Usage, Log, Support access, Settings (its labels, state, deletion and sign-in rule) | `platform:tenants.read`; Log `platform:log.read`; Support access `platform:support` | all; Log: owner, operations; Support access: owner, operations, support |
+| Support access | Each time an operator asked to enter a customer's console: the customer's answer, the scope, how long | `platform:support` | owner, operations, support |
+| Operators | The provider's staff, their roles, two-step verification and how they sign in; what each role may do | `platform:operators.read` | all |
+| Platform log | What every operator, platform key and the shared token did, newest first, by kind or customer | `platform:log.read` | owner, operations |
+| Provider settings | The vendor details every customer sees (changed with `platform:vendor.write`), the sign-in floor under every customer, and the platform keys (with `platform:keys.manage`) | `platform:vendor.read` | all |
+
+The console reads in this release, except the vendor details. Suspending or deleting a customer, its limits,
+inviting operators and platform keys go through the platform API ([api.md](api.md#platform-api)).
+
+## Health
+
+`GET /v1/platform/tenants?health=true` adds `health` to each organisation of the page asked for; `GET
+/v1/platform/tenants/{id}` always has it, with `siteList`, each site's own figures. The figures come from what each
+organisation already stores, computed when asked (`computedAt`), never kept.
+
+| Figure | How it is computed |
+| --- | --- |
+| `lastConversationAt` | The latest change of any of its conversations. |
+| `lastSignInAt` | The latest console sign-in of any of its people. |
+| `people` | `active`: people who can sign in (not disabled). `owners`: of them, owners. `ownersWithoutSecondFactor`: owners who sign in with a password and have neither an authenticator app nor a passkey. An owner who signs in through single sign-on gets the second factor from the organisation's identity provider and is not counted. |
+| `sites` | `total`, `paused`, and from each site's readiness check (as the customer's own Overview shows it) `notReady` and `blockingSteps`. A readiness that cannot be computed is logged and reads `null` (unknown), never ready. |
+| `tokensToday` | Tokens of the current UTC day from the usage ledger, deleted conversations included, as the daily budgets count them. |
+| `budgetUsedToday` | The fullest site's share of its daily budget (1 is the whole budget), `null` when no site has one. A site's budget is its own, else the organisation's, else `DEFAULT_DAILY_TOKEN_BUDGET`; 0 is no limit. |
+| `sitesOverBudget` | Sites that have used their whole daily budget today. |
+| `failingSources` | Knowledge sources whose last sync failed, and since when the first of them fails. |
+| `handoffsWaiting` | Visitors who asked for a person and are still waiting (not answered by one yet, the conversation not deleted). |
+| `siteList[]` | Each site: `name`, `kind` (website or messaging channel), `paused`, `ready` and `open` (blocking steps and advice of its readiness check), `tokensToday` and `dailyBudget`. |
+
+The console turns these into what an operator should look at (owners without two-step verification, no owner,
+sites not ready or over budget, failing sources, visitors waiting), each linking to the customer's tab that shows
+it. A cost estimate comes once the installation's model connections have prices.
+
+### Cost
+
+Three queries over the page's organisations, each figure read through an index on `tenant_id` (the latest
+conversation, the waiting ones through the inbox's partial index, the sources, the ledger's key), then each
+organisation's readiness check, two organisations at a time, as the console's reports share the database pool with
+visitors' answers. The list without `health=true` computes none of it.
+
+Measured on PostgreSQL 16 with 50 organisations, 150 sites, 200 000 conversations, 1000 people and a year of ledger
+rows (54 750): the three queries take about 6 ms together, the readiness checks about 2.4 ms per organisation, the
+health of a page of 50 a median of 90 ms, and `GET /v1/platform/tenants?limit=50` went from 162 ms to 223 ms with
+`health=true`. One customer's page, with its sites: 4 ms.

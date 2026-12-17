@@ -12,6 +12,7 @@ Each guide exists in English and in Italian. The two versions say the same thing
 | Website integration | Whoever adds the chat to the website (web team, site editor, supplier) | [Website integration](en/website-integration.md) | [Integrazione nel sito](it/integrazione-sito.md) |
 | Privacy and data | The data protection officer (DPO) or privacy officer of the organization that runs the service | [Privacy and data](en/privacy-and-data.md) | [Privacy e dati](it/privacy-e-dati.md) |
 | Troubleshooting | Admins and operators: symptom, cause, what to do, and when to call technical support | [Troubleshooting](en/troubleshooting.md) | [Problemi e soluzioni](it/problemi-e-soluzioni.md) |
+| Provider console | The provider's staff who look after every customer of a multi-tenant installation | [Provider console](en/provider-console.md) | [Console del fornitore](it/console-del-fornitore.md) |
 
 Where to start:
 
