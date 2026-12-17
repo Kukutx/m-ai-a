@@ -19,6 +19,13 @@ export const fmtDay = (day) => (day ? new Date(`${day}T00:00:00Z`).toLocaleDateS
 export const pauseText = (p, afterBadge = false, shows = null) =>
   sentences(pauseSince(p, afterBadge), ...(p.mode === "hide" ? [tx("Visitors see no chat button.")] : [pausedNotice(shows), ...onlyIn(shows)]));
 
+/** A channel's pause is its switch: off since when and by whom, and what people who write get. `p`: { at, by, mode }. */
+export const channelOffText = (p) =>
+  sentences(
+    p.by ? tx("Off since {0} by {1}.", fmtDate(p.at), p.by) : tx("Off since {0}.", fmtDate(p.at)),
+    p.mode === "hide" ? tx("People who write get no reply.") : tx("People who write are told that the assistant is paused."),
+  );
+
 /**
  * What a paused chat shows besides saying so: the notice and links of the widget's main texts, which every visitor
  * sees, and, where the main texts have none, the languages whose own texts have one (only their visitors see it).

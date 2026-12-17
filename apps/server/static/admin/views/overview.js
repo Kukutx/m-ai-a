@@ -1,8 +1,8 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDate, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
-import { fmtDay, pauseText, sentences } from "../lib/readiness.js";
+import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
 import { listWords, partialRead } from "./knowledge.js";
@@ -185,13 +185,6 @@ function roundedTop(x, base, w, hgt, r) {
   return `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${base}Z`;
 }
 
-/** A channel off (its pause): since when and by whom, and what people who write get. */
-const channelOffText = (x) =>
-  sentences(
-    x.pausedBy ? tx("Off since {0} by {1}.", fmtDate(x.pausedAt), x.pausedBy) : tx("Off since {0}.", fmtDate(x.pausedAt)),
-    x.mode === "hide" ? tx("People who write get no reply.") : tx("People who write are told that the assistant is paused."),
-  );
-
 function attentionCard(a, days, notReady = [], toApprove = []) {
   const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? h("div", { class: "small muted clamp", text: detail }) : null);
   const rows = [
@@ -232,7 +225,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
     // where its readiness check is in its form; older servers send no kind (a website widget).
     ...(a.pausedWidgets ?? []).map((x) =>
       x.kind === "channel"
-        ? item("!", tx("Channel off: {0}", x.name), `#/channels?open=${encodeURIComponent(x.id)}`, channelOffText(x))
+        ? item("!", tx("Channel off: {0}", x.name), `#/channels?open=${encodeURIComponent(x.id)}`, channelOffText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))
         : item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode })),
     ),
     ...notReady.map((w) =>

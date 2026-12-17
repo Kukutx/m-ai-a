@@ -725,7 +725,6 @@ function connectionForm(w, c, assistants, adapters, at = null) {
         out,
       )
     : null;
-  const readinessHeading = h("h3", { class: "rd-heading", text: tx("Readiness check") });
   const form = h(
     "form",
     {
@@ -766,16 +765,17 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     ),
     msg,
     write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
-    readinessHeading,
+    h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id),
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   if (at === "readiness") {
-    readinessHeading.tabIndex = -1;
-    readinessHeading.focus({ preventScroll: true });
-    readinessHeading.scrollIntoView({ block: "start" });
+    const heading = form.querySelector(".rd-heading");
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
   }
   dlg.addEventListener("close", () => changed && route());
 }
