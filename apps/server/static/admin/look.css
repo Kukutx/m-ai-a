@@ -218,6 +218,11 @@ fieldset.box{min-width:0}
 /* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
 @media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 
+/* A row's actions sit on the line of its first text, as GitHub's and Linear's lists put them: each button's middle on
+   the middle of that line (a line of the page's text), whatever the button's height (taller on a touch screen). A phone's
+   list of cards keeps them under the values (admin.css, table.stacked). */
+td.row>*{vertical-align:top;translate:0 calc(var(--text-sm) * .75 - 50%)}
+@media (max-width:760px){table.stacked td.row>*{translate:none}}
 /* A list's dates never break, at any width: «17/12/2026, 18:47» and its column's name, «Ultima attività», each on one
    line; the name column and the column of longer text (data-wrap) give way instead, as Linear's and GitHub's lists do. */
 table.fit>*>tr>td.small{white-space:nowrap}
