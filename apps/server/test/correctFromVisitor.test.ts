@@ -1,5 +1,5 @@
 /**
- * "Correct this answer" from a visitor's conversation (1.0.52): Insights' rated replies carry the facts the rules of a
+ * "Correct this answer" from a visitor's conversation (1.0.53): Insights' rated replies carry the facts the rules of a
  * conversation's replies need, and what the visitor wrote about themselves stays out of a verified answer or a test
  * case saved from it (masked on saving, and shown first through without-visitor-data); the office's own contacts stay.
  * Made-up details nobody can have: "+39 000…" numbers (no Italian number starts with 00), a tax code born on day 00.
