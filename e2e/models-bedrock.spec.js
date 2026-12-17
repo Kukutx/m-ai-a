@@ -19,8 +19,10 @@ function connectionPosts(page) {
 const answerTest = (page, body) =>
   page.route("**/v1/admin/model-connections/test", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: false, reply: "", durationMs: 120, ...body }) }));
 
-async function bedrockForm(page, { lang } = {}) {
+async function bedrockForm(page, { lang, phone } = {}) {
   await signIn(page, lang ? { lang } : {});
+  // The menu is a drawer on a phone.
+  if (phone) await page.locator(".mobilebar button[aria-label]").first().click();
   await openPage(page, "models");
   await page.locator("main").getByRole("button").filter({ hasText: lang === "it" ? "Collega un modello" : "Connect a model" }).click();
   const dialog = page.locator("dialog[open]");
@@ -119,7 +121,7 @@ for (const [device, viewport] of [["laptop", { width: 1366, height: 768 }], ["ph
   test(`shows AWS's refusals in Italian (${device})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: "light" });
-    const dialog = await bedrockForm(page, { lang: "it" });
+    const dialog = await bedrockForm(page, { lang: "it", phone: device === "phone" });
     await dialog.locator('input[name="baseUrl"]').fill(BEDROCK);
     await dialog.locator('input[name="model"]').fill(PROFILE);
     await dialog.locator('input[name="apiKey"]').fill(KEY);
