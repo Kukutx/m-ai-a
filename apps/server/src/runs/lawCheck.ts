@@ -8,7 +8,7 @@
  * and the tool's description steer that.
  */
 import type { LawProvider, LawReference } from "../knowledge/lawTexts.js";
-import { messages } from "../i18n/messages.js";
+import { LANGUAGES, messages } from "../i18n/messages.js";
 import type { SourcePassage } from "../models/types.js";
 
 /** A part of the answer as checked: a sentence (or a list item) and the space after it. */
@@ -80,6 +80,23 @@ function numberKey(raw: string): string {
   return Number.isFinite(v) ? String(v) : raw;
 }
 
+/** The text with link targets («](https://…)») and bare addresses blanked, at the same length: an address is neither a
+ * reference («…~art43») nor a number («!vig=2026-12-17»). */
+function withoutLinks(text: string): string {
+  return text.replace(/https?:\/\/[^\s()[\]]+/g, (m) => " ".repeat(m.length));
+}
+
+/** The last words of the server's «taken from <site>» line before the site, in every language («l'ho presa dal sito»). */
+const SITE_LEADS = LANGUAGES.map((l) => fold(messages(l).officialNotOnSite.split("{source}")[0]!).trim().split(/\s+/).slice(-3).join(" ")).filter(Boolean);
+const apostrophes = (s: string) => s.replace(/[’‘`]/g, "'");
+/** Whether a part of the answer is the «taken from <site>» line: it names the site and links an article of it or says
+ * it in the server's words. A pointer to the site («verifica su [Normattiva](https://www.normattiva.it)») is not. */
+function attributionLine(unit: string, site: string): boolean {
+  const u = apostrophes(fold(unit));
+  if (!u.includes(site)) return false;
+  return [...unit.matchAll(/https?:\/\/[^\s()[\]]+/g)].some((m) => m[0].toLowerCase().includes(site) && /urn:/i.test(m[0])) || SITE_LEADS.some((l) => u.includes(apostrophes(l)));
+}
+
 /** The numbers a text states, in digits or in (Italian) words. */
 export function numbersIn(text: string): Set<string> {
   const out = new Set<string>();
@@ -98,7 +115,7 @@ function numberText(unit: string, refs: LawReference[]): string {
   const blank = (a: number, b: number) => (t = t.slice(0, a) + " ".repeat(b - a) + t.slice(b));
   for (const r of refs) blank(r.start, r.end);
   return t
-    .replace(/\]\([^)]*\)/g, (m) => " ".repeat(m.length))
+    .replace(/(?<=\])\([^)]*\)/g, (m) => " ".repeat(m.length))
     .replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length))
     .replace(/\[\d+\]/g, (m) => " ".repeat(m.length))
     .replace(/^\s*\d{1,2}[.)]\s/, (m) => " ".repeat(m.length))
@@ -198,7 +215,9 @@ function lawContext(o: CheckInput) {
 
   /** "law": a sentence that relies on a law and passes; "fails": it names a law not read, or a number or month its passages do not state; "plain": it names no law. */
   const judge = (text: string): "law" | "fails" | "plain" => {
-    const refs = o.provider.references(text);
+    // Addresses are blanked: a link to an article («…~art43!vig=2026-12-17») is not a reference nor a number.
+    const bare = withoutLinks(text);
+    const refs = o.provider.references(bare);
     const marks = [...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
     if (!refs.length && !marks.some((n) => lawIndexes.has(n))) return "plain";
     const backing = new Set<SourcePassage>(o.sources.filter((s) => marks.includes(s.index)));
@@ -219,7 +238,7 @@ function lawContext(o: CheckInput) {
       v.months.forEach((m) => months.add(m));
     }
     const inForce = new Set([...backing].filter((s) => s.law && s.modified).map((s) => s.modified!.slice(0, 10)));
-    const undated = withoutDates(text, inForce);
+    const undated = withoutDates(bare, inForce);
     if (claimedNumbers(undated, refs).some((n) => !stated.has(n))) return "fails";
     let rest = undated;
     for (const r of refs) rest = rest.slice(0, r.start) + " ".repeat(r.end - r.start) + rest.slice(r.end);
@@ -229,7 +248,7 @@ function lawContext(o: CheckInput) {
   /** The link of an article a sentence names or cites that was read, for the notice when the sentence goes. */
   const linkFor = (text: string): string | null => {
     const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
-    const named = o.provider.references(text).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
+    const named = o.provider.references(withoutLinks(text)).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
     return (named[0] ?? read.find((x) => marks.has(x.index)))?.link ?? null;
   };
   return { judge, linkFor };
@@ -247,7 +266,7 @@ export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "
   let c = contexts.get(o.sources);
   if (!c || c.n !== o.sources.length || c.provider !== o.provider) contexts.set(o.sources, (c = { n: o.sources.length, provider: o.provider, ctx: lawContext(o) }));
   const v = c.ctx.judge(unit);
-  return v === "plain" && unit.toLowerCase().includes(o.provider.site) ? "site" : v;
+  return v === "plain" && attributionLine(unit, o.provider.site) ? "site" : v;
 }
 
 /**
@@ -268,7 +287,7 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   const failed = drop.size;
   const lawLeft = verdicts.filter((v, i) => v === "law" && !drop.has(i)).length;
   // The «not on the site, taken from <site>» sentence is left only while some of the law is left.
-  if (!lawLeft) units.forEach((u, i) => u.text.toLowerCase().includes(o.provider.site) && !drop.has(i) && drop.add(i));
+  if (!lawLeft) units.forEach((u, i) => attributionLine(u.text, o.provider.site) && !drop.has(i) && drop.add(i));
   if (!drop.size) return { text, dropped: [] };
   const dropped = [...drop].sort((a, b) => a - b).map((i) => units[i]!.text);
   let out = "";

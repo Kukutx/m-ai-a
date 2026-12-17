@@ -159,8 +159,8 @@ from it, with that article's own link, instead of pointing to a site in general 
 - **What runs.** The model calls `read_law_article` with up to three articles: one of the assistant's chosen `articles`
   (`ref`), or an act named by kind, number and year with the article (`legge 241 1990, art. 10-bis`), with the commi it
   needs. The chosen articles come first in the tool's description, so a usual question finds the right act; the model
-  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 15
-  articles for a Comune; it applies only when sent as `articles` (the console does not offer it yet). The server finds
+  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 16
+  articles for a Comune (environmental information listed before the general right of access); it applies only when sent as `articles` (the console does not offer it yet). The server finds
   the act (the API's advanced search), then reads the article: from a local copy of Normattiva's collections when one is
   set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the newest version of an act wins, a copy older than 45 days not used),
   else from the open-data API (not for decrees of the President, whose addresses it refuses), else from the article's

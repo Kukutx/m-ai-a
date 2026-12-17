@@ -21,7 +21,7 @@ import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
-import { LAW_TOOL, lawPassage, lawPassageWhole, useLawProvider } from "../src/runs/lawArticles.js";
+import { LAW_TOOL, lawPassage, lawPassageWhole, lawToolDef, useLawProvider } from "../src/runs/lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "../src/runs/lawCheck.js";
 import { createServices } from "../src/services.js";
 
@@ -283,6 +283,14 @@ describe("the setting", () => {
     expect(DEFAULT_LAW_SOURCES).toMatchObject({ enabled: false, provider: "normattiva" });
     for (const a of MUNICIPAL_LAW_ARTICLES) expect(parseArticleUrn(a.ref), a.ref).not.toBeNull();
   });
+  it("lists the law on environmental information before the general right of access, so that it is read first", () => {
+    const refs = MUNICIPAL_LAW_ARTICLES.map((a) => a.ref);
+    const environment = refs.indexOf("urn:nir:stato:decreto.legislativo:2005-08-19;195~art3");
+    expect(environment).toBeGreaterThanOrEqual(0);
+    expect(environment).toBeLessThan(refs.indexOf("urn:nir:stato:decreto.legislativo:2013-03-14;33~art5"));
+    const tool = lawToolDef(normattivaProvider({ fetch: async () => { throw new Error("no call"); } }), MUNICIPAL_LAW_ARTICLES).description;
+    expect(tool.indexOf("195~art3")).toBeLessThan(tool.indexOf("33~art5"));
+  });
 });
 
 describe("what an article read covers", () => {
@@ -435,6 +443,21 @@ describe("the check of an answer that relies on law texts", () => {
     expect(r.text).toBe("Non ho trovato il testo in vigore della norma su cui si basava una parte della risposta, quindi l'ho tolta.");
     // Also when the answer states no law at all: the line claims a source nothing was taken from.
     expect(check("Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Rivolgiti all'Ufficio Protocollo.", [OWN_OFFICE]).text).toBe("Rivolgiti all'Ufficio Protocollo.");
+  });
+
+  it("reads no reference or number in a link: an article cited by its link, and the «taken from» line with it", () => {
+    const url = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2000-08-18;267~art43!vig=2026-12-17";
+    const art43 = law(7, "decreto.legislativo:267:2000", "43", ["1", "2"], "1. I consiglieri comunali hanno diritto di iniziativa.\n2. I consiglieri comunali hanno diritto di ottenere dagli uffici del comune tutte le notizie e le informazioni in loro possesso, utili all'espletamento del proprio mandato.", url);
+    const text =
+      `Secondo l'art. 43 del TUEL i consiglieri hanno diritto alle informazioni utili al mandato [7]. Il diritto riguarda le informazioni necessarie al mandato, non un accesso illimitato a ogni atto ([7](${url})).\n\n` +
+      `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([${url}](${url})).`;
+    expect(check(text, [OWN_OFFICE, art43])).toEqual({ text, dropped: [] });
+  });
+
+  it("keeps a pointer to the site when no law is left: only the «taken from» line goes", () => {
+    const r = check("Secondo l'art. 20 della legge 241/1990 il silenzio vale come accoglimento. Puoi verificare la regola sul [Normattiva](https://www.normattiva.it), tenendo presente che fa fede la Gazzetta Ufficiale.", [OWN_OFFICE]);
+    expect(r.dropped).toEqual(["Secondo l'art. 20 della legge 241/1990 il silenzio vale come accoglimento."]);
+    expect(r.text).toContain("Puoi verificare la regola sul [Normattiva](https://www.normattiva.it)");
   });
 
   it("leaves an answer with nothing to take out exactly as it was", () => {
