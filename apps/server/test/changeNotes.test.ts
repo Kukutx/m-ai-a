@@ -273,11 +273,15 @@ describe("folding the notes into CHANGELOG.md", () => {
     expect(() => foldChangelog(existing, [n1], { version: "1.0.56" })).toThrow(/already has "## 1\.0\.55 \(Unreleased\)"/);
   });
 
-  it("puts a heading the section lacks before the later ones, and before other headings when it has none of the four", () => {
+  it("puts a heading the section lacks right after the last of the four before it, or first", () => {
     const head = "# Changelog\n\n## 1.0.55 (Unreleased)\n\n";
     const tail = "\n## 1.0.54\n\n- Old.\n";
     const known = head + "### Known issues\n\n- **One.**\n" + tail;
     expect(foldChangelog(known, [note("f.md", "### Fixes\n\n- **F.**\n")]).text).toBe(head + "### Fixes\n\n- **F.**\n\n### Known issues\n\n- **One.**\n" + tail);
+    const between = head + "### Before you upgrade\n\n- **B.**\n\n### Dependencies\n\n- **D.**\n\n### Fixes\n\n- **F.**\n" + tail;
+    expect(foldChangelog(between, [note("c.md", C)]).text).toBe(
+      head + "### Before you upgrade\n\n- **B.**\n\n### Changed\n\n- **C changed.**\n\n### Dependencies\n\n- **D.**\n\n### Fixes\n\n- **F.**\n" + tail,
+    );
     const flat = head + "- An old-style bullet.\n" + tail;
     expect(foldChangelog(flat, [note("f.md", "### Fixes\n\n- **F.**\n")]).text).toBe(head + "- An old-style bullet.\n\n### Fixes\n\n- **F.**\n" + tail);
     const empty = head + "### Fixes\n" + tail;

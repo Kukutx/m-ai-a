@@ -195,8 +195,9 @@ const newer = (a, b) => {
 
 /**
  * Puts the notes' bullets under the headings of CHANGELOG.md's "## x.y.z (Unreleased)" section,
- * creating the section (above the newest release) and any heading it lacks (in the order of
- * HEADINGS, other headings kept where they are). Bullets already in the section are left out.
+ * creating the section (above the newest release) and any heading it lacks (right after the
+ * last of HEADINGS before it, or first; other headings stay where they are). Bullets already in
+ * the section are left out.
  * Everything outside the section is returned byte for byte.
  * @param {string} changelog
  * @param {{ sections: { heading: string, items: string[][] }[] }[]} notes
@@ -278,9 +279,9 @@ export function foldChangelog(changelog, notes, { version } = {}) {
       touched.add(part);
       continue;
     }
+    // A heading the section lacks goes right after the last of the four that comes before it, or first.
     const r = HEADINGS.indexOf(heading);
-    let at = parts.findIndex((p) => rank(p) > r);
-    if (at < 0) at = parts.findLastIndex((p) => rank(p) >= 0 && rank(p) < r) + 1;
+    const at = parts.findLastIndex((p) => rank(p) >= 0 && rank(p) < r) + 1;
     const before = at === 0 ? preamble : parts[at - 1].lines;
     if (!endsBlank(before)) before.push("");
     const created = { heading, lines: [`### ${heading}`, "", ...items] };
