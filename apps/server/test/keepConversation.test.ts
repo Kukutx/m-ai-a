@@ -45,7 +45,7 @@ describe.skipIf(!DB)("keeping a conversation on the device: the widget setting (
   /** The public config's features (read fresh: the server caches nothing per request here). */
   const publicFeatures = async () => (await json(req("GET", `/v1/widgets/${widgetId}/config`), 200)).features as Record<string, unknown>;
   // contactForm: the leave-a-contact form (1.0.49), off by default and always in the admin API.
-  const BASE = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false };
+  const BASE = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false, chatPage: false };
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);
