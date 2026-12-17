@@ -1,4 +1,6 @@
-import { expect, expectAccessible, test } from "./helpers.js";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { expect, expectAccessible, test, withTestDatabase } from "./helpers.js";
 import { handoffWidget } from "./handoff-widget.js";
 
 // Operator hours and the leave-a-contact form (1.0.49) as a visitor meets them on a website (the demo page, in
@@ -18,9 +20,29 @@ const closedNow = () => ({
   outsideHours: "contact",
 });
 
-/** Open all day (UTC), so a request is taken; nobody of the team is signed in to the console in these tests. */
+/** Open all day (UTC), so a request is taken. */
 const ALL_DAY = [{ from: "00:00", to: "24:00" }];
 const openNow = () => ({ timeZone: "UTC", weekly: Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => [d, ALL_DAY])) });
+
+/**
+ * The admin key of a tenant of its own, whose team has nobody signed in to the console (other specs leave the seeded
+ * tenant's people signed in, which counts as someone online); with `online`, one person who answers in the Inbox has
+ * just opened the console.
+ */
+async function ownTenant(request, { online = false } = {}) {
+  const server = join(import.meta.dirname, "..", "apps", "server");
+  const { createTenantWithKey } = await import(pathToFileURL(join(server, "dist", "platform", "tenants.js")).href);
+  const name = `Handoff ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const { key } = await withTestDatabase((sql) => createTenantWithKey(sql, { name, externalId: null, metadata: {}, adminKeyName: "e2e" }));
+  if (online) {
+    const res = await request.post("/v1/admin/users", { headers: { authorization: `Bearer ${key}` }, data: { email: `agent-${name.replace(/\W/g, "")}@example.com`, name: "Agent Example", role: "agent" } });
+    expect(res.status(), await res.text()).toBe(201);
+    const { id } = await res.json();
+    const { createLoginCode, redeemLoginCode } = await import(pathToFileURL(join(server, "dist", "auth", "console.js")).href);
+    await withTestDatabase(async (sql) => redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" }));
+  }
+  return key;
+}
 
 /** The person button pressed; the box the visitor then gets (1.0.53: at once, nothing would reach the team: no card). */
 async function askOutside(page, widgetId) {
@@ -120,7 +142,7 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
 });
 
 test("within the hours with nobody online: the card says so, the office's contacts first, then leave the request; nobody is waited for", async ({ page, request }) => {
-  const w = await handoffWidget(request);
+  const w = await handoffWidget(request, {}, { adminKey: await ownTenant(request) });
   try {
     await w.admin("PUT", "/operator-hours", { hours: openNow() });
     // A short screen, where the card with the office's contacts is taller than the chat.
@@ -155,7 +177,7 @@ test("within the hours with nobody online: the card says so, the office's contac
 });
 
 test("a page in English: the card is all in English, also the line on who answers", async ({ page, request }) => {
-  const w = await handoffWidget(request);
+  const w = await handoffWidget(request, {}, { adminKey: await ownTenant(request) });
   try {
     // The widget offers English (a text of its own in it), so its card texts come in English too.
     await w.admin("PATCH", `/widgets/${w.widget.id}`, { texts: { en: { subtitle: "Citizens' help desk" } } });
@@ -170,6 +192,26 @@ test("a page in English: the card is all in English, also the line on who answer
     await expect(card.getByRole("button")).toHaveText(["Leave my request for the team", "Continue with the assistant"]);
   } finally {
     await w.admin("PUT", "/operator-hours", { hours: null });
+    await w.remove();
+  }
+});
+
+test("within the hours with someone of the team online: the card offers a person, as before", async ({ page, request }) => {
+  const w = await handoffWidget(request, {}, { adminKey: await ownTenant(request, { online: true }) });
+  try {
+    await w.admin("PUT", "/operator-hours", { hours: openNow() });
+    await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await page.getByRole("button", { name: "Assistente virtuale" }).click();
+    const panel = page.locator(".ga-panel");
+    await panel.locator('button[aria-label^="Parla con un operatore. Una persona del team è disponibile"]').click();
+    const card = panel.locator(".ga-propose");
+    await expect(card.locator(".ga-propose-q")).toHaveText("Vuoi parlare con un operatore?");
+    await expect(card).not.toContainText("nessuno");
+    await expect(card.getByRole("link")).toHaveCount(0);
+    await expect(card.getByRole("button")).toHaveText([YES, "No, continua con l'assistente"]);
+    await card.getByRole("button", { name: YES }).click();
+    await expect(panel.locator(".ga-wait-text")).toHaveText("In attesa di un operatore");
+  } finally {
     await w.remove();
   }
 });

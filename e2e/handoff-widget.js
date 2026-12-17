@@ -3,11 +3,12 @@ import { expect, seed } from "./helpers.js";
 /**
  * An Italian assistant and widget of their own with a person on call (1.0.47): by default the card before a request,
  * a 3-minute limit and the office's contacts (page, phone, e-mail); `handoff` changes these. The other tests keep the
- * seeded ones as they are. `admin(method, path, body)` calls the admin API; `remove()` deletes both.
+ * seeded ones as they are. `admin(method, path, body)` calls the admin API; `remove()` deletes both. `adminKey`: another
+ * tenant's key (the seeded tenant's by default).
  */
-export async function handoffWidget(request, handoff = {}) {
+export async function handoffWidget(request, handoff = {}, { adminKey = seed().adminKey } = {}) {
   const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
-  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const headers = { authorization: `Bearer ${adminKey}` };
   const admin = async (method, path, data) => {
     const res = await request.fetch(`/v1/admin${path}`, { method, headers, ...(data === undefined ? {} : { data }) });
     expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
