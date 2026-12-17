@@ -101,7 +101,8 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   message's question as the title and the rest as the line under it; with values, pass `ask(tx("template"), …values)`,
   so a value's own «?» or «. » (a page title, «Uff. Tributi») stays inside the title (`consoleAsk.test.ts` checks
   every caller). A secret shown once (`secretBox`) asks before its dialog closes, or the page is left, until it is
-  copied; the question names what is lost and, where it can be made again, how.
+  copied; the question names what is lost. A new widget's identity secret asks nothing: nothing signs with it yet, and
+  **Rotate secret** makes another.
 - Words from values, `lib/words.js` (no page needed, tested in `consoleWords.test.ts`): `splitQuestion`,
   `utcMidnightClock` (when a daily count starts again, on the reader's clock), `msToSeconds` / `secondsToMs`,
   `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; a new API key's tags, which always include

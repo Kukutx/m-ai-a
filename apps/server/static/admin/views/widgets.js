@@ -79,7 +79,10 @@ export async function widgets(main) {
                             if (!(await confirmAction(tx("Rotate the identity secret? User tokens signed with the old secret stop working immediately."), tx("Rotate secret")))) return;
                             const r = await api("POST", `/widgets/${w.id}/rotate-secret`);
                             if (w.identitySecretUnreadable) route();
-                            modal(tx("New identity secret"), secretBox(r.identitySecret));
+                            const secret = secretBox(r.identitySecret);
+                            modal(tx("New identity secret"), secret);
+                            // Copy is the only thing to do here.
+                            secret.querySelector("button").focus();
                           }),
                         })
                       : null,
@@ -346,20 +349,24 @@ function pauseBox(w, changed, addTexts = null) {
 /**
  * A secret shown once, with what it is for and a Copy button. By default a widget's identity secret;
  * other secrets (API keys, webhook signing secrets) pass their own title and text, and `close`: the question asked
- * when its dialog closes (or the page is left) before it was copied, naming what is lost.
+ * when its dialog closes (or the page is left) before it was copied, naming what is lost. `close: null` asks nothing:
+ * a new widget's identity secret, which nothing signs with yet (Rotate secret makes another one).
  */
 export function secretBox(
   secret,
   {
     title = tx("Identity secret (shown once)"),
     text = tx("Store it in your backend only. It signs the user tokens that tell the assistant who is signed in. Never put it in browser code."),
-    close = tx("Close without copying the identity secret? Only sites that tell the assistant who is signed in need it; Rotate secret in Widgets makes a new one."),
+    close = tx("Close without copying the identity secret? It is not shown again."),
   } = {},
 ) {
   // Until it is copied, leaving it asks `close` (lib/ui.js mayLeave).
   const copy = copyButton(secret);
-  const box = h("div", { class: "secret", "data-uncopied": close }, h("strong", { text: title }), h("p", { class: "small muted", text }), h("pre", { text: secret }), copy);
-  copy.addEventListener("copied", () => box.removeAttribute("data-uncopied"));
+  const box = h("div", { class: "secret" }, h("strong", { text: title }), h("p", { class: "small muted", text }), h("pre", { text: secret }), copy);
+  if (close) {
+    box.dataset.uncopied = close;
+    copy.addEventListener("copied", () => box.removeAttribute("data-uncopied"));
+  }
   return box;
 }
 
@@ -1386,11 +1393,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           dlg.close();
           done();
           if (!w) {
+            // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
+            // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
+            const copySnippet = copyButton(r.embedSnippet);
             modal(
               tx("Widget created"),
-              h("div", {}, h("p", { text: tx("Embed snippet:") }), h("pre", { text: r.embedSnippet }), copyButton(r.embedSnippet), secretBox(r.identitySecret), h("h3", { class: "rd-heading", text: tx("Readiness check") }), readinessBox(r.widget.id)),
+              h("div", {}, h("p", { text: tx("Embed snippet:") }), h("pre", { text: r.embedSnippet }), copySnippet, secretBox(r.identitySecret, { close: null }), h("h3", { class: "rd-heading", text: tx("Readiness check") }), readinessBox(r.widget.id)),
               { wide: true },
             );
+            copySnippet.focus();
           } else showReadinessIfOpen({ widgetId: w.id }).catch(showError);
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));

@@ -2892,5 +2892,5 @@
 "Close anyway": "Chiudi comunque",
 "Close without copying the key? It is not shown again.": "Chiudere senza copiare la chiave? Non verrà più mostrata.",
 "Close without copying the signing secret? It is not shown again.": "Chiudere senza copiare il segreto di firma? Non verrà più mostrato.",
-"Close without copying the identity secret? Only sites that tell the assistant who is signed in need it; Rotate secret in Widgets makes a new one.": "Chiudere senza copiare il segreto di identità? Serve solo ai siti che dicono all'assistente chi ha effettuato l'accesso; «Rigenera il segreto» in Widget ne crea uno nuovo."
+"Close without copying the identity secret? It is not shown again.": "Chiudere senza copiare il segreto di identità? Non verrà più mostrato."
 }

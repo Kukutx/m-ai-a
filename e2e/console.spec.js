@@ -745,14 +745,11 @@ test("starts a new widget in the installation's language and keeps its texts in 
     id = widget.id;
     expect(widget.defaultLocale).toBe(defaults.language);
     expect(widget.texts).toEqual({ [other.code]: { subtitle: "Subtitle in another language" } });
-    // Its identity secret is shown once: closing before copying it asks first, naming it, also when the embed snippet
-    // (shown again under Embed) was copied.
-    await created.getByRole("button", { name: "Copy" }).first().click();
-    await created.getByRole("button", { name: "Close" }).first().click();
-    const ask = page.getByRole("dialog", { name: "Close without copying the identity secret?" });
-    await expect(ask).toHaveAccessibleDescription("Only sites that tell the assistant who is signed in need it; Rotate secret in Widgets makes a new one.");
-    await ask.getByRole("button", { name: "Close anyway" }).click();
-    await expect(created).toHaveCount(0);
+    // The focus is on the next step, the embed snippet's Copy. Nothing signs with the new identity secret yet (Rotate
+    // secret makes another): closing without copying it asks nothing.
+    await expect(created.getByRole("button", { name: "Copy" }).first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
 
     // Opened again: the tab is there; removed with confirmation and saved, the version is gone.
     await page.locator("tr", { hasText: "Languages e2e" }).getByRole("button", { name: "Edit" }).click();
