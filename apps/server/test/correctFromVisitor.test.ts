@@ -266,4 +266,16 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(rows.filter((r) => r.action === "conversations.without-visitor-data").every((r) => r.changes === null)).toBe(true);
     expect(rows.find((r) => r.action === "answers.upsert" && r.changes?.includes("conversationId"))!.changes).toContain("[email]");
   });
+
+  it("records a reply to the visitor without its text: the reply stays in the conversation", async () => {
+    const conv = rated.uncited!.conv;
+    const content = "Dear visitor, we will write to luca.verdi@example.com and call +39 000 000 0000 tomorrow.";
+    const sent = await admin("POST", `/conversations/${conv}/reply`, { content, displayName: "Front office" }, 201);
+    const [kept] = await sql<{ content: string }[]>`SELECT content FROM messages WHERE id = ${sent.id}`;
+    expect(kept!.content).toBe(content);
+    const rows = await sql<{ target_id: string; status: number; changes: unknown }[]>`SELECT target_id, status, changes FROM audit_log WHERE action = 'conversations.reply'`;
+    expect(rows).toEqual([{ target_id: conv, status: 201, changes: { length: content.length } }]);
+    const [{ all }] = await sql<{ all: string }[]>`SELECT coalesce(string_agg(row_to_json(a)::text, ' '), '') AS all FROM audit_log a`;
+    expect(all).not.toMatch(/Dear visitor/);
+  });
 });
