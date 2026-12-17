@@ -875,6 +875,10 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
   .sf-aside:has(>.pv){display:flex}
   .sf-foot{position:sticky;bottom:0;padding:10px 16px}
+  /* The footer stays at hand without taking the screen (1.0.53): its notes before saving scroll within a few lines, the
+     rows sit closer. */
+  .sf-foot{gap:8px 12px}
+  .sf-foot>.notice{max-height:min(22vh,7.5rem);overflow-y:auto}
 }
 /* Hover and focus, as mature consoles show them: what can be pointed at answers the pointer. */
 input:hover:not(:focus):not(:disabled):not([readonly]),textarea:hover:not(:focus):not(:disabled):not([readonly]),select:hover:not(:focus):not(:disabled){border-color:var(--muted)}
