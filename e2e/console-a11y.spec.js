@@ -33,7 +33,7 @@ test("a dialog opens on its first field, or on its title when it has nothing to 
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await openPage(page, "widgets");
-  await page.getByRole("button", { name: "Embed" }).first().click();
+  await page.getByRole("button", { name: "Embed", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading").first()).toBeFocused();
   // From the title, Tab goes on to the dialog's controls.
@@ -100,7 +100,7 @@ test("a busy button ignores the clicks its own handler does not guard: Import CS
   try {
     await signIn(page);
     await openPage(page, "knowledge");
-    await page.getByRole("row").filter({ hasText: "Import busy e2e" }).getByRole("button", { name: "Answers" }).click();
+    await page.getByRole("row").filter({ hasText: "Import busy e2e" }).getByRole("button", { name: "Answers", exact: true }).click();
     const importButton = page.getByRole("dialog").getByRole("button", { name: "Import CSV" });
     // The import waits until released.
     let release;
@@ -215,7 +215,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
     for (const [view, url, ask, other, otherDialog] of [
       ["assistants", item("assistants", assistant.id), () => row(assistant.name).getByRole("button", { name: "Edit" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
       ["assistants", "**/v1/admin/assistant-templates**", () => page.getByRole("button", { name: "Quick setup" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
-      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed" }), () => ({ click: async () => {
+      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed", exact: true }), () => ({ click: async () => {
         await row(widget.name).getByRole("button", { name: /^More actions for / }).click();
         await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
       } }), "Rotate the identity secret?"],
@@ -234,7 +234,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
     // The page's other buttons that read first wait for the form asked first.
     for (const [view, items, first, other] of [
       ["assistants", "assistants", assistant, () => page.getByRole("button", { name: "Quick setup" })],
-      ["widgets", "widgets", widget, () => row(widget.name).getByRole("button", { name: "Embed" })],
+      ["widgets", "widgets", widget, () => row(widget.name).getByRole("button", { name: "Embed", exact: true })],
     ]) {
       release = await hold(item(items, first.id));
       await openPage(page, view);

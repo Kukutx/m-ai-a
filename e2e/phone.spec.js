@@ -24,6 +24,8 @@ test("uses the menu drawer on a phone", async ({ page }) => {
 
 test("Conversations on a phone: the filters and the formats behind a button each, the list on the first screen", async ({ page }) => {
   await signIn(page);
+  // From the menu drawer, as on a phone.
+  await page.locator(".mobilebar button[aria-label='Menu']").click();
   await openPage(page, "conversations");
   const filters = page.getByRole("button", { name: /^Filters/ });
   const period = page.getByRole("combobox", { name: "Last activity" });

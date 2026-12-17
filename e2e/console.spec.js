@@ -1887,7 +1887,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await signIn(page);
     await openPage(page, "widgets");
     const row = page.locator("main tr", { hasText: name });
-    await row.getByRole("button", { name: "Embed" }).click();
+    await row.getByRole("button", { name: "Embed", exact: true }).click();
     const dialog = page.locator("dialog[open]");
     const panel = dialog.locator("section.readiness");
     await expect(panel).toContainText("Not ready");
