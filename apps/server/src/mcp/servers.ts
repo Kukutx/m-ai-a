@@ -237,6 +237,9 @@ export function mcpRunTools(d: McpDeps & { log: { warn: (o: object, m: string) =
         kind: "mcp",
         // The server's read-only hint is not trusted: the approval's own setting decides.
         confirm: row.confirm && t.confirm,
+        source: `mcp/${row.id}@${row.revision ?? 0}`,
+        stillCurrent: async () =>
+          (await d.sql`SELECT 1 FROM mcp_servers WHERE id = ${row.id} AND tenant_id = ${row.tenant_id} AND enabled AND revision = ${row.revision ?? 0}`).length > 0,
         run: async (input, signal) => {
           const r = await clientFor(d, row).callTool(t.name, input, signal);
           return { content: toolResultText(r) || (r.isError ? "error" : "(no content)"), isError: Boolean(r.isError) };

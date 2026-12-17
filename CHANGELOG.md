@@ -2,6 +2,16 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.54 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 067** adds six nullable columns to `run_inputs` (`tool_name`, `args_digest`, `tool_version`, `expires_at`, `answered_at`, `taken_at`; no default, so nothing is rewritten) and lets `data` be empty until the visitor answers. It waits at most 5 s for the table's lock (then nothing changes and the server stops, to be started again). A 1.0.53 server still running during a rolling update keeps working: an answer to one of its runs reaches it as before. A run of this version waiting for a visitor while its answer goes to a 1.0.53 server is not confirmed (`409`), so its action is not performed and the visitor can ask again. Rolling back leaves the columns unused.
+
+### Fixes
+
+- **A confirmation applies to the call it was given for.** When the visitor allows an action (or a page tool returns its result), the answer now covers that call only: that tool, those exact arguments, the action as it was saved when the visitor was asked, used once. A later call asks again, also when it is the same action with the same arguments, and also when the model provider sends no call ids or repeats one: each call has an id of its own in its run (`callId` in `tool.started`, `tool.input_required` and `tool.completed`), so the widget, the console's answer details and the trace show each call apart. An action or MCP server saved again, turned off or deleted while the visitor was asked is not performed, and the model is told so. An answer is accepted once, while the run waits for it: a second one is `409` `already_answered` as before, and one after the 2-minute time-out is `409` `not_waiting`. Tools that call no action (search, handoff, playbooks) are unchanged.
+
 ## 1.0.53
 
 ### Changed

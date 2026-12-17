@@ -6,7 +6,6 @@ import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
-import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
@@ -37,8 +36,10 @@ import {
   SEARCH_TOOL,
   searchToolDef,
   stringifyOutput,
+  toolVersion,
   type RunTool,
 } from "./tools.js";
+import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
@@ -355,17 +356,18 @@ export class RunExecutor {
     return rows.length;
   }
 
-  /** Wait for the widget's answer to a tool.input_required event. */
-  private async waitForInput(runId: string, callId: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
+  /** Wait for the widget's answer to a tool.input_required event: the answer given for this very call, taken once. */
+  private async waitForInput(runId: string, callId: string, binding: CallBinding, signal: AbortSignal): Promise<Record<string, unknown> | null> {
     const deadline = Date.now() + INPUT_TIMEOUT_MS;
     while (!signal.aborted && Date.now() < deadline) {
-      const rows = await this.sql<{ data: Record<string, unknown> }[]>`
-        SELECT data FROM run_inputs WHERE run_id = ${runId} AND call_id = ${callId}`;
-      if (rows[0]) return rows[0].data;
+      const answer = await takeAnswer(this.sql, runId, callId, binding);
+      if (answer) return answer;
       await new Promise((r) => setTimeout(r, INPUT_POLL_MS));
     }
     if (signal.aborted) throw signal.reason ?? new Error("cancelled");
-    return null;
+    // No answer is accepted from now on; one that came just before still counts.
+    await closeQuestion(this.sql, runId, callId);
+    return takeAnswer(this.sql, runId, callId, binding);
   }
 
   private async buildTools(
@@ -420,7 +422,7 @@ export class RunExecutor {
         };
         for (const x of actions) {
           if (tools.has(x.name)) continue;
-          tools.set(x.name, actionTool(x, { key: this.opts.secretsKey, signingSecret, signingUnreadable, caller, allowPrivate: this.opts.allowPrivateNetworks, log: this.log }));
+          tools.set(x.name, actionTool(x, { key: this.opts.secretsKey, signingSecret, signingUnreadable, caller, allowPrivate: this.opts.allowPrivateNetworks, log: this.log }, this.sql));
         }
       }
     }
@@ -488,6 +490,8 @@ export class RunExecutor {
     let usageCounted = false;
     let firstTokenMs: number | null = null;
     const toolLog: { name: string; isError: boolean; declined?: true }[] = [];
+    /** The tool-call ids given in this run (runCallId). */
+    const callIds = new Set<string>();
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
     const tenantModels = this.models.forTenant(job.tenantId);
@@ -920,7 +924,7 @@ export class RunExecutor {
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
         for (const call of calls) {
-          const r = await this.runTool(job, tools, call, signal, send, placeholders);
+          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds);
           toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}) });
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
         }
@@ -1187,6 +1191,8 @@ export class RunExecutor {
     send: SendRunEvent,
     /** Text given to the model may hold placeholders (see placeholdersGiven): tool arguments are checked for them. */
     placeholders: boolean,
+    /** The tool-call ids given so far in this run. */
+    callIds: Set<string>,
   ): Promise<{ content: string; isError: boolean; declined?: boolean }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
@@ -1198,8 +1204,8 @@ export class RunExecutor {
       metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: "error" });
       return refusal;
     }
-    // Tool-call ids come from the model provider; namespace them for the public API.
-    const callId = `call_${call.id.replace(/[^A-Za-z0-9_-]/g, "").slice(-40) || newId("call")}`;
+    // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
+    const callId = runCallId(call.id, callIds);
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
     await this.endIfPaused(job);
 
@@ -1218,6 +1224,14 @@ export class RunExecutor {
     }
     if (tool.kind === "client" || tool.confirm) {
       const kind = tool.kind === "client" ? "client" : "confirmation";
+      // Recorded before it is asked: the answer applies to this call only (this tool, these arguments, this version).
+      const binding = bindingOf(call.name, call.input, toolVersion(tool));
+      if (!(await recordQuestion(this.sql, job.runId, callId, binding, INPUT_TIMEOUT_MS))) {
+        this.log.error({ run: job.runId, callId }, "tool call id already used in the run");
+        await send("tool.started", { callId, name: call.name, title: tool.title });
+        await send("tool.completed", { callId, name: call.name, isError: true });
+        return { content: "This action could not be offered for confirmation, so it was not performed.", isError: true };
+      }
       await send("tool.input_required", {
         callId,
         name: call.name,
@@ -1226,7 +1240,7 @@ export class RunExecutor {
         input: call.input,
         timeoutMs: INPUT_TIMEOUT_MS,
       });
-      const answer = await this.waitForInput(job.runId, callId, signal);
+      const answer = await this.waitForInput(job.runId, callId, binding, signal);
       if (!answer) {
         await send("tool.completed", { callId, name: call.name, isError: true });
         return {
@@ -1246,6 +1260,15 @@ export class RunExecutor {
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);
+      // Changed, turned off or removed while the visitor was asked: the confirmation was for the version shown.
+      if (tool.stillCurrent && !(await tool.stillCurrent())) {
+        await send("tool.completed", { callId, name: call.name, isError: true });
+        metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: "error" });
+        return {
+          content: "This action was changed by the organization while the user was asked to confirm it, so it was not performed. Tell the user, and ask how else you can help.",
+          isError: true,
+        };
+      }
     } else {
       await send("tool.started", { callId, name: call.name, title: tool.title });
     }
