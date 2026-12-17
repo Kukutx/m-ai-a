@@ -2135,7 +2135,7 @@ describe("the AI notice", () => {
     expect(w.$(".ga-panel")!.getAttribute("aria-describedby")).toBe(desc.id);
   });
 
-  it("a long name wraps; cut at two lines, it is shown whole on hover", async () => {
+  it("a long name wraps in even lines, three at most; cut past them, it is shown whole on hover", async () => {
     const name = "Assistente virtuale del Comune di San Giovanni in Persiceto";
     const w = mount(undefined, {}, (path) =>
       path.endsWith("/config") ? json({ ...config({ subtitle: "Digital City" }), assistant: { ...(config().assistant as Json), name } }) : undefined,
@@ -2147,12 +2147,18 @@ describe("the AI notice", () => {
     expect([...w.$(".ga-title-sub")!.children].map((e) => e.className)).toEqual(["ga-subtitle"]);
     expect(w.$(".ga-title-sub")!.hidden).toBe(false);
     const lines = (scroll: number) => Object.defineProperties(title, { scrollHeight: { value: scroll, configurable: true }, clientHeight: { value: 40, configurable: true } });
-    lines(60); // a third line cut off
+    lines(80); // a fourth line cut off
     hover(title);
     expect(title.title).toBe(name);
     lines(40);
     hover(title);
     expect(title.title).toBe("");
+    const rules = [...STYLES.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
+    const h2 = rules.find((r) => r.sel === ".ga-title h2")!.body;
+    expect(h2).toContain("-webkit-line-clamp:3");
+    expect(h2).toContain("text-wrap:balance");
+    // Words are kept whole where they fit (break-word, not anywhere).
+    expect(h2).toContain("overflow-wrap:break-word");
   });
 
   it("a name cut with an ellipsis (the subtitle, the name under a message) is shown whole on hover, only then", async () => {

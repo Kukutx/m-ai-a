@@ -101,8 +101,10 @@ export const STYLES = /* css */ `
   background:var(--ga-header-bg);color:var(--ga-header-fg);box-shadow:var(--ga-header-shadow)}
 .ga-title{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin-inline-end:6px}
 .ga-title-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+/* The name whole: a long one (an office's full name) wraps to three lines at most, in lines of even length, so a phone
+   with larger text shows it without «…»; past three lines it is cut and whole on hover. */
 .ga-title h2{margin:0;font:inherit;font-weight:var(--ga-title-weight);font-size:var(--ga-fs-title);line-height:1.25;letter-spacing:normal;
-  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:break-word;text-wrap:balance}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. */
@@ -612,6 +614,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* Very short viewports (400% zoom, landscape phones): compact header, notes behind a button. */
 @media (max-height:480px){
   .ga-header,:host([data-ga-header=solid]) .ga-header{min-height:44px;padding-block:3px}
+  .ga-title h2{-webkit-line-clamp:2}
   .ga-avatar,.ga-welcome-img{display:none}
   .ga-body{padding-top:10px}
   .ga-footer{padding-top:6px}
