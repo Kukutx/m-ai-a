@@ -1,9 +1,10 @@
 // The new console's form pattern (docs/console-form-pattern.md) measured in a browser, where it can go wrong in ways a
 // unit test cannot see: at 1366 and 2576 px, Insights' windows and a readiness confirmation have every label in its
 // field's head with «?» right after the label's text, no hint repeating its placeholder, two fields of a row level
-// (within 1 px) and a field alone taking the whole row, «Advanced settings» closed; the window is filtered by the
-// assistant the page is. On a phone with the text at 125 %, Conversations folds the site, the assistant and the period
-// under «Filtri» beside the search. The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
+// (within 1 px) and a field alone taking the whole row, «Advanced settings» closed, no empty line under a field; the
+// window is filtered by the assistant the page is. On a phone with the text at 125 %, Conversations folds the site, the
+// assistant and the period under «Filtri» (beside the search, or under it when the text is too large for both on a
+// line). The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -111,6 +112,9 @@ const audit = (root) =>
         if (beside && (Math.abs(a.top - b.top) > 1 || Math.abs(a.height - b.height) > 1)) found.push("two fields of a row are not level");
       }
     }
+    // Nothing shown under a field: no empty line taking a gap under its control.
+    for (const below of root.querySelectorAll('[data-slot="field-below"]'))
+      if (getComputedStyle(below).display !== "none" && ![...below.children].some(shown)) found.push(`${named(below.closest('[data-slot="field"]').querySelector("input, select, textarea"))}: an empty line under the field`);
     for (const fold of root.querySelectorAll('details[data-slot="advanced"]')) if (fold.open) found.push("«Advanced settings» open before anything asks for it");
     return found;
   });
@@ -162,7 +166,7 @@ for (const width of [1366, 2576]) {
       const confirm = page.getByRole("dialog", { name: /^Confirm/ });
       await expect(confirm).toBeVisible();
       expect(await audit(confirm)).toEqual([]);
-      const note = confirm.getByRole("textbox", { name: "Note (optional)" });
+      const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
       await expect(note).toHaveAccessibleDescription("Who decided, and on which document.");
       await confirm.getByRole("button", { name: "More about Note (optional)" }).click();
       await expect(confirm.getByText("Your name and today's date are recorded with the confirmation and shown in the list.")).toBeVisible();
@@ -184,9 +188,19 @@ test.describe("on a phone, the text at 125 %", () => {
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     await expect(period).toBeHidden();
     await expect(page.getByRole("combobox", { name: "Sito" })).toBeHidden();
-    // The button beside the search, on its line.
-    const [search, button] = await Promise.all([page.getByRole("searchbox").boundingBox(), filters.boundingBox()]);
-    expect(Math.abs(search.y + search.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(1);
+    // The search's placeholder whole: with the text this large, the button goes under the search, at its start.
+    const search = page.getByRole("searchbox");
+    expect(
+      await search.evaluate((input) => {
+        const style = getComputedStyle(input);
+        const context = document.createElement("canvas").getContext("2d");
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      }),
+    ).toBe(true);
+    const [box, button] = await Promise.all([search.boundingBox(), filters.boundingBox()]);
+    expect(button.y).toBeGreaterThanOrEqual(box.y + box.height);
+    expect(Math.abs(button.x - box.x)).toBeLessThanOrEqual(1);
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
     for (const name of ["Sito", "Assistente", "Ultima attività"]) await expect(page.getByRole("combobox", { name })).toBeVisible();

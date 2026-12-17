@@ -258,7 +258,7 @@ test.describe("the Overview in the new console", () => {
     await page.locator('li[data-kind="readiness"]').getByRole("button").click();
     await page.getByRole("dialog", { name: "Widgets not ready" }).getByRole("button", { name: "Confirm…" }).first().click();
     const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-    const note = confirm.getByRole("textbox", { name: "Note (optional)" });
+    const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
     await note.fill("Seen by the data-protection officer");
 
     const asked = page.getByText("You have changes that are not saved. Leave without saving them?");
