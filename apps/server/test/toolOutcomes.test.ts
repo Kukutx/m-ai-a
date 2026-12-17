@@ -195,8 +195,9 @@ class ScriptedModel implements ChatModel {
     else if (q.startsWith("what happened")) {
       yield { type: "text", text: `Seen: ${req.messages.filter((m) => m.role === "assistant").map((m) => ("content" in m ? m.content : "")).join(" || ")}` };
     } else {
-      const last = req.messages.at(-1)!;
-      yield { type: "text", text: last.role === "tool" ? `Done: ${last.results.map((r) => r.content).join(" | ")}` : "Hello." };
+      // Every result of the answer, in order.
+      const results = req.messages.flatMap((m) => (m.role === "tool" ? m.results.map((r) => r.content) : []));
+      yield { type: "text", text: results.length ? `Done: ${results.join(" | ")}` : "Hello." };
     }
     yield { type: "usage", inputTokens: 10, outputTokens: 5 };
   }
@@ -362,6 +363,19 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       { name: "book", isError: false, outcome: "done" },
       { name: "slow_book", isError: true, outcome: "unknown" },
     ]);
+  });
+
+  it("asks first for a new action that writes, unless told otherwise; an existing action keeps its setting", async () => {
+    const make = async (name: string, extra: Record<string, unknown>) =>
+      json(admin("POST", "/actions", { name, title: name, description: `${name}.`, url: `${base}/ok/{orderId}`, ...extra }), 201);
+    expect((await make("default_method", {})).confirm).toBe(true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect((await make(`writes_${method.toLowerCase()}`, { method })).confirm, method).toBe(true);
+    expect((await make("reads", { method: "GET" })).confirm).toBe(false);
+    expect((await make("post_that_reads", { method: "POST", confirm: false })).confirm).toBe(false);
+    expect((await make("get_that_asks", { method: "GET", confirm: true })).confirm).toBe(true);
+    // Saved again with another method: the stored setting stays.
+    const kept = await make("kept", { method: "GET" });
+    expect((await json(admin("PATCH", `/actions/${kept.id}`, { method: "POST", revision: kept.revision }), 200)).confirm).toBe(false);
   });
 
   it("gives the model of a later question what an answer cut short did, and what it may have done", async () => {

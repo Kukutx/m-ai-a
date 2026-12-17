@@ -195,7 +195,9 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS,
         log: s.log,
       });
-      return c.json(r);
+      // As documented (ActionTestResult): whether a run would count it as unknown is the run's own business.
+      const { unknown: _unknown, ...result } = r;
+      return c.json(result);
     });
 
   // ------------------------------------------------------------------ webhooks
