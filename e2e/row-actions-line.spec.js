@@ -1,6 +1,6 @@
 // A row's actions sit on the line of its first text: each action's middle on the middle of the first line of the row's
 // first cell (look.css), on a laptop and a wide screen, in the lists that have row actions; on a touch screen, where the
-// buttons are taller, at least 6 px from the row's lines, close to that line.
+// buttons are taller, at least 6 px from the row's lines and otherwise on that line.
 import { expect, signIn, test } from "./helpers.js";
 
 async function go(page, view) {
@@ -85,7 +85,8 @@ test.describe("a touch screen, 1024 px", () => {
         const what = `${view} «${o.row}» ${o.action}`;
         if (o.above < 6) wrong.push(`${what}: ${o.above} px from the line above`);
         if (o.below < 6) wrong.push(`${what}: ${o.below} px from the line below`);
-        if (Math.abs(o.off) > 6) wrong.push(`${what}: ${o.off} px from the first text line`);
+        // On the line, or as close to it as the 6 px from the line above allows (a 44 px button on a 21 px line).
+        if (Math.abs(o.off) > 3 && o.above > 7) wrong.push(`${what}: ${o.off} px from the first text line, ${o.above} px from the line above`);
       }
     }
     expect(seen, "rows with actions were measured").toBeGreaterThan(2);
