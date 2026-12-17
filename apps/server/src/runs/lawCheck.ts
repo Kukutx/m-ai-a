@@ -115,6 +115,7 @@ function numberText(unit: string, refs: LawReference[]): string {
   const blank = (a: number, b: number) => (t = t.slice(0, a) + " ".repeat(b - a) + t.slice(b));
   for (const r of refs) blank(r.start, r.end);
   return t
+    .replace(REFERENCE_SHAPES, (m) => " ".repeat(m.length))
     .replace(/(?<=\])\([^)]*\)/g, (m) => " ".repeat(m.length))
     .replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length))
     .replace(/\[\d+\]/g, (m) => " ".repeat(m.length))
@@ -130,11 +131,6 @@ function numbersOf(t: string): string[] {
     return n === undefined ? [] : [String(n)];
   });
   return [...digits, ...words];
-}
-
-/** The numbers a sentence claims («entro trenta giorni», «16,79 euro»). */
-function claimedNumbers(unit: string, refs: LawReference[]): string[] {
-  return numbersOf(numberText(unit, refs));
 }
 
 /**
@@ -157,6 +153,8 @@ function statedIn(s: SourcePassage, references: LawProvider["references"]): { nu
     }
     const t = numberText(line, references(line));
     for (const n of numbersOf(t)) v.numbers.add(n);
+    // «entro un anno» states 1, though «un» alone is no number.
+    if (/\bun[oa]?\s+(?:anno|mese|giorno|settimana|ora|volta)\b|\bun['’]ora\b/i.test(t)) v.numbers.add("1");
     for (const m of t.matchAll(MONTH_NAMES)) v.months.add(m[1]!.toLowerCase());
   }
   statedCache.set(s, v);
@@ -186,6 +184,35 @@ function withoutDates(text: string, days: Set<string>): string {
     return days.has(iso) ? " ".repeat(all.length) : all;
   });
 }
+/** Shapes that are always references, whatever act they name and whether or not the reader knows it: «44/2011»,
+ * «(UE) 2016/679», «22 gennaio 2008, n. 37», «n. 12 del 2015», «legge regionale 12 del 2015». A numeric date
+ * («15/04/2016») is none of them. */
+const REFERENCE_SHAPES = new RegExp(
+  [
+    String.raw`(?<![\d/.])\d{1,4}\s*\/\s*\d{4}(?![\d/])`,
+    String.raw`(?<![\d/.])(?:19|20)\d{2}\s*\/\s*\d{1,4}(?![\d/])`,
+    String.raw`\b\d{1,2}°?\s+(?:${MONTHS_IT.join("|")})\s+\d{4}\s*,?\s*n\.\s*\d+`,
+    String.raw`\bn\.\s*\d+\s+del(?:l['’])?\s*\d{4}\b`,
+    String.raw`\blegg[ei]\s+(?:regional|provincial)[ei]\b[^.;\n\d]{0,40}?\d+\s+del\s+\d{4}\b`,
+  ].join("|"),
+  "gi",
+);
+
+/** An act's own date or year right after its name («il regolamento anagrafico del 1989», «decreto legislativo del 30
+ * aprile 1992»): not a claim when it is the date of an act the sentence relies on («dal 1992 puoi pagare» still is). */
+const ACT_DATE = new RegExp(
+  String.raw`\b(?:legge|decreto(?:\s+legislativo|\s+legge|\s+del\s+presidente\s+della\s+repubblica)?|regolamento|codice|testo\s+unico|d\.\s?lgs\.?|d\.\s?p\.\s?r\.?|dpr|d\.\s?l\.)(?:\s+[\p{L}'’]+){0,2}?\s+(?:del|dell['’])\s*((?:(\d{1,2})°?\s+(${MONTHS_IT.join("|")})\s+)?(\d{4}))\b`,
+  "giu",
+);
+function withoutActDates(text: string, dates: Set<string>): string {
+  if (!dates.size) return text;
+  return text.replace(ACT_DATE, (all: string, date: string, d: string | undefined, month: string | undefined, y: string) => {
+    if (!(d ? dates.has(`${Number(d)} ${month!.toLowerCase()} ${y}`) : dates.has(y))) return all;
+    return all.slice(0, all.length - date.length) + " ".repeat(date.length);
+  });
+}
+const ACT_TITLE_DATE = new RegExp(String.raw`\b(\d{1,2})°?\s+(${MONTHS_IT.join("|")})\s+(\d{4})`, "i");
+
 const MONTH_NAMES = /\b(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/gi;
 
 export interface LawCheckResult {
@@ -238,11 +265,17 @@ function lawContext(o: CheckInput) {
       v.months.forEach((m) => months.add(m));
     }
     const inForce = new Set([...backing].filter((s) => s.law && s.modified).map((s) => s.modified!.slice(0, 10)));
-    const undated = withoutDates(bare, inForce);
-    if (claimedNumbers(undated, refs).some((n) => !stated.has(n))) return "fails";
-    let rest = undated;
-    for (const r of refs) rest = rest.slice(0, r.start) + " ".repeat(r.end - r.start) + rest.slice(r.end);
-    if ([...rest.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
+    // The dates of the acts it relies on, as their titles give them: «del 1989», «del 30 maggio 1989» after the act's name.
+    const actDates = new Set<string>();
+    for (const b of backing) {
+      if (!b.law) continue;
+      actDates.add(b.law.actKey.split(":")[2] ?? "");
+      const d = ACT_TITLE_DATE.exec(b.title);
+      if (d) actDates.add(`${Number(d[1])} ${d[2]!.toLowerCase()} ${d[3]}`);
+    }
+    const claims = numberText(withoutActDates(withoutDates(bare, inForce), actDates), refs);
+    if (numbersOf(claims).some((n) => !stated.has(n))) return "fails";
+    if ([...claims.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
     return "law";
   };
   /** The link of an article a sentence names or cites that was read, for the notice when the sentence goes. */

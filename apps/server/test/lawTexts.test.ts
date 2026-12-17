@@ -481,6 +481,28 @@ describe("the check of an answer that relies on law texts", () => {
     expect(check("Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].").dropped).toEqual([]);
   });
 
+  it("never takes for a stated number the shapes that are always references: «2016/679», «22 gennaio 2008, n. 37», a regional law's number", () => {
+    const art = law(1, "legge:99:2009", "18", ["1"], "1. Gli impianti sono realizzati secondo il decreto ministeriale 22 gennaio 2008, n. 37, nel rispetto del regolamento (UE) 2016/679, della direttiva 2019/1152, della legge regionale 12 del 2015, della circolare n. 15 del 2016 e del D.M. 44/2011.");
+    for (const wrong of ["Hai 22 giorni per l'impianto [1].", "Puoi farlo a gennaio [1].", "Costa 679 euro [1].", "Hai 12 giorni per l'impianto [1].", "Hai 44 giorni per l'impianto [1].", "Costa 1152 euro [1].", "Dal 2016 serve il certificato [1]."]) expect(check(wrong, [art]).dropped, wrong).toEqual([wrong]);
+    const right = "Gli impianti seguono il decreto ministeriale 22 gennaio 2008, n. 37, e il regolamento (UE) 2016/679 [1].";
+    expect(check(right, [art])).toEqual({ text: right, dropped: [] });
+  });
+
+  it("takes «un anno» in an article for 1, and an act's own date after its name for no claim", () => {
+    const year = law(1, "legge:99:2009", "5", ["1"], "1. La domanda si presenta entro un anno dal fatto.");
+    const ok = "Hai tempo entro 1 anno [1].";
+    expect(check(ok, [year])).toEqual({ text: ok, dropped: [] });
+    const art13 = { ...law(1, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche sono rese nel termine di venti giorni dalla data in cui si sono verificati i fatti."), title: "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 30 maggio 1989, n. 223, art. 13 (Dichiarazioni anagrafiche)" };
+    for (const right of ["Il regolamento anagrafico del 1989 prevede venti giorni [1].", "Il decreto del Presidente della Repubblica del 30 maggio 1989 prevede venti giorni [1]."]) expect(check(right, [art13]), right).toEqual({ text: right, dropped: [] });
+    for (const wrong of ["Dal 1989 hai venti giorni [1].", "Il regolamento anagrafico del 1990 prevede venti giorni [1].", "Il decreto del 30 aprile 1989 prevede venti giorni [1]."]) expect(check(wrong, [art13]).dropped, wrong).toEqual([wrong]);
+  });
+
+  it("takes no month from a reference the article makes", () => {
+    const art = law(1, "legge:99:2009", "5", ["1"], "1. I dati sono trattati secondo il decreto legislativo 30 giugno 2003, n. 196.");
+    const wrong = "Devi presentarla entro giugno [1].";
+    expect(check(wrong, [art]).dropped).toEqual([wrong]);
+  });
+
   it("keeps the date the article is in force since, as the answer states it; not another date, nor the day it was read for", () => {
     const url = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:1992-04-30;285~art202!vig=2026-12-17";
     const sources = [OWN_OFFICE, { ...law(5, "decreto.legislativo:285:1992", "202", ["1"], "1. Il trasgressore è ammesso a pagare una somma pari al minimo fissato dalle singole norme.", url), modified: "2016-04-15" }];
