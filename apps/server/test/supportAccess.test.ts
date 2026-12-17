@@ -366,19 +366,16 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     }
   });
 
-  it("support access is a named operator's: the shared token and keys do not ask or enter", async () => {
-    // The shared token does not hold support access at all.
-    const shared = await platform(SHARED_TOKEN, "POST", `/tenants/${t.tenantId}/support-grants`, { reason: REASON });
-    expect([shared.status, reasonOf(shared)]).toEqual([403, "platform_permission"]);
-    // A key with a role that holds it reads the list, and neither asks nor enters.
+  it("support access is a named operator's: the shared token and platform keys hold none of it", async () => {
     const { key } = await createPlatformKey(t.sql, { name: "Automation", role: "operations", days: 1, createdBy: null });
-    const asked = await platform(key, "POST", `/tenants/${t.tenantId}/support-grants`, { reason: REASON });
-    expect([asked.status, reasonOf(asked)]).toEqual([403, "operator_required"]);
     const op = await operator();
     const grant = await ask(op);
-    expect(reasonOf(await platform(key, "POST", `/support-grants/${grant.body.id}/enter`))).toBe("operator_required");
-    expect(reasonOf(await platform(key, "POST", `/support-grants/${grant.body.id}/cancel`))).toBe("operator_required");
-    expect((await platform(key, "GET", "/support-grants")).status).toBe(200);
+    for (const token of [SHARED_TOKEN, key]) {
+      for (const [method, path] of [["POST", `/tenants/${t.tenantId}/support-grants`], ["POST", `/support-grants/${grant.body.id}/enter`], ["POST", `/support-grants/${grant.body.id}/cancel`], ["GET", "/support-grants"]] as const) {
+        const r = await platform(token, method, path, method === "POST" && path.endsWith("support-grants") ? { reason: REASON } : undefined);
+        expect([method, path, r.status, reasonOf(r)]).toEqual([method, path, 403, "platform_permission"]);
+      }
+    }
   });
 
   it("keeps the two sides apart: customers never reach /v1/platform, an operator's session never a customer's /v1/admin", async () => {
