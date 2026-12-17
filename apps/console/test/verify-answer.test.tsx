@@ -150,6 +150,30 @@ describe("saving a verified answer from another page", () => {
     expect(puts[0]).toMatchObject({ question: "Write to [e-mail hidden]", answer: "Call [phone number hidden] or the office, +39 000 111 2222.", conversationId: "conv_1", fromVisitor: true });
     expect(JSON.stringify(puts)).not.toMatch(/luca\.verdi|000 000 0000/);
     expect(checks[0]).toEqual(["Write to luca.verdi@example.com", "We will write to luca.verdi@example.com."]);
+    // Read in full: no line saying it was not.
+    expect(screen.queryByText(TOO_LONG)).toBeNull();
+  });
+
+  it("says when the conversation was too long to check in full, also when it grew that long before saving", async () => {
+    const puts: Record<string, unknown>[] = [];
+    let calls = 0;
+    serve({ puts, hide: (texts) => ({ texts, masked: [], partial: ++calls > 1 }) });
+    show(<VerifyAnswerDialog question="When is the desk open?" answer="Mornings." conversationId="conv_1" onClose={() => {}} />);
+    await screen.findByLabelText("Question");
+    expect(screen.queryByText(TOO_LONG)).toBeNull();
+    // Grown past what is read while the dialog was open: said and shown first, nothing saved yet.
+    save();
+    expect(await screen.findByText(TOO_LONG)).toBeTruthy();
+    expect(puts).toEqual([]);
+    expect(document.activeElement?.textContent).toBe(TOO_LONG);
+    // Seen: the next Save saves.
+    save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    // Too long from the start: said when the dialog opens.
+    cleanup();
+    serve({ puts: [], hide: (texts) => ({ texts, masked: [], partial: true }) });
+    show(<VerifyAnswerDialog question="When is the desk open?" answer="Mornings." conversationId="conv_1" onClose={() => {}} />);
+    expect(await screen.findByText(TOO_LONG)).toBeTruthy();
   });
 
   it("says what a save that failed halfway saved and what not; saving again finishes it without repeating a step", async () => {
@@ -238,6 +262,7 @@ describe("saving a verified answer from another page", () => {
 });
 
 const REPLACES = "This question already has a verified answer here: the Answer shows it, and saving replaces it.";
+const TOO_LONG = "The conversation is too long to check in full: check e-mails and numbers too.";
 const save = () => fireEvent.submit(document.getElementById("verify-form")!);
 
 /** The server, as the dialog reads and writes it. */
@@ -246,7 +271,7 @@ function serve(o: {
   answers?: () => unknown[];
   assistants?: { id: string; name: string; sourceIds: string[] }[];
   sets?: { id: string; name: string }[];
-  hide?: (texts: string[]) => { texts: string[]; masked: string[] };
+  hide?: (texts: string[]) => { texts: string[]; masked: string[]; partial?: boolean };
   use?: (id: string) => unknown;
   cases?: unknown[];
   refusePut?: boolean;

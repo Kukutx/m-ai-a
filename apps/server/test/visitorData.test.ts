@@ -97,9 +97,15 @@ describe("a reply's text without the visitor's personal data", () => {
     const d = detailsOf(["My e-mail: first.detail@example.com", ...Array.from({ length: 120 }, () => file)]);
     expect(performance.now() - started).toBeLessThan(1500);
     expect(d.keys.has("first.detail@example.com")).toBe(true);
-    // Past the limit: not read (the limit is documented).
-    expect(detailsOf(["x".repeat(MAX_SCANNED), "late.detail@example.com"]).keys.size).toBe(0);
-    expect(detailsOf([`${"x".repeat(MAX_SCANNED - 10)} late.detail@example.com`]).keys.size).toBe(0);
+    expect(d.partial).toBe(true);
+    // Past the limit: not read (the limit is documented), and said, so the dialog asks for a check by hand.
+    const after = detailsOf(["x".repeat(MAX_SCANNED), "late.detail@example.com"]);
+    expect([after.keys.size, after.partial]).toEqual([0, true]);
+    const cut = detailsOf([`${"x".repeat(MAX_SCANNED - 10)} late.detail@example.com`]);
+    expect([cut.keys.size, cut.partial]).toEqual([0, true]);
+    // Exactly up to the limit, or less: read in full.
+    expect(detailsOf(["x".repeat(MAX_SCANNED)]).partial).toBe(false);
+    expect(detailsOf(["first.detail@example.com", ""]).partial).toBe(false);
   });
 
   it("compares details however written", () => {

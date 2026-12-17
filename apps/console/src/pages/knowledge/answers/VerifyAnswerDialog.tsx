@@ -13,7 +13,8 @@
  * replaces it, and nobody replaces what they did not see. From a visitor's conversation (`conversationId`), what the
  * visitor wrote about themselves (e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers) is hidden in
  * the question and the answer before anything is saved, and the dialog says what was hidden and that names and postal
- * addresses are left for the person to check; the server hides it again on saving.
+ * addresses are left for the person to check (e-mails and numbers too, when the conversation was too long to read in
+ * full); the server hides it again on saving.
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -82,6 +83,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   });
   const [hiddenLater, setHiddenLater] = React.useState<PiiKind[]>([]);
   const hidden = [...new Set([...(shown.data?.masked ?? []), ...hiddenLater])];
+  /** The conversation was too long to read in full: what was not read is not hidden either. */
+  const [partialLater, setPartialLater] = React.useState(false);
+  const partial = Boolean(shown.data?.partial) || partialLater;
   const startQuestion = shown.data ? maskedText(t, shown.data.texts[0]) : asked;
   // The source's answers: a question it already answers starts from the saved answer.
   const answersHere = useQuery({
@@ -116,6 +120,14 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   const content = React.useRef<HTMLDivElement>(null);
   const failure = React.useRef<HTMLDivElement>(null);
   const hiddenNote = React.useRef<HTMLParagraphElement>(null);
+  const partialNote = React.useRef<HTMLParagraphElement>(null);
+  /** The line a save stopped to show, focused once it is drawn (it may be new). */
+  const [noteToFocus, setNoteToFocus] = React.useState<"hidden" | "partial" | null>(null);
+  React.useEffect(() => {
+    if (!noteToFocus) return;
+    (noteToFocus === "hidden" ? hiddenNote : partialNote).current?.focus();
+    setNoteToFocus(null);
+  }, [noteToFocus]);
   const existingNote = React.useRef<HTMLParagraphElement>(null);
   /** The first field has had the focus once the form showed. */
   const started = React.useRef(false);
@@ -175,14 +187,19 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
     let target = sourceId;
     try {
       if (conversationId) {
-        // What the visitor wrote about themselves, typed or pasted since: hidden and shown first, saved on the next try.
+        // What the visitor wrote about themselves, typed or pasted since: hidden and shown first, saved on the next try;
+        // so is a conversation grown too long to read in full meanwhile.
         const check = await api<VisitorDataMasked>(`/v1/admin/conversations/${conversationId}/without-visitor-data`, { method: "POST", body: { texts: [q, text] } });
-        if (check.masked.length) {
-          setQuestion(maskedText(t, check.texts[0]));
-          setAnswer(maskedText(t, check.texts[1]));
-          setHiddenLater((was) => [...new Set([...was, ...check.masked])]);
+        const grown = check.partial && !partial;
+        if (grown) setPartialLater(true);
+        if (check.masked.length || grown) {
+          if (check.masked.length) {
+            setQuestion(maskedText(t, check.texts[0]));
+            setAnswer(maskedText(t, check.texts[1]));
+            setHiddenLater((was) => [...new Set([...was, ...check.masked])]);
+          }
           setSaving(false);
-          requestAnimationFrame(() => hiddenNote.current?.focus());
+          setNoteToFocus(check.masked.length ? "hidden" : "partial");
           return;
         }
       }
@@ -331,6 +348,12 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {conversationId ? (
                 <p className="text-sm text-muted-foreground">
                   {t("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.")}
+                </p>
+              ) : null}
+              {conversationId && partial ? (
+                <p ref={partialNote} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm font-medium outline-none">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                  {t("The conversation is too long to check in full: check e-mails and numbers too.")}
                 </p>
               ) : null}
               <AreaField

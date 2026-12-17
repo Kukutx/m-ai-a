@@ -3,13 +3,17 @@
  * a test case): a reply often repeats the visitor's e-mail address or phone number ("we will write to you at …"), and
  * a verified answer is then given to everyone who asks something alike. Only details the visitor wrote are masked,
  * wherever they appear and however they are written ("+39 339 555 1234" for "3395551234"); an office's own phone
- * number or address in a reply, which comes from the knowledge, stays. A detail that is the organisation's own is never
- * the visitor's, even when they wrote it or sent it in a file (a town's form prints the office's phone): the hand-off
- * phone and e-mail of an assistant, and a detail found in the organisation's knowledge (not its verified answers).
+ * number or address in a reply, which comes from the knowledge, stays. Everything the assistant itself can read about
+ * the visitor is read, whoever asks: what limits a person is what they may open, never what is masked. A detail that is
+ * public and the organisation's own is never the visitor's, even when they wrote it or sent it in a file (a town's form
+ * prints the office's phone): the hand-off phone and e-mail of an assistant, and a phone, e-mail, IBAN or VAT number
+ * (an entity's 11-digit tax code) in a passage anyone may read of a source the conversation's assistant uses.
  * The kinds are those redactPii masks: e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers. Names,
  * postal addresses, dates of birth, document numbers and plates are not recognised, nor a number split over two
  * messages: the dialogs tell the team to check them.
  */
+import { ACCESS_PUBLIC } from "@m-ai-a/protocol";
+import { FILE_TEXT_MAX_CHARS } from "../attachments/attachments.js";
 import { seesSite, type Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { PII_PLACEHOLDERS, piiIn, redactOnly } from "../lib/pii.js";
@@ -26,12 +30,17 @@ const KIND_OF = new Map(Object.entries(PII_PLACEHOLDERS).map(([k, p]) => [p as s
 export interface VisitorDetails {
   keys: Set<string>;
   written: Map<string, string>;
+  /** Not everything was read (MAX_SCANNED): the dialog says the conversation was too long to check in full. */
+  partial: boolean;
 }
 
 /** How many details are also searched as written: a search per text, whatever a visitor sends. */
 export const MAX_WRITTEN = 200;
-/** How much of what a visitor wrote or sent is read for their details, in characters: of each file, and in all. */
-export const MAX_FILE_TEXT = 20_000;
+/**
+ * How much of what a visitor wrote or sent is read for their details, in characters: each file as a model reads it
+ * (FILE_TEXT_MAX_CHARS), and in all. The contact, the page and the memories come first, then the messages, then what
+ * page tools returned and the files, so a long conversation leaves out its last files first.
+ */
 export const MAX_SCANNED = 500_000;
 /** How many details, the first ones, are compared with the organisation's own; the others count as the visitor's. */
 export const MAX_OWN_CHECKED = 200;
@@ -74,11 +83,11 @@ export function detailKey(value: string): string {
 
 /**
  * The details in the contact the visitor left for a person (its e-mail and phone) and in what they wrote or sent, in
- * that order, reading at most MAX_SCANNED characters of the texts. A phone number with fewer than 6 digits, or that
- * is a date, is not one.
+ * that order, reading at most MAX_SCANNED characters of the texts (`partial` when some were left). A phone number with
+ * fewer than 6 digits, or that is a date, is not one.
  */
 export function detailsOf(texts: readonly string[], contact?: { email?: string | null; phone?: string | null } | null): VisitorDetails {
-  const d: VisitorDetails = { keys: new Set(), written: new Map() };
+  const d: VisitorDetails = { keys: new Set(), written: new Map(), partial: false };
   const add = (value: string, placeholder: string) => {
     if (placeholder === PII_PLACEHOLDERS.phone && !phoneLike(value)) return;
     const key = detailKey(value);
@@ -92,8 +101,13 @@ export function detailsOf(texts: readonly string[], contact?: { email?: string |
   if (contact?.phone?.trim()) add(contact.phone.trim(), PII_PLACEHOLDERS.phone);
   let left = MAX_SCANNED;
   for (const text of texts) {
-    if (left <= 0) break;
+    if (!text) continue;
+    if (left <= 0) {
+      d.partial = true;
+      break;
+    }
     const read = text.length > left ? text.slice(0, left) : text;
+    if (read.length < text.length) d.partial = true;
     left -= read.length;
     for (const f of piiIn(read)) add(f.value, f.placeholder);
   }
@@ -117,13 +131,17 @@ function ownQuery(key: string): string {
   return firsts.length && lasts.length ? `(${q(k)} | ((${firsts.map(q).join(" | ")}) & (${lasts.map(q).join(" | ")})))` : `(${q(k)})`;
 }
 
+/** The kinds an office publishes about itself: never a person's tax code or a card number. */
+const OWN_KINDS = new Set<string>([PII_PLACEHOLDERS.email, PII_PLACEHOLDERS.phone, PII_PLACEHOLDERS.iban, PII_PLACEHOLDERS.vat]);
+
 /**
- * Which of `keys` are the organisation's own: the hand-off phone or e-mail of one of its assistants, or a detail of a
- * passage of its knowledge (pages, documents, API items; not verified answers, which a person may have typed from a
- * conversation, nor suggested questions). One query over the full-text index for all of them, the passages it finds
+ * Which of `keys` are the organisation's own and public: the hand-off phone or e-mail of one of its assistants, or a
+ * phone, e-mail, IBAN or VAT number in a passage anyone may read (`public`) of a source `assistantId` uses (pages,
+ * documents, API items; not verified answers, which a person may have typed from a conversation, nor suggested
+ * questions), as for suggested questions. One query over the full-text index for all of them, the passages it finds
  * read as redactPii reads a text.
  */
-export async function ownDetails(sql: Sql, tenantId: string, keys: readonly string[]): Promise<Set<string>> {
+export async function ownDetails(sql: Sql, tenantId: string, assistantId: string, keys: readonly string[]): Promise<Set<string>> {
   const own = new Set<string>();
   if (!keys.length) return own;
   const wanted = new Set(keys);
@@ -131,6 +149,7 @@ export async function ownDetails(sql: Sql, tenantId: string, keys: readonly stri
     const k = value ? detailKey(value) : "";
     if (wanted.has(k)) own.add(k);
   };
+  const [assistant] = await sql<{ source_ids: string[] }[]>`SELECT source_ids FROM assistants WHERE tenant_id = ${tenantId} AND id = ${assistantId}`;
   const contacts = await sql<{ phone: string | null; email: string | null }[]>`
     SELECT handoff->>'phone' AS phone, handoff->>'email' AS email FROM assistants
     WHERE tenant_id = ${tenantId} AND (handoff ? 'phone' OR handoff ? 'email')`;
@@ -139,12 +158,13 @@ export async function ownDetails(sql: Sql, tenantId: string, keys: readonly stri
     mark(c.email);
   }
   const query = keys.map(ownQuery).filter(Boolean).join(" | ");
-  if (!query) return own;
+  if (!query || !assistant?.source_ids.length) return own;
   const passages = await sql<{ content: string }[]>`
-    SELECT c.content FROM chunks c JOIN knowledge_sources s ON s.id = c.source_id
-    WHERE c.tenant_id = ${tenantId} AND s.type NOT IN ('answers', 'suggestions') AND c.tsv @@ to_tsquery('simple', ${query})
+    SELECT c.content FROM chunks c JOIN knowledge_sources s ON s.id = c.source_id AND s.tenant_id = c.tenant_id
+    WHERE c.tenant_id = ${tenantId} AND c.source_id = ANY(${assistant.source_ids}) AND ${ACCESS_PUBLIC} = ANY(c.access)
+      AND s.type NOT IN ('answers', 'suggestions') AND c.tsv @@ to_tsquery('simple', ${query})
     LIMIT ${MAX_OWN_PASSAGES}`;
-  for (const p of passages) for (const f of piiIn(p.content)) mark(f.value);
+  for (const p of passages) for (const f of piiIn(p.content)) if (OWN_KINDS.has(f.placeholder)) mark(f.value);
   return own;
 }
 
@@ -159,47 +179,58 @@ export function withoutVisitorData(text: string, d: VisitorDetails): { text: str
   return { text: r.text, masked: [...new Set(r.found.map((f) => KIND_OF.get(f.placeholder) ?? "phone"))] };
 }
 
-/** What a run had from the page the visitor was on: the values of its attributes (the host's, about the visitor). */
-type PageAttributes = Record<string, unknown> | null;
+/** What a run had from the page the visitor was on (the host's, about the visitor): its address, title and attributes. */
+type Page = { url?: unknown; title?: unknown; attributes?: Record<string, unknown> | null } | null;
+/** The texts of a value a page sent (an attribute, what a page tool returned), however nested. */
+const textsOf = (v: unknown): string[] =>
+  typeof v === "string" ? [v] : typeof v === "number" ? [String(v)] : Array.isArray(v) ? v.flatMap(textsOf) : v && typeof v === "object" ? Object.values(v).flatMap(textsOf) : [];
 
 /**
- * The details the visitor of a conversation wrote or sent: the contact and message they left for a person, their
- * messages (oldest first), the text of the files they attached (the first MAX_FILE_TEXT characters of each), the page
- * attributes their runs had, and what is remembered about them: by every site for a person who sees every site, else
- * only what was learned in a conversation on this one (memories belong to the user across the organisation). The
- * organisation's own details are left out (ownDetails). Null when the conversation is not there or is of a site the
- * person does not work on.
+ * The details of the visitor of a conversation in all the assistant can read about them, whoever asks: the contact and
+ * message they left for a person, the page their runs had (address, title, attributes), what is remembered about them
+ * (the user's memories in the organisation, as the assistant reads them on every site), their messages, what page
+ * tools returned and the text of the files they attached, in that order and each oldest first, each text once, at
+ * most MAX_SCANNED characters (`partial` when more). The organisation's own public details are left out (ownDetails).
+ * Null when the conversation is not there or is of a site the person does not work on.
  */
 export async function visitorDetails(sql: Sql, tenantId: string, conversationId: string, actor: Pick<Actor, "widgetScope">): Promise<VisitorDetails | null> {
-  const [conv] = await sql<{ widget_id: string; subject_id: string | null; handoff_contact: { email?: string | null; phone?: string | null; message?: string | null } | null }[]>`
-    SELECT widget_id, subject_id, handoff_contact FROM conversations WHERE tenant_id = ${tenantId} AND id = ${conversationId}`;
+  const [conv] = await sql<
+    { widget_id: string; assistant_id: string; subject_id: string | null; handoff_contact: { email?: string | null; phone?: string | null; message?: string | null } | null }[]
+  >`SELECT widget_id, assistant_id, subject_id, handoff_contact FROM conversations WHERE tenant_id = ${tenantId} AND id = ${conversationId}`;
   if (!conv || !seesSite(actor, conv.widget_id)) return null;
-  const [said, files, pages, remembered] = await Promise.all([
+  const [pages, remembered, said, returned, files] = await Promise.all([
+    sql<{ page: Page }[]>`
+      SELECT context AS page FROM runs WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND context IS NOT NULL ORDER BY created_at, id`,
+    conv.subject_id
+      ? sql<{ content: string }[]>`SELECT content FROM memories WHERE tenant_id = ${tenantId} AND subject_id = ${conv.subject_id} ORDER BY created_at, id`
+      : [],
     sql<{ content: string }[]>`
       SELECT content FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND role = 'user' ORDER BY created_at, id`,
-    sql<{ name: string | null; text: string | null }[]>`
-      SELECT name, left(text, ${MAX_FILE_TEXT}) AS text FROM attachments WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
-      ORDER BY created_at, id`,
-    sql<{ attributes: PageAttributes }[]>`
-      SELECT context->'attributes' AS attributes FROM runs WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND context ? 'attributes'
-      ORDER BY created_at, id`,
-    !conv.subject_id
-      ? []
-      : actor.widgetScope
-        ? sql<{ content: string }[]>`
-            SELECT m.content FROM memories m JOIN conversations c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id
-            WHERE m.tenant_id = ${tenantId} AND m.subject_id = ${conv.subject_id} AND c.widget_id = ${conv.widget_id} ORDER BY m.created_at, m.id`
-        : sql<{ content: string }[]>`SELECT content FROM memories WHERE tenant_id = ${tenantId} AND subject_id = ${conv.subject_id} ORDER BY created_at, id`,
+    sql<{ output: unknown }[]>`
+      SELECT i.data->'output' AS output FROM run_inputs i JOIN runs r ON r.id = i.run_id
+      WHERE r.tenant_id = ${tenantId} AND r.conversation_id = ${conversationId} ORDER BY i.created_at, i.call_id`,
+    // The files up to what is read in all; the others only count, to say the conversation was not read in full.
+    sql<{ name: string | null; text: string | null; files: number }[]>`
+      SELECT name, text, files FROM (
+        SELECT name, left(text, ${FILE_TEXT_MAX_CHARS}) AS text, created_at, id, count(*) OVER () AS files,
+          coalesce(sum(length(left(text, ${FILE_TEXT_MAX_CHARS}))) OVER (ORDER BY created_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS read_before
+        FROM attachments WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}) a
+      WHERE read_before < ${MAX_SCANNED} ORDER BY created_at, id`,
   ]);
-  const texts = [
-    conv.handoff_contact?.message ?? "",
-    ...said.map((m) => m.content),
-    ...files.flatMap((f) => [f.name ?? "", f.text ?? ""]),
-    ...pages.flatMap((p) => Object.values(p.attributes ?? {}).filter((v): v is string => typeof v === "string")),
-    ...remembered.map((m) => m.content),
-  ].filter(Boolean);
-  const d = detailsOf(texts, conv.handoff_contact);
-  const own = await ownDetails(sql, tenantId, [...d.keys].slice(0, MAX_OWN_CHECKED));
+  // Each text once: a page's attributes come again with every question.
+  const texts = new Set(
+    [
+      conv.handoff_contact?.message ?? "",
+      ...pages.flatMap((p) => [...textsOf(p.page?.url), ...textsOf(p.page?.title), ...textsOf(p.page?.attributes)]),
+      ...remembered.map((m) => m.content),
+      ...said.map((m) => m.content),
+      ...returned.flatMap((r) => textsOf(r.output)),
+      ...files.flatMap((f) => [f.name ?? "", f.text ?? ""]),
+    ].filter(Boolean),
+  );
+  const d = detailsOf([...texts], conv.handoff_contact);
+  if (files.length && Number(files[0]!.files) > files.length) d.partial = true;
+  const own = await ownDetails(sql, tenantId, conv.assistant_id, [...d.keys].slice(0, MAX_OWN_CHECKED));
   if (own.size) {
     for (const k of own) d.keys.delete(k);
     for (const value of [...d.written.keys()]) if (own.has(detailKey(value))) d.written.delete(value);

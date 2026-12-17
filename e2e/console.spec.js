@@ -1058,6 +1058,9 @@ test("shows a request for a person handed over at once as such in the inbox and 
   }
 });
 
+/** The correction dialog's line when the conversation was too long to check in full. */
+const TOO_LONG = "The conversation is too long to check in full: check e-mails and numbers too.";
+
 test("«Correct this answer»: starts from the answer already saved, hides what the visitor wrote about themselves, and says what a save left undone", async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
@@ -1104,6 +1107,8 @@ test("«Correct this answer»: starts from the answer already saved, hides what 
   const above = await dialog.getByText(/^Hidden because the visitor wrote it about themselves: /).boundingBox();
   const below = await check.boundingBox();
   expect(below.y - (above.y + above.height)).toBeLessThan(10);
+  // Read in full: no line saying it was too long to check.
+  await expect(dialog.getByText(TOO_LONG)).toBeHidden();
   // The saved answer, not a suggestion that saving would put over it unseen.
   await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("Monday to Friday, 9 to 12.");
   await expect(dialog.getByText("This question already has a verified answer here: the Answer shows it, and saving replaces it.")).toBeVisible();
@@ -1173,13 +1178,21 @@ test("Insights' answers rated not helpful get «Correct this answer» by a conve
     await expect(row(q).getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
   }
   const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
+  // A conversation too long to read in full (the server's flag): the dialog says to check e-mails and numbers too.
+  await page.route("**/without-visitor-data", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), partial: true } });
+  });
   // The reply is the starting point only when it cites the knowledge, without its marks.
   await row(`With sources ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
   await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("From 9 to 12.");
+  await expect(dialog.getByText(TOO_LONG)).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
+  await page.unroute("**/without-visitor-data");
   await row(`Nothing found ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
   await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("");
+  await expect(dialog.getByText(TOO_LONG)).toBeHidden();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
 });

@@ -4224,8 +4224,11 @@ export const VisitorDataInput = z.object({ texts: z.array(z.string().max(20_000)
 /** A kind of personal data, as masked: e-mail address, tax code, IBAN, VAT number, card number, phone number. */
 export const PiiKind = z.enum(["email", "taxId", "iban", "vat", "card", "phone"]);
 export type PiiKind = z.infer<typeof PiiKind>;
-/** The texts, in order, with what the visitor wrote about themselves masked ("[email]", "[phone]"…), and the kinds masked. */
-export const VisitorDataMasked = z.object({ texts: z.array(z.string()), masked: z.array(PiiKind) });
+/**
+ * The texts, in order, with what the visitor wrote about themselves masked ("[email]", "[phone]"…), and the kinds masked.
+ * `partial`: the conversation was too long to read in full (its last files were not read).
+ */
+export const VisitorDataMasked = z.object({ texts: z.array(z.string()), masked: z.array(PiiKind), partial: z.boolean() });
 export type VisitorDataMasked = z.infer<typeof VisitorDataMasked>;
 export const EvalCasePatch = z.object(EvalCaseFields).partial();
 /** Add one case or many (import). */

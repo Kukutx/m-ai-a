@@ -2814,6 +2814,7 @@
 "Code from your authenticator app": "身份验证器应用中的验证码",
 "Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.": "已遮盖，因为这是访客关于自己写下的信息：{0}。保存后仍保持遮盖。",
 "Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.": "只遮盖电子邮件、电话号码、税号、IBAN、增值税号和银行卡号。姓名、地址、出生日期和证件号码请自行检查。",
+"The conversation is too long to check in full: check e-mails and numbers too.": "这段对话太长，无法全部检查：电子邮件和号码也请自行检查。",
 "This question already has a verified answer here: the Answer shows it, and saving replaces it.": "这个问题在这里已有核定答案：“答案”中显示的就是它，保存会替换它。",
 "The answer is saved, but it is not yet {0}. Saving again finishes this, without saving anything twice.": "答案已保存，但尚未{0}。再次保存即可完成，不会重复保存任何内容。",
 "used by {0}": "被 {0} 使用",

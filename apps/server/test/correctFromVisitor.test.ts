@@ -26,7 +26,7 @@ const ASKED = "When is the registry office open? Write to luca.verdi@example.com
 const REPLY = "We will write to Luca.Verdi@example.com and call 0039 000-000-0000 (RSSMRA80A00H501U). The office: +39 000 111 2222, anagrafe@comune.example [1].";
 const MASKED = "We will write to [email] and call [phone] ([tax id]). The office: +39 000 111 2222, anagrafe@comune.example [1].";
 /** Any of the visitors' made-up details, however written; the office's own (+39 000 111 2222, anagrafe@) are not among them. */
-const VISITOR_DATA = /luca\.verdi|l\.verdi|RSSMRA80A00H501U|000\W{0,2}000\W{0,2}0000|000\W{0,2}999\W{0,2}0000|000\W{0,2}000\W{0,2}[12]{4}|\w+\.(?:sender|page|left|memo)@example\.net/i;
+const VISITOR_DATA = /luca\.verdi|l\.verdi|RSSMRA80A00H501U|000\W{0,2}000\W{0,2}0000|000\W{0,2}999\W{0,2}0000|000\W{0,2}000\W{0,2}[12]{4}|\w+\.(?:sender|page|title|tool|left|memo)@example\.net/i;
 
 describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (postgres)", () => {
   let sql: Sql;
@@ -176,7 +176,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(JSON.stringify(k)).not.toMatch(/luca\.verdi|000.?000.?0000|RSSMRA80A00H501U/i);
   });
 
-  it("masks what the visitor wrote in any message, sent in a file, had on the page, left for a person or is remembered", async () => {
+  it("masks what the visitor wrote in any message, sent in a file, had on the page or from a page tool, left for a person or is remembered", async () => {
     const conv = newId("conv");
     const subject = `user:${newId("sub")}`;
     const at = new Date(Date.now() - 60_000);
@@ -193,19 +193,23 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
       id: newId("att"), tenant_id: tenantId, conversation_id: conv, message_id: second, media_type: "application/pdf", name: "request.pdf", size: 1,
       data: Buffer.from("x"), text: "Sender: anna.sender@example.net",
     })}`;
+    const run = newId("run");
     await sql`INSERT INTO runs ${sql({
-      id: newId("run"), tenant_id: tenantId, conversation_id: conv, widget_id: siteId, user_message_id: second, status: "completed", model_alias: "standard",
+      id: run, tenant_id: tenantId, conversation_id: conv, widget_id: siteId, user_message_id: second, status: "completed", model_alias: "standard",
       assistant_version: 1, input_tokens: 1, output_tokens: 1, finished_at: later, created_at: later,
-      context: sql.json({ url: "https://comune.example/servizi", attributes: { email: "anna.page@example.net", plan: "residente" } }),
+      context: sql.json({ url: "https://comune.example/servizi", title: "Area personale di anna.title@example.net", attributes: { email: "anna.page@example.net", plan: "residente" } }),
     })}`;
+    // What a tool of the host page returned about the visitor: the assistant read it too.
+    await sql`INSERT INTO run_inputs ${sql({ run_id: run, call_id: "call_1", data: sql.json({ approved: null, output: { profile: { mobile: "+39 000 000 3333", mail: "anna.tool@example.net" } }, isError: false }) })}`;
     await sql`INSERT INTO memories ${sql({ id: newId("mem"), tenant_id: tenantId, subject_id: subject, content: "Prefers e-mail at anna.memo@example.net", conversation_id: null })}`;
     const texts = [
-      "We will call +39 000 000 1111 and +39 000 000 2222.",
-      "We wrote to anna.sender@example.net, anna.page@example.net and anna.memo@example.net.",
+      "We will call +39 000 000 1111, +39 000 000 2222 and +39 000 000 3333.",
+      "We wrote to anna.sender@example.net, anna.page@example.net, anna.title@example.net, anna.tool@example.net and anna.memo@example.net.",
       "The office: +39 000 111 2222, anagrafe@comune.example.",
     ];
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts });
-    expect(r.texts).toEqual(["We will call [phone] and [phone].", "We wrote to [email], [email] and [email].", texts[2]]);
+    expect(r.texts).toEqual(["We will call [phone], [phone] and [phone].", "We wrote to [email], [email], [email], [email] and [email].", texts[2]]);
+    expect(r.partial).toBe(false);
   });
 
   it("does not find a conversation of another organisation: nothing masked by it tells what its visitor wrote", async () => {
@@ -285,22 +289,29 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
   const remember = (subject: string, content: string, conversation: string | null, tenant = tenantId) =>
     sql`INSERT INTO memories ${sql({ id: newId("mem"), tenant_id: tenant, subject_id: subject, content, conversation_id: conversation })}`;
 
-  it("reads what is remembered about the visitor in this organisation only, and for someone limited to some sites only what this site learned", async () => {
+  it("reads every memory the assistant can use about the visitor, whoever asks, and none of another organisation", async () => {
     const subject = `user:${newId("sub")}`;
     const here = await signedIn({ subject, said: ["Hello"] });
     const there = await signedIn({ subject, site: otherSite, said: ["Hi"] });
+    // The assistant reads all of a user's memories in the organisation on every site: learned on this site, on
+    // another one, without a conversation, or in a conversation deleted since.
     await remember(subject, "E-mail: here.memo@example.net", here);
     await remember(subject, "E-mail: there.memo@example.net", there);
+    await remember(subject, "E-mail: none.memo@example.net", null);
+    await remember(subject, "E-mail: gone.memo@example.net", "conv_deleted_since");
     // The same user id in another organisation (ids come from each host site): none of its memories is read.
     const other = await createTenant(sql, "Same user elsewhere");
     await remember(subject, "E-mail: other.org.memo@example.net", null, other);
-    const texts = ["We wrote to here.memo@example.net, there.memo@example.net and other.org.memo@example.net."];
-    const all = await call(tokens.editor!, "POST", `/conversations/${here}/without-visitor-data`, { texts });
-    expect(all.texts).toEqual(["We wrote to [email], [email] and other.org.memo@example.net."]);
-    // Limited to this conversation's site: what another site learned is not read, so a guess tells nothing about it.
+    const texts = ["We wrote to here.memo@example.net, there.memo@example.net, none.memo@example.net, gone.memo@example.net and other.org.memo@example.net."];
+    const masked = ["We wrote to [email], [email], [email], [email] and other.org.memo@example.net."];
+    expect((await call(tokens.editor!, "POST", `/conversations/${here}/without-visitor-data`, { texts })).texts).toEqual(masked);
+    // Someone limited to this conversation's site: masked all the same. What limits them is what they may open,
+    // never what is masked: a detail the assistant repeated from another site's memory would otherwise be saved.
     tokens.siteOnly ??= await session((await createUser(sql, tenantId, { email: "site.only@comune.example", name: "Site only", role: "editor", widgetScope: [siteId] }))!.id);
-    const limited = await call(tokens.siteOnly!, "POST", `/conversations/${here}/without-visitor-data`, { texts });
-    expect(limited.texts).toEqual(["We wrote to [email], there.memo@example.net and other.org.memo@example.net."]);
+    expect((await call(tokens.siteOnly!, "POST", `/conversations/${here}/without-visitor-data`, { texts })).texts).toEqual(masked);
+    const source = (await admin("POST", "/sources", { name: "Answers of a limited editor", type: "answers" }, 201)).id;
+    const saved = await call(tokens.siteOnly!, "PUT", `/sources/${source}/answers`, { question: "My e-mail?", answer: "We wrote to there.memo@example.net and gone.memo@example.net.", conversationId: here });
+    expect(saved.answer).toBe("We wrote to [email] and [email].");
   });
 
   it("never takes the organisation's own contacts for the visitor's: in its knowledge or in an assistant's hand-off settings", async () => {
@@ -308,6 +319,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     // Each in a page of its own: each is found by its own search (the phone written in groups).
     await admin("PUT", `/sources/${docs}/documents`, { title: "Ufficio tributi", content: "Ufficio tributi: tel. +39 000 222 3333. Aperto dal lunedì al venerdì." });
     await admin("PUT", `/sources/${docs}/documents`, { title: "Scrivere all'ufficio", content: "Le richieste si inviano a tributi@comune.example." });
+    await admin("POST", `/assistants/${assistantId}/sources`, { sourceId: docs });
     await sql`UPDATE assistants SET handoff = handoff || ${sql.json({ phone: "+39 000 666 7777", email: "urp@comune.example" })} WHERE id = ${assistantId}`;
     // A town's form the visitor attached prints the office's contacts beside their own phone; they also write the
     // number of the office's hand-off settings themselves.
@@ -327,6 +339,52 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(saved.answer).toBe("Call +39 000 222 3333.");
   });
 
+  it("takes for the organisation's own only an office's kind of detail, in a passage anyone may read of the conversation's assistant", async () => {
+    // A staff-only page of this assistant holds a resident's phone and e-mail; a public page of another assistant only
+    // holds an office's; a public page of this assistant holds a person's tax code. None of them is public and the
+    // organisation's own here: a visitor who writes them has them masked.
+    const staff = (await admin("POST", "/sources", { name: "Pratiche interne", type: "manual", access: ["staff"] }, 201)).id;
+    await admin("PUT", `/sources/${staff}/documents`, { title: "Pratica 12", content: "Residente: tel. +39 000 777 8888, residente.privato@example.net." });
+    const elsewhere = (await admin("POST", "/sources", { name: "Pagine di un altro ufficio", type: "manual" }, 201)).id;
+    await admin("PUT", `/sources/${elsewhere}/documents`, { title: "Polizia locale", content: "Polizia locale: tel. +39 000 888 9999, polizia@comune.example." });
+    const people = (await admin("POST", "/sources", { name: "Albo", type: "manual" }, 201)).id;
+    await admin("PUT", `/sources/${people}/documents`, { title: "Avviso", content: "Notifica al contribuente con codice fiscale BNCGPP80A00H501V." });
+    const own = (await admin("POST", "/assistants", { name: "Pratiche" }, 201)).id;
+    await admin("POST", `/assistants/${own}/sources`, { sourceId: staff });
+    await admin("POST", `/assistants/${own}/sources`, { sourceId: people });
+    const other = (await admin("POST", "/assistants", { name: "Polizia locale" }, 201)).id;
+    await admin("POST", `/assistants/${other}/sources`, { sourceId: elsewhere });
+    const conv = await signedIn({
+      subject: `user:${newId("sub")}`,
+      assistant: own,
+      said: ["I am at +39 000 777 8888 and residente.privato@example.net; also +39 000 888 9999, polizia@comune.example. My tax code is BNCGPP80A00H501V."],
+    });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, {
+      texts: ["We will call +39 000 777 8888, write to residente.privato@example.net, +39 000 888 9999, polizia@comune.example, about BNCGPP80A00H501V."],
+    });
+    expect(r.texts).toEqual(["We will call [phone], write to [email], [phone], [email], about [tax id]."]);
+    const source = (await admin("POST", "/sources", { name: "Public answers", type: "answers" }, 201)).id;
+    const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Contact?", answer: "Call +39 000 777 8888 or write to residente.privato@example.net.", conversationId: conv });
+    expect(saved.answer).toBe("Call [phone] or write to [email].");
+  });
+
+  it("never takes another organisation's contacts or knowledge for this one's", async () => {
+    const other = await createTenant(sql, "Another town");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "test", k.hash, k.prefix);
+    const theirs = (await call(k.key, "POST", "/assistants", { name: "Their desk" }, 201)).id;
+    await sql`UPDATE assistants SET handoff = handoff || ${sql.json({ phone: "+39 000 555 6666", email: "their.desk@example.net" })} WHERE id = ${theirs}`;
+    const pages = (await call(k.key, "POST", "/sources", { name: "Their pages", type: "manual" }, 201)).id;
+    await call(k.key, "PUT", `/sources/${pages}/documents`, { title: "Contatti", content: "Sportello: tel. +39 000 555 7777." });
+    // An assistant of this organisation that names their source (never through the API, which refuses it): the
+    // passage is still not this organisation's, nor are their hand-off contacts.
+    const mine = (await admin("POST", "/assistants", { name: "Mine" }, 201)).id;
+    await sql`UPDATE assistants SET source_ids = ${[pages]} WHERE id = ${mine}`;
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: mine, said: ["Call me on +39 000 555 6666 or +39 000 555 7777, or their.desk@example.net."] });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["We call +39 000 555 6666, +39 000 555 7777 and write to their.desk@example.net."] });
+    expect(r.texts).toEqual(["We call [phone], [phone] and write to [email]."]);
+  });
+
   it("compares a conversation full of details with the organisation's own quickly, in one search", async () => {
     const emails = Array.from({ length: 150 }, (_, i) => `visitor${i}@example.net`);
     const phones = Array.from({ length: 80 }, (_, i) => `+39 000 3${String(i).padStart(2, "0")} ${String(1000 + i)}`);
@@ -337,11 +395,41 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(r.texts).toEqual(["[email] [phone] [tax id]"]);
   });
 
-  it("reads at most MAX_FILE_TEXT characters of each file the visitor sent", async () => {
+  it("reads each file as far as the model reads it", async () => {
+    // 24,000 characters in: past what an earlier limit read, well within what the model reads of a file.
     const big = `${"Modulo. ".repeat(3000)} far.in.file@example.net`;
     const conv = await signedIn({ subject: `user:${newId("sub")}`, files: ["First: near.in.file@example.net", big] });
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["near.in.file@example.net, far.in.file@example.net"] });
-    expect(r.texts).toEqual(["[email], far.in.file@example.net"]);
+    expect(r).toEqual({ texts: ["[email], [email]"], masked: ["email"], partial: false });
+  });
+
+  it("reads what the assistant knows of the visitor before their files, and says when a long conversation was not read in full", async () => {
+    const subject = `user:${newId("sub")}`;
+    // Nine files of 60,000 characters each: more than is read in all. The last one's detail is past the limit.
+    const files = Array.from({ length: 9 }, (_, i) => `File ${i}. ${"Modulo di richiesta. ".repeat(2857)}`.slice(0, 60_000 - 40) + (i === 8 ? " late.in.file@example.net" : ""));
+    const conv = await signedIn({ subject, said: ["My number: +39 000 000 4444"], files });
+    await remember(subject, "E-mail: long.memo@example.net", null);
+    await sql`UPDATE conversations SET handoff_contact = ${sql.json({ email: null, phone: null, message: "Or write to long.left@example.net", at: new Date().toISOString() })} WHERE id = ${conv}`;
+    await sql`INSERT INTO runs ${sql({
+      id: newId("run"), tenant_id: tenantId, conversation_id: conv, widget_id: siteId, user_message_id: newId("msg"), status: "completed", model_alias: "standard",
+      assistant_version: 1, input_tokens: 1, output_tokens: 1, context: sql.json({ attributes: { email: "long.page@example.net" } }),
+    })}`;
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, {
+      texts: ["We call +39 000 000 4444 and write to long.memo@example.net, long.left@example.net, long.page@example.net, late.in.file@example.net."],
+    });
+    expect(r.texts).toEqual(["We call [phone] and write to [email], [email], [email], late.in.file@example.net."]);
+    expect(r.partial).toBe(true);
+  });
+
+  it("says a conversation was not read in full when whole files are left out", async () => {
+    // Ten files that fill what is read in all exactly, and an eleventh: never fetched, but counted.
+    const conv = await signedIn({ subject: `user:${newId("sub")}` });
+    for (let i = 0; i < 11; i++) {
+      const text = `${i} ${"x".repeat(50_000)}`.slice(0, 50_000);
+      await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: tenantId, conversation_id: conv, media_type: "text/plain", name: null, size: 1, data: Buffer.from("x"), text, created_at: new Date(Date.now() - 60_000 + i * 1000) })}`;
+    }
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["Nothing to hide."] });
+    expect(r).toEqual({ texts: ["Nothing to hide."], masked: [], partial: true });
   });
 
   it("records a reply to the visitor without its text: the reply stays in the conversation", async () => {

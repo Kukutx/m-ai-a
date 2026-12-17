@@ -2,6 +2,8 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for changes. This file adds where things are and the traps that cost time.
 
+Read [MISTAKES.md](MISTAKES.md) too: mistakes made here before, and what to do instead.
+
 ## Where things are
 
 | What | Where |

@@ -536,7 +536,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const d = await visitorDetails(sql, tid(c), param(c, "id"), c.get("actor"));
       if (!d) throw notFound("conversation");
       const out = body.texts.map((t) => withoutVisitorData(t, d));
-      return c.json({ texts: out.map((o) => o.text), masked: [...new Set(out.flatMap((o) => o.masked))] });
+      return c.json({ texts: out.map((o) => o.text), masked: [...new Set(out.flatMap((o) => o.masked))], partial: d.partial });
     });
 
   route(app, {

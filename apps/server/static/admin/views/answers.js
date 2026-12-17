@@ -289,6 +289,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   showHidden();
   // Names and postal addresses are not recognised: the person checks them.
   const checkNote = conversationId ? h("p", { class: "small muted", text: tx("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.") }) : null;
+  // Too long to read in full: what was not read is not hidden either.
+  const partialNote = h("p", { class: "small", role: "status", tabindex: "-1", text: tx("The conversation is too long to check in full: check e-mails and numbers too."), hidden: !shown?.partial });
   // The source's answers: a question it already answers starts from its saved answer (unless an answer was typed).
   let read = { sourceId: null, list: [] };
   let typed = false;
@@ -351,14 +353,19 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           msg.replaceChildren();
           try {
             if (conversationId) {
-              // What the visitor wrote about themselves, typed or pasted since: hidden and shown first, saved on the next try.
+              // What the visitor wrote about themselves, typed or pasted since: hidden and shown first, saved on the next try;
+              // so is a conversation grown too long to read in full meanwhile.
               const check = await withoutVisitorData([question, answer]);
-              if (check.masked.length) {
-                [f.question.value, f.answer.value] = check.texts.map(maskedText);
-                for (const k of check.masked) hidden.add(k);
-                showHidden();
-                showMark();
-                hiddenNote.focus();
+              const grown = check.partial && partialNote.hidden;
+              if (grown) partialNote.hidden = false;
+              if (check.masked.length || grown) {
+                if (check.masked.length) {
+                  [f.question.value, f.answer.value] = check.texts.map(maskedText);
+                  for (const k of check.masked) hidden.add(k);
+                  showHidden();
+                  showMark();
+                }
+                (check.masked.length ? hiddenNote : partialNote).focus();
                 return;
               }
             }
@@ -426,7 +433,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
         }),
       },
       field(tx("Save in"), pick),
-      checkNote ? h("div", { class: "notes" }, hiddenNote, checkNote) : hiddenNote,
+      checkNote ? h("div", { class: "notes" }, hiddenNote, checkNote, partialNote) : hiddenNote,
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
       field(tx("Answer"), f.answer),
       existingNote,
