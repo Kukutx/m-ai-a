@@ -1081,6 +1081,9 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog.getByText(HIDDEN)).toBeVisible();
     const answer = dialog.getByRole("textbox", { name: "Answer" });
     if (!(await answer.inputValue())) await answer.fill("An identity document and the new address.");
+    // Checked scrolled to its end, every box of «Used by» in view: in a full run other specs leave several assistants,
+    // and axe measures a box that passes under the sticky actions as crowded, though no one can reach it there.
+    await dialog.evaluate((d) => (d.scrollTop = d.scrollHeight));
     await expectScreenOk(page);
     // Escape with changes asks first, and closes only this dialog: the transcript stays open behind it.
     await answer.fill("An identity document and the new address, at the registry office.");
