@@ -362,6 +362,22 @@ test("on a phone with large text, nobody online: the card's two buttons show wit
       expect(look.name, `${locale}: the contact's name in the link colour`).toBe(link);
       expect(look.icon, `${locale}: the contact's icon at the text's size`).toBeLessThanOrEqual(1);
     }
+    // A request typed over two lines (1.0.54): the answer's card keeps both buttons in view too, the question scrolled
+    // up as far as needed.
+    await newVisitor(page);
+    await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await page.getByRole("button", { name: "Assistente virtuale" }).first().click();
+    const panel = page.locator(".ga-panel");
+    const input = panel.getByRole("textbox");
+    await input.fill("mi passa un impiegato per favore");
+    await input.press("Enter");
+    const card = panel.locator(".ga-msg-assistant .ga-propose");
+    await expect(card.locator(".ga-btn-primary")).toHaveText("Lascia la richiesta al team");
+    await page.waitForTimeout(300);
+    await test.step("typed", async () => {
+      await fullyInView(panel, card.getByRole("button", { name: "Lascia la richiesta al team" }), "typed: leave");
+      await fullyInView(panel, card.getByRole("button", { name: "Continua con l'assistente" }), "typed: continue");
+    });
   } finally {
     await tenant.remove();
   }
