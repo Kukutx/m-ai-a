@@ -1,6 +1,7 @@
 /**
- * Rows of facts: a table on computers, one block per row on phones and narrow windows (the menu takes room up to
- * lg), where a wide table would scroll sideways. The first column names the row.
+ * Rows of facts: a table where there is room for one, one block per row where there is not, where a wide table would
+ * scroll sideways. The room is the table's own width (a container query), not the screen's: the side menu, a dialog
+ * and the text size all count. The first column names the row.
  */
 import * as React from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
@@ -16,14 +17,38 @@ export interface Column<T> {
   corner?: boolean;
 }
 
-export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; rows: readonly T[]; rowKey: (row: T) => string; columns: readonly Column<T>[] }) {
+/**
+ * From what width of its own box the rows are a table: 42rem (@2xl), room for the narrowest of the console's
+ * few-column tables (Settings' keys, about 33rem); `wide`, for a table of many columns (Conversations, about 46rem at
+ * its narrowest in Italian), 56rem (@4xl), where it reads without squeezing. Measured at 100 % text; in rem, so at any.
+ */
+const SWITCH = {
+  normal: { blocks: "@2xl/rows:hidden", table: "hidden @2xl/rows:block" },
+  wide: { blocks: "@4xl/rows:hidden", table: "hidden @4xl/rows:block" },
+} as const;
+
+export function DataTable<T>({
+  label,
+  rows,
+  rowKey,
+  columns,
+  wide = false,
+}: {
+  label: string;
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  columns: readonly Column<T>[];
+  /** Many columns: a table only from 56rem of its box. */
+  wide?: boolean;
+}) {
   const [first, ...rest] = columns;
   if (!first) return null;
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
+  const at = SWITCH[wide ? "wide" : "normal"];
   return (
-    <div className="rounded-lg border bg-card text-card-foreground tabular-nums">
-      <ul className="divide-y lg:hidden" aria-label={label}>
+    <div className="@container/rows rounded-lg border bg-card text-card-foreground tabular-nums">
+      <ul className={`divide-y ${at.blocks}`} aria-label={label}>
         {rows.map((r) => (
           <li key={rowKey(r)} className="p-4">
             <div className="flex items-start gap-2">
@@ -53,7 +78,7 @@ export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; 
           </li>
         ))}
       </ul>
-      <div className="hidden lg:block">
+      <div className={at.table}>
         <Table aria-label={label}>
           <TableHeader>
             <TableRow>

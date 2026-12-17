@@ -459,3 +459,6 @@
   --radius-2xl: calc(var(--radius) * 2.4);
   --radius-pill: var(--pill-radius);
 }
+
+/* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */
+@custom-variant side-menu (@media (width >= 64rem));

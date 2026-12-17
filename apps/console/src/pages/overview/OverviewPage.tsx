@@ -165,7 +165,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
       <Welcome overview={ov} lines={lines} days={days} f={f} />
       {can("config:read") ? <SetupCard /> : null}
       <Figures overview={ov} days={days} f={f} />
-      <div className="grid gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <div className="xl:col-span-3">
           <Trend daily={ov.daily} f={f} />
         </div>

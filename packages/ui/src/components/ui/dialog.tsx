@@ -74,7 +74,8 @@ function DialogContent({
           On a tall screen its footer stays in view (DialogFooter): the scroll padding keeps a focused item above it (the
           footer's height, a button + pb-6 + its top padding and hairline, about 19 steps, 30 with the buttons stacked,
           and 2 steps of air), and the dialog is a scroll-state container, so the footer can show that more content is
-          below it. */}
+          below it. Its one column is the dialog's width (grid-cols-1), not its content's: a long word (an address in a
+          visitor's question) wraps instead of pushing the fields and buttons past the dialog's edge. */}
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
@@ -82,8 +83,8 @@ function DialogContent({
           size === "screen"
             ? "inset-0"
             : size === "reader"
-              ? "inset-0 grid content-start gap-4 p-4 *:data-[slot=dialog-header]:pe-8 *:data-[slot=dialog-header]:text-start sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-full sm:max-w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
-              : "top-[50%] left-[50%] grid max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 *:data-[slot=dialog-header]:pe-8 *:data-[slot=dialog-header]:text-start sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-full sm:max-w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
+              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
         onCloseAutoFocus={returnFocus}
