@@ -103,7 +103,8 @@ td{overflow-wrap:anywhere}
 td.small,td.row,td code,td .badge{overflow-wrap:normal}
 th{font-size:var(--text-2xs);color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:var(--tracking-label);white-space:nowrap}
 thead th{border-bottom-color:var(--border-strong)}
-tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}
+/* Only where a pointer hovers: on a touch screen a tap would leave the row, a tile or a request marked (1.0.53). */
+@media (hover:hover){tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}}
 tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}.small{font-size:.78125rem}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -198,7 +199,7 @@ td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 
 td.row .btn{padding:4px 10px;font-size:.8125rem}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
-tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}
+@media (hover:hover){tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
 /* A row that gets the focus back after its action: the ring is drawn inside its cells, so the sticky actions do not cut it (phones show rows as cards, with the usual ring). */
 @media (min-width:601px){tbody tr[tabindex]:focus-visible{outline:none}
 tbody tr[tabindex]:focus-visible>td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
@@ -571,7 +572,7 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .steps{margin:0;padding-left:20px;display:grid;gap:8px}.steps li.done{color:var(--muted)}
 /* overview: outcome tiles, daily chart, what needs a person */
 a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
-a.kpi:hover{border-color:var(--border-strong)}
+@media (hover:hover){a.kpi:hover{border-color:var(--border-strong)}}
 .kpi{justify-content:flex-start}
 .delta{font-size:.78125rem;color:var(--muted);margin-top:auto}
 .delta.up{color:var(--ok)}.delta.down{color:var(--danger)}

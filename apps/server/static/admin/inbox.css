@@ -60,7 +60,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-bulk-n{font-weight:600;color:var(--active-fg);padding-left:4px}
 .ib-list{flex:1;min-height:0;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:2px}
 .ib-item{position:relative;display:flex;align-items:flex-start;gap:8px;padding:10px 10px 10px 12px;border-radius:8px}
-.ib-item:hover{background:var(--hover)}
+/* Only where a pointer hovers: after a tap on a touch screen the request would stay marked (1.0.53). */
+@media (hover:hover){.ib-item:hover{background:var(--hover)}}
 .ib-item.current{background:var(--fill-active)}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
 .ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
