@@ -611,6 +611,8 @@ test("Take over keeps the request open, in its list, with the focus in the reply
     await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${cid}$`));
     await expect(page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=waiting&c=${cid}"] .ib-input`)).toBeFocused();
   } finally {
+    // Left first: the page still reading the request after the take-over would find it gone (a 404 in the console).
+    await page.goto("about:blank");
     await drop([cid]);
   }
 });
