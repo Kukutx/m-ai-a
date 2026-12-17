@@ -179,7 +179,7 @@ describe("operator hours (1.0.47)", () => {
     expect(OperatorHoursInput.parse({ hours: null })).toEqual({ hours: null });
     expect(OperatorHoursInput.safeParse({}).success).toBe(false);
     expect(OperatorHoursInput.parse({ hours: week() }).hours?.weekly.mon).toEqual([{ from: "09:00", to: "17:00" }]);
-    expect(OperatorHoursView.parse({ hours: null, status: null })).toEqual({ hours: null, status: null });
+    expect(OperatorHoursView.parse({ hours: null, status: null })).toEqual({ hours: null, status: null, revision: 0 });
     const status = { open: false, opensAt: "2026-12-14T08:00:00.000Z", closesAt: null };
     expect(OperatorHoursView.parse({ hours: week(), status }).status).toEqual(status);
     expect(OperatorHoursView.safeParse({ hours: null, status: { open: true } }).success).toBe(false);
