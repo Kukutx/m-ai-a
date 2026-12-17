@@ -1438,13 +1438,25 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const measureWhy = () => (whyAll.hidden = !lines.classList.contains("open") && ![person, fromPart, waitPart, reasonPart].some(cut));
   typeof ResizeObserver === "function" ? new ResizeObserver(measureWhy).observe(lines) : requestAnimationFrame(measureWhy);
   await draw();
-  // A page still being prepared opens at its top: its newest message is brought into view once it shows.
+  // A page still being prepared opens at its top: its newest message is brought into view once it shows. On a phone the
+  // page scrolls with the thread: it opens at its top, the way back and the title whole under the bar, when the newest
+  // message starts above the reply box there or when the end would still leave part of the header in sight (cut by the
+  // bar); only a longer conversation opens at its end, the header then wholly scrolled away.
+  const toNewest = () => {
+    const s = scroller();
+    if (s !== document.scrollingElement) return toThreadEnd();
+    s.scrollTop = 0;
+    const last = thread.lastElementChild?.getBoundingClientRect();
+    const above = form?.getBoundingClientRect().top ?? innerHeight;
+    const starts = !last || last.top + Math.min(last.height, 4 * parseFloat(getComputedStyle(thread).fontSize)) <= above;
+    if (!starts && s.scrollHeight - s.clientHeight >= header.getBoundingClientRect().bottom) toThreadEnd();
+  };
   const preparing = thread.closest(".pending");
   if (preparing) {
     const shown = new MutationObserver(() => {
       if (preparing.classList.contains("pending")) return;
       shown.disconnect();
-      toThreadEnd();
+      toNewest();
     });
     shown.observe(preparing, { attributes: true, attributeFilter: ["class"] });
   }

@@ -144,10 +144,12 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-head-meta>.ib-head-person{flex:none;max-width:100%;color:var(--fg)}
 .ib-head-person:not(:last-child)::after{content:"\00a0\00b7";color:var(--muted)}
 .ib-head-from .ib-dot{display:inline-block;margin-inline-end:6px;vertical-align:.05em}
-/* The wait whole, then the reason in its own direction, cut at its end. */
-.ib-head-why{display:flex;gap:.3em;font-size:.78125rem;line-height:1.45;color:var(--muted);white-space:nowrap;min-width:0}
+/* The wait whole, then the reason in its own direction, cut at its end. The reason stays beside the wait while it fits
+   whole there or has 10em, as on a laptop; with less, as on a phone, it takes the whole line under the wait. */
+.ib-head-why{display:flex;flex-wrap:wrap;gap:3px .3em;font-size:.78125rem;line-height:1.45;color:var(--muted);white-space:nowrap;min-width:0}
 .ib-head-why>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ib-head-why>.ib-head-wait{flex:none;max-width:100%}
+.ib-head-why>.ib-head-reason{flex:1 1 10em;max-width:max-content}
 .ib-head-wait:not(:last-child)::after{content:"\00a0\00b7"}
 .ib-head-lines.open .ib-head-meta{display:block;white-space:normal;overflow-wrap:anywhere}
 .ib-head-lines.open .ib-head-meta>span{overflow:visible}

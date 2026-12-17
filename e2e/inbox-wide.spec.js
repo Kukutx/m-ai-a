@@ -790,3 +790,87 @@ test("the header's reason in its own direction, its first words in sight; «Show
     await drop([rtl, longFrom]);
   }
 });
+
+/** A phone of 390 × 844 with the console's text at 20 px, as with a larger default font size. */
+async function phoneAt20(page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = "20px")));
+  await signIn(page, { lang: "it" });
+}
+
+test("on a phone at 20 px the reason takes its own line under the wait, most of the header's width, its first words in sight, in Arabic and in Italian", async ({ page }) => {
+  await phoneAt20(page);
+  const reasons = [
+    "يريد الشخص تجديد بطاقة الهوية لابنه المقيم في الخارج ويسأل عن الموعد في المكتب وعن الوثائق المطلوبة",
+    "La persona vuole rinnovare la carta d'identità del figlio residente all'estero e chiede quali documenti servono",
+  ];
+  const ids = [];
+  for (const [i, reason] of reasons.entries()) ids.push(await oneRequest(made.widgets[0], (208 + i) * MIN, "Carta d'identità", { handoff_reason: reason }));
+  try {
+    for (const [i, cid] of ids.entries()) {
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("20px");
+      const r = await shown.locator(".ib-head").evaluate((head) => {
+        const el = head.querySelector(".ib-head-reason");
+        const wait = head.querySelector(".ib-head-wait").getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.setStart(el.firstChild, 0);
+        range.setEnd(el.firstChild, el.firstChild.data.indexOf(" "));
+        const word = range.getBoundingClientRect();
+        const s = getComputedStyle(head);
+        return {
+          dir: getComputedStyle(el).direction,
+          cut: el.scrollWidth > el.clientWidth + 1,
+          under: box.top >= wait.bottom - 1,
+          firstInSight: word.width > 0 && word.left >= box.left - 1 && word.right <= box.right + 1,
+          // Of the header's width for text (inside its padding).
+          share: box.width / (head.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)),
+        };
+      });
+      expect(r, reasons[i]).toMatchObject({ dir: i ? "ltr" : "rtl", cut: true, under: true, firstInSight: true });
+      expect(r.share, reasons[i]).toBeGreaterThanOrEqual(0.6);
+      await expect(shown.locator(".ib-head-all")).toBeVisible();
+    }
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("on a phone a request opened from the list shows the way back whole under the bar; a long conversation opens at its newest message", async ({ page }) => {
+  await phoneAt20(page);
+  const short = await oneRequest(made.widgets[0], 208 * MIN, "أريد تجديد بطاقة الهوية الإلكترونية لابني المقيم في الخارج، ما هي الوثائق المطلوبة؟", {
+    handoff_reason: "يريد الشخص تجديد بطاقة الهوية لابنه المقيم في الخارج ويسأل عن الموعد في المكتب",
+  });
+  const long = await oneRequest(made.widgets[0], 209 * MIN, "Una conversazione lunga");
+  const say = (cid, n) =>
+    withTestDatabase(async (sql) => {
+      for (let i = 0; i < n; i++) {
+        const content = i % 2 ? "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile." : `Domanda numero ${i / 2 + 1} sulla carta d'identità di mio figlio che vive all'estero`;
+        await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: i % 2 ? "assistant" : "user", content, status: "complete", created_at: new Date(Date.now() - 200 * MIN + i * 1000) })}`;
+      }
+    });
+  await say(short, 2);
+  await say(long, 14);
+  const fromList = async (cid) => {
+    const list = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[0].id}`);
+    await list.locator(`.ib-open[href*="c=${cid}"]`).click();
+    const shown = page.locator(`section.page:not(.pending)[data-route*="c=${cid}"]`);
+    await expect(shown.locator(".ib-thread .ib-msg").last()).toBeVisible();
+    return shown.evaluate((section) => {
+      const bar = document.querySelector(".mobilebar").getBoundingClientRect();
+      const back = section.querySelector(".ib-back").getBoundingClientRect();
+      const last = [...section.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect();
+      const form = section.querySelector(".ib-composer").getBoundingClientRect();
+      return { scrolled: scrollY > 0, backWhole: back.top >= bar.bottom - 0.5 && back.bottom <= innerHeight, backGone: back.bottom <= bar.bottom + 0.5, newestInSight: last.bottom <= form.top + 1 };
+    });
+  };
+  try {
+    // Short: at its top, the way back and the title whole under the bar (not scrolled under it to reach the end).
+    expect(await fromList(short)).toMatchObject({ scrolled: false, backWhole: true });
+    // Long: at its newest message, the header wholly scrolled away rather than cut by the bar.
+    expect(await fromList(long)).toMatchObject({ scrolled: true, backGone: true, newestInSight: true });
+  } finally {
+    await drop([short, long]);
+  }
+});
