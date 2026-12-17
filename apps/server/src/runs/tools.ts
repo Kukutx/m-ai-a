@@ -4,6 +4,7 @@ import type { Sql } from "../db/pool.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
 import { digestOf } from "./inputs.js";
+import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
@@ -55,6 +56,19 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
+
+/** Built-in tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
+const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL]);
+
+/**
+ * What the tools an answer called say about it, for the "unanswered" rule (insights/unanswered.ts): it searched (the
+ * search, or a page opened), or it had material beside the sources (any other tool but the handoff). So a "not found"
+ * after opening a page is still a question without an answer. Names are the built-in tools' own; a tool of an
+ * integration that took a built-in's name is passed under another name (see the executor).
+ */
+export function toolFacts(names: readonly string[]): { searched: boolean; otherMaterial: boolean } {
+  return { searched: names.some((n) => LOOKING_TOOLS.has(n)), otherMaterial: names.some((n) => !LOOKING_TOOLS.has(n) && n !== HANDOFF_TOOL) };
+}
 
 const DAY = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 
