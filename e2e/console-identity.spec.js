@@ -134,6 +134,41 @@ test("the quick replies kept for whoever signed out do not show for whoever sign
   }
 });
 
+test("the Inbox of whoever signed out does not open for whoever signs in next: not its filters, nor where «← Inbox» goes back to", async ({ page, request }) => {
+  const a = seed().adminKey;
+  const b = await otherOrganization();
+  // Two channels, so the Inbox has its Filters.
+  const head = { authorization: `Bearer ${a}` };
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: head })).json();
+  const res = await request.post("/v1/admin/widgets", { headers: head, data: { name: `Second channel ${Date.now()}`, assistantId: assistant.id, allowedOrigins: [], defaultLocale: "en" } });
+  expect(res.status(), await res.text()).toBe(201);
+  const { widget } = await res.json();
+  const inbox = page.locator("section.page:not(.pending)").filter({ has: page.locator(".ib") });
+  const back = page.locator("section.page:not(.pending) .rp-back");
+  try {
+    await page.goto("/admin/");
+    await keySignIn(page, a);
+    const theirs = `#/inbox?tab=resolved&site=${widget.id}`;
+    await page.goto(`/admin/${theirs}`);
+    await inbox.locator(".ib-filters-btn").click();
+    await expect(inbox.locator(".ib-filters")).toBeVisible();
+    await page.goto("/admin/#/replies");
+    await expect(back).toHaveAttribute("href", theirs);
+
+    await page.locator("details.account summary").click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator(".login")).toBeVisible();
+    await keySignIn(page, b.key);
+    await page.goto("/admin/#/replies");
+    await expect(back).toHaveAttribute("href", "#/inbox");
+    await page.goto("/admin/#/inbox?tab=resolved");
+    // Closed, as for anyone new (their organization may have nothing to filter: said by the attribute).
+    await expect(inbox.locator(".ib-filters")).toHaveAttribute("hidden", "");
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: head });
+  }
+});
+
 test("an answer asked for before Sign in again with another organization's key does not show for it", async ({ page, request }) => {
   allowConsoleError(page, /status of 401/);
   const seedKey = { authorization: `Bearer ${seed().adminKey}` };

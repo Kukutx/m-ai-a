@@ -12,12 +12,11 @@ import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
 
-/**
- * Where «← Inbox» goes back to: the Inbox's last address in this tab (its view, channel and open request, which the
- * Inbox keeps under this key as it is drawn), else the Inbox. Only an Inbox address is followed.
- */
+/** The Inbox's last address in this tab (its view, channel and open request), kept by the Inbox as it is drawn. */
+export const INBOX_LAST = "m-ai-a-admin-inbox-last";
+/** Where «← Inbox» goes back to: the Inbox's last address in this tab, else the Inbox. Only an Inbox address is followed. */
 export const inboxBack = () => {
-  const last = sessionStorage.getItem("m-ai-a-admin-inbox-last") ?? "";
+  const last = sessionStorage.getItem(INBOX_LAST) ?? "";
   return /^#\/inbox(\?[^#]*)?$/.test(last) ? last : "#/inbox";
 };
 
@@ -28,8 +27,13 @@ const load = () => {
   return cache.list;
 };
 const forget = () => (cache = null);
-// Someone else signs in: the list kept (or still on its way) was the one before's.
-onIdentityChange(forget);
+// Someone else signs in: the list kept (or still on its way) and where the Inbox was are the one before's.
+onIdentityChange(() => {
+  forget();
+  try {
+    sessionStorage.removeItem(INBOX_LAST);
+  } catch {}
+});
 
 /** The console's language and replies for every language first, then the others. */
 const ordered = (list) => [...list].sort((a, b) => Number(!(a.language === null || a.language === LANG)) - Number(!(b.language === null || b.language === LANG)));

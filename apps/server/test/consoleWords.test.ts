@@ -117,6 +117,28 @@ describe("console: words for every channel, outside the Inbox", () => {
   });
 });
 
+describe("console: an assistant's hand-over settings, which apply to every channel", () => {
+  const source = readFileSync(join(dir, "views", "assistants.js"), "utf8");
+  // The section of the form and the lines of its summary (Changes and History).
+  const form = source.slice(source.indexOf('key: "handoff"'), source.indexOf("key: ", source.indexOf('key: "handoff"') + 10));
+  const from = source.indexOf("\n  handoff: {");
+  const summary = source.slice(from, source.indexOf("\n  },", from));
+  const said = (part: string) => [...part.matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
+
+  it("name no visitor, in English, Italian and Chinese", () => {
+    const keys = [...said(form), ...said(summary)];
+    expect(keys.length).toBeGreaterThan(10);
+    expect(keys.filter((t) => /\bvisitors?\b/i.test(t))).toEqual([]);
+    const it = catalog("it");
+    const zh = catalog("zh");
+    for (const key of keys) {
+      if (it[key]) expect(it[key], key).not.toMatch(/visitator/i);
+      if (zh[key]) expect(zh[key], key).not.toMatch(/访客/);
+    }
+    expect(it["When and how people reach a person of the team."]).toBe("Quando e come chi scrive arriva a una persona del team.");
+  });
+});
+
 describe("console: a person on a messaging channel without a name", () => {
   it("is «Person on Telegram», never the chat id, which stays for the tip", () => {
     const chat = { provider: "telegram", name: null, address: "584930211" };

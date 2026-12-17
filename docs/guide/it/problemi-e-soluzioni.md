@@ -170,7 +170,7 @@ I test e il confronto con le risposte di riferimento hanno bisogno di un modello
 | In **Richieste all'operatore** si vedono le richieste ma mancano il pulsante **Prendi in carico** e il campo di risposta | Il ruolo della persona consente di leggere le richieste ma non di rispondere (**Redattore**, **Analista**) | Assegna il ruolo **Operatore** in **Utenti e accesso** |
 | **Bozza con l'IA** dà errore | Nessun modello linguistico disponibile, oppure non ha risposto | Scrivi la risposta a mano; controlla **Modelli di IA** |
 | Il visitatore vede ancora «In attesa di un operatore» | Nessuno ha ancora preso in carico o chiuso la richiesta, oppure la pagina del visitatore è offline | Prendila in carico o segnala come risolta in **Richieste all'operatore**: la sua chat si aggiorna appena torna in linea |
-| Il visitatore vede un nome strano | In **Il tuo nome per i visitatori** è rimasto un valore indesiderato | Correggi il campo prima della risposta successiva; per un nome di ufficio, imposta **Nome del team mostrato ai visitatori** nell'assistente |
+| La persona vede un nome strano | In **Il tuo nome nelle risposte** è rimasto un valore indesiderato | Correggi il campo prima della risposta successiva; per un nome di ufficio, imposta **Nome del team mostrato alle persone** nell'assistente |
 | Una richiesta risolta è tornata in **In attesa** | Il visitatore ha chiesto di nuovo un operatore, oppure qualcuno ha premuto **Restituisci all'assistente** (che la rimette in coda) | È normale; per chiuderla usa **Segna come risolta** |
 
 ## Console

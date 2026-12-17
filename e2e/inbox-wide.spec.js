@@ -3,7 +3,9 @@
 // the channels with requests waiting first, eight in sight and the idle others behind «More channels», open from the
 // start when the channel chosen is among them. Then, after the review of the screens: a row's channel is one unit on a
 // line of its own; every number on screen refreshes together and no channel moves; the channel chosen stays named on
-// narrow screens; the header wraps instead of cutting; the focus follows the work; the dialogs end in Cancel and Save.
+// narrow screens; the header keeps who asks and why to a line each, with the rest on demand, and leaves the messages
+// their room on a laptop; the bar of a narrower screen holds two rows of channels; the focus follows the work; the
+// dialogs end in Cancel and Save.
 import { randomBytes } from "node:crypto";
 import { expect, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 
@@ -298,6 +300,9 @@ test("on a narrower screen the channel chosen is named above the list, and remov
   const chip = shown.locator(".ib-chip");
   await expect(chip).toBeVisible();
   await expect(chip).toContainText(`Channel: ${last.name}`);
+  // Its whole name in its tip; a long one takes two lines before «…».
+  await expect(chip).toHaveAttribute("title", last.name);
+  expect(await chip.locator("span[dir]").evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe("2");
   await chip.getByRole("button", { name: "Remove the channel filter" }).click();
   await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
   // A channel the bar above shows, marked there: no chip.
@@ -324,7 +329,7 @@ test("on a narrower screen the channel chosen is named above the list, and remov
   await expect(wide.locator(".ib-chip")).toBeHidden();
 });
 
-test("the conversation's header: who asks whole, the wait first, the reason in three lines with the rest on demand; buttons never over the title, in Italian", async ({ page }) => {
+test("the conversation's header: who asks whole, the wait first, a line each with the rest on demand; buttons never over the title, in Italian", async ({ page }) => {
   // At 1920 the details are in the header (wider, they have a column of their own: the next test).
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page, { lang: "it" });
@@ -332,18 +337,24 @@ test("the conversation's header: who asks whole, the wait first, the reason in t
   const head = shown.locator(".ib-head");
   const person = head.locator(".ib-head-person");
   await expect(person).toHaveText("Persona anonima");
-  // Text that wraps, never cut: the line holds all of it.
-  expect(await head.locator(".ib-head-meta").evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis")).toBe(true);
-  // The channel's mark goes with its name, as in the rows; the «·» between them ends the person's part.
+  // The person whole; where from on the same line.
+  expect(await person.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const oneLine = (loc) => loc.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+  // The channel's mark goes with its name, as in the rows; the «·» after the person ends their part.
   await expect(head.locator(".ib-head-from")).toHaveText(new RegExp(`^${made.widgets[0].name} · `));
   await expect(head.locator(".ib-head-from .ib-dot")).toHaveCount(1);
   expect(await person.evaluate((el) => getComputedStyle(el, "::after").content)).toBe('"\u00a0·"');
+  // The wait first, then the reason: one line, cut, «Mostra tutto» beside it opens it whole.
   const why = head.locator(".ib-head-why");
   await expect(why).toHaveText(/^in attesa da /);
-  const lines = () => why.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-  expect(await lines()).toBe(3);
-  await head.getByRole("button", { name: "Mostra tutto" }).click();
-  expect(await lines()).toBeGreaterThan(3);
+  expect(await oneLine(why)).toBe(1);
+  const all = head.getByRole("button", { name: "Mostra tutto" });
+  await expect(all).toBeVisible();
+  const [w, a] = [await why.boundingBox(), await all.boundingBox()];
+  expect(a.x).toBeGreaterThanOrEqual(w.x + w.width - 1);
+  expect(Math.abs(a.y + a.height - (w.y + w.height))).toBeLessThan(4);
+  await all.click();
+  expect(await oneLine(why)).toBeGreaterThan(3);
   await expect(head.getByRole("button", { name: "Mostra meno" })).toHaveAttribute("aria-expanded", "true");
   // A short reason: no «Show all».
   const short = await inboxAt(page, `#/inbox?tab=waiting&c=${made.toSend.id}`);
@@ -361,6 +372,46 @@ test("the conversation's header: who asks whole, the wait first, the reason in t
     };
   });
   expect(layout).toEqual({ overTitle: false, outOfBox: false });
+});
+
+test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 and 20 px text: title and buttons on one row, the name under the buttons, a line each for who and why", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  // The console's text at 20 px, as with a larger default font size in the browser, in the second pass.
+  await page.addInitScript(() => {
+    const px = sessionStorage.getItem("e2e-root-px");
+    if (px) document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = `${px}px`));
+  });
+  await signInAs(page, "owner", { lang: "it" });
+  for (const px of [16, 20]) {
+    await page.evaluate((v) => sessionStorage.setItem("e2e-root-px", String(v)), px);
+    await page.reload();
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${px}px`);
+    const m = await shown.locator(".ib-pane").evaluate((pane) => {
+      const r = (sel) => pane.querySelector(sel).getBoundingClientRect();
+      const t = r(".ib-head-top h2");
+      const acts = r(".ib-actions");
+      const buttons = [...pane.querySelectorAll(".ib-actions .btn")].map((b) => b.getBoundingClientRect());
+      const as = r(".ib-actions .ib-as");
+      const line = (sel) => {
+        const el = pane.querySelector(sel);
+        return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || "0") || 0);
+      };
+      return {
+        besideTitle: acts.left >= t.right - 1 && acts.top < t.bottom,
+        nameUnderButtons: as.top >= Math.max(...buttons.map((b) => b.bottom)) - 1 && as.left >= t.right - 1,
+        metaLines: Math.round(r(".ib-head-meta").height / r(".ib-head-person").height),
+        whyLines: line(".ib-head-why"),
+        head: Math.round(r(".ib-head").height),
+        thread: Math.round(r(".ib-thread").height),
+        send: r('.ib-tools [type="submit"]').bottom <= innerHeight,
+      };
+    });
+    // No taller than before 1.0.53 on this laptop (195 px at 16 px text, 234 at 20), the thread with more room.
+    expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true });
+    expect(m.head, `${px} px`).toBeLessThanOrEqual(px === 16 ? 195 : 234);
+    expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 260 : 190);
+  }
 });
 
 test("on a 2560 screen the request's details have a column beside the conversation, said once; narrower they are in the header", async ({ page }) => {
@@ -407,7 +458,7 @@ test("with nothing open in Waiting, the request waiting longest is a click away,
   const resolved = await inboxAt(page, "#/inbox?tab=resolved");
   await expect(resolved.locator(".ib-item").first()).toBeVisible();
   await expect(resolved.locator(".ib-none")).toBeVisible();
-  await expect(resolved.locator(".ib-none .btn")).toHaveCount(0);
+  await expect(resolved.locator(".ib-none .btn")).toBeHidden();
 });
 
 test("the focus follows the work: the heading of a request opened with Enter, «Change» after saving the name, the reply box after sending", async ({ page }) => {
@@ -418,7 +469,7 @@ test("the focus follows the work: the heading of a request opened with Enter, «
   await page.keyboard.press("Enter");
   const open = page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=waiting&c=${made.toSend.id}"]`);
   await expect(open.locator(".ib-head h2")).toBeFocused();
-  // The name line: its own row of the header's width, «· Change» on the name's line.
+  // The name line, under the buttons: «· Change» on the name's line.
   const as = open.locator(".ib-as");
   await expect(as).toContainText("The person sees");
   // One line at 1920: not held to the buttons' width, where «· Change» went alone onto a second line.
@@ -495,4 +546,114 @@ test("a link to a request brings its row into sight in the list", async ({ page 
       }),
     )
     .toEqual({ scrolls: true, inSight: true });
+});
+
+/** A request inserted for one test (waiting unless `extra` says otherwise), deleted by `drop`. */
+async function oneRequest(widget, age, title, extra = {}) {
+  const cid = id("conv");
+  const at = new Date(Date.now() - age);
+  await withTestDatabase((sql) => sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: made.tenantId, assistant_id: made.assistant.id, widget_id: widget.id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title, created_at: at, updated_at: at, handoff_at: at, handoff_notified_at: at, ...extra })}`);
+  return cid;
+}
+const drop = (ids) => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql(ids)}`);
+
+test("the link to the request waiting longest keeps the focus across refreshes, its address following the oldest", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  const shown = await inboxAt(page, "#/inbox?tab=waiting");
+  const offer = shown.locator(".ib-none").getByRole("link", { name: "Open the one waiting longest" });
+  await offer.focus();
+  // An older one starts waiting: at the next refresh the link leads to it, and the focus has not moved.
+  const older = await oneRequest(made.widgets[9], 30 * 24 * 60 * MIN, "La richiesta più vecchia");
+  try {
+    await expect(offer).toHaveAttribute("href", new RegExp(`c=${older}`), { timeout: 20_000 });
+    await expect(offer).toBeFocused();
+    // And through the refresh after it.
+    await page.waitForResponse((r) => r.url().includes("/conversations/counts"), { timeout: 15_000 });
+    await page.waitForTimeout(300);
+    await expect(offer).toBeFocused();
+  } finally {
+    await drop([older]);
+  }
+});
+
+test("Take over keeps the request open, in Mine, with the focus in the reply box", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signInAs(page, "owner");
+  const cid = await oneRequest(made.widgets[9], 2 * MIN, "Richiesta da prendere in carico");
+  try {
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+    await shown.locator(".ib-actions").getByRole("button", { name: "Take over" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=mine&c=${cid}$`));
+    await expect(page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=mine&c=${cid}"] .ib-input`)).toBeFocused();
+  } finally {
+    await drop([cid]);
+  }
+});
+
+test("a request without a title is «(untitled)» in its row and in its heading", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  const ended = new Date(Date.now() - 50 * MIN);
+  const cid = await oneRequest(made.widgets[9], 60 * MIN, null, { handoff_resolved_at: ended });
+  try {
+    const shown = await inboxAt(page, `#/inbox?tab=resolved&c=${cid}`);
+    await expect(shown.locator(".ib-item.current .ib-title")).toHaveText("(untitled)");
+    await expect(shown.locator(".ib-head h2")).toHaveText("(untitled)");
+  } finally {
+    await drop([cid]);
+  }
+});
+
+test("the channels' order comes from every request waiting, not from those a search found", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  // First opened with a search that finds only «01»'s request: the order is not set from it.
+  const searched = await inboxAt(page, `#/inbox?tab=waiting&q=${encodeURIComponent("Richiesta con un motivo lungo")}`);
+  await expect(searched.locator(".ib-item")).toHaveCount(1);
+  const all = await inboxAt(page, "#/inbox?tab=waiting");
+  await expect(all.locator(".ib-sites > .ib-views > .ib-site .ib-view-name").first()).toHaveText(made.widgets[9].name);
+  await expect(all.locator(".ib-sites > .ib-views > .ib-site .ib-view-name").nth(1)).toHaveText(made.widgets[8].name);
+});
+
+test("from 901 to 1180 px the channels take two rows of the bar at most, the others behind «More channels» with their requests waiting; the messages and Send keep their room", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await signIn(page);
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
+  const group = shown.locator(".ib-sites");
+  const more = group.locator("details.ib-more");
+  await expect(more.locator("summary")).toBeVisible();
+  const bar = await group.evaluate((g) => {
+    const visible = [...g.querySelectorAll(":scope > .ib-views > .ib-site, :scope > .ib-more > summary")].filter((el) => el.getClientRects().length);
+    // Rows by their middle: a link and the summary on one row differ by a pixel or two.
+    const mids = visible.map((el) => el.getBoundingClientRect()).map((r) => r.top + r.height / 2).sort((x, y) => x - y);
+    const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 8).length;
+    return { rows, inBar: visible.filter((el) => el.matches(".ib-site")).map((el) => el.dataset.site) };
+  });
+  expect(bar.rows).toBeLessThanOrEqual(2);
+  // In their order: the most waiting first.
+  expect(bar.inBar[0]).toBe(made.widgets[9].id);
+  // Behind it, counted, with how many wait there: every channel once, in the bar or in its list.
+  const behind = await more.locator(".ib-views > .ib-site").evaluateAll((els) => els.map((el) => el.dataset.site));
+  const all = await (await page.request.get("/v1/admin/widgets", { headers: headers() })).json();
+  await expect(more.locator("summary")).toContainText(`More channels (${behind.length})`);
+  expect(new Set([...bar.inBar, ...behind]).size).toBe(all.length);
+  expect(bar.inBar.length + behind.length).toBe(all.length);
+  const waitingBehind = await more.locator(".ib-views > .ib-site .ib-count").count();
+  if (waitingBehind) await expect(more.locator("summary .ib-more-wait")).toHaveText(/· \d+ waiting$/);
+  // A list that opens under it, over the page, and closes with Escape.
+  await more.locator("summary").click();
+  const list = more.locator(".ib-views");
+  await expect(list).toBeVisible();
+  const [s, l] = [await more.locator("summary").boundingBox(), await list.boundingBox()];
+  expect(l.y).toBeGreaterThanOrEqual(s.y + s.height - 1);
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  // The messages and the reply box keep their room: Send in sight, the thread not squeezed.
+  const room = await shown.locator(".ib-pane").evaluate((pane) => ({
+    send: pane.querySelector('.ib-tools [type="submit"]').getBoundingClientRect().bottom <= innerHeight,
+    thread: Math.round(pane.querySelector(".ib-thread").getBoundingClientRect().height),
+  }));
+  expect(room.send).toBe(true);
+  expect(room.thread).toBeGreaterThanOrEqual(60);
 });

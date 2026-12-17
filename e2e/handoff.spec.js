@@ -251,7 +251,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await page.getByRole("row", { name: new RegExp(w.assistant.name) }).getByRole("button", { name: "Edit" }).click();
     const dialog = page.locator("dialog[open]");
     await openCategory(page, "Human handoff");
-    const confirm = dialog.getByLabel("Ask for confirmation before passing the visitor to a person");
+    const confirm = dialog.getByLabel("Ask for confirmation before handing over to a person");
     await expect(confirm).toBeChecked();
     await expect(confirm).toHaveAccessibleDescription(/nothing reaches the team before Yes/);
     const minutes = dialog.getByLabel("Maximum wait (minutes)");
