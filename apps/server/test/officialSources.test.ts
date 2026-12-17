@@ -717,8 +717,10 @@ describe("how the model sees and cites them", () => {
     // «How much are the municipality's secretarial fees for the identity card?» asks for a local fee: no official
     // website states it, though the card is national. Searched before: the rule's list of the organization's own facts
     // had no local fees, and nothing said that a question about only its part of a national procedure is about them.
-    // The card's cost, documents and time (asked whole) still open a search.
-    expect(OWN_PART_ONLY).toMatch(/^nor when the question asks only for this organization's own part of a national procedure \(a fee or charge it sets, such as its secretarial fees for a document, its booking, its office\): /);
+    // The card's cost, documents, time and booking (asked whole) still open a search.
+    expect(OWN_PART_ONLY).toMatch(/^nor when the question asks only for a fee or charge this organization sets in a national procedure \(such as its secretarial fees for a document\): /);
+    // Only fees and charges: the identity card is booked on the Ministry's platform, which an official website states.
+    expect(OWN_PART_ONLY).not.toMatch(/booking|appointment|its office/);
     expect(OWN_PART_ONLY).toContain("an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.");
     expect(officialToolDef(["interno.gov.it"]).description).toContain(`(its offices, opening hours, local services, events, people, local fees), ${OWN_PART_ONLY} Write the query`);
     const base = { assistantName: "Comune", instructions: "", groundedOnly: true };

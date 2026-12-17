@@ -20,12 +20,13 @@ const HISTORY_CHAR_BUDGET = 24_000;
 const HISTORY_MAX_TURNS = 12;
 
 /**
- * A question about only the organisation's own part of a national procedure (what it charges, its booking, its office)
- * asks for its own facts, though the procedure is national: no official website states them (the official search tool's
- * description and the prompt's rule both say so).
+ * A question about only a fee or charge the organisation sets in a national procedure asks for its own facts, though the
+ * procedure is national: no official website states them (the official search tool's description and the prompt's rule
+ * both say so). Only fees and charges: how to book, for one, can be national too (the identity card is booked on the
+ * Ministry's own platform), so a booking question still searches.
  */
 export const OWN_PART_ONLY =
-  "nor when the question asks only for this organization's own part of a national procedure (a fee or charge it sets, such as its secretarial fees for a document, its booking, its office): " +
+  "nor when the question asks only for a fee or charge this organization sets in a national procedure (such as its secretarial fees for a document): " +
   "an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.";
 
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
