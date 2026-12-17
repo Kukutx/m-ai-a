@@ -47,7 +47,8 @@ const BUTTONS = {
 export async function answerWithReplies(page, settings, { replies = REPLIES, sources = true, locale = "en" } = {}) {
   const { widgetId } = seed();
   const names = BUTTONS[locale];
-  if (settings) await withSettings(page, settings);
+  // Asked whether to continue when the chat opens again (the default since 1.0.54 starts a new conversation).
+  await withSettings(page, { ...settings, theme: { resumeConversation: "ask", ...settings?.theme } });
   await page.goto(`/demo?widget=${widgetId}${locale === "en" ? "" : `&locale=${locale}`}`);
   const launcher = page.getByRole("button", { name: names.launcher });
   await launcher.click();
