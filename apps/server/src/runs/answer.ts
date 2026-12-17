@@ -6,7 +6,7 @@
  */
 import { baseLanguage, type Citation, type GuardrailKind } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
-import { guardrailsOf, mainLanguageOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
+import { guardrailsOf, lawSourcesOf, mainLanguageOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
@@ -23,6 +23,8 @@ import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
+import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { lawChecked } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
@@ -281,18 +283,23 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const official = officialSourcesOf(a);
   const officialAlias = canUseTools && official.enabled && official.domains.length ? officialSearchAlias(helpers, a.model_alias, aux) : null;
   const officialDef = officialAlias ? officialToolDef(official.domains) : null;
+  // National law texts (1.0.54), as in a widget run.
+  const law = lawSourcesOf(a);
+  const lawProvider = canUseTools && law.enabled ? lawProviderFor(law.provider) : null;
+  const lawDef = lawProvider ? lawToolDef(lawProvider, law.articles) : null;
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef, sourcePageToolDef] : []),
     ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
     ...(playbooks.length ? [playbookToolDef(playbooks)] : []),
     ...(officialDef ? [officialDef] : []),
+    ...(lawDef ? [lawDef] : []),
   ];
   const system = buildSystemPrompt({
     assistantName: a.name,
     instructions: a.instructions,
     groundedOnly: a.grounded_only,
     tools: tools.length
-      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef, page: tools.includes(sourcePageToolDef) }
+      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef, law: !!lawDef, page: tools.includes(sourcePageToolDef) }
       : undefined,
     style: styleOf(a),
     playbooks,
@@ -311,6 +318,21 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         settings: official,
         alias: officialAlias,
         modelAlias: a.model_alias,
+        sources,
+        signal,
+        answerIn,
+        language,
+        now,
+      })
+    : null;
+
+  const readLaw = lawProvider
+    ? lawReading({ sql: deps.sql, provider: lawProvider, log: deps.log }, {
+        tenantId: p.tenantId,
+        // A preview or an evaluation counts on a day's counter of its own, as official searches do.
+        assistantId: p.testRun ? `${a.id}:test` : a.id,
+        conversationId: null,
+        settings: law,
         sources,
         signal,
         answerIn,
@@ -383,6 +405,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         content = handoffResult({ message: confirmation, url: a.handoff.url }, answerIn, handoffForeign(a, spoken, confirmation));
       } else if (call.name === PLAYBOOK_TOOL) content = withAnswerLanguage(openPlaybook(playbooks, String(call.input.name ?? "")).content, answerIn);
       else if (call.name === OFFICIAL_TOOL && searchOfficial) content = await searchOfficial(String(call.input.query ?? ""));
+      else if (call.name === LAW_TOOL && readLaw) content = await readLaw(call.input);
       else content = `Unknown tool "${call.name}".`;
       results.push({ callId: call.id, name: call.name, content, isError: false });
     }
@@ -395,6 +418,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   if (refused && !text.trim()) text = messages(language).refusal;
   // The widget shows the handoff confirmation on its own; here the answer is all there is.
   else if (handoff && !text.trim()) text = a.handoff.url ? `${confirmation}\n\n${a.handoff.url}` : confirmation;
+  // As a widget answer: an act or article the run did not read, or a number its law passages do not state, goes.
+  if (lawProvider && !refused && !handoff && text.trim() && model?.provider !== "builtin-extractive") text = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language }).text;
   // A refusal cites nothing, even when the model numbered sources in it.
   // As a widget answer is stored: loose numbers as markers, without markers that name no citation.
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);

@@ -14,6 +14,7 @@ Each run is a short agent loop (at most 6 model steps). On every step the model 
 | Page tools | The visitor's browser | `MAiA.registerTool(...)` and the assistant setting *page tools* |
 | `handoff_to_human` | Server (records the request, sends the webhook) | Assistant setting *handoff* |
 | `search_official_sources` | Server (the model provider's web search finds pages on the listed official websites; the server reads them) | Assistant setting `officialSources` (off by default), see [Official websites](#official-websites) |
+| `read_law_article` | Server (reads the text in force of a national law article from Normattiva: a local copy, its open-data API, then the article's public page) | Assistant setting `lawSources` (off by default), see [National law texts](#national-law-texts) |
 | `open_playbook` | Server (returns a playbook's steps) | Attaching playbooks to the assistant (`playbookIds`), see [Playbooks](#playbooks) |
 | `remember`, `forget` | Server (the signed-in user's memory) | Assistant setting *memory*, see [identity.md](identity.md#long-term-memory) |
 | Remote MCP tools (`<server>__<tool>`) | A remote MCP server | Attaching MCP servers to the assistant (`mcpServerIds`); each tool only once an owner or admin, signed in to the console, approved it as the server lists it (*MCP servers → Tools*), see [mcp.md](mcp.md#approving-tools) |
@@ -138,6 +139,49 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   addresses, case numbers) out of the search words. The official websites receive only the server's requests for their
   pages, with the server's user agent and nothing of the visitor.
   See [privacy](privacy.md#where-data-goes).
+
+## National law texts
+
+When the organization's pages do not answer a question governed by a national law (how to self-certify residence, the
+deadline to report a change of address, who pays the TARI), the model may read the article's text in force and answer
+from it, with that article's own link, instead of pointing to a site in general (1.0.54). Today's provider is Normattiva
+(Italy):
+
+```json
+"lawSources": { "enabled": true, "provider": "normattiva", "perConversation": 6, "perDay": 300,
+  "articles": [{ "topic": "Autocertificazione al posto dei certificati", "ref": "urn:nir:presidente.repubblica:decreto:2000-12-28;445~art46" }] }
+```
+
+- **What runs.** The model calls `read_law_article` with up to three articles: one of the assistant's chosen `articles`
+  (`ref`), or an act named by kind, number and year with the article (`legge 241 1990, art. 10-bis`), with the commi it
+  needs. The chosen articles come first in the tool's description, so a usual question finds the right act; the model
+  names another act only when none fits. The server finds the act (the API's advanced search), then reads the article:
+  from a local copy of Normattiva's collections when one is set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the text shown as
+  «downloaded on» that day, a copy older than 45 days not used), else from the open-data API, else from the article's own
+  public page (`/uri-res/N2Ls?urn:…`, never a search page; robots.txt obeyed). The version used is the one in force today,
+  chosen by its dates; the link carries the same date (`!vig=`), so it opens the text that was read.
+- **What the model gets.** The article as passages, each with the act's title, the article's heading, the commi asked (a
+  long article without them: the first ones, with how many there are), the date in force, the link, and update notes
+  marked as notes. A comma asked and not in the text (the API and the page stop at comma 100 of the longest articles) is
+  said to be missing; a repealed comma is said to be repealed; an article that only amends others, a repealed article and
+  one not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could
+  not be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and
+  to point to the competent office.
+- **The check.** Before the visitor sees it, each sentence of the answer is checked: an act or article it names must
+  have been read in this run, or be named by the organization's own pages; a number it gives (a deadline, an amount, in
+  digits or words) must be in the passages read. Once a law was read, a sentence that cites nothing and gives a number no
+  passage states is checked too. A sentence that fails goes whole, with the list it introduces; the answer then says, in
+  the visitor's language, that the text of the law it relied on was not found, with the link of an article that was read.
+  The check proves that the words were read, not that the law is the right one for the question: the chosen articles
+  steer that.
+- **What the visitor sees.** The step «Lettura della norma» (in the visitor's language), then the answer: sentences are
+  shown as they are written while each already passes the check; from the first that might not, and from the «taken from
+  normattiva.it» sentence, the rest waits and arrives once checked.
+- **Limits.** `perConversation` articles per conversation (default 6, at most 20) and `perDay` per assistant (default
+  300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds; after
+  a 5xx the API is not asked again for 5 minutes; acts and texts are kept for a day. Normattiva receives only the act's
+  kind, number and year and the article: nothing of the visitor.
+- **Not official.** Normattiva's texts are not the official ones (the Gazzetta Ufficiale's are); the answer says so once.
 
 ## HTTP actions
 
