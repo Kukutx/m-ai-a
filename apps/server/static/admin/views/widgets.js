@@ -145,8 +145,19 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       onclick: safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
-        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
-        done(await api("POST", `/widgets/${w.id}/resume`));
+        // In the list it can go with the pause, when asked (kept by default: it may say more than the pause); in the form
+        // its fields are there to clear.
+        const stays = noticeAfterResume(w, inForm);
+        const many = Boolean((w.theme?.notice ?? "").trim()) + Object.values(w.texts ?? {}).filter((t) => t?.notice?.trim()).length > 1;
+        const remove = stays && !inForm ? h("input", { type: "checkbox", class: "resume-drop-notice" }) : null;
+        if (remove) stays.append(h("label", { class: "check" }, remove, many ? tx("Remove the notices too") : tx("Remove the notice too")));
+        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: stays }))) return;
+        const resumed = await api("POST", `/widgets/${w.id}/resume`);
+        if (!remove?.checked) return done(resumed);
+        // As read just now, with its revision: a form saved meanwhile is not overwritten (409, said as an error).
+        // As the form saves them: the main notice null, a language's left out (its visitors then read the main one, none).
+        const texts = Object.fromEntries(Object.entries(resumed.texts ?? {}).map(([code, t]) => [code, Object.fromEntries(Object.entries(t ?? {}).filter(([k]) => k !== "notice"))]));
+        done(await api("PATCH", `/widgets/${w.id}`, { theme: { ...resumed.theme, notice: null }, texts, revision: resumed.revision }));
       }),
     });
   }
@@ -1086,13 +1097,14 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
     welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
+    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53).
     resumeConversation: choice(
       [
-        ["", tx("Ask whether to continue (default)")],
+        ["", tx("Start a new conversation (default)")],
+        ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
-        ["new", tx("Start a new conversation")],
       ],
-      t.resumeConversation === "continue" || t.resumeConversation === "new" ? t.resumeConversation : "",
+      t.resumeConversation === "continue" || t.resumeConversation === "ask" ? t.resumeConversation : "",
     ),
     // Empty: the widget's default, 30 minutes.
     resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),

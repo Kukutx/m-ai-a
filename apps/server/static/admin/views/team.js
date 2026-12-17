@@ -199,7 +199,17 @@ export async function team(main) {
             ? null
             : [
                 passwords && !u.disabled && signInReset
-                  ? h("button", { class: "btn", type: "button", text: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), onclick: safely(() => passwordLink(u, mail)) })
+                  ? h("button", {
+                      class: "btn",
+                      type: "button",
+                      text: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("New link"),
+                      onclick: safely(async () => {
+                        // Handed over by hand: a new link ends the one the person may already have, so it is asked first.
+                        const text = ask(tx("A new link for {0}? The link given before stops working."), who);
+                        if (!mail && !u.password && !(await confirmAction(text, tx("New link")))) return;
+                        await passwordLink(u, mail);
+                      }),
+                    })
                   : null,
                 u.secondFactors?.length && signInReset
                   ? h("button", {
