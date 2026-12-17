@@ -153,6 +153,7 @@ const TITLES = () => ({
   suggestions_quotes: tx("Suggested questions while answers are only quotes"),
   privacy_review: tx("Review by the data protection officer"),
   minors_safeguards: tx("Visitors who may be minors"),
+  security_contact: tx("Security contact published"),
 });
 
 /** Pages where items are fixed, by the name the menu shows. */
@@ -367,6 +368,9 @@ function describe(item) {
     case "suggestions_quotes:ok": return tx("While answers are only quotes, each language keeps suggested questions the sources answer.");
     case "privacy_review:": return tx("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:": return tx("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
+    case "security_contact:not_set": return tx("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
+    case "security_contact:not_https": return tx("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
+    case "security_contact:ok": return tx("Published in security.txt and on the page /security.");
     default: return "";
   }
 }

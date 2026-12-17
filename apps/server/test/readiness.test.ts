@@ -73,6 +73,7 @@ function ready(over: Partial<ReadinessContext> = {}): ReadinessContext {
     languages: { widget: "it", installation: "en", assistant: null, interfaces: ["it", "en"], assistantVersions: {}, widgetVersions: {} },
     // No suggested questions: their items do not apply.
     suggestions: { lists: [], feed: null },
+    installation: { securityContact: true, publicHttps: true },
     ...over,
   };
 }
@@ -199,6 +200,16 @@ describe("readiness checks", () => {
     expect([gone.reason, gone.severity]).toEqual(["expired", "blocking"]);
     expect((gone.params.models as { daysLeft: number }[]).map((m) => m.daysLeft)).toEqual([-3, 10]);
     expect(state(ready({ connections: [conn("expired", -3, false)] }), "model_expiry")).toBe("ok:");
+  });
+
+  it("security contact (1.0.54): advice while the installation names none, or its address is not https", () => {
+    const sec = (securityContact: boolean, publicHttps: boolean) => item(ready({ installation: { securityContact, publicHttps } }), "security_contact")!;
+    expect(state(ready(), "security_contact")).toBe("ok:");
+    const none = sec(false, true);
+    expect([none.state, none.reason, none.severity, none.fix]).toEqual(["todo", "not_set", "advice", { page: "settings", id: null }]);
+    // Without a contact, that comes first: the file is not served at all.
+    expect(sec(false, false).reason).toBe("not_set");
+    expect([sec(true, false).state, sec(true, false).reason]).toEqual(["todo", "not_https"]);
   });
 
   it("output marking: advice when a model that may answer marks nothing or nobody stated it, failovers and server models too", () => {
@@ -438,7 +449,7 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     expect(r.ready).toBe(false);
     const open = r.items.filter((i: ReadinessItem) => i.state === "todo").map((i: ReadinessItem) => `${i.id}:${i.reason ?? ""}`);
     expect(open).toEqual(
-      expect.arrayContaining(["allowed_websites:none", "model:quotes_only", "privacy_notice:missing", "sources:not_synced", "retention:forever", "safeguards:off", "handoff:nobody", "privacy_review:", "minors_safeguards:", "quality_tests:no_suite"]),
+      expect.arrayContaining(["allowed_websites:none", "model:quotes_only", "privacy_notice:missing", "sources:not_synced", "retention:forever", "safeguards:off", "handoff:nobody", "privacy_review:", "minors_safeguards:", "quality_tests:no_suite", "security_contact:not_set"]),
     );
     expect(itemOf(r, "ai_disclosure")!.state).toBe("ok");
     // Quotes only writes no answers of its own: nothing to mark.

@@ -85,7 +85,7 @@ export function vendorCard(view) {
       "div",
       { class: "two" },
       field(tx("Data protection officer or privacy contact"), f.privacyContact, tx("A name, an e-mail address or a page.")),
-      field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability.")),
+      field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability. Published in security.txt and on the page /security.")),
     ),
     h(
       "div",
