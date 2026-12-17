@@ -167,4 +167,21 @@ describe.skipIf(!DB)("audit log (postgres)", () => {
     expect(await purgeAudit(sql, 400)).toBe(1);
     expect(await purgeAudit(sql, 0)).toBe(0);
   });
+
+  it("records an export under its own route, though its path also matches /conversations/:id", async () => {
+    // GET /v1/admin/conversations/:id is registered after the export, so both match the export's path.
+    const gets = app.routes.filter((r) => r.method === "GET").map((r) => r.path);
+    expect(gets.indexOf("/v1/admin/conversations/export")).toBeGreaterThan(-1);
+    expect(gets.indexOf("/v1/admin/conversations/:id")).toBeGreaterThan(gets.indexOf("/v1/admin/conversations/export"));
+    const res = await app.request("/v1/admin/conversations/export?days=1", { headers: { authorization: `Bearer ${adminKey}`, "x-request-id": "req-export" } });
+    expect(res.status).toBe(200);
+    await res.text();
+    expect((await admin("GET", "/audit-log?limit=1")).items[0]).toMatchObject({
+      action: "conversations.export",
+      method: "GET",
+      route: "/v1/admin/conversations/export",
+      target: { type: "conversations", id: null },
+      requestId: "req-export",
+    });
+  });
 });

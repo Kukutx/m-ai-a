@@ -13,6 +13,7 @@ import type { Sql } from "../db/pool.js";
 import { isIP } from "node:net";
 import { isPrivateAddress } from "../knowledge/safeFetch.js";
 import { cookieAdminAuth, sessionCookie } from "./consoleSession.js";
+import { handlerRoute, trackHandler } from "./handlerRoute.js";
 import { signIns } from "./routes/signIn.js";
 
 const isLoopback = (ip: string) => /^(127\.|::1$)/.test(ip);
@@ -39,6 +40,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
     // Fresh random bits, outside the sequence of the ids of rows; logs still sort it by time.
     const requestId = incoming && /^[\w.-]{1,64}$/.test(incoming) ? incoming : randomUlid();
     c.set("requestId", requestId);
+    trackHandler(c);
     const address = clientAddress(clientIp(c, s.cfg.TRUST_PROXY ? s.cfg.TRUST_PROXY_HOPS : 0));
     c.set("clientAddress", address);
     // Per-IP limits use the address's group: one IPv6 subscriber holds a whole /64.
@@ -69,7 +71,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
             recordError(span, err);
             throw err;
           } finally {
-            const route = c.req.routePath || "unmatched";
+            const route = handlerRoute(c) || "unmatched";
             span.updateName(`${c.req.method} ${route}`);
             span.setAttribute("http.route", route);
             span.setAttribute("http.response.status_code", c.res.status);
@@ -83,7 +85,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
     );
     c.header("x-request-id", requestId);
     const ms = Math.round(performance.now() - started);
-    const routePath = c.req.routePath || "unmatched";
+    const routePath = handlerRoute(c) || "unmatched";
     metrics.http.inc({ method: c.req.method, route: routePath, status: String(c.res.status) });
     if (routePath !== "/healthz" && routePath !== "/metrics") {
       s.log.info({ requestId, method: c.req.method, route: routePath, status: c.res.status, ms }, "request");
