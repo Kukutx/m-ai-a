@@ -593,7 +593,8 @@ test("a click on a field's name goes to the field, also when its «?» sits besi
   await page.getByRole("button", { name: "New action" }).click();
   const dialog = page.getByRole("dialog", { name: "New action" });
   const url = dialog.getByRole("textbox", { name: "URL", exact: true });
-  const label = dialog.locator("label").filter({ has: url });
+  // An inner locator is relative to the label.
+  const label = dialog.locator("label").filter({ has: page.getByRole("textbox", { name: "URL", exact: true }) });
   await label.locator(".label-line").getByText("URL", { exact: true }).click();
   await expect(url).toBeFocused();
   await expect(label.getByRole("button", { name: "Read more" })).toHaveAttribute("aria-expanded", "false");
