@@ -26,10 +26,14 @@ const offsets = (page) =>
       const line = [...range.getClientRects()].find((r) => r.width > 0 && r.height > 0);
       if (!line) continue;
       const mid = line.top + line.height / 2;
-      for (const a of actions.querySelectorAll(":scope>*")) {
-        const box = (a.matches(".menu-box") ? a.querySelector("button") : a)?.getBoundingClientRect();
-        if (!box || !box.height) continue;
-        out.push({ row: first.textContent.trim().slice(0, 30), action: (a.textContent || a.querySelector("[aria-label]")?.getAttribute("aria-label") || "").trim().slice(0, 20), off: Math.round(box.top + box.height / 2 - mid) });
+      const boxes = [...actions.querySelectorAll(":scope>*")]
+        .map((a) => ({ a, box: (a.matches(".menu-box") ? a.querySelector("button") : a)?.getBoundingClientRect() }))
+        .filter(({ box }) => box && box.height);
+      // The actions on the cell's first line: in a narrow card the rest wrap under them.
+      const top = Math.min(...boxes.map(({ box }) => box.top));
+      for (const { a, box } of boxes.filter(({ box }) => box.top < top + 4)) {
+        const name = a.matches(".menu-box") ? a.querySelector("button").getAttribute("aria-label") : a.textContent;
+        out.push({ row: first.textContent.trim().slice(0, 30), action: (name ?? "").trim().slice(0, 30), off: Math.round(box.top + box.height / 2 - mid) });
       }
     }
     return out;
