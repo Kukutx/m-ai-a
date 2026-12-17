@@ -700,7 +700,8 @@ the platform API behind your internal network if you can (it lives under
 
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need
-(set-password links, forgot password, notices), set `SMTP_URL` and
+(set-password links, forgot password, notices) and the e-mail to the office
+about requests for a person, set `SMTP_URL` and
 `MAIL_FROM` ([configuration](configuration.md#data)); without them, admins copy
 links and hand them over. Behind a reverse proxy, set `TRUST_PROXY`: sign-in
 attempts are held per client address, and without it every person shares the

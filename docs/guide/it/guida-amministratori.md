@@ -511,7 +511,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Visitatore**, **Assis
 
 1. l'assistente proponga l'inoltro (**Assistenti → Modifica → Inoltro a un operatore**), con un messaggio che chiarisca i tempi di risposta, un'**Attesa massima** che il tuo ufficio riesca a rispettare e un **Link di contatto**, un **Telefono dell'ufficio** o un'**E-mail dell'ufficio** per quando nessuno è disponibile (il visitatore li riceve se nessuno risponde in tempo);
 2. chi risponde abbia il ruolo **Operatore** (oppure **Proprietario** o **Amministratore**): **Redattore** e **Analista** vedono le richieste ma non possono rispondere;
-3. negli orari di servizio qualcuno tenga aperta la pagina: le richieste compaiono solo lì, senza e-mail (a meno che l'assistenza tecnica non colleghi un helpdesk tramite webhook). Sopra l'elenco puoi attivare **Suono quando un visitatore si mette in attesa** e **Notifica del browser quando un visitatore si mette in attesa**: valgono solo in quel browser, finché la console è aperta in una scheda;
+3. negli orari di servizio qualcuno tenga aperta la pagina, oppure che l'ufficio riceva un'e-mail quando qualcuno attende e nessuno ha la console aperta ([E-mail all'ufficio](#e-mail-allufficio)); l'assistenza tecnica può anche collegare un helpdesk tramite webhook. Sopra l'elenco puoi attivare **Suono quando un visitatore si mette in attesa** e **Notifica del browser quando un visitatore si mette in attesa**: valgono solo in quel browser, finché la console è aperta in una scheda;
 4. sia impostato il **Nome del team mostrato ai visitatori**, se la tua organizzazione preferisce un nome di ufficio ai nomi delle persone.
 
 Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dal visitatore** e con il tempo di attesa. Una risposta arriva comunque al visitatore finché ha la chat aperta: sotto una richiesta così, il campo di risposta lo ricorda.
@@ -524,6 +524,19 @@ Una richiesta che si conclude senza un operatore esce da **In attesa** e compare
 - scegli **Se un visitatore chiede un operatore fuori orario**: **Mostra i contatti** (al team non arriva nulla; il visitatore legge che al momento non c'è nessuno disponibile, quando il team torna e i contatti impostati nell'inoltro dell'assistente; il **Messaggio fuori orario** sostituisce il testo predefinito) oppure **Registra la richiesta** (la richiesta resta in **Richieste all'operatore** senza **Attesa massima**, con l'indicazione **Lasciata fuori orario**, e il visitatore legge da quando il team risponderà).
 
 La pagina indica se il team è disponibile in questo momento. La schermata iniziale del widget lo mostra ai visitatori («Una persona del team è disponibile fino alle 17:00.», «Il team torna domani alle 9:00.») con un pallino verde o grigio, presente anche sul pulsante dell'operatore; i widget mostrano un cambiamento entro circa un minuto. Negli orari, il widget indica che c'è qualcuno disponibile solo se una persona che risponde in **Richieste all'operatore** (proprietario, amministratore o operatore) ha la console aperta (usata negli ultimi 3 minuti; chi esce dalla console non conta più da subito); altrimenti mostra «Al momento non c'è nessuno del team disponibile.», ma la richiesta viene comunque registrata e attende fino all'**Attesa massima**. Ai visitatori non viene mai detto chi è collegato. Fuori orario, sopra l'elenco delle richieste compare una riga con la prossima apertura.
+
+### E-mail all'ufficio
+
+In fondo a **Orari degli operatori**, **E-mail all'ufficio** avvisa la casella del tuo ufficio quando qualcuno attende un operatore e nessuno lo vede. Resta spenta finché non inserisci un indirizzo.
+
+- **Indirizzi**: uno per riga, fino a dieci (per esempio la casella dell'ufficio). Vuoto: nessuna e-mail.
+- Parte un'e-mail quando una persona attende da 30 secondi e nessuno che risponde in **Richieste all'operatore** ha la console aperta (la stessa regola del pallino verde del widget), e quando una persona lascia un contatto, anche se qualcuno è collegato.
+- **Promemoria se nessuno prende in carico la richiesta**: un'altra e-mail, una sola volta, se la richiesta aspetta ancora (di base 15 minuti dopo l'inizio dell'attesa; da 5 minuti a 4 ore, oppure **Nessun promemoria**). Non per le richieste lasciate fuori orario.
+- Le richieste ravvicinate arrivano in un'unica e-mail, al massimo una ogni 2 minuti. Una richiesta presa in carico, chiusa, restituita all'assistente o annullata prima dell'e-mail non ne fa partire nessuna. Le richieste già in attesa quando inserisci il primo indirizzo non vengono segnalate.
+- L'e-mail indica il canale, l'ora e un link alla richiesta in **Richieste all'operatore**. **Non contiene mai** quello che la persona ha scritto né i suoi dati, neppure il contatto lasciato: si leggono solo nella console. È nella lingua delle altre e-mail della console.
+- **Invia un'e-mail di prova** la manda agli indirizzi salvati.
+
+Se la pagina dice che il server non invia e-mail, gli indirizzi vengono salvati ma non parte nulla finché chi gestisce il server non configura l'invio. Solo proprietari e amministratori possono cambiare l'impostazione; ogni modifica e ogni prova restano nel **Registro delle attività**.
 
 ## Test di qualità
 
