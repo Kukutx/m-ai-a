@@ -3814,6 +3814,101 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     }
   });
 
+  // Unset (1.0.54): a new conversation at each reopening, as in chat apps; the last one in History.
+  const DEFAULT = { resumeConversation: undefined };
+  const listed: Route = (path, method) =>
+    path === "/v1/conversations" && method === "GET" ? json({ items: [{ id: "conv_1", title: "Anagrafe", createdAt: OLD, updatedAt: OLD }], nextCursor: null }) : stored(path, method);
+
+  it("unset: closed and opened again, a new conversation, nothing asked or shown of the last one, which History lists", async () => {
+    device();
+    const w = mount(undefined, DEFAULT, listed);
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-welcome"));
+    await tick();
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(shows(w)).toBe(false);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+    expect(w.sent.some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+    expect(w.$(".ga-suggestion")).not.toBeNull();
+    // History, in the menu: the last conversation is there, and opens.
+    w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    const history = w.$$<HTMLButtonElement>("[role=menuitem]").find((b) => b.textContent === "Conversazioni")!;
+    expect(history.hidden).toBe(false);
+    history.click();
+    await until(() => w.$(".ga-history-open"));
+    expect(w.$$(".ga-history-open span").map((e) => e.textContent)).toEqual(["Anagrafe"]);
+    w.$<HTMLButtonElement>(".ga-history-open")!.click();
+    await until(() => w.root.textContent!.includes(SECRET));
+  });
+
+  it("unset: the new start leads back to the last conversation in one tap, quietly; not after New chat, nor with History off", async () => {
+    const menuItem = (w: W, text: string) => w.$$<HTMLButtonElement>("[role=menuitem]").find((b) => b.textContent === text)!;
+    for (const welcomeStyle of [undefined, "hero"]) {
+      device();
+      const w = mount(undefined, { ...DEFAULT, welcomeStyle }, listed);
+      w.handle.open();
+      await until(() => decided(w) && w.$(".ga-welcome .ga-previous"));
+      const back = w.$<HTMLButtonElement>(".ga-previous")!;
+      expect(back.textContent, welcomeStyle).toBe("Continua la conversazione precedente");
+      // A row of its own: under the greeting on a start as a page, last on a start as a conversation; no list moves.
+      if (welcomeStyle === "hero") expect(back.previousElementSibling?.className).toBe("ga-hello");
+      else expect(back.nextElementSibling).toBeNull();
+      expect(w.$(".ga-suggestion")).not.toBeNull();
+      expect(shows(w)).toBe(false);
+      back.click();
+      await until(() => w.root.textContent!.includes(SECRET));
+      expect(w.$(".ga-previous")).toBeNull();
+      w.handle.destroy();
+    }
+    // New chat from the new start: a start of its own, nothing leads back (History still lists it).
+    device();
+    const fresh = mount(undefined, DEFAULT, listed);
+    fresh.handle.open();
+    await until(() => decided(fresh) && fresh.$(".ga-previous"));
+    fresh.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    menuItem(fresh, "Nuova conversazione").click();
+    await tick();
+    expect(fresh.$(".ga-welcome")).not.toBeNull();
+    expect(fresh.$(".ga-previous")).toBeNull();
+    fresh.handle.destroy();
+    // History off: nothing on this device leads back to it.
+    device();
+    const off = mount(undefined, DEFAULT, (path, method) =>
+      path.endsWith("/config") ? json({ ...config(DEFAULT), features: { feedback: true, sources: true, history: false } }) : listed(path, method),
+    );
+    off.handle.open();
+    await until(() => decided(off) && off.$(".ga-welcome"));
+    await tick();
+    expect(off.$(".ga-previous")).toBeNull();
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+  });
+
+  it("unset or 'new', with a person handling it or a request for one waiting: that conversation, never a new one", async () => {
+    for (const theme of [DEFAULT, { resumeConversation: "new" }]) {
+      for (const recent of [true, false]) {
+        const at = Date.now() - (recent ? 60_000 : 31 * 60_000);
+        device({ "m-ai-a:wgt_1:active": `${at}c`, "m-ai-a:wgt_1:handoff": JSON.stringify({ c: "conv_1", t: Date.now() }) });
+        const w = mount(undefined, theme, stored);
+        w.handle.open();
+        const label = JSON.stringify([theme, recent]);
+        await until(() => decided(w) && shows(w));
+        expect(w.$(".ga-resume"), label).toBeNull();
+        expect(localStorage.getItem("m-ai-a:wgt_1:conversation"), label).toBe("conv_1");
+        w.handle.destroy();
+      }
+    }
+  });
+
+  it("unset: the next page of a tab that had the chat open shows the conversation as it was", async () => {
+    device();
+    sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+    const w = mount(undefined, DEFAULT, stored);
+    w.handle.open();
+    await until(() => decided(w) && shows(w));
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+  });
+
   it("another page in the same tab, left with the chat open: shown as it was; another tab, or a tab closed with it open: asked", async () => {
     // The page is left (hidden) with the chat open: only this tab keeps that.
     const first = mount(undefined, ASK);
@@ -3867,6 +3962,33 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
         await until(() => c.$(".ga-resume"));
         c.handle.destroy();
       }
+      a.handle.destroy();
+      b.handle.destroy();
+    }
+    sessionStorage.clear();
+  });
+
+  it("unset: another tab has it open on screen now: shown here too, not taken from it; that tab's panel closed: a new one", async () => {
+    device();
+    for (const [state, fresh] of [
+      ["open", false],
+      ["closed", true],
+    ] as const) {
+      sessionStorage.clear();
+      localStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+      const a = mount(undefined, { resumeConversation: "continue" }, stored);
+      a.handle.open();
+      await until(() => a.root.textContent!.includes(SECRET));
+      if (state === "closed") a.handle.close();
+      // The other tab: its own sessionStorage.
+      sessionStorage.clear();
+      const b = mount(undefined, DEFAULT, stored);
+      b.handle.open();
+      await until(() => decided(b) && (b.$(".ga-welcome") || shows(b)));
+      await tick();
+      expect(b.$(".ga-resume"), state).toBeNull();
+      expect(shows(b), state).toBe(!fresh);
+      expect(localStorage.getItem("m-ai-a:wgt_1:conversation"), state).toBe(fresh ? null : "conv_1");
       a.handle.destroy();
       b.handle.destroy();
     }
@@ -4242,7 +4364,9 @@ describe("dictation (1.0.50)", () => {
 
   it("words dictated as the chat closes go with the conversation held behind the question: back with Continue, gone with New conversation", async () => {
     for (const choice of ["Continua", "Nuova conversazione"]) {
+      // A new visitor each time: the conversation of the last one would be asked about at once.
       sessionStorage.clear();
+      localStorage.clear();
       const { w, input, listen } = await start((path, method) => {
         if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), features: { feedback: true, sources: true, history: true, voice: true } });
         if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
@@ -4364,9 +4488,7 @@ describe("files picked (1.0.50)", () => {
     w.$<HTMLButtonElement>(".ga-tray-x")!.click();
     expect(signal!.aborted).toBe(true);
     const up2 = gate();
-      // A new visitor each time: the conversation of the last one would be asked about at once.
     w.handle.destroy();
-      localStorage.clear();
     const v = mount(undefined, {}, filesOn((path, method) => {
       if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return up2.wait;
       if (path === "/v1/conversations/conv_1/attachments/att_3" && method === "DELETE") return json(undefined, 204);

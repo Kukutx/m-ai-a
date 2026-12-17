@@ -338,7 +338,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line fading out before the next fades in, its width easing between them, closed under the pointer and kept closed
 // there until the pointer leaves, a question asked only once read and aimed at, the × kept on touch screens with a
 // finger-sized target. Only the widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 27.5 * 1024 };
+// App 226.75 KB (2026-12-17, 1.0.54; measured 231,969 / 70,421 B gzip, 1,383 / 293 B more than 230,586 / 70,128, rounded
+// up to the next 256 B): the start screen's picture beside the greeting, one start at a time under the question whether
+// to continue, list rows of one height, a scrollbar shown only in use, a new conversation at each open with the way back to
+// the last one (its text in each language), never while a person handles it or in another tab's view.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 226.75 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

@@ -157,6 +157,8 @@ class App {
    * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
    */
   private resumed = false;
+  /** The conversation the last open left for a new one (theme.resumeConversation `new`): the start screen leads back. */
+  private previous: string | null = null;
   /** The announcement about to be read out (announce). */
   private announcing = 0;
   /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
@@ -937,7 +939,22 @@ class App {
       searchAck: this.searchAck,
     });
     const help = (this.help = new HelpView(screen));
-    const home = (this.home = { env, chat, apiBase: ctx.options.apiBase, showChat: () => this.showChat(), search: (q) => help.open(q) });
+    const home = (this.home = {
+      env,
+      chat,
+      apiBase: ctx.options.apiBase,
+      showChat: () => this.showChat(),
+      search: (q) => help.open(q),
+      // Only while History would list it, on an empty chat.
+      previous: () => {
+        const id = this.previous;
+        return id && env.cfg?.features.history && !chat.conversationId && !chat.isHeld && client.listed(id) ? id : null;
+      },
+      openPrevious: (id) => {
+        this.previous = null;
+        void chat.load(id);
+      },
+    });
     this.list = new MessageView(body, {
       env,
       nav,
@@ -1532,6 +1549,7 @@ class App {
   }
 
   private newChat() {
+    this.previous = null;
     if (this.chat.running) void this.chat.stop();
     this.nav.view = "chat";
     this.chat.reset();
@@ -1600,11 +1618,11 @@ class App {
 
   /**
    * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
-   * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page,
-   * theme.resumeConversation decides: `ask` (default) shows the question and nothing of the conversation (also when the
-   * page opens the chat, without taking the focus, and unless another tab has it open on screen now), `new` starts one,
-   * `continue` shows it as before. True when the question is on screen; null when the panel was closed or opened again
-   * meanwhile.
+   * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page or another
+   * tab has it open on screen now, theme.resumeConversation decides: `new` (the default since 1.0.54) starts one, the
+   * last one in History; `ask` shows the question and nothing of the conversation (also when the page opens the chat,
+   * without taking the focus); `continue` shows it as before. Never a new one by itself while a person handles it or a
+   * request for one waits. True when the question is on screen; null when the panel was closed or opened again meanwhile.
    */
   private async resumeGate(desktop: boolean, seq: number): Promise<boolean | null> {
     // Closed (or opened again) while the settings were read: the next open decides; nothing set here.
@@ -1629,24 +1647,29 @@ class App {
     }
     this.resumed = true;
     const minutes = theme?.resumeAfterMinutes ?? 30;
-    const mode = theme?.resumeConversation ?? "ask";
+    const mode = theme?.resumeConversation ?? "new";
     // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
     const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
-    const stale = !human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000;
-    if (stale || (!leftOpen && mode === "new")) {
+    if (!human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000) {
       chat.reset(false);
       this.markActive();
       return false;
     }
-    if (leftOpen || mode !== "ask") {
+    if (leftOpen || mode === "continue" || (human && mode === "new")) {
       this.markActive();
       return false;
     }
-    // Open on screen in another tab of this browser now: asking here protects nothing (tab-probe.ts). Out of sight
-    // while the other tabs answer (PROBE_MS at most); no answer: asked.
+    // Open on screen in another tab of this browser now: shown here too, as asking protects nothing and a new one would
+    // take it from that tab (tab-probe.ts). Out of sight while the other tabs answer (PROBE_MS at most); no answer: as set.
     const elsewhere = (await this.tabs?.shownElsewhere(id)) ?? false;
     if (seq !== this.gateSeq || !this.opened) return null;
     if (elsewhere) {
+      this.markActive();
+      return false;
+    }
+    if (mode === "new") {
+      this.previous = id;
+      chat.reset(false);
       this.markActive();
       return false;
     }

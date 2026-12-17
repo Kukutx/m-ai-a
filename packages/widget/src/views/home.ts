@@ -15,6 +15,10 @@ export interface HomeDeps {
   showChat(): void;
   /** A search from the help box. */
   search(q: string): void;
+  /** The conversation this open left for a new one (1.0.54), while History lists it and the chat is empty; or null. */
+  previous(): string | null;
+  /** Back to it, as History opens it. */
+  openPrevious(id: string): void;
 }
 
 /**
@@ -60,11 +64,17 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
       ),
     );
   }
+  if (held) return box;
+  // Back to the conversation this open left (a closed chat starts afresh): one quiet row under the greeting, never a
+  // list or a button of the start's own; last in a start as a conversation, whose quick replies go with the greeting.
+  const prev = home ? null : d.previous();
+  const back = prev ? h("button", { class: "ga-previous", type: "button", html: I.history }, h("span", { text: t.resumePrevious })) : null;
+  back?.addEventListener("click", () => d.openPrevious(prev!));
+  if (back && !chatStart) box.appendChild(back);
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
     const ask = h(
       "button",
-  if (held) return box;
       { class: "ga-ask", type: "button" },
       h("span", { class: "ga-ask-text" }, h("b", { text: last ? t.continueChat : t.askQuestion }), last ? h("span", { text: plainText(last.content).slice(0, 120) }) : null),
       h("span", { class: "ga-ask-go", html: I.send }),
@@ -97,6 +107,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   }
   const links = full ? linkList(env) : null;
   if (links) box.appendChild(section(theme?.linksTitle?.trim() || t.servicesTitle, links));
+  if (back && chatStart) box.appendChild(back);
   return box;
 }
 

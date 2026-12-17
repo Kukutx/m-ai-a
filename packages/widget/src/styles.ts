@@ -159,6 +159,11 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-hello-text{flex:1;min-width:0;align-self:center}
 .ga-welcome-img{display:block;flex:none;width:auto;height:56px;max-width:112px;object-fit:contain}
 /* Back to the conversation the open left for a new one (1.0.54): a quiet row in the muted text's colour, as wide as its words. */
+.ga-previous{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;min-height:32px;padding:4px 0;font:inherit;font-size:var(--ga-fs-sm);
+  color:var(--ga-muted);background:none;border:0;cursor:pointer;text-align:start;text-decoration:underline;text-underline-offset:3px}
+.ga-previous:hover{color:var(--ga-fg)}
+.ga-previous svg{flex:none;width:16px;height:16px}
+@media (pointer:coarse){.ga-previous{min-height:44px}}
 .ga-section{display:flex;flex-direction:column;gap:8px}
 .ga-section-title{margin:0;font-size:var(--ga-label-size);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-section .ga-suggestions{margin-top:0}
