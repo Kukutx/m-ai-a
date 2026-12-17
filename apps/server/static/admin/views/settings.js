@@ -9,6 +9,7 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
+import { supportCard } from "./supportAccess.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
@@ -110,6 +111,7 @@ export async function settings(main) {
     brandCard(st.brand),
     appearanceCard(theme, signInPage),
     vendorCard(vendor),
+    supportCard(),
     keysCard(keys),
     eraseCard(),
   );
