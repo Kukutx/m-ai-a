@@ -1,7 +1,8 @@
 // The console asks before leaving a form only when something in it changed (1.0.52). Opening a page and leaving it asks
 // nothing, also when the browser sends input and change events that change no value (a password manager's autofill of
-// nothing new, a redraw); a value typed and put back asks nothing either; a real edit still asks. A service's secret
-// is no sign-in: password managers are told not to fill the person's login there.
+// nothing new, a redraw); a value typed and put back asks nothing either; a real edit still asks. A form saved in a
+// dialog asks nothing once the dialog closed. A service's secret is no sign-in: password managers are told not to fill
+// the person's login there.
 import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
 
 const ASK = "You have changes that are not saved. Leave without saving them?";
@@ -131,4 +132,40 @@ test("a form in a dialog (a model to connect) closes without a question when not
   await expect(asked(page)).toBeVisible();
   await asked(page).getByRole("button", { name: "Leave without saving" }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("a form in a dialog saved, then another page at once: nothing asks, though the closed dialog is still in the page", async ({ page }) => {
+  // The dialog leaves the page at its close event, which the browser fires a moment after it closes (seconds on a busy
+  // page). Here that event is held until the test lets it go, so the next page is opened in that moment.
+  await page.addInitScript(() => {
+    const held = [];
+    window.addEventListener(
+      "close",
+      (e) => {
+        if (!(e.target instanceof HTMLDialogElement) || e.late) return;
+        e.stopImmediatePropagation();
+        held.push(e.target);
+      },
+      true,
+    );
+    window.__letClose = () => held.splice(0).forEach((d) => d.dispatchEvent(Object.assign(new Event("close"), { late: true })));
+  });
+  const unsaved = () => page.evaluate(() => import("/admin/lib/ui.js").then((ui) => ui.hasUnsaved()));
+  await signIn(page);
+  await openPage(page, "knowledge");
+  await shown(page).getByRole("button", { name: "Add knowledge" }).click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByLabel("Type").selectOption("manual");
+  await dialog.getByLabel("Name").fill(`Saved, then left ${Date.now()}`);
+  expect(await unsaved()).toBe(true);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+
+  // Saved: the dialog closed, and it is still in the page with the form as typed.
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.locator("dialog:not([open])")).toHaveCount(1);
+  expect(await unsaved()).toBe(false);
+  await openPage(page, "overview");
+  await expect(asked(page)).toHaveCount(0);
+  await page.evaluate(() => window.__letClose());
+  await expect(page.locator("dialog")).toHaveCount(0);
 });

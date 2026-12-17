@@ -179,6 +179,23 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(changed(form)).toBe(false);
   });
 
+  it("a form in a dialog that closed counts no more, also before the dialog leaves the page", async () => {
+    const { name } = drawForm();
+    const dlg = document.createElement("dialog");
+    dlg.setAttribute("open", "");
+    dlg.append(name.form!);
+    document.body.append(dlg);
+    name.value = "Sportello unico";
+    send(name);
+    expect(ui.hasUnsaved()).toBe(true);
+    // Closed after its save (modal() removes it at its close event, a moment later): leaving asks nothing.
+    dlg.removeAttribute("open");
+    expect(ui.hasUnsaved()).toBe(false);
+    const left = ui.mayLeave();
+    expect(document.querySelectorAll("dialog")).toHaveLength(1);
+    expect(await left).toBe(true);
+  });
+
   it("guarding a form twice keeps one state and both saved() work", () => {
     const { form, name } = drawForm();
     const again = ui.guardUnsaved(form);

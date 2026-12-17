@@ -712,7 +712,9 @@ export function guardUnsaved(form) {
 }
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f));
+  // A form in a dialog that closed has nothing left to save (saved, or let go after the question): every dialog is
+  // modal()'s, which removes it only at its close event, a moment later (seconds on a busy page). Until then it would ask.
+  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !f.closest("dialog:not([open])"));
 }
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
