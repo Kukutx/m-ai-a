@@ -53,7 +53,7 @@ describe("session tokens", () => {
     expect(payload).toMatchObject({ iss: "m-ai-a", aud: "m-ai-a:chat" });
   });
 
-  /** A token as another issuer signed it: embed-assistant signed them before 1.0.45. */
+  /** A token as another issuer signed it. */
   const tokenOf = async (key: Uint8Array, iss: string, aud: string) => {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({ tid: "ten_1", wid: "wgt_1", aid: "ast_1", knd: "anonymous", nam: null, acc: ["public"] })
@@ -66,12 +66,13 @@ describe("session tokens", () => {
       .sign(key);
   };
 
-  it("issued before the rename (embed-assistant, embed-assistant:chat) stay valid until they expire (alias until 1.0.48)", async () => {
+  it("are accepted only from m-ai-a for m-ai-a:chat: those of the name before 1.0.45 are refused", async () => {
     const key = new Uint8Array(32).fill(7);
     const signer = new SessionSigner(key, 600);
     await expect(signer.verify(await tokenOf(key, "m-ai-a", "m-ai-a:chat"))).resolves.toMatchObject({ tenantId: "ten_1", widgetId: "wgt_1" });
-    await expect(signer.verify(await tokenOf(key, "embed-assistant", "embed-assistant:chat"))).resolves.toMatchObject({ tenantId: "ten_1", widgetId: "wgt_1" });
-    // Only those two names.
+    await expect(signer.verify(await tokenOf(key, "embed-assistant", "embed-assistant:chat"))).rejects.toThrow();
+    await expect(signer.verify(await tokenOf(key, "embed-assistant", "m-ai-a:chat"))).rejects.toThrow();
+    await expect(signer.verify(await tokenOf(key, "m-ai-a", "embed-assistant:chat"))).rejects.toThrow();
     await expect(signer.verify(await tokenOf(key, "someone-else", "m-ai-a:chat"))).rejects.toThrow();
     await expect(signer.verify(await tokenOf(key, "m-ai-a", "someone-else:chat"))).rejects.toThrow();
   });
