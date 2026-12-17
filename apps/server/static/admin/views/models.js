@@ -515,8 +515,9 @@ function modelForm(x, names, markings, first, taken = []) {
   const listed = (model) => KNOWN_MODELS[model] ?? null;
   const priceIs = (model, input, output) => !!listed(model) && listed(model).input === input && listed(model).output === output;
   const nameFollows = follow(f.name, !x || x.name === unique(modelTitle(x.model)));
-  // A saved connection keeps its prices, unless they are the list price of its model (then they follow a new model).
-  const pricesFollow = !x || priceIs(x.model, x.inputPricePerMillion, x.outputPricePerMillion);
+  // A saved connection keeps its prices, unless it has none or they are the list price of its model: then they are
+  // filled in from the list, as for a new one, and follow a new model.
+  const pricesFollow = !x || (x.inputPricePerMillion == null && x.outputPricePerMillion == null) || priceIs(x.model, x.inputPricePerMillion, x.outputPricePerMillion);
   const inFollows = follow(f.inPrice, pricesFollow);
   const outFollows = follow(f.outPrice, pricesFollow);
   f.inPrice.dataset.label = tx("Price per million input tokens");
@@ -533,12 +534,13 @@ function modelForm(x, names, markings, first, taken = []) {
     row(field(tx("Input"), inBox), field(tx("Output"), outBox)),
     priceHint,
   );
-  // The currency is the list price's: shown while the prices are the model's list price, not beside a price of the person's.
+  // The currency is the one of the model's list price, in the field whatever the price typed (Stripe's amounts); a
+  // model without a list price has no currency the console knows.
   const showPrice = () => {
     const known = listed(modelValue());
     const list = !!known && f.inPrice.value === String(known.input) && f.outPrice.value === String(known.output);
-    inBox.setUnit(list ? known.currency : null);
-    outBox.setUnit(list ? known.currency : null);
+    inBox.setUnit(known?.currency ?? null);
+    outBox.setUnit(known?.currency ?? null);
     priceHint.textContent = list ? tx("The provider's list price: change it if your contract says otherwise.") : tx("Only to estimate costs.");
   };
   f.inPrice.addEventListener("input", showPrice);
@@ -595,20 +597,16 @@ function modelForm(x, names, markings, first, taken = []) {
 
   // ---- model types; Private only for a model on your network or one approved for confidential data
   const aliasBoxes = [...new Set([...names, ...(x?.aliases ?? [])])].map((n) => h("input", { type: "checkbox", value: n, checked: x ? x.aliases.includes(n) : n === "standard" }));
-  // A new alias, for assistants that should use this model only (for example "support"); its rule shows when it is broken.
+  // A new alias, for assistants that should use this model only; its rule shows when it is broken.
   const otherAlias = explainPattern(
-    h("input", { name: "aliases", pattern: "[a-z][a-z0-9_\\-]{0,31}", maxlength: 32, placeholder: "support", spellcheck: "false", autocapitalize: "off" }),
-    tx("Lowercase letters, digits, - and _, starting with a letter (up to 32), for example support."),
+    h("input", { name: "aliases", pattern: "[a-z][a-z0-9_\\-]{0,31}", maxlength: 32, placeholder: tx("e.g. help-desk"), spellcheck: "false", autocapitalize: "off" }),
+    tx("Lowercase letters, digits, - and _, starting with a letter (up to 32)."),
   );
   const privateBox = aliasBoxes.find((b) => b.value === "private");
-  // Why Private cannot be ticked, next to it in place of what Private is for.
-  const privateWhy = h("span", { class: "small fm-reason", text: tx("Tick \"Approved for confidential data\" below first.") });
-  const typeLabel = (b) => {
-    const parts = aliasName(b.value);
-    // The type's name and what it is for flow as one text, so on a phone the description wraps under the name.
-    if (b !== privateBox) return h("label", { class: "check fm-check-label" }, b, h("span", {}, parts));
-    return h("label", { class: "check fm-check-label" }, b, h("span", {}, parts[0], h("span", { class: "small muted fm-why-not" }, parts[1]), " ", privateWhy));
-  };
+  // Each type as a tick box, its name on one line and what it is for under it (GitHub's settings lists).
+  const typeChecks = aliasBoxes.map((b) => check(b, ALIAS_INFO()[b.value] ? typeName(b.value) : h("code", { text: b.value }), ALIAS_INFO()[b.value] ?? null));
+  // Private's line says why it cannot be ticked, in place of what it is for, while it cannot.
+  const privateHint = privateBox ? typeChecks[aliasBoxes.indexOf(privateBox)].querySelector(".check-hint") : null;
   const trusted = check(
     f.trusted,
     tx("Approved for confidential data"),
@@ -619,10 +617,9 @@ function modelForm(x, names, markings, first, taken = []) {
     const out = outside();
     trusted.hidden = !out;
     const blocked = out && !f.trusted.checked;
-    privateWhy.hidden = !blocked;
-    const usual = privateBox?.parentElement?.querySelector(".fm-why-not");
-    if (usual) usual.hidden = blocked;
     if (!privateBox) return;
+    privateHint.textContent = blocked ? tx("Tick \"Approved for confidential data\" first.") : ALIAS_INFO().private;
+    privateHint.classList.toggle("fm-reason", blocked);
     privateBox.disabled = blocked;
     if (blocked) privateBox.checked = false;
   };
@@ -782,14 +779,10 @@ function modelForm(x, names, markings, first, taken = []) {
   );
   const more = advanced(
     field(tx("Name"), f.name),
-    h(
-      "fieldset",
-      { class: "aliases" },
-      h("legend", { text: tx("Used for") }),
-      aliasBoxes.map(typeLabel),
-      h("label", { class: "check other-alias" }, tx("Another type"), otherAlias),
-    ),
+    // The approval first: Private depends on it.
     trusted,
+    h("fieldset", { class: "fm-group fm-types" }, h("legend", { text: tx("Used for") }), typeChecks),
+    field(tx("Another type (optional)"), otherAlias, tx("For assistants that should use only this model.")),
     field(
       tx("Where it processes the data"),
       f.region,
