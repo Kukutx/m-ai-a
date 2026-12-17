@@ -915,6 +915,28 @@ document.addEventListener("focusin", (e) => (lastFocus = e.target));
 let dialogMessages = 0;
 
 let rowMenus = 0;
+
+/**
+ * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
+ * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
+ * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
+ * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
+ */
+export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
+  const w = innerWidth;
+  const hgt = innerHeight;
+  const m = menu.getBoundingClientRect();
+  const rtl = getComputedStyle(menu).direction === "rtl";
+  const atEnd = rtl ? r.left : r.right - m.width;
+  const atStart = rtl ? r.right - m.width : r.left;
+  const fits = (x) => x >= edge && x + m.width <= w - edge;
+  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atEnd), Math.max(edge, w - edge - m.width));
+  const below = r.bottom + gap;
+  const above = r.top - gap - m.height;
+  const y = below + m.height <= hgt - edge || above < edge ? Math.max(edge, Math.min(below, hgt - edge - m.height)) : above;
+  Object.assign(menu.style, { left: `${Math.round(x)}px`, top: `${Math.round(y)}px`, right: "auto", bottom: "auto" });
+}
+
 /**
  * A row's rarer or riskier actions (Delete, Rotate secret) behind «⋯», as mature consoles keep them, each still asking
  * first as before. The menu is a popover in the top layer, by its button, so a card that scrolls sideways never cuts it.
@@ -951,19 +973,17 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
   const at = () => entries.indexOf(document.activeElement);
   let firstFocus = 0;
   const close = () => menu.hidePopover();
-  // Under its button, its right edge on the button's; above it when there is no room below.
+  // Placed once it has its size (hidden until then, so it never shows in the wrong place): see place().
   menu.addEventListener("beforetoggle", (e) => {
     if (e.newState !== "open") return;
-    const r = trigger.getBoundingClientRect();
-    Object.assign(menu.style, { top: `${r.bottom + 4}px`, right: `${Math.max(8, innerWidth - r.right)}px`, left: "auto", bottom: "auto" });
+    Object.assign(menu.style, { top: "0px", left: "0px", right: "auto", bottom: "auto", visibility: "hidden" });
   });
   menu.addEventListener("toggle", (e) => {
     const open = e.newState === "open";
     trigger.setAttribute("aria-expanded", String(open));
     if (open) {
-      const r = trigger.getBoundingClientRect();
-      const m = menu.getBoundingClientRect();
-      if (m.bottom > innerHeight - 8 && r.top - m.height - 4 > 8) menu.style.top = `${r.top - m.height - 4}px`;
+      placeMenu(menu, trigger.getBoundingClientRect());
+      menu.style.visibility = "";
       move(firstFocus);
       firstFocus = 0;
       // A page that scrolls or resizes would leave the menu away from its button.
