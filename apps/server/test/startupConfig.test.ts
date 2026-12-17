@@ -166,9 +166,9 @@ describe("FETCH_USER_AGENT", () => {
     expect(crawlerNames()).toEqual(["m-ai-a", "comune-assistente"]);
     expect(robotsAllows(parseRobots("User-agent: *\nDisallow:\n\nUser-agent: Comune-assistente\nDisallow: /privato"), "/privato/x")).toBe(false);
     // The group naming this server wins over the one for every m-ai-a: their rules are not combined.
-    // Groups naming it alike are (RFC 9309): "comune" is a start of its name.
+    // A group is ours only when it names the whole product token (RFC 9309): "comune" is another crawler.
     const robots = "User-agent: m-ai-a\nDisallow: /\n\nUser-agent: Comune-assistente\nDisallow: /privato\n\nUser-agent: comune\nAllow: /privato/aperto";
-    expect(["/pubblico", "/privato/x", "/privato/aperto"].map((p) => robotsAllows(parseRobots(robots), p))).toEqual([true, false, true]);
+    expect(["/pubblico", "/privato/x", "/privato/aperto"].map((p) => robotsAllows(parseRobots(robots), p))).toEqual([true, false, false]);
     setFetchUserAgent(null);
     expect(fetchUserAgent()).toBe(DEFAULT_USER_AGENT);
     expect(crawlerNames()).toEqual(["m-ai-a"]);
