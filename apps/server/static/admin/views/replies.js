@@ -11,8 +11,8 @@ import { onIdentityChange } from "../lib/session.js";
 import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
-export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
-/** «Variables: {operator} your name, as visitors see it.» and the gap before the next sentence (none in Chinese). */
+export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
+/** «Variables: {operator} your name, as people see it.» and the gap before the next sentence (none in Chinese). */
 const variables = () => [
   tx("Variables:"),
   gap(),
