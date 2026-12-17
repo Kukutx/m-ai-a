@@ -1,9 +1,9 @@
 // A figure's value never breaks inside a number, nor its name inside a word: a tile too narrow for its longest number
-// takes a row of its own (admin.css .stat). Panoramica's «Consumi e prestazioni» with a busy installation's 30-day
-// token counts, in Italian, on a phone at 125 % text and on a tablet, a laptop and a wide screen.
+// takes a row of its own (admin.css .stat). Panoramica's «Consumi e prestazioni» with the token counts of a large
+// portal over 90 days, in Italian, on a phone at 125 % text and on a tablet, a laptop and a wide screen.
 import { adminKeyForm, expect, seed, test } from "./helpers.js";
 
-const BUSY = { runs: 23_456, failedRuns: 1_234, inputTokens: 123_456_789, outputTokens: 9_876_543 };
+const BUSY = { runs: 312_456, failedRuns: 1_234, inputTokens: 1_234_567_890, outputTokens: 98_765_432 };
 
 /** The words and numbers of the figures' values and names that take more than one line, and values wider than their tile. */
 const split = (page) =>
@@ -56,7 +56,7 @@ for (const [width, height, phone] of [
       const fold = page.locator("section.page:not(.pending) details.fold").filter({ has: page.getByRole("heading", { name: "Consumi e prestazioni" }) });
       await fold.locator("summary").click();
       await expect(fold.locator(".grid>.stat").first()).toBeVisible();
-      await expect(fold.locator(".grid>.stat .v").filter({ hasText: "123.456.789" })).toBeVisible();
+      await expect(fold.locator(".grid>.stat .v").filter({ hasText: "1.234.567.890" })).toBeVisible();
       const { seen, wrong } = await split(page);
       expect(seen, "figures were measured").toBeGreaterThan(4);
       expect(wrong).toEqual([]);
