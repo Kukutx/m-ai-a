@@ -158,6 +158,11 @@ const EnvSchema = z.object({
   /** Answers generated at once in this process; more wait in a queue of RUN_QUEUE_MAX, then get 429. */
   MAX_CONCURRENT_RUNS: z.coerce.number().int().min(1).max(10_000).default(100),
   RUN_QUEUE_MAX: z.coerce.number().int().min(0).max(100_000).default(100),
+  /**
+   * Of RUN_QUEUE_MAX, the places one organisation's questions may hold, so one organisation's burst leaves room for the
+   * others (runs/fairQueue.ts). Unset: half of RUN_QUEUE_MAX, rounded up.
+   */
+  RUN_QUEUE_MAX_PER_TENANT: z.coerce.number().int().min(0).max(100_000).optional(),
   /** Answers in progress per client IP in this process (many visitors may share one IP). */
   MAX_ACTIVE_RUNS_PER_IP: z.coerce.number().int().min(1).max(10_000).default(40),
   /** Open answer streams per visitor and per client IP in this process. */

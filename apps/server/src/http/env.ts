@@ -16,6 +16,7 @@ import type { ConnectionSync } from "../models/connections.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { RunEventBus } from "../runs/events.js";
 import type { RunExecutor } from "../runs/executor.js";
+import type { TenantShares } from "../runs/fairQueue.js";
 import type { ChannelService } from "../channels/core.js";
 
 /** Everything a request handler may use. Built once in main.ts (or a test). */
@@ -29,6 +30,8 @@ export interface Services {
   connections: ConnectionSync;
   bus: RunEventBus;
   executor: RunExecutor;
+  /** The places one organisation's questions may hold in this process (runs/fairQueue.ts), taken with the executor's. */
+  runShares: TenantShares;
   limiter: RateLimiter;
   sessions: SessionSigner;
   /** Key for encrypting widget identity secrets at rest. */
