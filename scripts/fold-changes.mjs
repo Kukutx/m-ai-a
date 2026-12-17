@@ -145,9 +145,9 @@ export function readNotes(dir) {
   }
   const notes = [];
   const problems = [];
-  const names = entries.map((e) => e.name).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  for (const name of names) {
-    const entry = entries.find((e) => e.name === name);
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
+    const { name } = entry;
     const shown = `changes/${name}`;
     if (!entry.isFile()) {
       problems.push(`${shown}: only note files go in changes/, no folders or links`);
@@ -387,7 +387,7 @@ function main() {
   const where = result.version ? `"## ${result.version} (Unreleased)"${result.created ? " (new)" : ""}` : "the Unreleased section";
   if (opts.dryRun) {
     console.log(`\n${unreleasedSection(result.text)}\n`);
-    console.log(`Dry run: nothing written. Without --dry-run, ${plural(result.added, "bullet goes", "bullets go")} into ${where} of CHANGELOG.md and the ${plural(result.notes.length, "note is", "notes are")} deleted.${already}`);
+    console.log(`Dry run: nothing written. Without --dry-run, ${plural(result.added, "bullet goes", "bullets go")} into ${where} of CHANGELOG.md and ${plural(result.notes.length, "note is", "notes are")} deleted.${already}`);
     return;
   }
   console.log(`${plural(result.added, "bullet", "bullets")} folded into ${where} of CHANGELOG.md; ${plural(result.notes.length, "note", "notes")} deleted.${already}`);

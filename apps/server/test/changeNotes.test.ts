@@ -359,7 +359,7 @@ describe("the fold in a repository", () => {
     expect(dry.status).toBe(0);
     expect(dry.stdout).toContain("changes/a-feat.md: Before you upgrade 1, New 1\nchanges/b-fix.md: New 1, Fixes 2\n");
     expect(dry.stdout).toContain("## 1.0.55 (Unreleased)\n\n### Before you upgrade\n");
-    expect(dry.stdout).toContain('Dry run: nothing written. Without --dry-run, 5 bullets go into "## 1.0.55 (Unreleased)" (new) of CHANGELOG.md and the 2 notes are deleted.');
+    expect(dry.stdout).toContain('Dry run: nothing written. Without --dry-run, 5 bullets go into "## 1.0.55 (Unreleased)" (new) of CHANGELOG.md and 2 notes are deleted.');
     expect(changelogOf(root)).toBe(BASE);
 
     const done = run(root);
