@@ -122,6 +122,18 @@ describe("sync words", () => {
       urlLabel: "One of them:",
     });
     expect(partialRead(w, "gone_removed", "website", { count: 1 })!.said).toBe("1 page found gone was removed (it no longer exists, or now asks for a sign-in).");
+    expect(partialRead(w, "pages_moved_out", "website", { count: 1, url: "https://example.org/a" })).toEqual({
+      said: "A page read before now leads outside what this source reads (another site, another folder or a page robots.txt excludes), so it was not read.",
+      todo: "If it is still needed, add the address it leads to as a source of its own.",
+      url: "https://example.org/a",
+      urlLabel: null,
+    });
+    expect(partialRead(w, "pages_moved_out", "website", { count: 1200, url: "https://example.org/a" })).toEqual({
+      said: "1,200 pages read before now lead outside what this source reads (another site, another folder or pages robots.txt excludes), so they were not read.",
+      todo: "If they are still needed, add the addresses they lead to as sources of their own.",
+      url: "https://example.org/a",
+      urlLabel: "One of them:",
+    });
     expect(partialRead(w, "something_new", "website")).toBeNull();
   });
 
