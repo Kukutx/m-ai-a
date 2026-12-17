@@ -338,8 +338,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // Where the other answer is: the source this dialog saves in.
             const where = pick.selectedOptions[0]?.textContent ?? "";
             const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? seen.get(existing.id) : null, {
-              ask: tx("Someone else saved this verified answer meanwhile. Their answer is in Knowledge, in the source “{0}”, under Verified answers. If you save now, your answer replaces theirs.", where),
-              notSaved: tx("Not saved. Their answer is in Knowledge, in the source “{0}”, under Verified answers.", where),
+              ask: tx("Someone else saved this verified answer meanwhile. To see theirs, open Knowledge and choose Answers on the source “{0}”. If you save now, your answer replaces theirs.", where),
+              notSaved: tx("Not saved. To see their answer, open Knowledge and choose Answers on the source “{0}”.", where),
             }, msg);
             if (!saved) return;
             if (!again) made = !existing;

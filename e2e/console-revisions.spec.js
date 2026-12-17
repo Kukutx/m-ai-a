@@ -231,11 +231,11 @@ test("«Correct this answer» over an answer someone else saved: asked on every 
       await route.continue();
     });
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/sources\/src_\w+\/answers$/);
-    const where = `Their answer is in Knowledge, in the source “${source.name}”, under Verified answers.`;
+    const where = `open Knowledge and choose Answers on the source “${source.name}”.`;
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(asked(page)).toContainText(`Someone else saved this verified answer meanwhile. ${where}`);
+    await expect(asked(page)).toContainText(`Someone else saved this verified answer meanwhile. To see theirs, ${where}`);
     await asked(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(dialog.getByRole("status").filter({ hasText: "Not saved." })).toHaveText(`Not saved. ${where}`);
+    await expect(dialog.getByRole("status").filter({ hasText: "Not saved." })).toHaveText(`Not saved. To see their answer, ${where}`);
     // Saved again: asked again, as this dialog never read the colleague's answer, which stays.
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(asked(page)).toContainText("Someone else saved this verified answer meanwhile.");
@@ -252,10 +252,11 @@ test("«Correct this answer» over an answer someone else saved: asked on every 
   }
 });
 
-test("a quick reply saved in another tab meanwhile: asked first; after Cancel, closing asks before what was typed is lost", async ({ page, request }) => {
+test("a quick reply saved in another tab meanwhile: asked first; after Cancel, closing asks before what was typed is lost, and opened again it shows the other save", async ({ page, request }) => {
   const title = `Reply e2e ${Date.now().toString(36)}`;
   const reply = await api(request, "POST", "/saved-replies", { title, body: "As first saved.", personal: false });
   const body = async () => (await api(request, "GET", "/saved-replies")).find((r) => r.id === reply.id).body;
+  let deleted = false;
   try {
     await signIn(page);
     await page.goto("/admin/#/replies");
@@ -280,13 +281,25 @@ test("a quick reply saved in another tab meanwhile: asked first; after Cancel, c
     await form.getByRole("button", { name: "Close" }).first().click();
     await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-  } finally {
+    // Opened again: the other save shows.
+    await edit.click();
+    await expect(form.locator("textarea")).toHaveValue("Saved in another tab.");
+    await form.getByRole("button", { name: "Close" }).first().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Deleted meanwhile: Edit says so, and opens no form.
     await api(request, "DELETE", `/saved-replies/${reply.id}`);
+    deleted = true;
+    await edit.click();
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await expect(page.locator("dialog[open]")).toContainText("Not found: it may have been deleted in the meantime.");
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/saved-replies/${reply.id}`);
   }
 });
 
 // Every other form wired to the revision: opened, saved by someone else meanwhile through the API, saved here: asked
-// first, and on Cancel the other save stays.
+// first, and on Cancel the other save stays. As the notice says, closed and opened again, the form shows the other
+// save (Edit reads the item as saved now); deleted meanwhile, Edit says so and opens nothing.
 const tag = () => Date.now().toString(36).slice(-6);
 for (const form of [
   {
@@ -358,8 +371,9 @@ for (const form of [
     status: /status of 409 .*\/v1\/admin\/playbooks\/[\w-]+$/,
   },
 ]) {
-  test(`the ${form.item} form, saved in another tab meanwhile: asked first, and Cancel keeps the other save`, async ({ page, request }) => {
+  test(`the ${form.item} form, saved in another tab meanwhile: asked first, Cancel keeps the other save, and opened again it shows it`, async ({ page, request }) => {
     const x = await form.make(request);
+    let deleted = false;
     try {
       await signIn(page);
       await openPage(page, x.view);
@@ -375,8 +389,24 @@ for (const form of [
       await expect(dlg.getByRole("status").filter({ hasText: "Not saved." })).toBeVisible();
       await expect(form.field(dlg)).toHaveValue(form.typed);
       expect(form.stored(await api(request, "GET", x.path))).toBe(form.want);
-    } finally {
+      // As the notice says: closed and opened again, the form shows the other save.
+      const edit = page.locator("tr", { hasText: x.name }).first().getByRole("button", { name: x.button });
+      await dlg.getByRole("button", { name: "Close" }).first().click();
+      await page.getByRole("button", { name: "Leave without saving" }).click();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await edit.click();
+      await expect(form.field(dlg)).toHaveValue(form.want);
+      await dlg.getByRole("button", { name: "Close" }).first().click();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      // Deleted meanwhile: Edit says so, and opens no form.
       await x.gone();
+      deleted = true;
+      allowConsoleError(page, /status of 404 /);
+      await edit.click();
+      await expect(page.locator("dialog[open]")).toHaveCount(1);
+      await expect(page.locator("dialog[open]")).toContainText("Not found: it may have been deleted in the meantime.");
+    } finally {
+      if (!deleted) await x.gone();
     }
   });
 }

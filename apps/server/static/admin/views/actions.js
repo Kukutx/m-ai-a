@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, savedMeanwhile } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -9,6 +9,13 @@ export async function actions(main) {
   const list = await api("GET", "/actions");
   // Changing and testing actions needs config:write; other roles may look at them.
   const write = allowed("config:write");
+  // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
+  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  const forms = { opening: false };
+  const edit = (x) => opener(async (e, signal) => {
+    const now = await api("GET", `/actions/${x.id}`);
+    if (!signal.aborted) actionForm(now);
+  }, forms);
   main.append(
     h("p", { class: "muted", text: tx("HTTP endpoints the assistant can call as tools: look up an order, create a ticket, book a demo. Requests are signed (GA-Signature) with the widget identity secret.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
@@ -40,7 +47,7 @@ export async function actions(main) {
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", type: "button", onclick: () => actionForm(x), text: write ? tx("Edit") : tx("View") }),
+                    h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
                     write ? h("button", { class: "btn", type: "button", onclick: () => actionTest(x), text: tx("Test") }) : null,
                     write
                       ? h("button", {

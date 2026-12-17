@@ -21,6 +21,13 @@ export async function mcpServers(main) {
   const list = await api("GET", "/mcp-servers");
   const write = allowed("config:write");
   const endpoint = `${location.origin}/mcp`;
+  // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
+  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  const forms = { opening: false };
+  const edit = (x) => opener(async (e, signal) => {
+    const now = await api("GET", `/mcp-servers/${x.id}`);
+    if (!signal.aborted) mcpForm(now);
+  }, forms);
   main.append(
     h(
       "div",
@@ -89,7 +96,7 @@ export async function mcpServers(main) {
                     "td",
                     { class: "row" },
                     h("button", { class: "btn", type: "button", onclick: opener(() => mcpTools(x)), text: tx("Tools") }),
-                    h("button", { class: "btn", type: "button", onclick: () => mcpForm(x), text: write ? tx("Edit") : tx("View") }),
+                    h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
                     write
                       ? h("button", {
                           class: "btn",

@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, present, safely, savedMeanwhile } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
@@ -291,6 +291,15 @@ export async function replies(main) {
   const open = (r) => {
     const dlg = modal(r ? tx("Edit quick reply") : tx("New quick reply"), replyForm(r, () => (dlg.close(), route())));
   };
+  // Edit reads the reply as saved now (from the list: there is no read of one reply), not as this page read it: a save
+  // made meanwhile shows in the form, and after Cancel the advice «close this window and open it again» shows it.
+  const forms = { opening: false };
+  const edit = (r) => opener(async (e, signal) => {
+    const now = (await api("GET", "/saved-replies")).find((x) => x.id === r.id);
+    if (signal.aborted) return;
+    if (!now) throw new ApiError(404, { error: { code: "not_found", message: "quick reply not found" } });
+    open(now);
+  }, forms);
   const move = (group, i, by) => async (e) => {
     const ids = group.map((r) => r.id);
     const [id] = ids.splice(i, 1);
@@ -314,7 +323,7 @@ export async function replies(main) {
             { class: "rp-tools" },
             h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(group, i, -1)) }),
             h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(group, i, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: () => open(r) }),
+            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             h("button", {
               class: "btn ghost danger",
               type: "button",
