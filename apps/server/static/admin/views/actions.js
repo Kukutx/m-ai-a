@@ -3,7 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
-import { advanced, check, field, lead, row } from "../lib/form.js";
+import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -136,7 +136,7 @@ function actionForm(x) {
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
     advanced(
-      field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30.")),
+      narrow(field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30."))),
       check(f.requireUser, tx("Signed-in users only"), tx("Their identity goes with each call as GA-User-* headers.")),
       check(f.enabled, tx("Action enabled")),
     ),

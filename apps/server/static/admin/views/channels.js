@@ -7,7 +7,7 @@ import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
-import { advanced as advancedFold, check, field, row as fieldRow } from "../lib/form.js";
+import { advanced as advancedFold, check, field, narrow, row as fieldRow } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
@@ -501,8 +501,10 @@ async function newChannel(assistants, adapters, signal) {
           }
         }),
     },
-    fieldRow(field(tx("Name"), name), field(tx("Channel"), provider)),
-    fieldRow(field(tx("Assistant"), assistant), field(tx("Language"), language, tx("The language of automatic messages."))),
+    // The channel first, whole (its names are long); then the short fields side by side.
+    field(tx("Channel"), provider),
+    fieldRow(field(tx("Name"), name), field(tx("Assistant"), assistant)),
+    narrow(field(tx("Language"), language, tx("The language of automatic messages."))),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
@@ -780,7 +782,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(ack, tx("Ask to confirm the privacy notice before the first question"), tx("As on the website: questions wait until the person picks the confirmation.")),
       check(sources, tx("Show sources")),
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
-      field(tx("Daily token budget"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
+      narrow(field(tx("Daily token budget"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
