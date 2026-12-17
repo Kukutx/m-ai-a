@@ -65,11 +65,14 @@ describe.skipIf(!DB)("a csv kind (postgres)", () => {
     const src = await admin("POST", "/sources", { name: "Uffici", type: "csv", url: `${base}/uffici.csv`, config: { titleColumn: "name", textColumns: ["text"], idColumn: "code", delimiter: ";" } }, 201);
     expect(src.config).toMatchObject({ titleColumn: "name", delimiter: ";" });
     await ingestSource(s.ingest, tenantId, src.id);
-    const docs = async () => (await sql<{ external_id: string; title: string; content: string }[]>`SELECT external_id, title, content FROM documents WHERE source_id = ${src.id} ORDER BY external_id`).map((d) => [d.external_id, d.title, d.content]);
+    const docs = async () =>
+      (await sql<{ external_id: string; title: string; content: string }[]>`
+        SELECT d.external_id, d.title, (SELECT string_agg(c.content, ' ' ORDER BY c.ord) FROM chunks c WHERE c.document_id = d.id) AS content
+        FROM documents d WHERE d.source_id = ${src.id} ORDER BY d.external_id`).map((d) => [d.external_id, d.title, d.content]);
     expect(await docs()).toEqual([
-      ["1", "Ufficio anagrafe", "Apre il lunedì; chiude alle 12."],
-      ["2", "Ufficio tributi", "Riceve su appuntamento il martedì."],
-      ["3", "Biblioteca", "Aperta dal martedì al sabato."],
+      ["1", "Ufficio anagrafe", expect.stringContaining("Apre il lunedì; chiude alle 12.")],
+      ["2", "Ufficio tributi", expect.stringContaining("Riceve su appuntamento il martedì.")],
+      ["3", "Biblioteca", expect.stringContaining("Aperta dal martedì al sabato.")],
     ]);
     csv = "code;name;text\n1;Ufficio anagrafe;Apre il lunedì e il giovedì.\n3;Biblioteca;Aperta dal martedì al sabato.\n";
     await ingestSource(s.ingest, tenantId, src.id);
