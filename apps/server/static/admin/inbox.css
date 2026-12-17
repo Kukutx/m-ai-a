@@ -85,13 +85,6 @@ main:has(>.page.ib-page){padding-bottom:16px}
 /* Only where a pointer hovers: after a tap on a touch screen the request would stay marked (1.0.54). */
 @media (hover:hover){.ib-item:hover{background:var(--hover)}}
 .ib-item.current{background:var(--fill-active)}
-/* A request just come in (1.0.54): its row lit up a moment; «1 new request ↓» when it lands out of sight (inbox.js). */
-.ib-item.ib-new{animation:ib-new 4s ease-out}
-@keyframes ib-new{from{background:var(--fill-active)}to{background:transparent}}
-@media (prefers-reduced-motion:reduce){.ib-item.ib-new{animation:none}}
-.ib-listpane{position:relative}
-.ib-newpill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;border-radius:999px;box-shadow:0 2px 8px rgb(0 0 0 / .18)}
-@media (max-width:900px){.ib-newpill{position:fixed;bottom:16px}}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
 .ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
