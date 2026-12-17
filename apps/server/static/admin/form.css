@@ -29,15 +29,17 @@ fieldset.fm-group>.hint{font-weight:400;color:var(--muted);font-size:.75rem}
 /* Fields inside a named group: their own labels are the second level. */
 fieldset.fm-group .fm-field{font-weight:400}
 
-/* A tick box: its text, the «?» right after it, the hint under the text. */
+/* A tick box: its text, the «?» right after it, the hint under the text and starting where the text starts. The box
+   has one size (larger on a touch screen, as admin.css makes it) and keeps it when the text wraps. */
+.fm-check,.fm-check-label{--fm-box:13px}
+@media (pointer:coarse){.fm-check,.fm-check-label{--fm-box:20px}}
 .fm-check{display:grid;gap:2px;min-width:0}
 .fm-check-label{align-items:center}
-/* The box keeps its size when the text wraps (on a phone a long text would squeeze it). */
-.fm-check-label>input{flex:none}
+.fm-check-label>input{flex:none;margin:0;width:var(--fm-box);height:var(--fm-box)}
 .fm-check-label>.hint-more{margin-top:0}
-.fm-check>.hint{font-weight:400;color:var(--muted);font-size:.75rem}
+.fm-check>.hint{margin:0 0 0 calc(var(--fm-box) + 8px);font-weight:400;color:var(--muted);font-size:.75rem}
 .fm-check>.hint.bad{color:var(--danger)}
-.fm-check>.help-text{margin:4px 0 0 24px}
+.fm-check>.help-text{margin:4px 0 0 calc(var(--fm-box) + 8px)}
 
 /* «Advanced settings»: a line with a chevron that opens the rest (GitHub, Vercel; Bootstrap Italia's collapse). */
 .fm-more{border-top:1px solid var(--border);padding-top:var(--space-3);min-width:0}
