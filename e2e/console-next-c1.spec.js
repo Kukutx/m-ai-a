@@ -258,7 +258,7 @@ test.describe("the Overview in the new console", () => {
     await page.locator('li[data-kind="readiness"]').getByRole("button").click();
     await page.getByRole("dialog", { name: "Widgets not ready" }).getByRole("button", { name: "Confirm…" }).first().click();
     const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-    const note = confirm.getByLabel("Note (optional)");
+    const note = confirm.getByRole("textbox", { name: "Note (optional)" });
     await note.fill("Seen by the data-protection officer");
 
     const asked = page.getByText("You have changes that are not saved. Leave without saving them?");
@@ -735,11 +735,13 @@ test.describe("Insights in the new console", () => {
       // Emptied, the question is asked for under its field, not by the browser's bubble.
       await text.fill("");
       await suggest.getByRole("button", { name: "Add" }).click();
-      await expect(suggest.getByRole("alert")).toHaveText("Write the question.");
+      // Under the field and read with it as the focus goes there (no alert besides: it would be heard twice).
+      await expect(suggest.getByText("Write the question.")).toBeVisible();
+      await expect(text).toHaveAccessibleDescription(/Write the question\./);
       await expect(text).toBeFocused();
       await expect(text).toHaveAttribute("aria-invalid", "true");
       await text.fill(rewritten);
-      await expect(suggest.getByRole("alert")).toHaveCount(0);
+      await expect(suggest.getByText("Write the question.")).toHaveCount(0);
       await suggest.getByRole("button", { name: "Add" }).click();
       await expect(suggest).toBeHidden();
       await expect(top.getByRole("button", { name: `Added to suggested questions: ${question}`, exact: true })).toBeFocused();
