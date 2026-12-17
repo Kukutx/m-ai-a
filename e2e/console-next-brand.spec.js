@@ -20,6 +20,8 @@ async function open(page, context) {
   if (!(await field.isVisible())) await keyWay.click();
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
+  // The sign-in page has its own heading: the console's is the one once the sign-in has gone.
+  await expect(field).toBeHidden();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
