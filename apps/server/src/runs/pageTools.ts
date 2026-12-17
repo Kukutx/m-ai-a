@@ -1,5 +1,5 @@
 /**
- * The `open_page` tool's work for one answer: a page of the assistant's own sources, whole, as a new numbered source,
+ * The `read_source_page` tool's work for one answer: a page of the assistant's own sources, whole, as a new numbered source,
  * when the passages the model has are a slice of a longer page (a listing, a long table, fees). Which pages may be
  * read, and how, is in knowledge/pages.ts; here only the choice of page, the limits and the tool's text.
  */
@@ -7,10 +7,10 @@ import type { SourcePassage, ToolDef } from "../models/types.js";
 import { type IndexedPage, type PageRef, PAGES_PER_ANSWER, pagePassage } from "../knowledge/pages.js";
 import { sourcesBlock, type PromptClock } from "./prompt.js";
 
-export const OPEN_PAGE_TOOL = "open_page";
+export const SOURCE_PAGE_TOOL = "read_source_page";
 
-export const openPageToolDef: ToolDef = {
-  name: OPEN_PAGE_TOOL,
+export const sourcePageToolDef: ToolDef = {
+  name: SOURCE_PAGE_TOOL,
   description:
     "Read a whole page of this site's sources and get it back as a new numbered source you can cite. Give the number of a source you have (or the url a source gives). " +
     "Use it when a source is only a part of a longer page that holds the answer: a list or table (how many there are, all of them), " +
@@ -66,12 +66,21 @@ export function pageOpener(
       ref = { documentId: given.documentId };
     } else if (typeof input.url === "string" && input.url.trim()) ref = { url: input.url };
     else return { text: "Give the number of a source you have, or the url a source gives.", fresh: [] };
-    const page = await load(ref, part);
-    if (!page || page.parts === 0) return { text: NOT_A_PAGE, fresh: [] };
-    if (!page.text) return { text: `This page has ${page.parts} part${page.parts === 1 ? "" : "s"}: ask for a part from 1 to ${page.parts}.`, fresh: [] };
-    const already = sources.find((s) => !s.chunkId && s.documentId === page.documentId && s.content === page.text);
-    if (already) return { text: `This page${page.parts > 1 ? `'s part ${page.part}` : ""} is already source [${already.index}]: use it.`, fresh: [] };
+    // Counted before the page is read, so calls run side by side cannot pass the limit; given back when none is added.
     opened++;
+    const page = await load(ref, part).catch((e: unknown) => {
+      opened--;
+      throw e;
+    });
+    const refused = (text: string) => {
+      opened--;
+      return { text, fresh: [] };
+    };
+    if (!page || page.parts === 0) return refused(NOT_A_PAGE);
+    if (!page.text) return refused(`This page has ${page.parts} part${page.parts === 1 ? "" : "s"}: ask for a part from 1 to ${page.parts}.`);
+    const already = sources.find((s) => !s.chunkId && s.documentId === page.documentId && s.content === page.text);
+    if (already) return refused(`This page${page.parts > 1 ? `'s part ${page.part}` : ""} is already source [${already.index}]: use it.`);
+    if (sources.length >= max) return refused("No more sources fit in this answer. Answer with the sources you have.");
     const fresh = pagePassage(page, sources.length + 1);
     sources.push(fresh);
     const rest =

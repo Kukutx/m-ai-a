@@ -2,7 +2,7 @@ import type { ClientToolDef, HandoffResult, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
-import { OPEN_PAGE_TOOL } from "./pageTools.js";
+import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
@@ -44,7 +44,7 @@ export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
 
 /** Built-in tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
-const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, OPEN_PAGE_TOOL]);
+const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL]);
 
 /**
  * What the tools an answer called say about it, for the "unanswered" rule (insights/unanswered.ts): it searched (the

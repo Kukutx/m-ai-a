@@ -1324,7 +1324,7 @@ export class ChatController {
   /** Built-in steps in the widget's language; the server's titles are in English. */
   private stepTitle(name: string, title: string): string {
     const t = this.d.env.t;
-    const builtin: Record<string, string> = { search_knowledge: t.stepSearch, handoff_to_human: t.stepHandoff, open_playbook: t.stepPlaybook, open_page: t.stepPage, remember: t.memoryUpdated, forget: t.memoryUpdated };
+    const builtin: Record<string, string> = { search_knowledge: t.stepSearch, handoff_to_human: t.stepHandoff, open_playbook: t.stepPlaybook, read_source_page: t.stepPage, remember: t.memoryUpdated, forget: t.memoryUpdated };
     return builtin[name] ?? title;
   }
 

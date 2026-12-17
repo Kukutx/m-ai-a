@@ -6,7 +6,7 @@ import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { indexedPage } from "../knowledge/pages.js";
-import { OPEN_PAGE_TOOL, openPageToolDef, pageOpener } from "./pageTools.js";
+import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
@@ -375,7 +375,7 @@ export class RunExecutor {
     job: RunJob,
     models: ModelRegistry,
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
-    /** `open_page` (with the search): a page of the assistant's own sources, whole. */
+    /** `read_source_page` (with the search): a page of the assistant's own sources, whole. */
     onOpenPage: (input: Record<string, unknown>) => Promise<string>,
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
@@ -396,8 +396,8 @@ export class RunExecutor {
         },
       });
       // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
-      tools.set(OPEN_PAGE_TOOL, {
-        def: openPageToolDef,
+      tools.set(SOURCE_PAGE_TOOL, {
+        def: sourcePageToolDef,
         title: "Reading a page",
         kind: "builtin",
         confirm: false,
@@ -815,7 +815,7 @@ export class RunExecutor {
               handoff: tools.has(HANDOFF_TOOL),
               actions: [...tools.values()].some((t) => t.kind !== "builtin"),
               official: tools.has(OFFICIAL_TOOL),
-              page: tools.get(OPEN_PAGE_TOOL)?.def === openPageToolDef,
+              page: tools.get(SOURCE_PAGE_TOOL)?.def === sourcePageToolDef,
             }
           : undefined,
         handoffConfirm: confirm,

@@ -22,7 +22,7 @@ const HISTORY_MAX_TURNS = 12;
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
   p: Pick<PromptInput, "assistantName" | "instructions" | "groundedOnly"> & {
-    /** `page`: the model can open a whole page of the sources (open_page, with the search). */
+    /** `page`: the model can open a whole page of the sources (read_source_page, with the search). */
     tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean; page?: boolean | undefined } | undefined;
     /**
      * The handoff tool only offers a person and the visitor chooses on a card (1.0.47, `handoff.confirm`): the model
@@ -46,7 +46,7 @@ export function buildSystemPrompt(
             "When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states."
           : "",
         t.page
-          ? "When a source is only a part of a longer page that may hold the answer (a list or table, fees, documents needed, deadlines, opening hours, steps, requirements), call open_page with that source's number before answering, and answer from the whole page. " +
+          ? "When a source is only a part of a longer page that may hold the answer (a list or table, fees, documents needed, deadlines, opening hours, steps, requirements), call read_source_page with that source's number before answering, and answer from the whole page. " +
             "Before you say that a page does not state something, open it. Call it without announcing it first."
           : "",
         t.official

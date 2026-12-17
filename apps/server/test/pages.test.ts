@@ -1,5 +1,5 @@
 /**
- * Whole pages for an answer (`open_page`): which forms of an address find a page, how a page is cut into parts, the
+ * Whole pages for an answer (`read_source_page`): which forms of an address find a page, how a page is cut into parts, the
  * opener's limits (at most 3 pages per answer), and, against Postgres (TEST_DATABASE_URL, whose schema is dropped),
  * that only an indexed page of the assistant's own sources, read with the caller's access, is ever given: never
  * another assistant's source, another organisation's page, a page the visitor may not read, or an address outside
@@ -17,7 +17,8 @@ import { addressForms, indexedPage, pageParts, PAGES_PER_ANSWER, type IndexedPag
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
-import { NOT_A_PAGE, openPageToolDef, pageOpener } from "../src/runs/pageTools.js";
+import { knowledgeSearch } from "../src/runs/answer.js";
+import { NOT_A_PAGE, sourcePageToolDef, pageOpener } from "../src/runs/pageTools.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
 
@@ -67,6 +68,12 @@ describe("addresses", () => {
     expect(addressForms("https://x.example/servizi/tributi%2C-finanze")).toContain("https://x.example/servizi/tributi,-finanze");
   });
 
+  it("tries the address as written first, as a source may store it in a form the parser rewrites", () => {
+    const forms = addressForms("https://WWW.X.example/Servizi#orari")!;
+    expect(forms[0]).toBe("https://WWW.X.example/Servizi");
+    expect(forms).toContain("https://www.x.example/Servizi");
+  });
+
   it("refuses what is not an http(s) address", () => {
     expect(addressForms("javascript:alert(1)")).toBeNull();
     expect(addressForms("file:///etc/passwd")).toBeNull();
@@ -93,6 +100,11 @@ describe("a page in parts", () => {
     const parts = pageParts([{ heading: null, content: long }], 50);
     expect(parts.map((p) => p.length)).toEqual([50, 50, 30]);
     expect(parts.join("")).toBe(long);
+  });
+  it("ends also with parts smaller than a heading, without the heading", () => {
+    const parts = pageParts([{ heading: "a", content: "x".repeat(12) }], 5);
+    expect(parts.join("")).toBe("x".repeat(12));
+    expect(parts.every((p) => p.length <= 5)).toBe(true);
   });
   it("gives no part for a page without text", () => {
     expect(pageParts([{ heading: "Vuoto", content: "  " }], 50)).toEqual([]);
@@ -160,6 +172,19 @@ describe("opening a page", () => {
     expect(full).toHaveLength(30);
   });
 
+  it(`opens at most ${PAGES_PER_ANSWER} pages also when the calls of one step run side by side`, async () => {
+    const sources: SourcePassage[] = [];
+    let n = 0;
+    const open = pageOpener(sources, async () => {
+      await new Promise((ok) => setTimeout(ok, 5));
+      return page(`p${++n}`, `text ${n}`);
+    });
+    const all = await Promise.all([1, 2, 3, 4].map((i) => open({ url: `https://x.example/${i}` })));
+    expect(all.filter((r) => r.fresh.length)).toHaveLength(3);
+    expect(all.filter((r) => /at most 3/.test(r.text))).toHaveLength(1);
+    expect(sources.map((x) => x.index)).toEqual([1, 2, 3]);
+  });
+
   it("does not count a refusal towards the limit", async () => {
     const sources: SourcePassage[] = [];
     let n = 0;
@@ -183,12 +208,20 @@ describe("opening a page", () => {
     expect(asked).toEqual([1, 2, 5]);
   });
 
+  it("does not give again, as a search result, a passage of a page already opened", async () => {
+    const sources = [passage(1, "a", "A")];
+    await pageOpener(sources, async () => page("list", "Uno.\n\nDue."))({ url: "https://x.example/list" });
+    const search = knowledgeSearch(sources, async () => [passage(0, "list", "Due."), passage(0, "other", "Tre.")]);
+    const r = await search("due tre");
+    expect(r.fresh.map((x) => [x.documentId, x.index])).toEqual([["other", 3]]);
+  });
+
   it("is offered to the model only with the search, with its rule", () => {
     const withPage = buildSystemPrompt({ assistantName: "A", instructions: "", groundedOnly: true, tools: { search: true, handoff: false, actions: false, page: true } });
     const without = buildSystemPrompt({ assistantName: "A", instructions: "", groundedOnly: true, tools: { search: true, handoff: false, actions: false } });
-    expect(withPage).toContain("call open_page with that source's number before answering");
-    expect(without).not.toContain("open_page");
-    expect(openPageToolDef.description).toMatch(/at most 3 per answer/);
+    expect(withPage).toContain("call read_source_page with that source's number before answering");
+    expect(without).not.toContain("read_source_page");
+    expect(sourcePageToolDef.description).toMatch(/at most 3 per answer/);
   });
 });
 
@@ -296,7 +329,8 @@ describe.skipIf(!DB)("indexed pages in Postgres", () => {
 
 /**
  * A model that opens the pages named in the question (all in one step) and then answers with what each opening gave:
- * OPENED (a source came back), LIMIT, or REFUSED. It notes whether open_page was offered at all.
+ * OPENED (a source came back), LIMIT, REFUSED or INVALID. It notes whether read_source_page was offered at all. A question that
+ * ends with "!" opens nothing; with " PART0 " it asks for a part that does not exist (0).
  */
 class Opener implements ChatModel {
   readonly id = "opener";
@@ -308,20 +342,23 @@ class Opener implements ChatModel {
   }
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
     const results = req.messages.flatMap((m) => (m.role === "tool" ? m.results : []));
-    const can = !!req.tools?.some((t) => t.name === "open_page") && req.toolChoice !== "none";
+    const can = !!req.tools?.some((t) => t.name === "read_source_page") && req.toolChoice !== "none";
     if (!results.length) this.offered.push(can);
     const urls = req.question.match(/https?:\/\/[^\s,]+/g) ?? [];
-    if (!results.length && can && urls.length) {
-      for (const [i, url] of urls.entries()) yield { type: "tool_call", call: { id: `tu_${i}`, name: "open_page", input: { url } } };
+    const part = req.question.includes(" PART0 ") ? { part: 0 } : {};
+    if (!results.length && can && urls.length && !/!\s*$/.test(req.question)) {
+      for (const [i, url] of urls.entries()) yield { type: "tool_call", call: { id: `tu_${i}`, name: "read_source_page", input: { url, ...part } } };
     } else {
-      const said = results.map((r) => (r.content.includes("<source ") ? "OPENED" : /at most 3/.test(r.content) ? "LIMIT" : r.content.includes(NOT_A_PAGE) ? "REFUSED" : "OTHER"));
+      const said = results.map((r) =>
+        r.content.includes("<source ") ? "OPENED" : /at most 3/.test(r.content) ? "LIMIT" : r.content.includes(NOT_A_PAGE) ? "REFUSED" : r.content.includes("Invalid arguments") ? "INVALID" : "OTHER",
+      );
       yield { type: "text", text: said.join(",") || "NONE" };
     }
     yield { type: "usage", inputTokens: 1, outputTokens: 1 };
   }
 }
 
-describe.skipIf(!DB)("open_page in an answer (postgres)", () => {
+describe.skipIf(!DB)("read_source_page in an answer (postgres)", () => {
   let sql: Sql;
   let s: Services;
   let app: ReturnType<typeof createApp>;
@@ -408,14 +445,17 @@ describe.skipIf(!DB)("open_page in an answer (postgres)", () => {
 
   it("opens only the assistant's own pages the visitor may read, as the search, at most 3 per answer", async () => {
     const own = await ask(widget, `When is the office open? ${ORIGIN}/office-1`);
-    expect(own).toMatchObject({ status: "completed", content: "OPENED", tool_calls: [{ name: "open_page" }] });
+    expect(own).toMatchObject({ status: "completed", content: "OPENED", tool_calls: [{ name: "read_source_page" }] });
     const refused = await ask(widget, `Office hours? ${ORIGIN}/other-assistant ${ORIGIN}/foreign ${ORIGIN}/staff-notes ${ORIGIN}/not-indexed`);
     expect(refused.content).toBe("REFUSED,REFUSED,REFUSED,REFUSED");
-    const capped = await ask(widget, `When is the office open? ${ORIGIN}/office-1 ${ORIGIN}/office-2 ${ORIGIN}/office-3 ${ORIGIN}/office-4`);
+    const four = `When is the office open? ${ORIGIN}/office-1 ${ORIGIN}/office-2 ${ORIGIN}/office-3 ${ORIGIN}/office-4`;
+    const capped = await ask(widget, four);
     expect(capped.content).toBe("OPENED,OPENED,OPENED,LIMIT");
-    expect(capped.tool_calls?.map((c) => c.name)).toEqual(["open_page", "open_page", "open_page", "open_page"]);
-    // The pages opened joined the run's sources.
-    expect(capped.source_count).toBeGreaterThanOrEqual(3);
+    expect(capped.tool_calls?.map((c) => c.name)).toEqual(["read_source_page", "read_source_page", "read_source_page", "read_source_page"]);
+    // The pages opened joined the run's sources: the same question's sources without opening, and 3 more.
+    const unopened = await ask(widget, `${four} !`);
+    expect(unopened.content).toBe("NONE");
+    expect(capped.source_count).toBe(unopened.source_count + 3);
   }, 120_000);
 
   it("is offered only with agentic search", async () => {
@@ -424,9 +464,16 @@ describe.skipIf(!DB)("open_page in an answer (postgres)", () => {
     expect(model.offered).toEqual([false]);
   }, 60_000);
 
+  it("keeps its name for itself: no action can be called read_source_page", async () => {
+    await admin("POST", "/actions", { name: "read_source_page", title: "x", description: "Clashes with a built-in tool", method: "GET", url: "https://api.example/x" }, 400);
+  });
+
   it("reads the same pages in the console's preview, with the access it is asked for", async () => {
     const preview = (question: string, access: string[] = []) => admin("POST", "/assistants/preview", { assistantId, question, access }, 200);
     expect((await preview(`Office? ${ORIGIN}/office-2 ${ORIGIN}/other-assistant ${ORIGIN}/foreign ${ORIGIN}/staff-notes`)).answer).toBe("OPENED,REFUSED,REFUSED,REFUSED");
     expect((await preview(`Staff? ${ORIGIN}/staff-notes`, ["staff"])).answer).toBe("OPENED");
+    // Its arguments are checked as in the widget's runs: there is no part 0.
+    expect((await preview(`Office? PART0 ${ORIGIN}/office-2`)).answer).toBe("INVALID");
+    expect((await ask(widget, `Office? PART0 ${ORIGIN}/office-2`)).content).toBe("INVALID");
   }, 60_000);
 });

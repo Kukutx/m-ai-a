@@ -9,7 +9,7 @@ Each run is a short agent loop (at most 6 model steps). On every step the model 
 | Tool | Where it runs | Enabled by |
 |---|---|---|
 | `search_knowledge` | Server (hybrid search over the assistant's sources) | Assistant setting *agentic search* |
-| `open_page` | Server (one indexed page of the assistant's own sources, whole, by a source's number or address; at most 3 per answer; nothing is fetched), see [Whole pages](knowledge.md#search) | Assistant setting *agentic search* |
+| `read_source_page` | Server (one indexed page of the assistant's own sources, whole, by a source's number or address; at most 3 per answer; nothing is fetched), see [Whole pages](knowledge.md#search) | Assistant setting *agentic search* |
 | HTTP actions | Your API, called by the server | Attaching actions to the assistant (`actionIds`) |
 | Page tools | The visitor's browser | `MAiA.registerTool(...)` and the assistant setting *page tools* |
 | `handoff_to_human` | Server (records the request, sends the webhook) | Assistant setting *handoff* |

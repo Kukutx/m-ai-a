@@ -67,7 +67,7 @@ export interface Strings {
   stepSearch: string;
   stepHandoff: string;
   stepPlaybook: string;
-  /** While the assistant reads a whole page of the site (open_page). */
+  /** While the assistant reads a whole page of the site (read_source_page). */
   stepPage: string;
   memoryTitle: string;
   memoryHint: string;

@@ -3606,13 +3606,13 @@ describe("a calm panel (1.0.50)", () => {
     expect(w.$$(".ga-msg-assistant .ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
   });
 
-  it("the step of reading a whole page (open_page) is named in the widget's language, not with the server's English title", async () => {
+  it("the step of reading a whole page (read_source_page) is named in the widget's language, not with the server's English title", async () => {
     const read: Route = (path) =>
       path === "/v1/runs/run_1/events"
         ? sse([
             ["message.started", { messageId: "msg_a" }],
-            ["tool.started", { callId: "c1", name: "open_page", title: "Reading a page" }],
-            ["tool.completed", { callId: "c1", name: "open_page", isError: false }],
+            ["tool.started", { callId: "c1", name: "read_source_page", title: "Reading a page" }],
+            ["tool.completed", { callId: "c1", name: "read_source_page", isError: false }],
             ["message.delta", { messageId: "msg_a", text: ANSWER }],
             ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations: cites }) }],
             ["run.completed", { usage: null }],

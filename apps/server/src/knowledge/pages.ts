@@ -1,5 +1,5 @@
 /**
- * Whole pages of an assistant's own sources, for `open_page` (runs/pageTools.ts): when the passages a search returns
+ * Whole pages of an assistant's own sources, for `read_source_page` (runs/pageTools.ts): when the passages a search returns
  * are a slice of a longer page (a listing, a long table, fees), the model reads the page itself. Only indexed documents
  * of the assistant's sources, only the passages the caller may read (`access`), as for the search: an address or a
  * source number only selects one of them, and nothing is ever fetched from the network.
@@ -43,9 +43,9 @@ export interface IndexedPage {
 const TRACKING = /^(utm_[a-z]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|_ga|_gl|ref)$/i;
 
 /**
- * The forms one address can be stored under, the closest first: as given without its fragment, then without the query
- * parameters that only track a visit (utm_…, fbclid), each with and without a trailing slash and with its path
- * decoded. Other parameters stay: on many portals "?id=55" is the page. Null for an address that is not http(s).
+ * The forms one address can be stored under, the closest first: as written and as given without its fragment, then
+ * without the query parameters that only track a visit (utm_…, fbclid), each with and without a trailing slash and with
+ * its path decoded. Other parameters stay: on many portals "?id=55" is the page. Null for an address that is not http(s).
  */
 export function addressForms(raw: string): string[] | null {
   let u: URL;
@@ -58,7 +58,8 @@ export function addressForms(raw: string): string[] | null {
   u.hash = "";
   const given = u.href;
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
-  const forms = new Set<string>();
+  // As written too (without its fragment): a source may store an address in a form the parser would rewrite.
+  const forms = new Set<string>([raw.trim().split("#")[0]!]);
   const otherSlash = (href: string) => {
     const v = new URL(href);
     if (v.pathname === "/") return v.href;
@@ -143,8 +144,9 @@ export function pageParts(rows: readonly { heading: string | null; content: stri
     const heading = r.heading?.trim() || null;
     const body = r.content.trim();
     if (!body) continue;
-    // The heading on top of a part that goes on inside its section (not when it would fill a good part of it).
-    const top = heading && heading.length < max / 4 ? `## ${heading}\n` : "";
+    // The heading on top of a part that goes on inside its section (not when it would fill a good part of it, and never
+    // as long as a part: each cut below then takes more text than it adds, so the cutting ends).
+    const top = heading && heading.length < max / 4 && heading.length + 4 < max ? `## ${heading}\n` : "";
     let piece = `${heading !== last ? top : ""}${body}\n\n`;
     last = heading;
     if (text && text.length + piece.length > max) {
