@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
 import { languageFile } from "./language-files.js";
 import { IDENTIFY_GRACE_MS } from "../src/client.js";
-import { personPlaceholder } from "../src/composer.js";
 import { I } from "../src/dom.js";
 import { STRINGS, type Locale } from "../src/i18n/index.js";
 import { STYLES } from "../src/styles.js";
@@ -594,15 +593,10 @@ describe("views", () => {
     expect(w.$<HTMLButtonElement>(".ga-send")!.disabled).toBe(false);
   });
 
-  it("the input names the person answering in full, or the team when the name is long", async () => {
-    const t = STRINGS.it;
-    expect(personPlaceholder(t, "Maria Rossi")).toBe("Scrivi a Maria Rossi…");
-    expect(personPlaceholder(t, " Operatore ")).toBe("Scrivi a Operatore…");
-    expect(personPlaceholder(t, "Ufficio  Tributi")).toBe("Scrivi a Ufficio Tributi…");
-    expect(personPlaceholder(t, "x".repeat(20))).toBe(`Scrivi a ${"x".repeat(20)}…`);
-    expect(personPlaceholder(t, "Ufficio Relazioni con il Pubblico")).toBe("Scrivi all'operatore…");
-    expect(personPlaceholder(STRINGS.en, "Support team")).toBe("Message Support team…");
-    expect(personPlaceholder(STRINGS.en, "Customer Relations Office")).toBe("Write to the support team…");
+  it("while a person answers the input says to write a message, without their name (the header has it) or a preposition", async () => {
+    // "Scrivi a Anna…" was wrong Italian before a vowel (1.0.54); no language puts a name in it now.
+    for (const [lang, t] of Object.entries(STRINGS)) expect(t.messagePerson, lang).not.toContain("{name}");
+    expect(STRINGS.it.messagePerson).toBe("Scrivi un messaggio…");
 
     const w = mount(undefined, {}, (path, method) => {
       if (path === "/v1/conversations/conv_1/runs") return json({ error: { code: "conflict", message: "human mode", details: { mode: "human" } } }, 409);
@@ -613,8 +607,8 @@ describe("views", () => {
     await until(() => w.$(".ga-suggestion"));
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
-    await until(() => input.placeholder === "Scrivi all'operatore…");
-    expect(input.getAttribute("aria-label")).toBe("Scrivi all'operatore…");
+    await until(() => input.placeholder === "Scrivi un messaggio…");
+    expect(input.getAttribute("aria-label")).toBe("Scrivi un messaggio…");
     expect(w.$(".ga-subtitle")!.textContent).toBe("Ti risponde Ufficio Relazioni con il Pubblico");
   });
 
@@ -1561,7 +1555,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await until(() => w.$(".ga-subtitle")!.textContent === joined);
     await until(() => w.$$(".ga-msg-assistant").some((m) => m.textContent!.includes("Buongiorno, sono Maria.")));
     expect(w.$$(".ga-system").map((n) => n.textContent)).toContain(IT.agentJoined.replace("{name}", "Maria Rossi"));
-    expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(personPlaceholder(IT, "Maria Rossi"));
+    expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(IT.messagePerson);
   });
 
   it("while a person has the conversation the AI notice goes, and comes back with the assistant (1.0.54)", async () => {

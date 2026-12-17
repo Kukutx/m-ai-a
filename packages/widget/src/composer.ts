@@ -2,7 +2,6 @@
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
 import { I, fileLabel, h, label, link } from "./dom.js";
-import type { Strings } from "./i18n/types.js";
 import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
@@ -99,14 +98,6 @@ const isReadableFile = (f: Blob) =>
   ATTACHMENT_FILE_TYPES.includes(f.type) || ATTACHMENT_FILE_EXTENSIONS.some((x) => ((f as File).name ?? "").toLowerCase().endsWith(x));
 
 // ------------------------------------------------------------------ composer
-/** Longest name the placeholder shows in full; longer ones (often an office or team) would be cut or wrap. */
-const PLACEHOLDER_NAME_MAX = 20;
-
-/** "Message Maria Rossi…" for a short name, else a generic "Write to the support team…". */
-export function personPlaceholder(t: Strings, name: string): string {
-  const n = name.trim().replace(/\s+/g, " ");
-  return [...n].length <= PLACEHOLDER_NAME_MAX ? t.messagePerson.replace("{name}", n) : t.messageTeam;
-}
 
 export interface ComposerDeps {
   env: Env;
@@ -307,7 +298,7 @@ export class Composer {
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
     const { human } = this.d.chat;
-    const person = human.mode === "human" && human.agentName?.trim() ? personPlaceholder(t, human.agentName) : null;
+    const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
     this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
