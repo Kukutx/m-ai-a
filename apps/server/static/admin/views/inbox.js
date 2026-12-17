@@ -14,6 +14,7 @@ import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onCh
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { onIdentityChange } from "../lib/session.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
+import { loadMarkdown } from "../lib/markdown.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -1189,7 +1190,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
   const draw = async () => {
-    const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
+    const [msgs] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), loadMarkdown()]);
     const changed = msgs.items.length !== lastCount;
     const first = lastCount === -1;
     let giveBack = null;
