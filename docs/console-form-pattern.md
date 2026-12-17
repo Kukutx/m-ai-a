@@ -43,7 +43,7 @@ stays formal and plain.
 | Helper | What it makes |
 | --- | --- |
 | `field(label, input, hint?, more?)` | A labelled control: label and «?» on one line, the control (or a box holding it), one hint line, the text «?» opens. Same arguments as `ui.js` `field()`. The control is named by the label alone, reads the hint as its description and keeps the label for error messages (`data-label`). |
-| `setHint(field, hint)` | Sets, changes or removes a field's hint (a text or an element; `null` removes it), keeping the control's description in step. |
+| `setHint(field, hint)` | Sets, changes or removes the hint of a `field()` (a text or an element; `null` removes it), keeping the control's description in step. |
 | `row(...fields)` | Fields side by side, at most two (rule 4). |
 | `lead(short, long)` | A short field before a long one in a row (a method before its URL, as API tools show them): the first as wide as it needs. |
 | `narrow(field)` | A field for a short value (a time zone, a number of months), as wide as such a value needs (GOV.UK's fixed-width inputs). |
