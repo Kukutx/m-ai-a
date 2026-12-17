@@ -16,6 +16,7 @@ import type { ConnectionSync } from "../models/connections.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { RunEventBus } from "../runs/events.js";
 import type { RunExecutor } from "../runs/executor.js";
+import type { RunParking } from "../runs/parking.js";
 import type { ChannelService } from "../channels/core.js";
 
 /** Everything a request handler may use. Built once in main.ts (or a test). */
@@ -29,6 +30,8 @@ export interface Services {
   connections: ConnectionSync;
   bus: RunEventBus;
   executor: RunExecutor;
+  /** Runs parked at a question to the visitor: continued by an answer, an expiry or a stop (runs/parking.ts). */
+  parking: RunParking;
   limiter: RateLimiter;
   sessions: SessionSigner;
   /** Key for encrypting widget identity secrets at rest. */

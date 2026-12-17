@@ -598,6 +598,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         // Local executor aborts now; an executor on another instance sees the status on its next heartbeat.
         if (!s.executor.cancelLocal(run.id)) {
           await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
+          // A run parked at a question ends now, stopped (its parked conversation is cleared).
+          await s.parking.resume(run.id);
         }
       }
       const fresh = await ownedRunOr404(c, run.id);
@@ -784,6 +786,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           ON CONFLICT DO NOTHING RETURNING call_id`;
         if (!rows.length) throw conflictBecause("this tool call was already answered", "already_answered");
       }
+      // The run parked at this question goes on (here, or on the instance that claims it first).
+      void s.parking.resume(run.id).catch((err: unknown) => s.log.error({ err, run: run.id }, "could not continue a parked run"));
       return c.body(null, 204);
     },
   );

@@ -19,6 +19,7 @@ import { ModelError } from "./models/types.js";
 import { loadModelsFile, ModelRegistry } from "./models/registry.js";
 import { RunEventBus } from "./runs/events.js";
 import { RunExecutor } from "./runs/executor.js";
+import { RunParking } from "./runs/parking.js";
 import { noteFailover, noteHelperUsage } from "./runs/timings.js";
 import { usageMeter } from "./insights/usageMeter.js";
 import { maskSecrets } from "./lib/secrets.js";
@@ -107,6 +108,15 @@ export function createServices(
     deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"),
     cfg.SECRET_KEY_PREVIOUS.map((k) => deriveKey(k, "widget-secret-encryption")),
   );
+  const executor = new RunExecutor(sql, bus, models, log, {
+    secretsKey,
+    allowPrivateNetworks: cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS,
+    version: serverVersion(),
+    maxConcurrent: cfg.MAX_CONCURRENT_RUNS,
+    queueMax: cfg.RUN_QUEUE_MAX,
+    perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
+    ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
+  });
   const services: Services = {
     cfg,
     version: serverVersion(),
@@ -115,15 +125,8 @@ export function createServices(
     models,
     connections: new ConnectionSync({ sql, key: secretsKey, allowPrivate: cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, firstTokenTimeoutMs: cfg.MODEL_FIRST_TOKEN_TIMEOUT_MS, stallTimeoutMs: cfg.MODEL_STALL_TIMEOUT_MS }, models, log),
     bus,
-    executor: new RunExecutor(sql, bus, models, log, {
-      secretsKey,
-      allowPrivateNetworks: cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS,
-      version: serverVersion(),
-      maxConcurrent: cfg.MAX_CONCURRENT_RUNS,
-      queueMax: cfg.RUN_QUEUE_MAX,
-      perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
-      ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
-    }),
+    executor,
+    parking: new RunParking(sql, log, executor),
     limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
     sessions: new SessionSigner(
       deriveKey(cfg.SECRET_KEY, "session-token"),
