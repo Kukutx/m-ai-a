@@ -4219,16 +4219,22 @@ export const EvalCaseInput = z.object({
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 
-/** Texts to save from a visitor's conversation (1.0.53): a verified answer, a test case. */
-export const VisitorDataInput = z.object({ texts: z.array(z.string().max(20_000)).min(1).max(10) });
+/** The question and answer of a verified answer to save from a visitor's conversation (1.0.53). */
+export const VisitorDataInput = z.object({ texts: z.array(z.string().max(20_000)).min(1).max(2) });
 /** A kind of personal data, as masked: e-mail address, tax code, IBAN, VAT number, card number, phone number. */
 export const PiiKind = z.enum(["email", "taxId", "iban", "vat", "card", "phone"]);
 export type PiiKind = z.infer<typeof PiiKind>;
 /**
  * The texts, in order, with what the visitor wrote about themselves masked ("[email]", "[phone]"…), and the kinds masked.
- * `partial`: the conversation was too long to read in full (its last files were not read).
+ * `partial`: the conversation was too long to read in full (its last files were not read). `unchecked`: what the
+ * assistant read that cannot be compared: `images` the visitor sent, results of `actions` and MCP tools.
  */
-export const VisitorDataMasked = z.object({ texts: z.array(z.string()), masked: z.array(PiiKind), partial: z.boolean() });
+export const VisitorDataMasked = z.object({
+  texts: z.array(z.string()),
+  masked: z.array(PiiKind),
+  partial: z.boolean(),
+  unchecked: z.array(z.enum(["images", "actions"])),
+});
 export type VisitorDataMasked = z.infer<typeof VisitorDataMasked>;
 export const EvalCasePatch = z.object(EvalCaseFields).partial();
 /** Add one case or many (import). */

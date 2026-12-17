@@ -108,6 +108,33 @@ describe("a reply's text without the visitor's personal data", () => {
     expect(detailsOf(["first.detail@example.com", ""]).partial).toBe(false);
   });
 
+  it("masks a tax code or a card number whoever wrote it: the assistant also reads pictures, which are not kept", () => {
+    const none = detailsOf(["Here is a photo of my card."]);
+    // Read from a picture: the visitor never wrote them. An office publishes neither about itself.
+    expect(withoutVisitorData("Il suo codice fiscale è RSSMRA80A00H501U; carta 4111 1111 1111 1111.", none)).toEqual({
+      text: "Il suo codice fiscale è [tax id]; carta [card].",
+      masked: ["taxId", "card"],
+    });
+    expect(withoutVisitorData("Codice: ＲＳＳＭＲＡ８０Ａ００Ｈ５０１Ｕ.", none).text).toBe("Codice: [tax id].");
+    // The office's own kinds stay unless the visitor wrote them.
+    expect(withoutVisitorData("Ufficio: +39 000 111 2222, anagrafe@comune.example.", none).masked).toEqual([]);
+  });
+
+  it("takes full-width and look-alike characters for the plain ones, both ways", () => {
+    const wide = detailsOf(["Il mio numero: +39 ０００ ０００ ５５５５, e-mail luca．verdi＠example.com"]);
+    expect(withoutVisitorData("La chiamiamo al +39 000 000 5555 e scriviamo a luca.verdi@example.com.", wide).text).toBe("La chiamiamo al [phone] e scriviamo a [email].");
+    const plain = detailsOf(["Il mio numero: +39 000 000 6666, e-mail anna.rossi@example.net"]);
+    expect(withoutVisitorData("La chiamiamo al +39 ０００ ０００ ６６６６ e scriviamo a anna．rossi＠example.net.", plain).text).toBe("La chiamiamo al [phone] e scriviamo a [email].");
+    expect(detailKey("+39 ０００ ０００ ５５５５")).toBe(detailKey("+39 000 000 5555"));
+    expect(detailKey("luca．verdi＠example.com")).toBe("luca.verdi@example.com");
+  });
+
+  it("masks a detail as written also where the masking finds it inside a longer one", () => {
+    // "+39 000 000 7777/8" is found as one number, not the visitor's: the visitor's, as they wrote it, is still masked.
+    const d = detailsOf(["Call me: +39 000 000 7777"]);
+    expect(withoutVisitorData("Tel. +39 000 000 7777/8", d)).toEqual({ text: "Tel. [phone]/8", masked: ["phone"] });
+  });
+
   it("compares details however written", () => {
     expect(detailKey("+39 000 000 0000")).toBe(detailKey("0039 000-000-0000"));
     expect(detailKey("+39 000 000 0000")).toBe("0000000000");

@@ -7,16 +7,23 @@
  * the visitor is read, whoever asks: what limits a person is what they may open, never what is masked. A detail that is
  * public and the organisation's own is never the visitor's, even when they wrote it or sent it in a file (a town's form
  * prints the office's phone): the hand-off phone and e-mail of an assistant, and a phone, e-mail, IBAN or VAT number
- * (an entity's 11-digit tax code) in a passage anyone may read of a source the conversation's assistant uses.
+ * (an entity's 11-digit tax code) in a passage anyone may read of a source the conversation's assistant uses. A
+ * person's tax code or a card number, which no office publishes about itself, is masked wherever it comes from: the
+ * assistant also reads pictures and what actions and MCP tools return, which are not kept to compare with.
  * The kinds are those redactPii masks: e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers. Names,
  * postal addresses, dates of birth, document numbers and plates are not recognised, nor a number split over two
- * messages: the dialogs tell the team to check them.
+ * messages: the dialogs tell the team to check them, and say when the assistant read pictures or results of actions.
  */
+import { createHash } from "node:crypto";
 import { ACCESS_PUBLIC } from "@m-ai-a/protocol";
 import { FILE_TEXT_MAX_CHARS } from "../attachments/attachments.js";
 import { seesSite, type Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { PII_PLACEHOLDERS, piiIn, redactOnly } from "../lib/pii.js";
+import { FORGET_TOOL, REMEMBER_TOOL } from "../memory/memories.js";
+import { PLAYBOOK_TOOL } from "../playbooks/playbooks.js";
+import { OFFICIAL_TOOL } from "../runs/officialSearch.js";
+import { HANDOFF_TOOL, SEARCH_TOOL } from "../runs/tools.js";
 import { searchTokens } from "./tokenize.js";
 
 /** A kind of detail, as the API names it. */
@@ -32,7 +39,11 @@ export interface VisitorDetails {
   written: Map<string, string>;
   /** Not everything was read (MAX_SCANNED): the dialog says the conversation was too long to check in full. */
   partial: boolean;
+  /** What the assistant read that is not kept to compare with: pictures, what actions and MCP tools returned. */
+  unchecked: Unchecked[];
 }
+/** `images`: the visitor sent pictures; `actions`: the assistant called an action or an MCP tool. */
+export type Unchecked = "images" | "actions";
 
 /** How many details are also searched as written: a search per text, whatever a visitor sends. */
 export const MAX_WRITTEN = 200;
@@ -58,16 +69,20 @@ function isDate(value: string): boolean {
   return a.length === 4 ? year(a) && month && c.length <= 2 && day(c) : a.length <= 2 && day(a) && month && year(c);
 }
 
-/** A phone number that can be one: at least 6 digits, and not a date. */
-const phoneLike = (value: string): boolean => value.replace(/\D/g, "").length >= 6 && !isDate(value);
+/** A phone number that can be one: at least 6 digits (full-width ones too), and not a date. */
+const phoneLike = (value: string): boolean => {
+  const v = value.normalize("NFKC");
+  return v.replace(/\D/g, "").length >= 6 && !isDate(v);
+};
 
 /**
- * The same detail however written: e-mail addresses in lower case, without spaces or line breaks and without a
- * "+tag" after the name ("name+news@…"); other details by their letters and digits, a phone number without its
- * "00" or "39" before it. A foreign number in its national form ("020 …") is not matched to its "+44" form.
+ * The same detail however written: full-width and other look-alike characters as their plain form (NFKC), e-mail
+ * addresses in lower case, without spaces or line breaks and without a "+tag" after the name ("name+news@…"); other
+ * details by their letters and digits, a phone number without its "00" or "39" before it. A foreign number in its
+ * national form ("020 …") is not matched to its "+44" form.
  */
 export function detailKey(value: string): string {
-  const v = value.trim();
+  const v = value.normalize("NFKC").trim();
   if (v.includes("@")) {
     const e = v.replace(/\s+/g, "").toLowerCase();
     const at = e.lastIndexOf("@");
@@ -87,7 +102,7 @@ export function detailKey(value: string): string {
  * fewer than 6 digits, or that is a date, is not one.
  */
 export function detailsOf(texts: readonly string[], contact?: { email?: string | null; phone?: string | null } | null): VisitorDetails {
-  const d: VisitorDetails = { keys: new Set(), written: new Map(), partial: false };
+  const d: VisitorDetails = { keys: new Set(), written: new Map(), partial: false, unchecked: [] };
   const add = (value: string, placeholder: string) => {
     if (placeholder === PII_PLACEHOLDERS.phone && !phoneLike(value)) return;
     const key = detailKey(value);
@@ -133,6 +148,8 @@ function ownQuery(key: string): string {
 
 /** The kinds an office publishes about itself: never a person's tax code or a card number. */
 const OWN_KINDS = new Set<string>([PII_PLACEHOLDERS.email, PII_PLACEHOLDERS.phone, PII_PLACEHOLDERS.iban, PII_PLACEHOLDERS.vat]);
+/** The other kinds: in a text saved from a conversation, never the office's, so masked whoever wrote them. */
+const NEVER_OWN = new Set<string>(Object.values(PII_PLACEHOLDERS).filter((p) => !OWN_KINDS.has(p)));
 
 /**
  * Which of `keys` are the organisation's own and public: the hand-off phone or e-mail of one of its assistants, or a
@@ -171,12 +188,41 @@ export async function ownDetails(sql: Sql, tenantId: string, assistantId: string
 /**
  * `text` with each detail of `d` masked as redactPii masks it ("[email]", "[phone]"…), and the kinds masked: where
  * that masking finds a detail with the key of one of `d` (in Markdown, after "Tel."…), then each one as written. A
- * detail is masked whole, never inside a longer word or number.
+ * detail is masked whole, never inside a longer word or number. A tax code or a card number is masked whoever wrote
+ * it (NEVER_OWN).
  */
 export function withoutVisitorData(text: string, d: VisitorDetails): { text: string; masked: PiiKind[] } {
-  if (!d.keys.size) return { text, masked: [] };
-  const r = redactOnly(text, (value) => d.keys.has(detailKey(value)), d.written);
+  const r = redactOnly(text, (value, placeholder) => NEVER_OWN.has(placeholder) || d.keys.has(detailKey(value)), d.written);
   return { text: r.text, masked: [...new Set(r.found.map((f) => KIND_OF.get(f.placeholder) ?? "phone"))] };
+}
+
+/** The tools whose results come from the knowledge, the team's settings or what is remembered: none is the visitor's. */
+const BUILT_IN_TOOLS = [SEARCH_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, OFFICIAL_TOOL];
+
+/**
+ * The details found in the same texts, kept a while: a dialog asks once when it opens and again on saving, and reading
+ * a long conversation takes most of a second. Keyed by a hash of the texts and contact, so a new message, file or
+ * memory is a new key; a few entries, each for minutes, in this server's memory only.
+ */
+const DETAILS_KEPT = 32;
+const DETAILS_FOR_MS = 10 * 60_000;
+export const detailsCache = new Map<string, { at: number; d: VisitorDetails }>();
+function cachedDetailsOf(texts: readonly string[], contact: Parameters<typeof detailsOf>[1]): VisitorDetails {
+  const h = createHash("sha256");
+  for (const v of [contact?.email ?? "", contact?.phone ?? "", ...texts]) h.update(`${v.length}:`).update(v);
+  const key = h.digest("base64url");
+  const now = Date.now();
+  let hit = detailsCache.get(key);
+  if (hit && now - hit.at > DETAILS_FOR_MS) hit = undefined;
+  detailsCache.delete(key);
+  const d = hit?.d ?? detailsOf(texts, contact);
+  detailsCache.set(key, { at: hit?.at ?? now, d });
+  for (const k of detailsCache.keys()) {
+    if (detailsCache.size <= DETAILS_KEPT) break;
+    detailsCache.delete(k);
+  }
+  // A copy: the caller takes out the organisation's own details.
+  return { keys: new Set(d.keys), written: new Map(d.written), partial: d.partial, unchecked: [...d.unchecked] };
 }
 
 /** What a run had from the page the visitor was on (the host's, about the visitor): its address, title and attributes. */
@@ -191,7 +237,9 @@ const textsOf = (v: unknown): string[] =>
  * (the user's memories in the organisation, as the assistant reads them on every site), their messages, what page
  * tools returned and the text of the files they attached, in that order and each oldest first, each text once, at
  * most MAX_SCANNED characters (`partial` when more). The organisation's own public details are left out (ownDetails).
- * Null when the conversation is not there or is of a site the person does not work on.
+ * `unchecked` names what the assistant read that is not kept: pictures the visitor sent, and results of actions and
+ * MCP tools (a call the visitor declined returned nothing; a page tool's result is read). Null when the conversation
+ * is not there or is of a site the person does not work on.
  */
 export async function visitorDetails(sql: Sql, tenantId: string, conversationId: string, actor: Pick<Actor, "widgetScope">): Promise<VisitorDetails | null> {
   const [conv] = await sql<
@@ -200,7 +248,7 @@ export async function visitorDetails(sql: Sql, tenantId: string, conversationId:
   if (!conv || !seesSite(actor, conv.widget_id)) return null;
   // Masking reads every source the assistant itself can use, whoever asks: narrow who sees (which conversations a
   // person can open), never what gets masked. A detail it repeated from any of these is otherwise saved in the clear.
-  const [pages, remembered, said, returned, files] = await Promise.all([
+  const [pages, remembered, said, returned, files, [notKept]] = await Promise.all([
     sql<{ page: Page }[]>`
       SELECT context AS page FROM runs WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND context IS NOT NULL ORDER BY created_at, id`,
     conv.subject_id
@@ -218,6 +266,17 @@ export async function visitorDetails(sql: Sql, tenantId: string, conversationId:
           coalesce(sum(length(left(text, ${FILE_TEXT_MAX_CHARS}))) OVER (ORDER BY created_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS read_before
         FROM attachments WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}) a
       WHERE read_before < ${MAX_SCANNED} ORDER BY created_at, id`,
+    // Pictures, and the tools called other than the built-in ones and the page's (whose results are in run_inputs).
+    sql<{ images: boolean; tools: string[] }[]>`
+      SELECT EXISTS (SELECT 1 FROM attachments WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND media_type LIKE 'image/%') AS images,
+        ARRAY(
+          SELECT t->>'name' FROM messages m, jsonb_array_elements(m.tool_calls) t
+          WHERE m.tenant_id = ${tenantId} AND m.conversation_id = ${conversationId} AND jsonb_array_length(m.tool_calls) > 0
+            AND NOT coalesce((t->>'declined')::boolean, false) AND NOT (t->>'name' = ANY(${BUILT_IN_TOOLS}))
+          EXCEPT
+          SELECT e.data->>'name' FROM run_events e JOIN runs r ON r.id = e.run_id
+          WHERE r.tenant_id = ${tenantId} AND r.conversation_id = ${conversationId} AND e.type = 'tool.input_required' AND e.data->>'kind' = 'client'
+        ) AS tools`,
   ]);
   // Each text once: a page's attributes come again with every question.
   const texts = new Set(
@@ -230,8 +289,10 @@ export async function visitorDetails(sql: Sql, tenantId: string, conversationId:
       ...files.flatMap((f) => [f.name ?? "", f.text ?? ""]),
     ].filter(Boolean),
   );
-  const d = detailsOf([...texts], conv.handoff_contact);
+  const d = cachedDetailsOf([...texts], conv.handoff_contact);
   if (files.length && Number(files[0]!.files) > files.length) d.partial = true;
+  if (notKept?.images) d.unchecked.push("images");
+  if (notKept?.tools.length) d.unchecked.push("actions");
   const own = await ownDetails(sql, tenantId, conv.assistant_id, [...d.keys].slice(0, MAX_OWN_CHECKED));
   if (own.size) {
     for (const k of own) d.keys.delete(k);

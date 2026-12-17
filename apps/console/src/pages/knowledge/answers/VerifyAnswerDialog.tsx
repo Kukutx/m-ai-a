@@ -14,7 +14,8 @@
  * visitor wrote about themselves (e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers) is hidden in
  * the question and the answer before anything is saved, and the dialog says what was hidden and that names and postal
  * addresses are left for the person to check (e-mails and numbers too, when the conversation was too long to read in
- * full); the server hides it again on saving.
+ * full, or the assistant read pictures or results of actions, which cannot be compared); the server hides it again on
+ * saving.
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,6 +42,7 @@ const FORM = "verify";
 const NEW = "";
 /** The server's marker of each kind of personal data, as maskedText puts it in words. */
 const MARKER: Record<PiiKind, string> = { email: "[email]", taxId: "[tax id]", iban: "[iban]", vat: "[vat]", card: "[card]", phone: "[phone]" };
+type Unchecked = VisitorDataMasked["unchecked"][number];
 
 export interface VerifyAnswerProps {
   /** The question, as the visitor or the team asked it. */
@@ -86,6 +88,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   /** The conversation was too long to read in full: what was not read is not hidden either. */
   const [partialLater, setPartialLater] = React.useState(false);
   const partial = Boolean(shown.data?.partial) || partialLater;
+  /** The assistant read pictures or results of actions, which are not kept to compare with. */
+  const [uncheckedLater, setUncheckedLater] = React.useState<Unchecked[]>([]);
+  const unchecked = [...new Set([...(shown.data?.unchecked ?? []), ...uncheckedLater])];
   const startQuestion = shown.data ? maskedText(t, shown.data.texts[0]) : asked;
   // The source's answers: a question it already answers starts from the saved answer.
   const answersHere = useQuery({
@@ -121,11 +126,12 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   const failure = React.useRef<HTMLDivElement>(null);
   const hiddenNote = React.useRef<HTMLParagraphElement>(null);
   const partialNote = React.useRef<HTMLParagraphElement>(null);
+  const uncheckedNote = React.useRef<HTMLParagraphElement>(null);
   /** The line a save stopped to show, focused as soon as it is in the page (it may be new). */
-  const [noteToFocus, setNoteToFocus] = React.useState<"hidden" | "partial" | null>(null);
+  const [noteToFocus, setNoteToFocus] = React.useState<"hidden" | "partial" | "unchecked" | null>(null);
   React.useLayoutEffect(() => {
     if (!noteToFocus) return;
-    (noteToFocus === "hidden" ? hiddenNote : partialNote).current?.focus();
+    ({ hidden: hiddenNote, partial: partialNote, unchecked: uncheckedNote })[noteToFocus].current?.focus();
     setNoteToFocus(null);
   }, [noteToFocus]);
   const existingNote = React.useRef<HTMLParagraphElement>(null);
@@ -188,18 +194,20 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
     try {
       if (conversationId) {
         // What the visitor wrote about themselves, typed or pasted since: hidden and shown first, saved on the next try;
-        // so is a conversation grown too long to read in full meanwhile.
+        // so is a conversation grown meanwhile too long to read in full, or with pictures or actions it did not have.
         const check = await api<VisitorDataMasked>(`/v1/admin/conversations/${conversationId}/without-visitor-data`, { method: "POST", body: { texts: [q, text] } });
         const grown = check.partial && !partial;
+        const newlyUnchecked = check.unchecked.filter((u) => !unchecked.includes(u));
         if (grown) setPartialLater(true);
-        if (check.masked.length || grown) {
+        if (newlyUnchecked.length) setUncheckedLater((was) => [...was, ...newlyUnchecked]);
+        if (check.masked.length || grown || newlyUnchecked.length) {
           if (check.masked.length) {
             setQuestion(maskedText(t, check.texts[0]));
             setAnswer(maskedText(t, check.texts[1]));
             setHiddenLater((was) => [...new Set([...was, ...check.masked])]);
           }
           setSaving(false);
-          setNoteToFocus(check.masked.length ? "hidden" : "partial");
+          setNoteToFocus(check.masked.length ? "hidden" : grown ? "partial" : "unchecked");
           return;
         }
       }
@@ -354,6 +362,16 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                 <p ref={partialNote} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm font-medium outline-none">
                   <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
                   {t("The conversation is too long to check in full: check e-mails and numbers too.")}
+                </p>
+              ) : null}
+              {conversationId && unchecked.length ? (
+                <p ref={uncheckedNote} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm font-medium outline-none">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                  {unchecked.length > 1
+                    ? t("The visitor sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.")
+                    : unchecked[0] === "images"
+                      ? t("The visitor sent pictures, which are not checked: check e-mails and numbers too.")
+                      : t("The assistant used actions, whose results are not checked: check e-mails and numbers too.")}
                 </p>
               ) : null}
               <AreaField

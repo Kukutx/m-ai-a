@@ -737,8 +737,8 @@ interface Masking {
   view: string;
   /** With it, each detail masked: its placeholder and the text it hid. */
   found?: PiiFound[];
-  /** With it, only the details it accepts are masked; the others stay as written (redactOnly). */
-  only?: (value: string) => boolean;
+  /** With it, only the details it accepts (as written, and their placeholder) are masked; the others stay (redactOnly). */
+  only?: (value: string, placeholder: string) => boolean;
 }
 /** A detail redactPii masks: its placeholder and the text it hid, as written. */
 export interface PiiFound {
@@ -764,10 +764,10 @@ function mask(t: Masking, re: RegExp, pick: (m: RegExpExecArray, from: number) =
       continue;
     }
     for (const [s, e, p] of found) {
-      if (t.only && !t.only(t.text.slice(s, e))) {
+      if (t.only && !t.only(t.text.slice(s, e), p)) {
         // Kept as written; in the view a run no search matches, so no later one finds a detail inside it.
         text += t.text.slice(last, e);
-        view += t.view.slice(last, s) + KEPT.repeat(e - s);
+        view += t.view.slice(last, s) + (p === P.phone ? KEPT_PHONE : KEPT).repeat(e - s);
         last = e;
         continue;
       }
@@ -877,16 +877,19 @@ export function piiIn(text: string, opts: { phones?: Mode } = {}): PiiFound[] {
 }
 
 /**
- * `text` with only the details `wanted` accepts masked, where redactPii finds them and as it masks them; then each
- * value of `written` (a detail as someone wrote it, and its placeholder) wherever it stands whole: not inside a
- * longer word or number, nor inside a detail kept. The text, and each detail masked.
+ * `text` with only the details `wanted` accepts (as written, and their placeholder) masked, where redactPii finds them
+ * and as it masks them; then each value of `written` (a detail as someone wrote it, and its placeholder) wherever it
+ * stands whole: not inside a longer word or number, nor inside a detail kept, except a phone number kept, which
+ * redactPii may have found longer than it was written ("Tel. 333 1234567/8"). The text, and each detail masked.
  */
-export function redactOnly(text: string, wanted: (value: string) => boolean, written: ReadonlyMap<string, string> = new Map()): { text: string; found: PiiFound[] } {
+export function redactOnly(text: string, wanted: (value: string, placeholder: string) => boolean, written: ReadonlyMap<string, string> = new Map()): { text: string; found: PiiFound[] } {
   const t = masked(text, {}, [], wanted);
   if (written.size) {
     // Each value is a wanted detail as written: masked wherever it stands whole. One search for them all, the longest
-    // first, so a value that holds another is masked whole.
+    // first, so a value that holds another is masked whole. Phone numbers kept are searched again (text and view keep
+    // the same length, so each of their characters is read back from the text); an address kept is another address.
     delete t.only;
+    t.view = t.view.replaceAll(KEPT_PHONE, (_c, i: number) => plainView(t.text[i]!));
     const byView = new Map<string, string>();
     for (const [value, placeholder] of written) byView.set(plainView(value).toLowerCase(), placeholder);
     const values = [...byView.keys()].sort((a, b) => b.length - a.length).map(esc);
@@ -896,10 +899,11 @@ export function redactOnly(text: string, wanted: (value: string) => boolean, wri
   return { text: t.text, found: t.found! };
 }
 
-/** What a detail kept by redactOnly is in the view: a character none of the searches matches. */
+/** What a detail kept by redactOnly is in the view: a character none of the searches matches; a phone number's own. */
 const KEPT = "\u0000";
+const KEPT_PHONE = "\u0001";
 
-function masked(text: string, opts: { phones?: Mode }, found?: PiiFound[], only?: (value: string) => boolean): Masking {
+function masked(text: string, opts: { phones?: Mode }, found?: PiiFound[], only?: (value: string, placeholder: string) => boolean): Masking {
   const t: Masking = { text, view: plainView(text), ...(found ? { found } : {}), ...(only ? { only } : {}) };
   const mode = opts.phones ?? "any";
   mask(t, EMAIL, (m, from) => {

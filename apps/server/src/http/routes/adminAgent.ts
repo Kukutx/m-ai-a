@@ -103,6 +103,11 @@ const ExportQuery = Days.extend({
   separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
 const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL]);
+/**
+ * Checks of what saving from a conversation masks, per person per minute: a dialog asks once when it opens and once on
+ * saving. Each reads the whole conversation, and its answer tells which details the assistant knows of the visitor.
+ */
+export const VISITOR_DATA_CHECKS_PER_MINUTE = 20;
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,
@@ -527,16 +532,22 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/without-visitor-data", tag: A, summary: "Mask what the visitor wrote about themselves",
       description:
-        "Before saving a verified answer or a test case from a conversation (1.0.53): the `texts` with the e-mail addresses, phone numbers and other personal data " +
-        "the conversation's visitor wrote (their messages, the contact they left) masked as `[email]`, `[phone]`…, in any way they are written, and the kinds masked. " +
-        "Anything the visitor did not write stays, such as an office's own phone number from the knowledge. Saving with `conversationId` masks the same way. Needs `conversations:read`.",
+        "Before saving a verified answer from a conversation (1.0.53): its question and answer (`texts`, at most 2) with the e-mail addresses, phone numbers " +
+        "and other personal data the conversation's visitor wrote or the assistant read about them (their messages and files, the contact they left, the page, " +
+        "what is remembered about them) masked as `[email]`, `[phone]`…, in any way they are written, and the kinds masked; a tax code or a card number is masked " +
+        "whoever wrote it. The organisation's own public contacts stay, such as an office's phone number from the knowledge. `partial`: the conversation was too " +
+        "long to read in full; `unchecked`: the assistant also read pictures or results of actions and MCP tools, which cannot be compared. Saving with " +
+        "`conversationId` masks the same way. Needs `knowledge:write`, as saving the answer does; up to VISITOR_DATA_CHECKS_PER_MINUTE (" +
+        `${VISITOR_DATA_CHECKS_PER_MINUTE}) a minute per person, then 429 \`rate_limited\` with \`Retry-After\`.`,
       auth: "admin", body: VisitorDataInput, response: { status: 200, schema: VisitorDataMasked },
     },
     async (c, { body }) => {
+      // Each check reads the whole conversation: a limit per person, before anything is looked up.
+      await s.limiter.hit(`visitor-data:person:${tid(c)}:${c.get("actor").id}`, VISITOR_DATA_CHECKS_PER_MINUTE, 60);
       const d = await visitorDetails(sql, tid(c), param(c, "id"), c.get("actor"));
       if (!d) throw notFound("conversation");
       const out = body.texts.map((t) => withoutVisitorData(t, d));
-      return c.json({ texts: out.map((o) => o.text), masked: [...new Set(out.flatMap((o) => o.masked))], partial: d.partial });
+      return c.json({ texts: out.map((o) => o.text), masked: [...new Set(out.flatMap((o) => o.masked))], partial: d.partial, unchecked: d.unchecked });
     });
 
   route(app, {

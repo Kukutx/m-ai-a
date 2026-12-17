@@ -254,7 +254,8 @@ export async function answersDialog(s) {
  * A question the source already answers starts from its saved answer, and the dialog says so: saving replaces it, and
  * nobody replaces what they did not see. From a visitor's conversation (`conversationId`), what the visitor wrote about
  * themselves (an e-mail address, a phone number…) is hidden in the question and the answer before anything is saved,
- * and the dialog says what was hidden; the server hides it again on saving. A save that fails after the answer is saved
+ * and the dialog says what was hidden, and when the conversation was too long to read in full or the assistant read
+ * pictures or results of actions, which cannot be compared; the server hides it again on saving. A save that fails after the answer is saved
  * says what is not done yet; saving again finishes it without saving anything twice.
  */
 export async function verifyAnswerDialog({ question, answer = "", assistantId = null, fromVisitor = false, conversationId = null }) {
@@ -297,6 +298,19 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   const checkNote = conversationId ? h("p", { class: "small muted", text: tx("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.") }) : null;
   // Too long to read in full: what was not read is not hidden either.
   const partialNote = h("p", { class: "small caution", role: "status", tabindex: "-1", text: tx("The conversation is too long to check in full: check e-mails and numbers too."), hidden: !shown?.partial });
+  // Pictures the visitor sent, results of actions the assistant used: read by the assistant, not kept to compare with.
+  const unchecked = new Set(shown?.unchecked ?? []);
+  const uncheckedNote = h("p", { class: "small caution", role: "status", tabindex: "-1" });
+  const showUnchecked = () => {
+    uncheckedNote.hidden = !unchecked.size;
+    uncheckedNote.textContent =
+      unchecked.size > 1
+        ? tx("The visitor sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.")
+        : unchecked.has("images")
+          ? tx("The visitor sent pictures, which are not checked: check e-mails and numbers too.")
+          : tx("The assistant used actions, whose results are not checked: check e-mails and numbers too.");
+  };
+  showUnchecked();
   // The source's answers: a question it already answers starts from its saved answer (unless an answer was typed).
   let read = { sourceId: null, list: [] };
   let typed = false;
@@ -366,18 +380,21 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           try {
             if (conversationId) {
               // What the visitor wrote about themselves, typed or pasted since: hidden and shown first, saved on the next try;
-              // so is a conversation grown too long to read in full meanwhile.
+              // so is a conversation grown meanwhile too long to read in full, or with pictures or actions it did not have.
               const check = await withoutVisitorData([question, answer]);
               const grown = check.partial && partialNote.hidden;
               if (grown) partialNote.hidden = false;
-              if (check.masked.length || grown) {
+              const newlyUnchecked = check.unchecked.filter((u) => !unchecked.has(u));
+              for (const u of newlyUnchecked) unchecked.add(u);
+              showUnchecked();
+              if (check.masked.length || grown || newlyUnchecked.length) {
                 if (check.masked.length) {
                   [f.question.value, f.answer.value] = check.texts.map(maskedText);
                   for (const k of check.masked) hidden.add(k);
                   showHidden();
                   showMark();
                 }
-                (check.masked.length ? hiddenNote : partialNote).focus();
+                (check.masked.length ? hiddenNote : grown ? partialNote : uncheckedNote).focus();
                 return;
               }
             }
@@ -454,7 +471,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
         }),
       },
       field(tx("Save in"), pick),
-      checkNote ? h("div", { class: "notes" }, hiddenNote, checkNote, partialNote) : hiddenNote,
+      checkNote ? h("div", { class: "notes" }, hiddenNote, checkNote, partialNote, uncheckedNote) : hiddenNote,
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
       field(tx("Answer"), f.answer),
       existingNote,

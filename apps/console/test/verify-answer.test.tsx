@@ -150,8 +150,8 @@ describe("saving a verified answer from another page", () => {
     expect(puts[0]).toMatchObject({ question: "Write to [e-mail hidden]", answer: "Call [phone number hidden] or the office, +39 000 111 2222.", conversationId: "conv_1", fromVisitor: true });
     expect(JSON.stringify(puts)).not.toMatch(/luca\.verdi|000 000 0000/);
     expect(checks[0]).toEqual(["Write to luca.verdi@example.com", "We will write to luca.verdi@example.com."]);
-    // Read in full: no line saying it was not.
-    expect(screen.queryByText(TOO_LONG)).toBeNull();
+    // Read in full, no pictures or actions: no line saying it was not.
+    for (const line of [TOO_LONG, PICTURES, ACTIONS, BOTH]) expect(screen.queryByText(line)).toBeNull();
   });
 
   it("says when the conversation was too long to check in full, also when it grew that long before saving", async () => {
@@ -174,6 +174,29 @@ describe("saving a verified answer from another page", () => {
     serve({ puts: [], hide: (texts) => ({ texts, masked: [], partial: true }) });
     show(<VerifyAnswerDialog question="When is the desk open?" answer="Mornings." conversationId="conv_1" onClose={() => {}} />);
     expect(await screen.findByText(TOO_LONG)).toBeTruthy();
+  });
+
+  it("says when the assistant read pictures or results of actions, which are not checked, also when that came before saving", async () => {
+    const puts: Record<string, unknown>[] = [];
+    let calls = 0;
+    serve({ puts, hide: (texts) => ({ texts, masked: [], unchecked: ++calls > 1 ? ["actions"] : [] }) });
+    show(<VerifyAnswerDialog question="Where is my request?" answer="It is open." conversationId="conv_1" onClose={() => {}} />);
+    await screen.findByLabelText("Question");
+    expect(screen.queryByText(ACTIONS)).toBeNull();
+    // An action was called while the dialog was open: said and shown first, nothing saved yet.
+    save();
+    expect(await screen.findByText(ACTIONS)).toBeTruthy();
+    expect(puts).toEqual([]);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(ACTIONS));
+    save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    // Pictures, or pictures and actions, from the start: said when the dialog opens.
+    for (const [unchecked, line] of [[["images"], PICTURES], [["images", "actions"], BOTH]] as const) {
+      cleanup();
+      serve({ puts: [], hide: (texts) => ({ texts, masked: [], unchecked: [...unchecked] }) });
+      show(<VerifyAnswerDialog question="Where is my request?" answer="It is open." conversationId="conv_1" onClose={() => {}} />);
+      expect(await screen.findByText(line)).toBeTruthy();
+    }
   });
 
   it("says what a save that failed halfway saved and what not; saving again finishes it without repeating a step", async () => {
@@ -263,6 +286,9 @@ describe("saving a verified answer from another page", () => {
 
 const REPLACES = "This question already has a verified answer here: the Answer shows it, and saving replaces it.";
 const TOO_LONG = "The conversation is too long to check in full: check e-mails and numbers too.";
+const PICTURES = "The visitor sent pictures, which are not checked: check e-mails and numbers too.";
+const ACTIONS = "The assistant used actions, whose results are not checked: check e-mails and numbers too.";
+const BOTH = "The visitor sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.";
 const save = () => fireEvent.submit(document.getElementById("verify-form")!);
 
 /** The server, as the dialog reads and writes it. */
@@ -271,7 +297,7 @@ function serve(o: {
   answers?: () => unknown[];
   assistants?: { id: string; name: string; sourceIds: string[] }[];
   sets?: { id: string; name: string }[];
-  hide?: (texts: string[]) => { texts: string[]; masked: string[]; partial?: boolean };
+  hide?: (texts: string[]) => { texts: string[]; masked: string[]; partial?: boolean; unchecked?: string[] };
   use?: (id: string) => unknown;
   cases?: unknown[];
   refusePut?: boolean;
@@ -288,7 +314,7 @@ function serve(o: {
       saved = { id: "ans_new", sourceId: "src_1", revision: 1, documentId: "doc_1", ...saved, ...opts.body, ...(opts.body!.id ? {} : { id: saved?.id ?? "ans_new" }) };
       return saved;
     }
-    if (path === "/v1/admin/conversations/conv_1/without-visitor-data") return o.hide!(opts.body!.texts as string[]);
+    if (path === "/v1/admin/conversations/conv_1/without-visitor-data") return { partial: false, unchecked: [], ...o.hide!(opts.body!.texts as string[]) };
     const use = /^\/v1\/admin\/assistants\/([^/]+)\/sources$/.exec(path);
     if (use && opts.method === "POST") return o.use!(use[1]!);
     if (path === "/v1/admin/evals/set_1/cases" && opts.method === "POST") return void o.cases!.push(...(opts.body!.cases as unknown[]));

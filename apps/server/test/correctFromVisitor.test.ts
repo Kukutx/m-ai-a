@@ -19,6 +19,8 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { VISITOR_DATA_CHECKS_PER_MINUTE } from "../src/http/routes/adminAgent.js";
+import { detailsCache } from "../src/knowledge/visitorData.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
@@ -142,10 +144,21 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     // The contact the visitor left for a person counts as theirs.
     const left = await call(tokens.editor!, "POST", `/conversations/${rated.contact!.conv}/without-visitor-data`, { texts: ["Call 0039 000 9990000 or L.Verdi@example.org."] });
     expect(left.texts).toEqual(["Call [phone] or [email]."]);
-    // Who may read the conversation: an analyst yes, a viewer no; someone of another site does not find it.
-    await call(tokens.analyst!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: [REPLY] });
+    // Who may save a verified answer: an editor yes; an analyst, who reads conversations, or a viewer no; someone of
+    // another site does not find it. The question and the answer only.
+    await call(tokens.analyst!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: [REPLY] }, 403);
     await call(tokens.viewer!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: [REPLY] }, 403);
     await call(tokens.elsewhere!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: [REPLY] }, 404);
+    await call(tokens.editor!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: [ASKED, REPLY, REPLY] }, 400);
+  });
+
+  it("checks at most so many times a minute per person, before looking anything up", async () => {
+    const busy = await session((await createUser(sql, tenantId, { email: "busy@comune.example", name: "Busy", role: "editor" }))!.id);
+    for (let i = 0; i < VISITOR_DATA_CHECKS_PER_MINUTE; i++) await call(busy, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: ["Hello"] });
+    const refused = await call(busy, "POST", "/conversations/conv_missing/without-visitor-data", { texts: ["Hello"] }, 429);
+    expect(refused.error.code).toBe("rate_limited");
+    // Someone else is not slowed down.
+    await call(tokens.editor!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: ["Hello"] });
   });
 
   it("saves a verified answer and a test case without the visitor's details", async () => {
@@ -203,12 +216,11 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     await sql`INSERT INTO run_inputs ${sql({ run_id: run, call_id: "call_1", data: sql.json({ approved: null, output: { profile: { mobile: "+39 000 000 3333", mail: "anna.tool@example.net" } }, isError: false }) })}`;
     await sql`INSERT INTO memories ${sql({ id: newId("mem"), tenant_id: tenantId, subject_id: subject, content: "Prefers e-mail at anna.memo@example.net", conversation_id: null })}`;
     const texts = [
-      "We will call +39 000 000 1111, +39 000 000 2222 and +39 000 000 3333.",
-      "We wrote to anna.sender@example.net, anna.page@example.net, anna.title@example.net, anna.tool@example.net and anna.memo@example.net.",
+      "We will call +39 000 000 1111, +39 000 000 2222 and +39 000 000 3333. We wrote to anna.sender@example.net, anna.page@example.net, anna.title@example.net, anna.tool@example.net and anna.memo@example.net.",
       "The office: +39 000 111 2222, anagrafe@comune.example.",
     ];
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts });
-    expect(r.texts).toEqual(["We will call [phone], [phone] and [phone].", "We wrote to [email], [email], [email], [email] and [email].", texts[2]]);
+    expect(r.texts).toEqual(["We will call [phone], [phone] and [phone]. We wrote to [email], [email], [email], [email] and [email].", texts[1]]);
     expect(r.partial).toBe(false);
   });
 
@@ -400,7 +412,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const big = `${"Modulo. ".repeat(3000)} far.in.file@example.net`;
     const conv = await signedIn({ subject: `user:${newId("sub")}`, files: ["First: near.in.file@example.net", big] });
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["near.in.file@example.net, far.in.file@example.net"] });
-    expect(r).toEqual({ texts: ["[email], [email]"], masked: ["email"], partial: false });
+    expect(r).toEqual({ texts: ["[email], [email]"], masked: ["email"], partial: false, unchecked: [] });
   });
 
   it("reads what the assistant knows of the visitor before their files, and says when a long conversation was not read in full", async () => {
@@ -429,7 +441,93 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
       await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: tenantId, conversation_id: conv, media_type: "text/plain", name: null, size: 1, data: Buffer.from("x"), text, created_at: new Date(Date.now() - 60_000 + i * 1000) })}`;
     }
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["Nothing to hide."] });
-    expect(r).toEqual({ texts: ["Nothing to hide."], masked: [], partial: true });
+    expect(r).toEqual({ texts: ["Nothing to hide."], masked: [], partial: true, unchecked: [] });
+  });
+
+  it("masks a tax code or a card number read from a picture, and says the assistant read pictures or results of actions", async () => {
+    // A photo of a health card: kept without its text, the model reads the pixels; the reply quotes what it read.
+    const pictured = await signedIn({ subject: `user:${newId("sub")}`, said: ["Here is my card."] });
+    await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: tenantId, conversation_id: pictured, media_type: "image/png", name: "tessera.png", size: 1, data: Buffer.from("x"), text: null })}`;
+    const reply = "Il suo codice fiscale è RSSMRA80A00H501U; la carta 4111 1111 1111 1111.";
+    const r = await call(tokens.editor!, "POST", `/conversations/${pictured}/without-visitor-data`, { texts: ["Il mio codice fiscale?", reply] });
+    expect(r).toEqual({ texts: ["Il mio codice fiscale?", "Il suo codice fiscale è [tax id]; la carta [card]."], masked: ["taxId", "card"], partial: false, unchecked: ["images"] });
+    const source = (await admin("POST", "/sources", { name: "Answers from pictures", type: "answers" }, 201)).id;
+    const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Il mio codice fiscale?", answer: reply, conversationId: pictured });
+    expect(saved.answer).toBe("Il suo codice fiscale è [tax id]; la carta [card].");
+
+    // An action or an MCP tool returned something about the visitor: never kept, so the check is not complete.
+    const tools = async (calls: { name: string; isError: boolean; declined?: true }[], pageTools: string[] = []) => {
+      const conv = await signedIn({ subject: `user:${newId("sub")}`, said: ["Where is my request?"] });
+      const msg = newId("msg");
+      await sql`INSERT INTO messages ${sql({ id: msg, tenant_id: tenantId, conversation_id: conv, role: "assistant", content: "It is open.", status: "complete", tool_calls: sql.json(calls) })}`;
+      const run = newId("run");
+      await sql`INSERT INTO runs ${sql({
+        id: run, tenant_id: tenantId, conversation_id: conv, widget_id: siteId, user_message_id: newId("msg"), assistant_message_id: msg, status: "completed",
+        model_alias: "standard", assistant_version: 1, input_tokens: 1, output_tokens: 1,
+      })}`;
+      for (const [i, name] of pageTools.entries()) {
+        await sql`INSERT INTO run_events ${sql({ run_id: run, seq: i + 1, type: "tool.input_required", data: sql.json({ callId: `call_${i}`, name, kind: "client" }) })}`;
+      }
+      return (await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["It is open."] })).unchecked;
+    };
+    expect(await tools([{ name: "stato_pratica", isError: false }])).toEqual(["actions"]);
+    expect(await tools([{ name: "mcp_protocollo__cerca", isError: true }])).toEqual(["actions"]);
+    // Built-in tools read the knowledge or the team's settings; a page tool's result is read; a declined action ran not.
+    expect(
+      await tools(
+        [{ name: "search_knowledge", isError: false }, { name: "handoff_to_human", isError: false }, { name: "compila_modulo", isError: false }, { name: "invia_pec", isError: false, declined: true }],
+        ["compila_modulo"],
+      ),
+    ).toEqual([]);
+  });
+
+  it("takes full-width characters for the plain ones in what the visitor wrote and in the texts saved", async () => {
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, said: ["Numero +39 ０００ ０００ ５５５５, e-mail luca．verdi＠example.com", "Or +39 000 000 6666, anna.wide@example.net"] });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, {
+      texts: ["We call +39 000 000 5555 and write to luca.verdi@example.com.", "Or +39 ０００ ０００ ６６６６, anna．wide＠example.net."],
+    });
+    expect(r.texts).toEqual(["We call [phone] and write to [email].", "Or [phone], [email]."]);
+  });
+
+  it("takes no detail for the organisation's own from its verified answers or suggested questions", async () => {
+    // A verified answer saved before 1.0.53, or without its conversation, may hold a visitor's phone: it is no office's.
+    const answers = (await admin("POST", "/sources", { name: "Old verified answers", type: "answers" }, 201)).id;
+    await admin("PUT", `/sources/${answers}/answers`, { question: "Callback?", answer: "We called the resident on +39 000 123 4567." });
+    const own = (await admin("POST", "/assistants", { name: "With answers" }, 201)).id;
+    await admin("POST", `/assistants/${own}/sources`, { sourceId: answers });
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM chunks WHERE source_id = ${answers} AND content LIKE '%000 123 4567%' AND 'public' = ANY(access)`;
+    expect(n).toBeGreaterThan(0);
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: own, said: ["Call me back on +39 000 123 4567."] });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["We will call +39 000 123 4567."] });
+    expect(r.texts).toEqual(["We will call [phone]."]);
+  });
+
+  it("reads a number a page tool returned as a number", async () => {
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, said: ["My profile?"] });
+    const run = newId("run");
+    await sql`INSERT INTO runs ${sql({
+      id: run, tenant_id: tenantId, conversation_id: conv, widget_id: siteId, user_message_id: newId("msg"), status: "completed", model_alias: "standard",
+      assistant_version: 1, input_tokens: 1, output_tokens: 1,
+    })}`;
+    await sql`INSERT INTO run_inputs ${sql({ run_id: run, call_id: "call_n", data: sql.json({ approved: null, output: { phone: 390000008888 }, isError: false }) })}`;
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["Your phone: +39 000 000 8888."] });
+    expect(r.texts).toEqual(["Your phone: [phone]."]);
+  });
+
+  it("reads a conversation once for repeated checks, and again when it has changed", async () => {
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, said: ["Write to first.cached@example.net"] });
+    await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: tenantId, conversation_id: conv, media_type: "image/jpeg", name: "foto.jpg", size: 1, data: Buffer.from("x"), text: null })}`;
+    detailsCache.clear();
+    const texts = ["We write to first.cached@example.net and second.cached@example.net."];
+    for (let i = 0; i < 2; i++) {
+      expect(await admin("POST", `/conversations/${conv}/without-visitor-data`, { texts })).toEqual({
+        texts: ["We write to [email] and second.cached@example.net."], masked: ["email"], partial: false, unchecked: ["images"],
+      });
+    }
+    expect(detailsCache.size).toBe(1);
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Or second.cached@example.net", status: "complete" })}`;
+    expect((await admin("POST", `/conversations/${conv}/without-visitor-data`, { texts })).texts).toEqual(["We write to [email] and [email]."]);
+    expect(detailsCache.size).toBe(2);
   });
 
   it("records a reply to the visitor without its text: the reply stays in the conversation", async () => {
