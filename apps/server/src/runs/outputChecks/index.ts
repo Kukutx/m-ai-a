@@ -95,32 +95,51 @@ export function outputChecks(o: OutputChecksOptions): OutputChecks {
     },
   };
   const memo = newMemo();
-  const shown = new CheckedText(scope, memo);
-  let text: TextChanges = shown.changes;
+  let shown = new CheckedText(scope, memo);
   /** Quotes came: what streams goes as it is (the stream's own check was given out first). */
   let quoted = false;
-
-  const logged = () => {
-    const r = { language: language.report, lawDropped, text };
-    const changed = r.language.retriedFrom !== null || lawDropped > 0 || text.linksRemoved + text.linksReplaced + text.marksMoved > 0;
-    if (changed) o.log?.info({ checks: { retriedFrom: r.language.retriedFrom, retryMs: r.language.retryMs, lawDropped, ...text } }, "output checks changed the answer");
+  // Each model call (a step of the run) is read on its own, as the answer stored after a tool call is only the last
+  // step's text: what the step before still held goes out first.
+  let calls = 0;
+  let readCall = 0;
+  const step = (): string => {
+    if (readCall === calls) return "";
+    const before = readCall ? shown.end() : "";
+    if (readCall) shown = new CheckedText(scope, memo);
+    readCall = calls;
+    return before;
   };
+  /** What the check at the end changed (before it: what streamed changed, in the current step). */
+  let text: TextChanges | null = null;
+
+  const logged = (r: OutputReport) => {
+    const t = r.text;
+    const changed = r.language.retriedFrom !== null || lawDropped > 0 || t.linksRemoved + t.linksReplaced + t.marksMoved > 0;
+    if (changed) o.log?.info({ checks: { retriedFrom: r.language.retriedFrom, retryMs: r.language.retryMs, lawDropped, ...t } }, "output checks changed the answer");
+  };
+  const report = (): OutputReport => ({ language: language.report, lawDropped, text: text ?? shown.changes });
 
   return {
-    stream: (models, alias, req) => language.stream(models, alias, req),
+    stream(models, alias, req) {
+      calls++;
+      return language.stream(models, alias, req);
+    },
     take(piece) {
       const passed = lawHold ? lawHold.take(piece) : piece;
+      if (quoted) return passed;
+      const before = step();
       if (language.builtin) {
-        const before = quoted ? "" : shown.end();
         quoted = true;
-        return before + passed;
+        return before + shown.end() + passed;
       }
-      return shown.take(passed);
+      return before + shown.take(passed);
     },
     rest() {
       const passed = lawHold ? lawHold.rest() : "";
-      if (quoted || language.builtin) return passed;
-      const out = shown.take(passed);
+      if (quoted) return passed;
+      const before = step();
+      if (language.builtin) return before + shown.end() + passed;
+      const out = before + shown.take(passed);
       return lawHold?.held ? out : out + shown.end();
     },
     get held() {
@@ -135,9 +154,9 @@ export function outputChecks(o: OutputChecksOptions): OutputChecks {
       }
       const checked = CheckedText.checked(s, scope, memo);
       text = checked.changes;
-      logged();
+      logged(report());
       return checked.text;
     },
-    report: () => ({ language: language.report, lawDropped, text }),
+    report,
   };
 }

@@ -186,7 +186,8 @@ export function markFor(n: number, claim: string, scope: ReturnType<typeof markP
   if (said.every((c) => holds(cited.stated, c))) return n;
   const fits = scope.pages.filter((p) => p !== cited && said.every((c) => holds(p.stated, c)));
   if (!fits.length) return n;
-  const words = [...new Set(queryParts(claim).words.map((w) => w.toLowerCase()))];
+  // Its words, not its numbers: those were weighed above.
+  const words = [...new Set(queryParts(claim).words.map((w) => w.toLowerCase()).filter((w) => !/\d/u.test(w)))];
   const own = wordShare(words, cited);
   const ranked = fits.map((p) => ({ p, share: wordShare(words, p) })).sort((a, b) => b.share - a.share);
   const [best, next] = ranked;

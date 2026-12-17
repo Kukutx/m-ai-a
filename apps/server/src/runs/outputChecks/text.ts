@@ -89,8 +89,8 @@ export class CheckedText {
   /** The text of `text` checked whole (what take and end give together, cut anywhere). */
   static checked(text: string, scope: TextScope, memo?: Memo): { text: string; changes: TextChanges } {
     const t = new CheckedText(scope, memo);
-    const out = t.take(text) + t.end();
-    return { text: out, changes: t.changes };
+    t.raw = text;
+    return { text: t.read(true), changes: t.changes };
   }
 
   private read(final: boolean): string {
@@ -165,6 +165,22 @@ export class CheckedText {
     }
     let j = i + 1;
     while (j < n && !SPECIAL.has(raw[j]!)) j++;
+    // Spaces that may come before an address or a link wait for it: one left out takes them along.
+    if (raw[j] === "h" || raw[j] === "[" || (j >= n && !final)) {
+      let k = j;
+      while (k > i && (raw[k - 1] === " " || raw[k - 1] === "\t")) k--;
+      if (k > i) return { out: raw.slice(i, k), end: k };
+      if (j >= n) return null;
+      if (raw[j] === "[") {
+        const l = this.link(j, final);
+        if (l === null) return null;
+        if (l) return this.linkOut(j, l, false, final, i);
+      } else {
+        const head = raw.slice(j, j + 8);
+        if (/^https?:\/\//u.test(head)) return this.addressOut(j, final, i);
+        if (!final && j + 8 > n && ("https://".startsWith(head) || "http://".startsWith(head))) return null;
+      }
+    }
     return { out: raw.slice(i, j), end: j };
   }
 
@@ -203,7 +219,7 @@ export class CheckedText {
     const rest = raw.slice(k);
     const t = /^\s+"[^"]*"\)/u.exec(rest);
     if (t) return { end: k + t[0].length, label, target, title: t[0].slice(0, -1) };
-    if (!final && /^\s+(?:"[^"]*)?$/u.test(rest)) return null;
+    if (!final && /^\s+(?:"[^"]*"?)?$/u.test(rest)) return null;
     return undefined;
   }
 
@@ -253,18 +269,17 @@ export class CheckedText {
     const own = `${kind}\u0000${written}`;
     const kept = this.memo.links.get(own);
     if (kept !== undefined) return kept;
-    const around = final ? this.aroundLink(at, end, true) : null;
+    // Decided with the source numbers around it, as streamed: so also at the end, whatever was added meanwhile.
+    const around = this.aroundLink(at, end, final);
     const wide = around ? `${own}\u0000${around.after.join(",")}\u0000${around.before.join(",")}` : null;
     const decided = wide ? this.memo.links.get(wide) : undefined;
     if (decided) return decided;
     if (how.allowed()) return this.remember(own, { out: written, change: null });
     const fits = how.alone();
     if (fits !== null) return this.remember(own, { out: fits, change: fits === how.removed() ? "removed" : "replaced" });
-    const later = around ?? this.aroundLink(at, end, final);
-    if (!later) return null;
-    const key = `${own}\u0000${later.after.join(",")}\u0000${later.before.join(",")}`;
-    const page = how.cited(later);
-    return this.memo.links.get(key) ?? this.remember(key, page !== null ? { out: page, change: "replaced" } : { out: how.removed(), change: "removed" });
+    if (!around || !wide) return null;
+    const page = how.cited(around);
+    return this.remember(wide, page !== null ? { out: page, change: "replaced" } : { out: how.removed(), change: "removed" });
   }
 
   private remember(key: string, d: Decision): Decision {
@@ -278,7 +293,7 @@ export class CheckedText {
     return { out: d.out, end };
   }
 
-  private linkOut(at: number, l: Link, image: boolean, final: boolean): { out: string; end: number } | null {
+  private linkOut(at: number, l: Link, image: boolean, final: boolean, lead = at): { out: string; end: number } | null {
     const written = this.raw.slice(at, l.end);
     const url = l.target;
     // Only web and e-mail addresses are links in the widget; other targets show as text there.
@@ -295,7 +310,15 @@ export class CheckedText {
       cited: (a) => as(citedPage(a.after, scope) ?? citedPage(a.before, scope)),
       removed,
     });
-    return d && this.counted(d, l.end);
+    return d && this.counted(this.spaced(d, lead, at, l.end), l.end);
+  }
+
+  /** What is shown of a link or an address with the spaces before it: left out with it before a space, a punctuation mark or the end. */
+  private spaced(d: Decision, lead: number, at: number, end: number): Decision {
+    const spaces = this.raw.slice(lead, at);
+    if (!spaces) return d;
+    const next = this.raw[end];
+    return { ...d, out: d.out || (next !== undefined && !/[\s.,;:!?)\]]/u.test(next)) ? spaces + d.out : "" };
   }
 
   /** A text with the bare addresses nobody gave left out. */
@@ -303,8 +326,11 @@ export class CheckedText {
     return text.replace(/https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*]/gu, (url) => (linkAllowed(url, scope) ? url : "")).replace(/[ \t]{2,}/gu, " ").trim();
   }
 
-  /** A bare address at `at`, as the widget reads one: up to a space or a bracket, without the punctuation after it. */
-  private addressOut(at: number, final: boolean): { out: string; end: number } | null {
+  /**
+   * A bare address at `at`, as the widget reads one: up to a space or a bracket, without the punctuation after it.
+   * `lead`: where the spaces before it start.
+   */
+  private addressOut(at: number, final: boolean, lead = at): { out: string; end: number } | null {
     const raw = this.raw;
     const run = /[^\s<>()]*/uy;
     run.lastIndex = at;
@@ -321,7 +347,8 @@ export class CheckedText {
       removed: () => "",
     });
     if (!d) return null;
-    // Left out with one space around it, so no double space stays.
+    if (lead < at) return this.counted(this.spaced(d, lead, at, end), end);
+    // Left out at the start of a line: with the space after it.
     const gap = !d.out && raw[end] === " " && (at === 0 || /\s/u.test(raw[at - 1]!));
     return this.counted(d, gap ? end + 1 : end);
   }

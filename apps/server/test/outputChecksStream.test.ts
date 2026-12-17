@@ -72,8 +72,8 @@ describe("what streams", () => {
       shown += t.take(c).length;
       most = Math.max(most, received - shown);
     }
-    // At most an «h» that may start an address.
-    expect(most).toBeLessThanOrEqual(1);
+    // At most a space and an «h» that may start an address.
+    expect(most).toBeLessThanOrEqual(2);
   });
 
   it("holds a link until its target closes, and a made-up one until its sentence ends, whose source numbers may name its page", () => {
@@ -98,6 +98,30 @@ describe("what streams", () => {
     expect(CheckedText.checked(text, scope, memo).text).toBe(shown);
     // Without what was decided, it would keep the link now.
     expect(CheckedText.checked(text, scope).text).toBe(text);
+  });
+});
+
+describe("a run with a tool call", () => {
+  const models = { stream: async function* () {} };
+  const request = { system: "", messages: [], question: "", sources: [], maxOutputTokens: 100, signal: AbortSignal.timeout(1000) };
+
+  it("reads each model call on its own: what streams after the tool is what the answer stored gives", () => {
+    // The text before the tool call leaves a code block open; the answer stored is the text after it.
+    const before = "Cerco la pagina:\n```\n[x](https://falso.example/a";
+    const after = "La CIE costa 22,21 euro [1]. Vedi [la guida](https://falso.example/guida) [2].";
+    for (let seed = 1; seed <= 10; seed++) {
+      const checks = outputChecks({ question: "Quanto costa la CIE?", locales: ["it"], main: "it", sources: () => PASSAGES, given: () => ({ system: "", messages: [], question: "" }) });
+      let shown = "";
+      void checks.stream(models, "standard", request);
+      for (const piece of cuts(before, seed)) shown += checks.take(piece);
+      const first = shown.length;
+      void checks.stream(models, "standard", request);
+      for (const piece of cuts(`\n\n${after}`, seed)) shown += checks.take(piece);
+      shown += checks.rest();
+      const stored = checks.final(after);
+      expect(stored).toBe("La CIE costa 22,21 euro [2]. Vedi [la guida](https://comune.example/servizi/cie) [2].");
+      expect(shown.slice(first).trimStart().endsWith(stored)).toBe(true);
+    }
   });
 });
 

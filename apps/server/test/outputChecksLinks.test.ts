@@ -92,7 +92,7 @@ describe("a link to an address nobody gave", () => {
   });
 
   it("never leaves a made-up address as its text, and keeps a number written as a link as the number", () => {
-    expect(check("Vai su [https://falso.example/cie](https://falso.example/cie).").text).toBe("Vai su .");
+    expect(check("Vai su [https://falso.example/cie](https://falso.example/cie).").text).toBe("Vai su.");
     expect(check("Costa 22,21 euro [1](https://falso.example/cie).").text).toBe("Costa 22,21 euro [1].");
   });
 
@@ -103,6 +103,7 @@ describe("a link to an address nobody gave", () => {
   it("leads a bare address to the page it meant, or leaves it out", () => {
     expect(check("Informazioni: https://comune.example/servizi/tari-2025 [2].").text).toBe(`Informazioni: ${TARI.url} [2].`);
     expect(check("Visita https://falso.example/cie per prenotare.").text).toBe("Visita per prenotare.");
+    expect(check("Prenota sul portale o su https://falso.example/cie.\nhttps://falso.example/x e poi").text).toBe("Prenota sul portale o su.\ne poi");
   });
 
   it("leaves code, relative links and other targets as written", () => {

@@ -43,7 +43,12 @@ class Scripted implements ChatModel {
       yield { type: "usage", inputTokens: 100, outputTokens: Math.ceil(sent / 4) };
       done = true;
     } finally {
-      if (!done) this.partial.push({ inputTokens: 100, outputTokens: Math.ceil(sent / 4) });
+      // As the providers' adapters do: a call ended early tells what it used.
+      if (!done) {
+        const u = { inputTokens: 100, outputTokens: Math.ceil(sent / 4) };
+        this.partial.push(u);
+        req.onPartialUsage?.(u, this.id);
+      }
     }
   }
 }
@@ -100,8 +105,11 @@ describe("the language an answer is read in", () => {
 
   it("waits while too little came, and decides when nothing more comes", () => {
     expect(languageVerdict("The electronic", "en", false).verdict).toBe("wait");
-    expect(languageVerdict("The electronic identity card costs 22.21 euros.", "en", false).verdict).toBe("wait");
-    expect(languageVerdict("The electronic identity card costs 22.21 euros.", "en", true).verdict).toBe("right");
+    const one = "The card costs 22.21 euros and you can apply for it at the town hall.";
+    expect(languageVerdict(one, "en", false).verdict).toBe("wait");
+    expect(languageVerdict(one, "en", true).verdict).toBe("right");
+    // Too few words to tell: shown as it is.
+    expect(languageVerdict("The electronic identity card costs 22.21 euros.", "en", true).verdict).toBe("unsure");
     expect(languageVerdict("OK [1].", "en", true).verdict).toBe("unsure");
   });
 });
