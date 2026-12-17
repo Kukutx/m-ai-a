@@ -124,9 +124,10 @@ for (const messageMetaShow of ["hover", "always"]) {
   });
 }
 
-// A long question and an answer that together are taller than the conversation's view, the answer alone not.
+// A long question and an answer that together are taller than the conversation's view, the answer alone not (with its
+// buttons and quick replies, and the room under it: two paragraphs in the 1.0.54 look, which is taller).
 const QUESTION = Array.from({ length: 6 }, (_, i) => `Point ${i + 1}: how do I change the colours, the button and the texts so that they match my website?`).join(" ");
-const ANSWER = Array.from({ length: 3 }, (_, i) => `Paragraph ${i + 1}. Open the console, choose the widget and change its colours, its button and its texts in Appearance; the website shows them at once.`).join("\n\n");
+const ANSWER = Array.from({ length: 2 }, (_, i) => `Paragraph ${i + 1}. Open the console, choose the widget and change its colours, its button and its texts in Appearance; the website shows them at once.`).join("\n\n");
 // Shorter: with ANSWER, still in the view.
 const SHORTER_QUESTION = `${QUESTION.split("? ").slice(0, 2).join("? ")}?`;
 
@@ -175,7 +176,7 @@ test("a visitor who scrolls up while an answer is written stays where they are o
   await send(page, QUESTION);
   await page.waitForFunction(() => window.__gaWritten === true);
   const answer = page.locator(".ga-msg-assistant").last();
-  await expect(answer.locator(".ga-content")).toContainText("Paragraph 3");
+  await expect(answer.locator(".ga-content")).toContainText("Paragraph 2");
   // The view stopped with the question at its top; the answer goes on under it.
   const body = page.locator(".ga-body");
   const scrollTop = () => body.evaluate((b) => b.scrollTop);
