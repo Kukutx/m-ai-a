@@ -28,7 +28,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertTriangle, Download, Plus, Search, Trash2, Upload } from "lucide-react";
 import { csvSemicolon, formats } from "../../../format";
-import { firstQuestion, NOT_TEXT, rowPlace, skipReason, VISITOR_WORDS } from "../../../knowledge/answers";
+import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
@@ -38,6 +38,7 @@ import { FORM_STACK } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { HelpLine } from "../HelpLine";
 import { useKnowledgeRights } from "../rights";
+import { VisitorNote } from "./VisitorNote";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "answer";
@@ -587,14 +588,7 @@ function AnswerEditor({
             more={t(QUESTION_LINES_MORE)}
             refused={refused}
           />
-          <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
-            {visitors ? (
-              <>
-                <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                {t(VISITOR_WORDS)}
-              </>
-            ) : null}
-          </p>
+          <VisitorNote id="answer-visitor" show={visitors} />
         </div>
         <AreaField
           form={FORM}

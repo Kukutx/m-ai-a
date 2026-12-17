@@ -18,8 +18,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, AlertTriangle } from "lucide-react";
-import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../knowledge/answers";
+import { AlertCircle } from "lucide-react";
+import { answerFor, firstQuestion, mergeLines } from "../../../knowledge/answers";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
@@ -27,7 +27,8 @@ import { CheckField, FORM_STACK } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
-import { QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
+import { VisitorNote } from "./VisitorNote";
+import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "verify";
 const NEW = "";
@@ -182,7 +183,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
         <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{t("Save as verified answer")}</DialogTitle>
-            <DialogDescription>{t("Assistants that read the answers follow this answer over other sources the next time someone asks.")}</DialogDescription>
+            <DialogDescription>{t(ANSWERS_FIRST)}</DialogDescription>
           </DialogHeader>
           {sources.isError ? (
             <LoadError title={t("The knowledge sources could not be loaded")} error={sources.error} retry={() => void sources.refetch()} />
@@ -217,14 +218,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                   more={t(QUESTION_LINES_MORE)}
                   refused={refused}
                 />
-                <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
-                  {visitors ? (
-                    <>
-                      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                      {t(VISITOR_WORDS)}
-                    </>
-                  ) : null}
-                </p>
+                <VisitorNote id="verify-visitor" show={visitors} />
               </div>
               <AreaField
                 form={FORM}
