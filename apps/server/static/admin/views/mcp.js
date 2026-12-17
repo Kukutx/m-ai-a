@@ -2,8 +2,9 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
 
 /** Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. */
@@ -17,15 +18,19 @@ function connectProblem(x) {
   return { why, raw };
 }
 
+/** What Edit and Tools say of a server someone else removed after the page listed it (see readItem). */
+const gone = (x) => tx("The MCP server “{0}” was deleted meanwhile.", x.title);
+
 export async function mcpServers(main) {
   const list = await api("GET", "/mcp-servers");
   const write = allowed("config:write");
   const endpoint = `${location.origin}/mcp`;
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
-  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is drawn
+  // again. Tools reads before its dialog too: one dialog at a time on this page (see opener).
   const forms = { opening: false };
   const edit = (x) => opener(async (e, signal) => {
-    const now = await api("GET", `/mcp-servers/${x.id}`);
+    const now = await readItem(`/mcp-servers/${x.id}`, gone(x));
     if (!signal.aborted) mcpForm(now);
   }, forms);
   main.append(
@@ -87,7 +92,7 @@ export async function mcpServers(main) {
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", type: "button", onclick: opener(() => mcpTools(x)), text: tx("Tools") }),
+                    h("button", { class: "btn", type: "button", onclick: opener((e, signal) => mcpTools(x, signal), forms), text: tx("Tools") }),
                     h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
                     write
                       ? h("button", {
@@ -108,7 +113,7 @@ export async function mcpServers(main) {
                           text: tx("Remove"),
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
-                            await api("DELETE", `/mcp-servers/${x.id}`);
+                            await deleteItem(`/mcp-servers/${x.id}`);
                             route();
                           }),
                         })
@@ -133,7 +138,7 @@ export async function mcpServers(main) {
   const open = list.find((x) => x.id === hashParam("tools"));
   if (open) {
     history.replaceState(null, "", "#/mcp");
-    opener(() => mcpTools(open))();
+    opener((e, signal) => mcpTools(open, signal), forms)();
   }
 }
 
@@ -312,8 +317,10 @@ const cmpText = (def, key) => (typeof def?.[key] === "string" && def[key] ? verb
  * The server's tools, as offered now and as approved (GET /mcp-servers/{id}/tools): a person signed in as Owner or Admin
  * approves each tool as shown, and sets whether the visitor is asked before each call. The rules are the server's.
  */
-async function mcpTools(x) {
-  let shown = await api("GET", `/mcp-servers/${x.id}/tools`);
+async function mcpTools(x, signal) {
+  let shown = await readItem(`/mcp-servers/${x.id}/tools`, gone(x));
+  // Given up meanwhile (another dialog opened, the page was left): nothing opens.
+  if (signal.aborted) return;
   const body = h("div", { class: "readiness" });
   // What visitors see of a tool in the chat, on every call and when asked to confirm one: its title, else (none, or
   // only spaces) the name the server makes of its own label and the tool's name (mcp/servers.ts mcpRunTools).
@@ -464,9 +471,10 @@ async function mcpTools(x) {
         h(
           "p",
           { class: "muted" },
-          tx("The assistant uses a tool only once a person approves it, and the AI model reads the text that was approved. A tool the server adds or changes waits here until it is approved."),
-          " ",
-          tx("The title is what visitors see in the chat, also when they are asked to confirm."),
+          sentences(
+            tx("The assistant uses a tool only once a person approves it, and the AI model reads the text that was approved. A tool the server adds or changes waits here until it is approved."),
+            tx("The title is what visitors see in the chat, also when they are asked to confirm."),
+          ),
         ),
         r.approveBlocked === "person_only" ? h("p", { class: "notice", text: tx("Only a person signed in to the console as Owner or Admin can approve tools. With an admin key you can see them, not approve them.") }) : null,
         r.approveBlocked === "permission" ? h("p", { class: "notice", text: tx("Only an Owner or Admin can approve tools. With your role you can see them, not approve them.") }) : null,

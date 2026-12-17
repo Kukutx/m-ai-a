@@ -79,7 +79,7 @@ const NAMED: Record<string, string | [string, string]> = {
  */
 const BODY_NOT_RECORDED = new Set([
   "POST /assistants/preview",
-  // Texts from a visitor's conversation, sent to see them masked (1.0.54): the route stores nothing.
+  // Texts from a visitor's conversation, sent to see them masked (1.0.55): the route stores nothing.
   "POST /conversations/:id/without-visitor-data",
   // A person's own sign-in: passwords and codes.
   "PUT /me/password",

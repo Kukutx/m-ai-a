@@ -25,6 +25,7 @@ import type { RateLimiter } from "../lib/rateLimit.js";
 import { FORGET_TOOL, REMEMBER_TOOL } from "../memory/memories.js";
 import { PLAYBOOK_TOOL } from "../playbooks/playbooks.js";
 import { OFFICIAL_TOOL } from "../runs/officialSearch.js";
+import { SOURCE_PAGE_TOOL } from "../runs/pageTools.js";
 import { HANDOFF_TOOL, SEARCH_TOOL } from "../runs/tools.js";
 import { searchTokens } from "./tokenize.js";
 
@@ -261,7 +262,7 @@ export async function countVisitorDataChecks(limiter: RateLimiter, tenantId: str
 }
 
 /** The tools whose results come from the knowledge, the team's settings or what is remembered: none is the visitor's. */
-const BUILT_IN_TOOLS = [SEARCH_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, OFFICIAL_TOOL];
+const BUILT_IN_TOOLS = [SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, OFFICIAL_TOOL];
 
 /**
  * The details found in the same texts, kept a while: a dialog asks once when it opens and again on saving, and reading
