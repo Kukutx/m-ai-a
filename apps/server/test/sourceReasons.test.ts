@@ -124,8 +124,8 @@ describe.skipIf(!DB)("sources that say why a site gives nothing", () => {
     expect(src.syncNotes).toEqual([{ code: "robots_closed", params: { count: 2, url: `${S}/robots.txt` } }]);
     expect(await docs(id)).toEqual([[`${S}/`, `${S}/`], [`${S}/news`, `${S}/news`]]);
 
-    // A start page with no text of its own: nothing was read, and the sync says why.
-    web.set(`${S}/`, { html: `<!doctype html><html><head><title>x</title></head><body><a href="/news">News</a> <a href="/services">Services</a></body></html>` });
+    // A start page with no text of its own (its links are pictures): nothing was read, and the sync says why.
+    web.set(`${S}/`, { html: `<!doctype html><html><head><title>x</title></head><body><a href="/news"><img src="/news.png" alt=""></a> <a href="/services"><img src="/services.png" alt=""></a></body></html>` });
     const empty = await source("website", `${S}/`);
     await sync(empty);
     expect((await shown(empty)).syncError).toEqual({ code: "robots_closed", params: { url: `${S}/robots.txt` } });
