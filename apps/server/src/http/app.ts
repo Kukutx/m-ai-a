@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { databaseTimeout } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
+import { metrics } from "../lib/metrics.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
@@ -127,6 +129,9 @@ export function retryableDbError(err: unknown): boolean {
   return code === "40P01" || code === "40001";
 }
 
+/** How long a client is asked to wait before trying again after the database did not answer in time (seconds). */
+export const DATABASE_BUSY_RETRY_SECONDS = 5;
+
 /** @simplewebauthn/browser's UMD bundle (global SimpleWebAuthnBrowser); null when the package is missing. */
 function webAuthnBundle(): string | null {
   try {
@@ -165,6 +170,21 @@ export function createApp(s: Services): Hono<AppEnv> {
       s.log.warn({ requestId, path: c.req.path, code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");
       c.header("Retry-After", "1");
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server was busy with a change at the same moment, and this change was not made: start this step again", requestId, details: { reason: "retry" } } };
+      return c.json(body, 503);
+    }
+    const timeout = databaseTimeout(err);
+    if (timeout) {
+      // No free connection within DATABASE_POOL_WAIT_MS (nothing sent), or a statement stopped at DATABASE_STATEMENT_TIMEOUT_MS
+      // (rolled back): the server's normal "busy, try again" answer instead of an internal error.
+      metrics.rejected.inc({ reason: timeout === "wait" ? "database_wait" : "database_statement" });
+      s.log.warn(
+        { requestId, path: c.req.path, code: (err as { code?: string }).code },
+        timeout === "wait"
+          ? "no database connection was free within DATABASE_POOL_WAIT_MS: the request was refused as busy"
+          : "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy",
+      );
+      c.header("Retry-After", String(DATABASE_BUSY_RETRY_SECONDS));
+      const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server is busy: try again in a moment", requestId } };
       return c.json(body, 503);
     }
     if (unstorableTextError(err)) {

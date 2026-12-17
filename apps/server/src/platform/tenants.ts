@@ -112,6 +112,8 @@ export async function deleteTenant(sql: Sql, id: string): Promise<"deleted" | "n
 
 function deleteTenantOnce(sql: Sql, id: string): Promise<"deleted" | "not_found" | "active"> {
   return sql.begin(async (tx) => {
+    // Without the pool's statement limit: the delete takes everything the organization holds, however much.
+    await tx`SET LOCAL statement_timeout = 0`;
     const [t] = await tx<{ status: string }[]>`SELECT status FROM tenants WHERE id = ${id} FOR UPDATE`;
     if (!t) return "not_found";
     if (t.status !== "suspended") return "active";

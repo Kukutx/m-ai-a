@@ -241,6 +241,9 @@ export function guardedFetch(allowPrivate: boolean): typeof fetch {
 
 const decoded = (bytes: Buffer) => ({ bytes, body: bytes.toString("utf8") });
 
+/** How many redirects a GET or HEAD follows unless told otherwise; a crawl follows as many page forwards in a row. */
+export const MAX_REDIRECTS = 5;
+
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise<FetchedDocument> {
   const maxBytes = opts.maxBytes ?? 5 * 1024 * 1024;
   const agent = agents.get(opts.allowPrivate) ?? makeAgent(opts.allowPrivate);
@@ -249,7 +252,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
   const origin = url.origin;
   const method = (opts.method ?? "GET").toUpperCase();
   // Only safe methods follow redirects (a redirected POST could replay a side effect elsewhere).
-  const maxRedirects = method === "GET" || method === "HEAD" ? (opts.maxRedirects ?? 5) : 0;
+  const maxRedirects = method === "GET" || method === "HEAD" ? (opts.maxRedirects ?? MAX_REDIRECTS) : 0;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const why = refusedBeforeLookup(url, opts.allowPrivate);
     if (why) throw new FetchBlockedError(why, refusedBeforeLookup(url, true) !== null);

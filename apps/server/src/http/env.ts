@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
-import type { Sql } from "../db/pool.js";
+import type { DatabaseProbe, Sql } from "../db/pool.js";
 import type { TransactionSql } from "postgres";
 import type { ConfirmAction } from "@m-ai-a/protocol";
 import type { KeyRow, WidgetRow } from "../db/store.js";
@@ -23,6 +23,8 @@ export interface Services {
   cfg: Config;
   version: string;
   sql: Sql;
+  /** Whether the database answers in time, asked on a connection apart from the pool (/readyz). */
+  readiness: DatabaseProbe;
   log: Logger;
   models: ModelRegistry;
   /** Loads the AI models tenants connect in the console into `models`. */

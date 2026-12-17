@@ -24,6 +24,7 @@ import type {
   OfficialSources as OfficialSourcesValue,
   OperatorHours as OperatorHoursValue,
   PauseMode,
+  SourceType,
   SuggestionFeedSettings,
   SuggestionSources,
   Widget,
@@ -59,6 +60,7 @@ import { newId } from "../lib/ids.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
+import { connectorOf } from "../knowledge/connectors/registry.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
 import type { Sql } from "./pool.js";
@@ -170,8 +172,8 @@ export function lawSourcesOf(r: Pick<AssistantRow, "id" | "law_sources">): LawSo
 export const feedSettingsOf = (r: Pick<SourceRow, "type" | "config">): Omit<SuggestionFeedSettings, "headersUnreadable"> | null =>
   r.type === "suggestions" && r.config ? (r.config as unknown as Omit<SuggestionFeedSettings, "headersUnreadable">) : null;
 
-/** Sources read with stored request headers: api sources and feeds of suggested questions. */
-export const readsWithHeaders = (type: SourceRow["type"]): boolean => type === "api" || type === "suggestions";
+/** Sources read with stored request headers (credentials): api sources and feeds of suggested questions. */
+export const readsWithHeaders = (type: SourceRow["type"]): boolean => connectorOf(type).credentials;
 
 /** A widget's visitor texts per language (1.0.43), as assistantTextsOf. */
 export const widgetTextsOf = (r: Pick<WidgetRow, "id" | "texts">): Record<string, WidgetTextVersion> =>
@@ -366,7 +368,7 @@ export interface SourceRow {
   id: string;
   tenant_id: string;
   name: string;
-  type: "url" | "sitemap" | "website" | "manual" | "answers" | "api" | "suggestions";
+  type: SourceType;
   /** What the source holds, in the admin's words (its vector is in source_description_embeddings). */
   description: string | null;
   url: string | null;
@@ -626,7 +628,7 @@ export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSour
   documentCount: Number(r.document_count ?? 0),
   maxPages: r.max_pages,
   syncIntervalHours: r.sync_interval_hours,
-  config: r.type === "api" && r.config ? { ...r.config, headersUnreadable: isUnreadable(key, r.secret_headers_enc) } : null,
+  config: connectorOf(r.type).config && r.config ? { ...r.config, ...(readsWithHeaders(r.type) ? { headersUnreadable: isUnreadable(key, r.secret_headers_enc) } : {}) } : null,
   feed: r.type === "suggestions" && r.config ? { ...feedSettingsOf(r)!, headersUnreadable: isUnreadable(key, r.secret_headers_enc) } : null,
   shorterList: refusedList(r),
   syncNotes: syncNotes(r),
@@ -1435,6 +1437,8 @@ export const documentCount = (sql: Tx) => sql`CASE WHEN s.type = 'suggestions'
 
 /** A `suggestions` source's settings as stored. */
 export type StoredFeedSettings = Omit<SuggestionFeedSettings, "headersUnreadable">;
+/** A source's settings as stored (knowledge_sources.config): its kind's, header values left out. */
+export type StoredSourceSettings = ApiSourceSettings | StoredFeedSettings | Record<string, unknown>;
 
 export async function listSources(sql: Tx, tenantId: string): Promise<SourceRow[]> {
   return sql<SourceRow[]>`
@@ -1450,7 +1454,7 @@ export async function getSource(sql: Tx, tenantId: string, id: string): Promise<
 }
 
 /** Sources filled by uploads or API pushes (or the console), never crawled. */
-export const isPushedSource = (type: SourceRow["type"]): boolean => type === "manual" || type === "answers";
+export const isPushedSource = (type: SourceRow["type"]): boolean => connectorOf(type).intake !== "read";
 
 export async function createSource(
   sql: Tx,
@@ -1463,8 +1467,8 @@ export async function createSource(
     access: string[];
     maxPages: number;
     syncIntervalHours?: number | null;
-    /** api and suggestions sources: settings to store, and the headers already encrypted. */
-    config?: ApiSourceSettings | StoredFeedSettings | null;
+    /** Kinds with settings: what to store, and (kinds with credentials) the headers already encrypted. */
+    config?: StoredSourceSettings | null;
     secretHeadersEnc?: string | null;
   },
 ): Promise<SourceRow> {
@@ -1474,7 +1478,7 @@ export async function createSource(
     INSERT INTO knowledge_sources (id, tenant_id, name, type, description, url, access, max_pages, sync_interval_hours, config, secret_headers_enc)
     VALUES (${id}, ${tenantId}, ${input.name}, ${input.type}, ${input.description || null}, ${input.url}, ${input.access}, ${input.maxPages},
             ${isPushedSource(input.type) ? null : (input.syncIntervalHours ?? null)},
-            ${api && input.config ? sql.json(input.config as never) : null}, ${api ? (input.secretHeadersEnc ?? null) : null})
+            ${input.config ? sql.json(input.config as never) : null}, ${api ? (input.secretHeadersEnc ?? null) : null})
     RETURNING *, 0 AS document_count`;
   return rows[0]!;
 }
@@ -1492,8 +1496,8 @@ export async function updateSource(
     access?: string[];
     maxPages?: number;
     syncIntervalHours?: number | null;
-    /** api and suggestions sources: new settings; `secretHeadersEnc` undefined keeps the stored headers. */
-    config?: ApiSourceSettings | StoredFeedSettings;
+    /** Kinds with settings: new settings; `secretHeadersEnc` undefined keeps the stored headers. */
+    config?: StoredSourceSettings;
     secretHeadersEnc?: string | null;
     /** The source's revision as the client read it: 409 `changed` when it was saved since. */
     revision?: number;
@@ -1509,7 +1513,7 @@ export async function updateSource(
     const api = readsWithHeaders(c.type);
     // Stored headers (API keys) never follow the source to another origin: a new origin needs new headers.
     const movesAway = api && p.url !== undefined && p.secretHeadersEnc === undefined && !!c.url && originOf(p.url) !== originOf(c.url);
-    const kept: ApiSourceSettings | StoredFeedSettings | null = api ? (p.config ?? c.config) : null;
+    const kept = (p.config ?? c.config) as StoredSourceSettings | null;
     const config = kept && movesAway ? { ...kept, headerNames: [] } : kept;
     const secretHeaders = api ? (p.secretHeadersEnc !== undefined ? p.secretHeadersEnc : movesAway ? null : c.secret_headers_enc) : null;
     await tx`
@@ -1551,6 +1555,8 @@ export async function dueSources(sql: Sql, limit = 50): Promise<{ id: string; te
 /** Deletes it and takes it off the assistants that use it (a new version of each, by `by`). */
 export async function deleteSource(sql: Tx, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
+    // Without the pool's statement limit: the delete takes all the source's pages and passages, however many.
+    await tx`SET LOCAL statement_timeout = 0`;
     const [gone] = await tx<{ name: string }[]>`DELETE FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING name`;
     if (gone) await detachFromAssistants(tx, tenantId, "source_ids", id, { by, note: `Removed with the deleted source "${gone.name}"` });
     if (gone) await detachFeed(tx, tenantId, id, { by, note: `Removed with the deleted source "${gone.name}"` });

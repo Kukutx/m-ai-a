@@ -147,10 +147,12 @@ a certificate from your organization's own authority: run the check with
 - **Maintenance** (retention, compaction of streamed text, scheduled crawls,
   the embedding backfill, rate-limit, session and audit clean-up) runs on a
   timer in every instance, but each task runs on one instance at a time: the
-  instance that takes the task's advisory lock (`pg_try_advisory_xact_lock`)
+  instance that takes the task's advisory lock (`pg_try_advisory_lock`)
   runs it and the others skip that round. The lock is held on a connection of
-  its own, opened for the task and closed after it, so the task never waits
-  for its own pool. Weekly digests work the same way.
+  its own, opened for the task and closed after it, and the task's statements
+  run there, one after another: they never wait for the pool, and
+  `DATABASE_STATEMENT_TIMEOUT_MS` does not apply to them, so a clean-up after a
+  long pause ends however many rows it has. Weekly digests work the same way.
 - **Jobs** (crawling, webhook delivery, evaluations) run on every instance with
   `RUN_WORKER=true` and are claimed with `FOR UPDATE SKIP LOCKED`. Each kind
   has its own lane, so a long crawl never delays webhooks. Within a lane the
@@ -161,13 +163,24 @@ a certificate from your organization's own authority: run the check with
   with `RUN_WORKER=false` on the web tier and `worker.separate=true` in Helm.
 - **Database**: size the pool with `DATABASE_POOL_MAX` per instance. Each
   instance also keeps one connection for live events (`LISTEN`), one for
-  announcing them while answers stream (closed after 30 idle seconds), and
-  opens one more while a maintenance task runs, so plan for
-  `DATABASE_POOL_MAX + 3` per instance; the sum over all instances must stay below the server's
+  announcing them while answers stream (closed after 30 idle seconds), one
+  for `/readyz` (closed after a minute without checks), and opens one more
+  while a maintenance task runs, so plan for
+  `DATABASE_POOL_MAX + 4` per instance; the sum over all instances must stay below the server's
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
-  receiving events) and the session lock taken while the vector index is
-  built. Each open chat stream holds no
+  receiving events) and the session locks taken while the vector index is
+  built and while a maintenance task runs. The server sends its statement
+  limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
+  connection opens; PgBouncer refuses a parameter it does not know (the server
+  then stops at start and says so), so list it in `ignore_startup_parameters`,
+  which leaves statements without the limit, or set the limit to `0`.
+  A statement of a request or a job that runs past the limit is stopped and
+  the request gets 503 `busy`; when all of the pool's connections are in use,
+  a request waits at most `DATABASE_POOL_WAIT_MS` for one, then gets the same
+  answer instead of waiting in line. Migrations, vector index builds,
+  maintenance tasks, the conversations export and deleting a knowledge source
+  or an organization run without the limit. Each open chat stream holds no
   connection; it waits on a shared notification channel. Each event of an
   answer is stored and announced with its content in the notification (up to
   7.5 KB). Postgres commits transactions that notify one at a time across the
@@ -374,7 +387,7 @@ now; `warning`: it needs attention soon), `params` for the message and the
 | `failed_answers` | `CAPACITY_ALERT_FAILED_PERCENT` of answers failed | `percent`, `count`, `total`, `previousPercent` |
 | `budget_runs_out_today` | At today's pace a widget's budget runs out before midnight UTC | `widget`, `budget`, `used`, `runsOutAt`, `resetsAt` |
 | `source_sync_failed` | A knowledge source's last sync failed | `source`, `error`, `documents` (what the source still holds: 0 when nothing was ever read, so answers have nothing from it) |
-| `source_sync_partial` | A knowledge source's last sync read it only in part, so it removed nothing but the pages it found gone (1.0.45): one alert per reason, while the source keeps the address and page limit it was read with | `source`, `type` (the source's), `reason` (`page_limit`: it stopped at **Max pages** with more pages found or listed, or an API source at **Max items**; `sitemap_files`: a sitemap index lists more files than a sync reads; `sitemap_unread`: a sitemap a website lists in its robots.txt could not be read; `pages_unread`: pages of a website could not be read (or, read before, now ask for a sign-in), so the pages only they link to were not reached; `start_unread`: a website's start page could not be read; `pages_cut` (1.0.47): pages larger than 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags were read only up to there; with `linked`, how many of them are website pages whose links are followed, so it removed nothing, otherwise it removed what was gone as usual), `limit` (`page_limit`, `sitemap_files`), `url` (`sitemap_unread`, `start_unread`; `pages_cut`: the first page read in part), `count` (`pages_unread`, `pages_cut`), `linked` (`pages_cut`), `goneRemoved` (the documents of pages found gone that the read removed, when it did) |
+| `source_sync_partial` | A knowledge source's last sync read it only in part, so it removed nothing but the pages it found gone (1.0.45): one alert per reason, while the source keeps the address and page limit it was read with | `source`, `type` (the source's), `reason` (`page_limit`: it stopped at **Max pages** with more pages found or listed, or an API source at **Max items**; `sitemap_files`: a sitemap index lists more files than a sync reads; `sitemap_unread`: a sitemap a website lists in its robots.txt could not be read; `pages_unread`: pages of a website could not be read (or, read before, now ask for a sign-in), so the pages only they link to were not reached; `start_unread`: a website's start page could not be read; `pages_cut` (1.0.47): pages larger than 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags were read only up to there; with `linked`, how many of them are website pages whose links are followed, so it removed nothing, otherwise it removed what was gone as usual; `pages_moved_out` (1.0.54): pages of a website read before now redirect where the crawl reads no link (another site, outside the folder, a path robots.txt disallows), so they were not read, and their documents went as those of pages gone), `limit` (`page_limit`, `sitemap_files`), `url` (`sitemap_unread`, `start_unread`; `pages_cut`: the first page read in part; `pages_moved_out`: the first by address), `count` (`pages_unread`, `pages_cut`, `pages_moved_out`), `linked` (`pages_cut`), `goneRemoved` (the documents of pages found gone that the read removed, when it did) |
 | `source_list_refused` | A list source's (API, sitemap, llms.txt) last sync refused a much shorter list, so it removed nothing; it can be accepted in Knowledge (1.0.45). A refused empty list fails the sync: its alert is `source_sync_failed` | `source`, `listedBy` (`api`, `sitemap`, `llms_txt`), `items` (what the list holds), `lastComplete` and `measure` (what it was measured against: `last_sync`, the items of the last complete sync, or `held`, the documents the source holds) |
 | `slow_first_token` | The slowest 5% wait more than `CAPACITY_ALERT_FIRST_TOKEN_MS` for the first words | `p95Ms`, `thresholdMs` |
 | `budget_average_high` | A widget's 7-day average reached `CAPACITY_ALERT_BUDGET_PERCENT` of its budget | `widget`, `budget`, `used`, `average`, `percent` |
@@ -863,8 +876,9 @@ names tenants and connections: keep its output out of logs that others can read.
 
 ## Monitoring
 
-`/healthz` (process alive) and `/readyz` (database reachable, and not
-shutting down) for probes; `/metrics` in Prometheus format. Without
+`/healthz` (process alive) and `/readyz` (the database answers within
+`READYZ_TIMEOUT_MS`, asked on a connection of its own so a busy pool does not
+hold the check back, and not shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
 start): set the token, or block the path at the proxy. Until 1.0.48 at the earliest every metric
 is also served under its name before 1.0.45 (`ea_runs_total` for `ga_runs_total`...), so dashboards and
@@ -878,6 +892,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Model deployment paused after failures | `increase(ga_model_circuit_open_total[15m]) > 0` |
 | Daily token budget used up (answers in extractive mode) | `increase(ga_budget_extractive_runs_total[1h]) > 0` |
 | Questions waiting or refused for capacity (the widget gets 429 `busy`) | `ga_queued_runs > 0`, `rate(ga_rejected_total[5m])` by `reason` |
+| Requests refused because the database did not answer in time (503 `busy`): no free connection within `DATABASE_POOL_WAIT_MS` (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |

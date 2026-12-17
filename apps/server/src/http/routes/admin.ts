@@ -29,6 +29,7 @@ import {
   KnowledgeDocument,
   KnowledgeSource,
   KnowledgeSourceInput,
+  SourceKindInfo,
   KnowledgeSourcePatch,
   SourceSyncInput,
   FileUploadResult,
@@ -113,6 +114,7 @@ import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type Sho
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
+import { connectorOf, sourceKinds } from "../../knowledge/connectors/registry.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
@@ -595,6 +597,13 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   // ------------------------------------------------------------------ knowledge
+  route(app, {
+      method: "get", path: "/v1/admin/source-kinds", tag: A, summary: "List the kinds of knowledge source",
+      description: "What each kind of source is (how it gets its documents, whether it needs an address or keeps credentials, when it is read) and the JSON Schema of its settings (`config`), for a client that draws a source's form from it.",
+      auth: "admin", response: { status: 200, schema: z.array(SourceKindInfo) },
+    },
+    async (c) => c.json(sourceKinds()));
+
   route(app, { method: "get", path: "/v1/admin/sources", tag: A, summary: "List knowledge sources", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(KnowledgeSource) } },
     async (c) => c.json((await listSources(sql, tid(c))).map((r) => toSource(r, s.secretsKey, wholeAddress(c, r.type)))));
 
@@ -632,7 +641,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       const src = await getSource(sql, tid(c), param(c, "id"));
       if (!src) throw notFound("source");
-      if (isPushedSource(src.type)) throw badRequest(`${src.type} sources are not crawled: update them with PUT /${src.type === "answers" ? "answers" : "documents"}`);
+      const intake = connectorOf(src.type).intake;
+      if (intake !== "read") throw badRequest(`${src.type} sources are not crawled: update them with PUT /${intake}`);
       const accept = body.acceptShorterList;
       const running = () => conflictBecause("a sync of this source is queued, running or waiting to be tried again: accept the shorter list when it has ended", "already_running");
       let acceptShorterList: ShorterListAcceptance | undefined;
@@ -771,7 +781,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c) => {
       const src = await getSource(sql, tid(c), param(c, "id"));
       if (!src) throw notFound("source");
-      if (src.type !== "manual") throw badRequest("files can only be added to manual sources (crawled sources would remove them on the next sync)");
+      if (connectorOf(src.type).intake !== "documents") throw badRequest("files can only be added to manual sources (crawled sources would remove them on the next sync)");
       let form: Record<string, string | File | (string | File)[]>;
       try {
         form = await c.req.parseBody({ all: true });
@@ -838,8 +848,9 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       const src = await getSource(sql, tid(c), param(c, "id"));
       if (!src) throw notFound("source");
-      if (src.type === "answers") throw badRequest("answers sources are updated with PUT /answers");
-      if (src.type !== "manual") throw badRequest("documents can only be pushed to manual sources (crawled sources would remove them on the next sync)");
+      const intake = connectorOf(src.type).intake;
+      if (intake === "answers") throw badRequest("answers sources are updated with PUT /answers");
+      if (intake !== "documents") throw badRequest("documents can only be pushed to manual sources (crawled sources would remove them on the next sync)");
       const result = await upsertDocument(s.ingest, src, {
         externalId: body.externalId ?? body.url ?? body.title,
         title: body.title,

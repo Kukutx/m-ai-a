@@ -1496,6 +1496,7 @@ export const WidgetSecret = z.object({ widgetId: Id, identitySecret: z.string() 
  * indexed: assistants show its items through `suggestionSources.feedSourceId`, never through `sourceIds`.
  */
 export const SourceType = z.enum(["url", "sitemap", "website", "manual", "answers", "api", "suggestions"]);
+export type SourceType = z.infer<typeof SourceType>;
 export const IngestStatus = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
 
 /** Dotted path into a JSON value: `title`, `author.name`, `tags.0`. Empty = the value itself. */
@@ -1575,7 +1576,7 @@ const ApiSourceFields = {
  */
 export const ApiSourceConfig = z.object({
   ...ApiSourceFields,
-  headers: RequestHeaders.optional(),
+  headers: RequestHeaders.optional().meta({ writeOnly: true }),
 });
 export type ApiSourceConfig = z.infer<typeof ApiSourceConfig>;
 
@@ -1628,7 +1629,7 @@ const SuggestionFeedFieldsShape = {
  */
 export const SuggestionFeedConfig = z.object({
   ...SuggestionFeedFieldsShape,
-  headers: RequestHeaders.optional(),
+  headers: RequestHeaders.optional().meta({ writeOnly: true }),
 });
 export type SuggestionFeedConfig = z.infer<typeof SuggestionFeedConfig>;
 
@@ -1716,6 +1717,9 @@ export type SourceSyncInput = z.infer<typeof SourceSyncInput>;
  * between tags) were read only up to there (`count`; `url`, when there: the address of the first, 1.0.47); `linked` of
  * them, when there, are pages of a `website` whose links are followed, so the pages linked only from the rest are
  * unknown and nothing was removed (`url` is then one of those); without it the read removed what was gone as usual.
+ * `pages_moved_out` (1.0.54): pages of a website crawl that stored a document before now redirect where the crawl
+ * reads no link (another site, outside the start page's folder, a path robots.txt disallows), so they were not read
+ * (`count`; `url`: the first of them by address); their documents went as those of pages gone, as usual.
  * `gone_removed`, first when there: the read in part removed the documents of pages it found gone (`count`), and
  * nothing else.
  */
@@ -1726,6 +1730,7 @@ export const SourceSyncNote = z.discriminatedUnion("code", [
   z.object({ code: z.literal("pages_unread"), params: z.object({ count: z.number().int() }) }),
   z.object({ code: z.literal("start_unread"), params: z.object({ url: z.string() }) }),
   z.object({ code: z.literal("pages_cut"), params: z.object({ count: z.number().int(), linked: z.number().int().optional(), url: z.string().optional() }) }),
+  z.object({ code: z.literal("pages_moved_out"), params: z.object({ count: z.number().int(), url: z.string().optional() }) }),
   z.object({ code: z.literal("gone_removed"), params: z.object({ count: z.number().int() }) }),
 ]);
 export type SourceSyncNote = z.infer<typeof SourceSyncNote>;
@@ -1827,6 +1832,34 @@ export const KnowledgeSource = z.object({
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
 
+/** A source kind's settings, as sent: the server checks them against that kind's own schema (SourceKindInfo.config.schema). */
+export const SourceSettingsInput = z.record(z.string(), z.unknown()).meta({
+  description: "The settings of the source's kind, checked against that kind's JSON Schema in GET /v1/admin/source-kinds. An `api` source's are ApiSourceConfig (as in POST /v1/admin/sources/test-api), required there; other kinds of 1.0.55 have none.",
+});
+
+/** What a kind of knowledge source is (GET /v1/admin/source-kinds), for clients that draw a source's form from it. */
+export const SourceKindInfo = z.object({
+  type: SourceType,
+  /** Its name and what it reads, in English (a console uses its own words where it has them). */
+  title: z.string(),
+  description: z.string(),
+  /** `read` by a sync at its address; pushed and never read: `documents` (uploads, PUT .../documents) or `answers` (PUT .../answers). */
+  intake: z.enum(["read", "documents", "answers"]),
+  /** What its sources hold one by one, and what `maxPages` limits. */
+  unit: z.enum(["pages", "items"]),
+  /** Its sources need an address (`url`). */
+  address: z.boolean(),
+  /** Its sources keep request headers: saving one needs config:write. */
+  credentials: z.boolean(),
+  /** Its sync reads a list, and a much shorter one is refused until accepted (see ShorterList). */
+  list: z.boolean(),
+  /** Read on its own every `defaultHours` for a new source (null: only by hand), at most every `maxHours` (null: the API's limit). */
+  schedule: z.object({ defaultHours: z.number().int().nullable(), maxHours: z.number().int().nullable() }),
+  /** Its settings (`config` of a source's input): whether they are required, and their JSON Schema; null when it has none. */
+  config: z.object({ required: z.boolean(), schema: z.record(z.string(), z.unknown()) }).nullable(),
+});
+export type SourceKindInfo = z.infer<typeof SourceKindInfo>;
+
 export const KnowledgeSourceInput = z
   .object({
     name: z.string().min(1).max(200),
@@ -1840,8 +1873,11 @@ export const KnowledgeSourceInput = z
     maxPages: z.number().int().min(1).max(SOURCE_MAX_PAGES).default(200),
     /** Crawled sources: re-crawl every N hours (null = only on demand). Omitted: only on demand, a suggestions feed daily. */
     syncIntervalHours: z.number().int().min(1).max(720).nullable().optional(),
-    /** api sources only (required there): how to read the API at `url`. */
-    config: ApiSourceConfig.optional(),
+    /**
+     * The settings of the source's kind, checked against that kind's schema (GET /v1/admin/source-kinds): an `api`
+     * source's are ApiSourceConfig, required there.
+     */
+    config: SourceSettingsInput.optional(),
     /** suggestions sources only: how to read the feed at `url` (omitted: the defaults). */
     feed: SuggestionFeedConfig.optional(),
   })
@@ -1865,8 +1901,8 @@ export const KnowledgeSourcePatch = z
     access: z.array(AccessTag).min(1).max(20),
     maxPages: z.number().int().min(1).max(SOURCE_MAX_PAGES),
     syncIntervalHours: z.number().int().min(1).max(720).nullable(),
-    /** api sources: replaces the settings. Without `headers`, the stored headers are kept; `{}` removes them. */
-    config: ApiSourceConfig,
+    /** Replaces the settings of a kind that has some (an `api` source's: without `headers`, the stored headers are kept; `{}` removes them). */
+    config: SourceSettingsInput,
     /** suggestions sources: replaces the settings, headers as for `config`. */
     feed: SuggestionFeedConfig,
   })

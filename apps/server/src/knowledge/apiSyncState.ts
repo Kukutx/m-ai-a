@@ -8,6 +8,7 @@ import type { ShorterList, SourceSyncNote } from "@m-ai-a/protocol";
 import type { SourceRow } from "../db/store.js";
 import { sha256Hex } from "../lib/crypto.js";
 import type { ApiPageRecord } from "./connectors/jsonApi.js";
+import { connectorOf } from "./connectors/registry.js";
 
 /**
  * A list a sync refused (less than half of what it was measured against, see listBaseline, or empty): what the
@@ -35,7 +36,7 @@ export interface ApiSyncState {
 }
 
 /** Sources that read a list (an API's items, a sitemap's or llms.txt's pages): the shorter-list guard protects them. */
-export const isListSource = (type: string): boolean => type === "api" || type === "sitemap";
+export const isListSource = (type: string): boolean => connectorOf(type).list;
 
 /** An llms.txt index, read as a markdown list of links (a `sitemap` source at such an address). */
 export const isLlmsTxt = (url: string): boolean => /\/llms(-full)?\.txt$/i.test(new URL(url).pathname);
@@ -107,7 +108,7 @@ export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | 
   if (source.status !== "succeeded" || !partial || partial.scope !== apiScopeKey(source) || !Array.isArray(partial.notes)) return [];
   return partial.notes.filter((n) => {
     if (n.code === "sitemap_unread" || n.code === "start_unread") return typeof n.params?.url === "string";
-    if (n.code === "pages_unread" || n.code === "pages_cut" || n.code === "gone_removed") return isCount(n.params?.count);
+    if (n.code === "pages_unread" || n.code === "pages_cut" || n.code === "pages_moved_out" || n.code === "gone_removed") return isCount(n.params?.count);
     return (n.code === "page_limit" || n.code === "sitemap_files") && isCount(n.params?.limit);
   });
 }
