@@ -2,7 +2,7 @@
 // form read (a version restored from the history too), the server refuses one made from an older read (409 `changed`,
 // under the lock its save takes), and the console asks first, from that answer; an assistant's save sends only the
 // lists the person changed, and an item deleted meanwhile is named at its box.
-import { allowConsoleError, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const api = async (request, method, path, data) => {
   const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
@@ -196,7 +196,8 @@ test("two items deleted while the assistant form was open: each box names its ow
     await form.getByRole("button", { name: "Save" }).click();
     await expect(boxes[0]).toHaveAccessibleDescription(one("Deleted first"));
     await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
-    await expect(form.getByRole("alert")).toContainText(/These sources were deleted: Deleted (first|second) and Deleted (first|second)\. Untick them and save again\./);
+    // Each name in quotes, so long names do not run together.
+    await expect(form.getByRole("alert")).toContainText(/These sources were deleted: “Deleted (first|second)” and “Deleted (first|second)”\. Untick them and save again\./);
     // One unticked: the other still names only itself.
     await boxes[0].uncheck();
     await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
@@ -288,12 +289,12 @@ test("a quick reply saved in another tab meanwhile: asked first; after Cancel, c
     await expect(form.locator("textarea")).toHaveValue("Saved in another tab.");
     await form.getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    // Deleted meanwhile: Edit says so, and opens no form.
+    // Deleted meanwhile: Edit says so, naming it, and opens no form; once read, the list goes on without it.
     await api(request, "DELETE", `/saved-replies/${reply.id}`);
     deleted = true;
     await edit.click();
-    await expect(page.locator("dialog[open]")).toHaveCount(1);
-    await expect(page.locator("dialog[open]")).toContainText("Not found: it may have been deleted in the meantime.");
+    await expectDeletedMeanwhile(page, `The quick reply “${title}” was deleted meanwhile.`);
+    await expect(edit).toHaveCount(0);
   } finally {
     if (!deleted) await api(request, "DELETE", `/saved-replies/${reply.id}`);
   }
@@ -303,6 +304,20 @@ test("a quick reply saved in another tab meanwhile: asked first; after Cancel, c
 // first, and on Cancel the other save stays. As the notice says, closed and opened again, the form shows the other
 // save (Edit reads the item as saved now); deleted meanwhile, Edit says so and opens nothing.
 const tag = () => Date.now().toString(36).slice(-6);
+
+/**
+ * Deleted meanwhile, as Edit says it: a plain notice that names the item, not an error, and the only dialog; once it
+ * is closed, the list is drawn again without the item.
+ */
+async function expectDeletedMeanwhile(page, text) {
+  const said = page.getByRole("dialog", { name: "No longer available" });
+  await expect(said).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  await expect(said.locator(".notice")).toHaveText(text);
+  await expect(said.locator(".error, [role=alert]")).toHaveCount(0);
+  await said.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+}
 for (const form of [
   {
     item: "channel",
@@ -400,18 +415,180 @@ for (const form of [
       await expect(form.field(dlg)).toHaveValue(form.want);
       await dlg.getByRole("button", { name: "Close" }).first().click();
       await expect(page.locator("dialog[open]")).toHaveCount(0);
-      // Deleted meanwhile: Edit says so, and opens no form.
+      // Deleted meanwhile: Edit says so, naming it, and opens no form; once read, the list goes on without it.
       await x.gone();
       deleted = true;
       allowConsoleError(page, /status of 404 /);
       await edit.click();
-      await expect(page.locator("dialog[open]")).toHaveCount(1);
-      await expect(page.locator("dialog[open]")).toContainText("Not found: it may have been deleted in the meantime.");
+      await expectDeletedMeanwhile(page, `The ${form.item} “${x.name}” was deleted meanwhile.`);
+      await expect(page.locator("tr", { hasText: x.name })).toHaveCount(0);
     } finally {
       if (!deleted) await x.gone();
     }
   });
 }
+
+// The two forms that read more than the item: a widget and an assistant deleted meanwhile are said to be so too.
+for (const kind of [
+  {
+    item: "widget",
+    a: "a widget",
+    view: "widgets",
+    async make(request) {
+      const [first] = await api(request, "GET", "/assistants");
+      const name = `Widget gone e2e ${tag()}`;
+      const { widget } = await api(request, "POST", "/widgets", { assistantId: first.id, name, allowedOrigins: ["https://shop.example"] });
+      return { name, gone: () => api(request, "DELETE", `/widgets/${widget.id}`), status: /status of 404 .*\/v1\/admin\/widgets\/wgt_\w+$/ };
+    },
+  },
+  {
+    item: "assistant",
+    a: "an assistant",
+    view: "assistants",
+    async make(request) {
+      const name = `Assistant gone e2e ${tag()}`;
+      const a = await api(request, "POST", "/assistants", { name, followUps: false, queryRewrite: false });
+      return { name, gone: () => api(request, "DELETE", `/assistants/${a.id}`), status: /status of 404 .*\/v1\/admin\/assistants\/ast_\w+$/ };
+    },
+  },
+]) {
+  test(`${kind.a} deleted meanwhile: Edit says so in a plain notice naming it, and the list goes on without it`, async ({ page, request }) => {
+    const x = await kind.make(request);
+    let deleted = false;
+    try {
+      await signIn(page);
+      await openPage(page, kind.view);
+      const row = page.locator("tr", { hasText: x.name });
+      await expect(row).toHaveCount(1);
+      await x.gone();
+      deleted = true;
+      allowConsoleError(page, x.status);
+      await row.getByRole("button", { name: "Edit" }).click();
+      await expectDeletedMeanwhile(page, `The ${kind.item} “${x.name}” was deleted meanwhile.`);
+      await expect(row).toHaveCount(0);
+    } finally {
+      if (!deleted) await x.gone();
+    }
+  });
+}
+
+/** A widget for the tests below, on the first assistant. */
+const newWidget = async (request, name) => {
+  const [first] = await api(request, "GET", "/assistants");
+  return (await api(request, "POST", "/widgets", { assistantId: first.id, name, allowedOrigins: ["https://shop.example"] })).widget;
+};
+
+test("a widget deleted meanwhile: Embed says so as Edit does, and the list goes on without it", async ({ page, request }) => {
+  const name = `Widget embed gone e2e ${tag()}`;
+  const widget = await newWidget(request, name);
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/widgets/${widget.id}`);
+    deleted = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/widgets\/wgt_\w+\/snippet$/);
+    await row.getByRole("button", { name: "Embed" }).click();
+    await expectDeletedMeanwhile(page, `The widget “${name}” was deleted meanwhile.`);
+    await expect(row).toHaveCount(0);
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/widgets/${widget.id}`);
+  }
+});
+
+// A site outside a person's sites answers 404 as if it did not exist (server: http/siteScope.ts). Limited to other
+// sites while the page is open, the person is not told that a widget still there was deleted.
+test("a widget no longer one of a viewer's sites: View says it was deleted or is no longer theirs, and the list goes on without it", async ({ page, request }) => {
+  const name = `Widget elsewhere e2e ${tag()}`;
+  const keptName = `Widget kept e2e ${tag()}`;
+  const [widget, kept] = [await newWidget(request, name), await newWidget(request, keptName)];
+  try {
+    const viewer = await signInAs(page, "viewer");
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toHaveCount(1);
+    await api(request, "PATCH", `/users/${viewer}`, { widgetScope: [kept.id] });
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/widgets\/wgt_\w+$/);
+    await row.getByRole("button", { name: "View" }).click();
+    await expectDeletedMeanwhile(page, `The widget “${name}” is no longer available to you: it was deleted, or it is no longer one of your sites.`);
+    await expect(row).toHaveCount(0);
+    await expect(page.locator("tr", { hasText: keptName })).toHaveCount(1);
+  } finally {
+    await api(request, "DELETE", `/widgets/${widget.id}`);
+    await api(request, "DELETE", `/widgets/${kept.id}`);
+  }
+});
+
+test("leaving the page while the notice of an item deleted meanwhile is open: the next page is drawn once", async ({ page, request }) => {
+  const x = await api(request, "POST", "/playbooks", { name: `left-${tag()}`, title: `Playbook left e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "actions");
+    await openPage(page, "playbooks");
+    const row = page.locator("tr", { hasText: x.title });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+    deleted = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/playbooks\/\w+$/);
+    await row.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByRole("dialog", { name: "No longer available" })).toBeVisible();
+    const reads = [];
+    page.on("request", (r) => r.method() === "GET" && new URL(r.url()).pathname === "/v1/admin/actions" && reads.push(r.url()));
+    // Back, with the notice open: it closes with the page it belonged to.
+    await page.goBack();
+    await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/actions(?:[/?]|$)/);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Drawn again by the notice as well, the page would read its list a second time right after.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(reads).toHaveLength(1);
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
+
+test("Delete on a playbook someone else already deleted: the row goes, without an error", async ({ page, request }) => {
+  const x = await api(request, "POST", "/playbooks", { name: `twice-${tag()}`, title: `Playbook twice e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "playbooks");
+    const row = page.locator("tr", { hasText: x.title });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+    deleted = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/playbooks\/\w+$/);
+    await row.getByRole("button", { name: "Delete" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
+
+test("a read that fails for another reason (a server error) still says something went wrong, and the item stays listed", async ({ page, request }) => {
+  const x = await api(request, "POST", "/playbooks", { name: `fail-${tag()}`, title: `Playbook failing e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  try {
+    await signIn(page);
+    await openPage(page, "playbooks");
+    await page.route(`**/v1/admin/playbooks/${x.id}`, (route) =>
+      route.request().method() === "GET" ? route.fulfill({ status: 500, json: { error: { code: "internal_error", message: "test failure" } } }) : route.fallback(),
+    );
+    allowConsoleError(page, /status of 500 /);
+    await page.locator("tr", { hasText: x.title }).getByRole("button", { name: "Edit" }).click();
+    const failed = page.getByRole("dialog", { name: "Something went wrong" });
+    await expect(failed.getByRole("alert")).toContainText("Something went wrong on the server.");
+    await failed.getByRole("button", { name: "Close" }).first().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(page.locator("tr", { hasText: x.title })).toHaveCount(1);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
 
 test("the answers editor stays open after a save, and its next save asks nothing; one saved meanwhile is asked about", async ({ page, request }) => {
   const source = await api(request, "POST", "/sources", { name: `Answers e2e ${tag()}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
@@ -584,6 +761,8 @@ test.describe("on a phone with larger text", () => {
       await form.locator("textarea").fill("Typed in this tab.");
       allowConsoleError(page, /status of 409 .*\/v1\/admin\/saved-replies\/[\w-]+$/);
       await form.getByRole("button", { name: "Save" }).click();
+      // The question first: until it opens, the last dialog is the form, which has a Cancel of its own.
+      await expect(asked(page)).toContainText("Someone else saved this quick reply meanwhile.");
       await asked(page).getByRole("button", { name: "Cancel" }).click();
       await expect(form.getByRole("status").filter({ hasText: "Not saved." })).toBeInViewport({ ratio: 1 });
       // Its focus ring may be cut by a pixel at the dialog's edge.
@@ -592,4 +771,52 @@ test.describe("on a phone with larger text", () => {
       await api(request, "DELETE", `/saved-replies/${reply.id}`);
     }
   });
+});
+
+// A Delete that fails for another reason than "already gone" is not taken for done, and a widget gone while /me cannot
+// be read gets the words that say both.
+test("a Delete that fails for another reason (a server error) still says so, and the row stays", async ({ page, request }) => {
+  const tag = Math.random().toString(36).slice(2, 8);
+  const x = await api(request, "POST", "/playbooks", { name: `delfail-${tag}`, title: `Playbook delfail ${tag}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  try {
+    await signIn(page);
+    await openPage(page, "playbooks");
+    const row = page.locator("tr", { hasText: x.title });
+    await expect(row).toHaveCount(1);
+    await page.route(`**/v1/admin/playbooks/${x.id}`, (route) =>
+      route.request().method() === "DELETE" ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "internal error" } } }) : route.fallback(),
+    );
+    allowConsoleError(page, /status of 500/);
+    await row.getByRole("button", { name: "Delete" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByRole("dialog", { name: "Something went wrong" })).toBeVisible();
+    await expect(row).toHaveCount(1);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
+
+test("a widget gone while /me cannot be read: the words that say both", async ({ page, request }) => {
+  const [first] = await api(request, "GET", "/assistants");
+  const name = `Me fails ${Math.random().toString(36).slice(2, 8)}`;
+  const w = (await api(request, "POST", "/widgets", { assistantId: first.id, name, allowedOrigins: ["https://shop.example"] })).widget;
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/widgets/${w.id}`);
+    deleted = true;
+    await page.route("**/v1/admin/me", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "internal error" } } }));
+    allowConsoleError(page, /status of (404|500)/);
+    await row.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByRole("dialog", { name: "No longer available" }).locator(".notice")).toHaveText(
+      `The widget “${name}” is no longer available to you: it was deleted, or it is no longer one of your sites.`,
+    );
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    if (!deleted) await api(request, "DELETE", `/widgets/${w.id}`);
+  }
 });

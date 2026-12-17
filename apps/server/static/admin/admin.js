@@ -93,8 +93,13 @@ async function route() {
 // A refresh of the same page (a poll, a reload after an action) must not drop what someone typed or where they were.
 // A control on the new page is the same one when it has the same kind, name and text, in the row of the same name
 // (the n-th of its like, when there are several). A toggle names itself with data-focus-key, whatever it says now
-// (Enable and Disable of one person).
-const rowName = (x) => x.closest("tr")?.cells[0]?.textContent ?? "";
+// (Enable and Disable of one person). A row is a table's, or a list's item that names itself with data-row (a quick
+// reply).
+const ROWS = "tr, [data-row]";
+const rowName = (x) => {
+  const row = x.closest(ROWS);
+  return row?.dataset.row ?? row?.cells?.[0]?.textContent ?? "";
+};
 const identity = (x) =>
   [x.tagName, x.type, x.name, x.getAttribute("aria-label"), x.placeholder, x.dataset.focusKey ?? (x.matches("input, textarea, select") ? "" : x.textContent), rowName(x)].join("\n");
 function counterpart(el, old, page) {
@@ -138,18 +143,18 @@ function keepFocus(oldPages, page) {
   const el = document.activeElement;
   const old = oldPages.find((p) => p !== el && p.contains(el));
   if (!old || take(counterpart(el, old, page))) return;
-  const row = el.closest("tr");
-  const rows = (root) => [...root.querySelectorAll("tr")].filter((r) => rowName(r) === rowName(el));
+  const row = el.closest(ROWS);
+  const rows = (root) => [...root.querySelectorAll(ROWS)].filter((r) => rowName(r) === rowName(el));
   const next = row && rows(page)[rows(old).indexOf(row)];
   if (next) {
     // In the same cell (other cells may gain or lose controls, such as a status's details): a control the cell did not
     // have, which took its place (Enable for Disable, while the button before it may have gone), then the same place,
-    // one before, one after, two before…; then the rest of the row.
-    const cell = el.closest("td, th");
+    // one before, one after, two before…; then the rest of the row. A row outside a table is one cell.
+    const cell = row.matches("tr") ? el.closest("td, th") : row;
     const before = [...cell.querySelectorAll(FOCUSABLE)];
     const known = new Set(before.map(identity));
     const at = before.indexOf(el);
-    const nearest = [...(next.cells[cell.cellIndex]?.querySelectorAll(FOCUSABLE) ?? [])]
+    const nearest = [...((cell === row ? next : next.cells[cell.cellIndex])?.querySelectorAll(FOCUSABLE) ?? [])]
       .map((c, i) => [(known.has(identity(c)) ? 1e3 : 0) + Math.abs(i - at) * 2 - (i < at ? 1 : 0), c])
       .sort((a, b) => a[0] - b[0])
       .map(([, c]) => c);

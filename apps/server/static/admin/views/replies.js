@@ -6,11 +6,20 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
+import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
+/** «Variables: {operator} your name, as people see it.» and the gap before the next sentence (none in Chinese). */
+const variables = () => [
+  tx("Variables:"),
+  gap(),
+  ...VARIABLES().flatMap(([v, what], i) => [i ? tx("; ") : "", h("code", { text: v }), ` ${what}`]),
+  tx("."),
+  gap(),
+];
 
 /** The Inbox's last address in this tab (its view, channel and open request), kept by the Inbox as it is drawn. */
 export const INBOX_LAST = "m-ai-a-admin-inbox-last";
@@ -83,7 +92,7 @@ export function quickReplies(input, vars) {
       all = await load();
     } catch (err) {
       list.replaceChildren(notice(tx("The quick replies could not be loaded."), true));
-      return;
+      return 0;
     }
     const query = q.trim().toLowerCase();
     shown = ordered(all).filter((r) => matches(r, query)).slice(0, 50);
@@ -97,7 +106,7 @@ export function quickReplies(input, vars) {
           h("a", { href: "#/replies", text: all.length ? tx("Manage") : tx("Add some") }),
         ),
       );
-      return;
+      return 0;
     }
     list.replaceChildren(
       ...shown.map((r, i) =>
@@ -110,8 +119,9 @@ export function quickReplies(input, vars) {
       ),
     );
     select(0);
+    return shown.length;
   };
-  const show = (slash) => {
+  const show = (slash, query = slash ? (slashQuery() ?? "") : "") => {
     open = true;
     fromSlash = slash;
     picker.hidden = false;
@@ -122,7 +132,7 @@ export function quickReplies(input, vars) {
       search.value = "";
       search.focus();
     }
-    draw(slash ? slashQuery() ?? "" : "");
+    return draw(query);
   };
   const hide = (focus = true) => {
     if (!open) return;
@@ -187,7 +197,18 @@ export function quickReplies(input, vars) {
     if (!picker.isConnected) return document.removeEventListener("pointerdown", away);
     if (open && !picker.contains(e.target) && e.target !== button && e.target !== input) hide(false);
   });
-  return { button, picker };
+  /**
+   * A reply that is only «/word» asks for a quick reply: never sent as typed, or the person would get «/word». The list
+   * shows the ones that match it, or that none does. True when held back.
+   */
+  const unchosen = () => {
+    const word = /^\/(\S{0,40})$/.exec(input.value.trim());
+    if (!word) return false;
+    input.focus();
+    (open && fromSlash ? draw(word[1]) : show(true, word[1])).then((n) => announce(n ? tx("↑↓ to choose, Enter to insert, Esc to close") : tx("No quick reply matches.")));
+    return true;
+  };
+  return { button, picker, unchosen };
 }
 
 // ------------------------------------------------------------------ the page
@@ -234,13 +255,14 @@ function replyForm(r, onSaved) {
     field(
       tx("Text"),
       body,
-      h("span", {}, tx("Variables:"), " ", ...VARIABLES().flatMap(([v, what], i) => [i ? "; " : "", h("code", { text: v }), ` ${what}`]), ". ", tx("Parts in square brackets, such as [date], are selected after inserting, ready to type over.")),
+      h("span", {}, ...variables(), tx("Parts in square brackets, such as [date], are selected after inserting, ready to type over.")),
     ),
     field(tx("Language"), language),
     keyOnly ? null : h("label", { class: "check" }, personal, tx("Only for me")),
     teamAllowed ? null : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") }),
     out,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
+    // «Cancel» beside it, as in the other dialogs: it closes the dialog (asking first about what was typed), as Esc does.
+    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
   );
   // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
   const saved = guardUnsaved(form);
@@ -286,7 +308,7 @@ function greetingCard(g) {
       h(
         "div",
         { class: "form", style: "margin-top:8px" },
-        h("span", { class: "hint" }, tx("Variables:"), " ", ...VARIABLES().flatMap(([v, what], i) => [i ? "; " : "", h("code", { text: v }), ` ${what}`]), ". ", tx("Empty: the text shown in grey. Other languages get the built-in text.")),
+        h("span", { class: "hint" }, ...variables(), tx("Empty: the text shown in grey. Other languages get the built-in text.")),
         langs.map((code) => field(ownName(code), texts[code])),
       ),
     ),
@@ -306,27 +328,41 @@ export async function replies(main) {
   };
   // Edit reads the reply as saved now (from the list: there is no read of one reply), not as this page read it: a save
   // made meanwhile shows in the form, and after Cancel the advice «close this window and open it again» shows it.
+  // Deleted meanwhile, it says so and the list is drawn again (see readItem).
   const forms = { opening: false };
   const edit = (r) => opener(async (e, signal) => {
     const now = (await api("GET", "/saved-replies")).find((x) => x.id === r.id);
     if (signal.aborted) return;
-    if (!now) throw new ApiError(404, { error: { code: "not_found", message: "quick reply not found" } });
+    if (!now) throw new DeletedMeanwhile(tx("The quick reply “{0}” was deleted meanwhile.", r.title));
     open(now);
   }, forms);
-  const move = (group, i, by) => async (e) => {
-    const ids = group.map((r) => r.id);
-    const [id] = ids.splice(i, 1);
-    ids.splice(i + by, 0, id);
-    await busy(e.currentTarget, async () => {
-      await api("PUT", "/saved-replies/order", { ids });
-      forget();
-      route();
-    });
+  // Under safely(), which keeps the clicked button busy until the handler ends: a busy() of its own on that button
+  // would find it busy and do nothing. The order is made from the list as saved now, as Edit reads it: one deleted or
+  // added meanwhile by someone else is not sent back, or left out. Deleted meanwhile itself, it says so (see readItem).
+  const move = (r, by) => async () => {
+    const group = (await api("GET", "/saved-replies")).filter((x) => x.personal === r.personal);
+    const ids = group.map((x) => x.id);
+    const at = ids.indexOf(r.id);
+    if (at < 0) throw new DeletedMeanwhile(tx("The quick reply “{0}” was deleted meanwhile.", r.title));
+    if (ids[at + by]) {
+      ids.splice(at, 1);
+      ids.splice(at + by, 0, r.id);
+      try {
+        await api("PUT", "/saved-replies/order", { ids });
+        announce(by < 0 ? tx("Quick reply “{0}” moved up.", r.title) : tx("Quick reply “{0}” moved down.", r.title));
+      } catch (err) {
+        // Deleted in the moment between: the list is drawn again as it is now.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+    }
+    forget();
+    route();
   };
   const item = (r, i, group) =>
     h(
       "div",
-      { class: "rp-item" },
+      // A row of its own (admin.js keepFocus): after a move the focus stays with this reply's buttons.
+      { class: "rp-item", "data-row": r.id },
       // The language only when it is not the console's own: the usual case says nothing.
       h("div", { class: "row" }, h("b", { dir: "auto", text: r.title }), r.language === LANG ? null : h("span", { class: "badge", text: languageName(r.language) })),
       h("div", { class: "rp-body", dir: "auto", text: r.body }),
@@ -334,22 +370,21 @@ export async function replies(main) {
         ? h(
             "div",
             { class: "rp-tools" },
-            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(group, i, -1)) }),
-            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(group, i, 1)) }),
+            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
+            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
             h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             h("button", {
               class: "btn ghost danger",
               type: "button",
               text: tx("Delete"),
               "aria-label": tx("Delete: {0}", r.title),
-              onclick: safely(async (e) => {
-                const b = e.currentTarget;
+              // Busy until deleted through safely(), as the move buttons.
+              onclick: safely(async () => {
                 if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
-                await busy(b, async () => {
-                  await api("DELETE", `/saved-replies/${encodeURIComponent(r.id)}`);
-                  forget();
-                  route();
-                });
+                await deleteItem(`/saved-replies/${encodeURIComponent(r.id)}`);
+                announce(tx("Quick reply “{0}” deleted.", r.title));
+                forget();
+                route();
               }),
             }),
           )
