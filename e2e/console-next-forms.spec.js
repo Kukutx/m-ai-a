@@ -167,7 +167,7 @@ for (const width of [1366, 2576]) {
       const confirm = page.getByRole("dialog", { name: /^Confirm/ });
       await expect(confirm).toBeVisible();
       expect(await audit(confirm)).toEqual([]);
-      // Opened over the list: on its note, not on the «?» before it (the list's focus trap undid the note's autoFocus).
+      // With a mouse, on its note, not on the «?» before it (opened over the list, whose focus trap undoes an autoFocus).
       const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
       await expect(note).toBeFocused();
       await expect(note).toHaveAccessibleDescription("Who decided, and on which document.");
@@ -177,6 +177,23 @@ for (const width of [1366, 2576]) {
     });
   });
 }
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("a readiness confirmation opens on its title: no keyboard over «Conferma» for an optional note", async ({ page, request, baseURL }) => {
+    await setUp(request, baseURL);
+    await signIn(page);
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    await page.locator('li[data-kind="readiness"]').getByRole("button").tap();
+    const list = page.getByRole("dialog", { name: /^Widgets not ready/ });
+    await expect(list).toBeVisible();
+    await list.getByRole("button", { name: "Confirm…" }).first().tap();
+    const confirm = page.getByRole("dialog", { name: /^Confirm/ });
+    await expect(confirm.getByRole("heading", { name: /^Confirm/ })).toBeFocused();
+    await expect(confirm.getByRole("textbox", { name: "Note (optional)", exact: true })).not.toBeFocused();
+  });
+});
 
 test.describe("on a phone, the text at 125 %", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
