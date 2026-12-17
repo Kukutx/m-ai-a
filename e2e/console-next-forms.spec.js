@@ -359,6 +359,17 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   await dialog.getByRole("combobox", { name: "Tipo" }).selectOption("api");
   expect(await audit(dialog)).toEqual([]);
   await openAdvanced(dialog);
+  // Opened just above the footer, the fold brings its first setting into view (not under the footer); the focus stays
+  // on the toggle.
+  const first = dialog.locator('details[data-slot="advanced"] > div > *').first();
+  const footer = dialog.locator('[data-slot="dialog-footer"]');
+  await expect
+    .poll(async () => {
+      const [f, b] = await Promise.all([first.boundingBox(), footer.boundingBox()]);
+      return f.y >= 0 && f.y + f.height <= b.y + 1;
+    })
+    .toBe(true);
+  await expect(dialog.locator('details[data-slot="advanced"] > summary')).toBeFocused();
   expect(await audit(dialog)).toEqual([]);
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
 });
@@ -376,6 +387,8 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
   await row("Getting started (demo)").getByRole("button", { name: "Documents" }).click();
   const documents = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
   await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeVisible();
+  // Opened on a list: on its title, not in the filter.
+  await expect(documents.getByRole("heading", { name: "Getting started (demo) · documents" })).toBeFocused();
   expect(await audit(documents.locator("form"))).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(documents).toBeHidden();
@@ -397,6 +410,7 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
 
   await row("Forms audit answers").getByRole("button", { name: "Answers", exact: true }).click();
   const answers = page.getByRole("dialog", { name: "Forms audit answers · verified answers" });
+  await expect(answers.getByRole("heading", { name: "Forms audit answers · verified answers" })).toBeFocused();
   await answers.getByRole("button", { name: "Add an answer" }).click();
   await expect(answers.getByRole("textbox", { name: "Question" })).toBeFocused();
   expect(await audit(answers.locator("form").filter({ has: page.getByRole("textbox", { name: "Question" }) }))).toEqual([]);
