@@ -2,6 +2,13 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Changed
+
+- **«Connect a model» asks for three things, with the rest filled in and folded away.** The dialog showed sixteen controls at once, with an empty model, a name that repeated the provider, empty prices without a currency, «?» in three different places and rows whose fields did not line up. It now shows **Provider**, **Model**, **API key** (and **Server address** for a server other than Claude) and **Test the connection**; the rest is under **Advanced settings**, closed. The recommended model is chosen (for Claude, Claude Opus 5.5, the server's own default for answers), from a list of the models the console knows plus **Other…**; once a key is pasted the list is the server's own, with no button to press. The name follows the model («Claude Haiku 5.5») and the price per million tokens is the provider's list price with its currency (USD), until the person changes them; a model the console does not know gets no price. A model that processes the data outside the EU says so under the provider, in the warning colour, instead of only as a value of **Where it processes the data**; **Private** says next to it why it cannot be ticked. Plainer words: **Provider** for «Kind of server», **Used for** for «Answers for these types», **AI marking** for «How answers are marked as AI-generated»; no hint repeats a placeholder. The **Load the server's models** button is gone. No API change.
+- **One form pattern for the classic console** (`lib/form.js`, `form.css`, [docs/console-form-pattern.md](docs/console-form-pattern.md)), as mature settings pages do it (Stripe, Linear, Vercel, GitHub): the basics first and the rest under **Advanced settings**, closed (it opens by itself on a field left wrong); values the product knows filled in; one hint under a control and the details behind «?» right after its label; two fields side by side share their top edge, and a hidden field leaves no empty cell. `e2e/console-forms.spec.js` holds every dialog and form that uses it to these rules at 1366 and 2576 px.
+
 ## 1.0.54
 
 ### Before you upgrade

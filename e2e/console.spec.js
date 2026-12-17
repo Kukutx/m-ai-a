@@ -880,13 +880,15 @@ test("connects an AI model and explains why a private address is refused", async
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByLabel("Kind of server").selectOption("ollama");
-  await expect(dialog.getByLabel("Server address (base URL)")).toHaveValue("http://localhost:11434/v1");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill("llama3.3");
+  await dialog.getByLabel("Provider").selectOption("ollama");
+  await expect(dialog.getByLabel("Server address")).toHaveValue("http://localhost:11434/v1");
+  await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("llama3.3");
   await expectAccessible(page, { include: "dialog[open]" });
   // The test server keeps the default: no calls to private addresses typed in the console.
   await dialog.getByRole("button", { name: "Test the connection" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("OUTBOUND_ALLOW_PRIVATE_NETWORKS");
+  // Types and aliases are under Advanced settings, closed until opened.
+  await dialog.getByText("Advanced settings").click();
   await dialog.getByRole("textbox", { name: "Another type" }).fill("support");
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
@@ -914,9 +916,10 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Kind of server").selectOption("other");
-  await dialog.getByLabel("Server address (base URL)").fill("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill("gpt-eu");
+  await dialog.getByLabel("Provider").selectOption("other");
+  await dialog.getByLabel("Server address").fill("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1");
+  await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("gpt-eu");
+  await dialog.getByText("Advanced settings").click();
   const region = dialog.getByLabel("Where it processes the data");
   await expect(region.getByRole("option").first()).toHaveText("Automatic: In the EU");
   await region.selectOption("unknown");
@@ -928,7 +931,7 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await expect(page.getByRole("listitem").filter({ hasText: "gpt-eu" })).toHaveText(/gpt-eu\s*connected here\s*external service\s*region not known/);
   // Another address: the setting was for the old one, so the region is automatic again, and the list says so once.
   await row.getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("dialog").getByLabel("Server address (base URL)").fill("https://api.openai.com/v1");
+  await page.getByRole("dialog").getByLabel("Server address").fill("https://api.openai.com/v1");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row).toContainText("outside the EU");
@@ -1953,7 +1956,8 @@ test("states how a model's answers are marked, and offers to run the quality tes
   // The choices come from the server's list; a change of model offers the runs, and none starts on its own.
   await row.getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]");
-  const marking = form.getByLabel("How answers are marked as AI-generated");
+  await form.getByText("Advanced settings").click();
+  const marking = form.getByLabel("AI marking");
   await expect(marking.locator("option")).toHaveText(["Not stated", "By the model's provider (upstream)", "vLLM watermark (vllm-gumbel)", "Not marked (none)"]);
   await marking.selectOption("upstream");
   await form.locator('input[name="model"]').fill("m2");
@@ -1968,6 +1972,7 @@ test("states how a model's answers are marked, and offers to run the quality tes
 
   // A new name is no change of model: nothing is offered.
   await row.getByRole("button", { name: "Edit" }).click();
+  await page.locator("dialog[open]").getByText("Advanced settings").click();
   await page.locator('dialog[open] input[name="name"]').fill("Marking e2e renamed");
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   await expect(page.locator("main tr", { hasText: "Marking e2e renamed" })).toBeVisible();
@@ -2357,7 +2362,10 @@ test("offers the quality tests again when another model answers first: turned of
     await change(page.locator("dialog[open]"));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   };
-  const useIt = (on) => (form) => form.getByLabel("Use this model (when off, the next model in the list answers)").setChecked(on);
+  const useIt = (on) => async (form) => {
+    await form.getByText("Advanced settings").click();
+    await form.getByLabel("Use this model", { exact: true }).setChecked(on);
+  };
 
   // The first one turned off, then on again.
   await edit("Offer first", useIt(false));
