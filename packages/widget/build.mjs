@@ -349,7 +349,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // with under 1 KB over it): the redesign's visible changes after review, the AI notice in full on two lines, the name in the
 // header on two lines at most with room for one, the cancel button under the waiting text, notices
 // closer together and an answer's actions in view before one, Bootstrap Italia's blue for `institutional` without a site colour.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 230.25 * 1024, look: 27.5 * 1024 };
+// App 231 KB (2026-12-17, 1.0.54; measured 236,146 / 70,947 B gzip, 5,560 / 1,273 B more than 1.0.53's 230,586 / 69,674,
+// with under 1 KB over it): with the above, the offer of a person kept in view with its answers while it grows (a
+// ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 231 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
