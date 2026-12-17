@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 import { preview } from "./preview.js";
+import { databaseUrl, ports } from "./run.js";
 
 /** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
 export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
@@ -18,7 +19,7 @@ export async function storeUnreadableSecret(table, column, id) {
   const server = join(import.meta.dirname, "..", "apps", "server");
   const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
   const { deriveKey, encrypt } = await import(pathToFileURL(join(server, "dist", "lib", "crypto.js")).href);
-  const sql = postgres(process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e", { max: 1, onnotice: () => {} });
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   try {
     const sealed = encrypt(deriveKey("another-server-key-only-for-e2e-0123456789", "widget-secret-encryption"), "saved elsewhere");
     await sql`UPDATE ${sql(table)} SET ${sql(column)} = ${sealed}, updated_at = now() WHERE id = ${id}`;
@@ -28,7 +29,7 @@ export async function storeUnreadableSecret(table, column, id) {
 }
 
 /** Runs `fn` with a connection to the test database that e2e/start-server.mjs created (for state the API cannot set up). */
-export async function withTestDatabase(fn, database = process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e") {
+export async function withTestDatabase(fn, database = databaseUrl) {
   const server = join(import.meta.dirname, "..", "apps", "server");
   const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
   const sql = postgres(database, { max: 1, onnotice: () => {} });
@@ -119,7 +120,7 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
   const server = join(import.meta.dirname, "..", "apps", "server");
   const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
   const { createLoginCode, redeemLoginCode } = await import(pathToFileURL(join(server, "dist", "auth", "console.js")).href);
-  const sql = postgres(process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e", { max: 1, onnotice: () => {} });
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   let token;
   try {
     token = (await redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" })).token;
@@ -192,7 +193,7 @@ export const widgetOnTop = (page, { x, y }) => page.evaluate(([px, py]) => docum
  * and a widget of their own, so the other tests keep the seeded ones as they are. `remove()` deletes both.
  */
 export async function bilingualWidget(request) {
-  const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
+  const origin = `http://localhost:${ports.main}`;
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   // No model here, so answers are only quotes: a suggested question shows once the sources answer it (1.0.43).
   const src = await request.post("/v1/admin/sources", { headers, data: { name: "Carta d'identità", type: "manual" } });
@@ -250,7 +251,7 @@ export async function bilingualWidget(request) {
  * `remove(request)` (each test passes its own request: Playwright does not share beforeAll's).
  */
 export async function answeringAssistant(request) {
-  const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
+  const origin = `http://localhost:${ports.main}`;
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const src = await request.post("/v1/admin/sources", { headers, data: { name: "Registry office", type: "manual" } });
   expect(src.status(), await src.text()).toBe(201);

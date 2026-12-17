@@ -198,7 +198,7 @@ Requisiti: Node.js 22.19 o successivo (provato con le versioni 22 e 26), pnpm 10
 ```bash
 ./scripts/dev.sh          # Postgres in Docker, build, seed, server with auto-reload on :8787
 pnpm test                 # unit tests
-pnpm test:db              # + API tests against Postgres (TEST_DATABASE_URL, default .../m_ai_a_test; any OS)
+pnpm test:db              # + API tests against Postgres (TEST_DATABASE_URL, required: its schema is dropped; any OS)
 pnpm openapi > openapi.json
 ```
 

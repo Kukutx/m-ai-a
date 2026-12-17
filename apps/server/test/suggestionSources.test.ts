@@ -5,6 +5,7 @@
  * visitors over 30 days. Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
 import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
@@ -27,10 +28,10 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
-/** The feed's server, on a port of this suite's range. */
-const FEED_PORT = Number(process.env.SUGGESTION_SOURCES_TEST_PORT ?? 8931);
+/** The feed's server, on a free port the system gives when it starts (parallel runs never meet). */
+let FEED_PORT = 0;
 const FEED_PATH = "/api/content-feed/v1/ricerche_popolari";
-const FEED_URL = `http://127.0.0.1:${FEED_PORT}${FEED_PATH}`;
+let FEED_URL = "";
 
 /** One item as the `content_feed` contract writes it (README, section `ricerche_popolari`). */
 const page = (node: number, lang: string | null, title: string, rank: number) => ({
@@ -144,7 +145,9 @@ describe.skipIf(!DB)("suggestion sources: a feed and the verified answers visito
               ].filter((p) => p.id !== `node/${leaving}`);
       reply(200, { items, ...(second || feedState === "empty" ? {} : { next: `${FEED_PATH}?cursor=azY4Mg` }), contract: "1.0" }, { etag });
     });
-    await new Promise<void>((r) => server.listen(FEED_PORT, "127.0.0.1", r));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    FEED_PORT = (server.address() as AddressInfo).port;
+    FEED_URL = `http://127.0.0.1:${FEED_PORT}${FEED_PATH}`;
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);

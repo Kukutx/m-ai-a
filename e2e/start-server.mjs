@@ -8,21 +8,27 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startMailSink } from "./mail-sink.mjs";
+import { databaseUrl, ports } from "./run.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const server = join(root, "apps", "server");
-const url = new URL(process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e");
+// Required, and named as a test database (e2e/run.js checks both).
+const url = new URL(databaseUrl);
 const database = url.pathname.slice(1);
-// The database is dropped and recreated, so refuse any name that does not mark it as a test database.
-if (!/^[a-z0-9_]*e2e[a-z0-9_]*$/.test(database)) throw new Error(`E2E_DATABASE_URL must name a throwaway database with "e2e" in its name, not ${database}`);
 
 const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
-const admin = postgres({ ...Object.fromEntries(["host", "port", "username", "password"].map((k) => [k, decodeURIComponent(url[k])])), database: "postgres", max: 1, onnotice: () => {} });
+const maintenance = (o = {}) => postgres({ ...Object.fromEntries(["host", "port", "username", "password"].map((k) => [k, decodeURIComponent(url[k])])), database: "postgres", max: 1, onnotice: () => {}, ...o });
+// One run per database: another run given the same E2E_DATABASE_URL would drop this one's database under its server.
+// The lock stays held on this connection, kept open (no lifetime limit) for as long as this process runs.
+const guard = maintenance({ max_lifetime: null });
+const [{ free }] = await guard`SELECT pg_try_advisory_lock(hashtext(${`m-ai-a e2e ${database}`})) AS free`;
+if (!free) throw new Error(`another run of the browser tests is using the database ${database}: give this run an E2E_DATABASE_URL of its own`);
+const admin = maintenance();
 await admin.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
 await admin.unsafe(`CREATE DATABASE ${database}`);
 await admin.end();
 
-const port = process.env.E2E_PORT ?? "8788";
+const port = String(ports.main);
 // A second server (e2e/preview.js) keeps its own files: .seed-<state>.json, .mail-<state>.jsonl.
 const suffix = process.env.E2E_STATE ? `-${process.env.E2E_STATE}` : "";
 // PUBLIC_BASE_URL makes the seeded widget accept this origin, so the demo page can embed it.

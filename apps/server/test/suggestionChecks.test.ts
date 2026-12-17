@@ -5,6 +5,7 @@
  * TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
 import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -26,8 +27,8 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
-/** The feed's server, on a port of this suite's range. */
-const FEED_PORT = Number(process.env.SUGGESTION_CHECKS_TEST_PORT ?? 8933);
+/** The feed's server, on a free port the system gives when it starts (parallel runs never meet). */
+let FEED_PORT = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class Writer implements ChatModel {
@@ -147,7 +148,8 @@ describe.skipIf(!DB)("checks of suggested questions while other work goes on (po
       const items = rq.url === "/news" ? news : [{ id: "n/2", lang: "it", title: "Iscrizione asilo nido", data: { rank: 1 } }];
       rs.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ items }));
     });
-    await new Promise<void>((r) => feedServer.listen(FEED_PORT, "127.0.0.1", r));
+    await new Promise<void>((r) => feedServer.listen(0, "127.0.0.1", r));
+    FEED_PORT = (feedServer.address() as AddressInfo).port;
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);

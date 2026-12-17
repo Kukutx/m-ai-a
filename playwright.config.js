@@ -2,8 +2,10 @@
 // See e2e/start-server.mjs for what the server gets (fresh database, first-run seed, no model provider).
 import { defineConfig, devices } from "@playwright/test";
 import { preview } from "./e2e/preview.js";
+import { ports } from "./e2e/run.js";
 
-const port = Number(process.env.E2E_PORT ?? 8788);
+// E2E_DATABASE_URL is required, and each run takes free ports unless it is given them (e2e/run.js).
+const port = ports.main;
 // Two servers, each with its own fresh database: the product as it ships, and the new console's preview.
 const server = { command: "node e2e/start-server.mjs", reuseExistingServer: false, timeout: 120_000, stdout: "ignore", stderr: "pipe" };
 // Lets a machine with a preinstalled Chromium use it instead of `playwright install`.

@@ -6,6 +6,7 @@
  * recreated); it is skipped otherwise.
  */
 import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -30,8 +31,8 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
-/** A page server for the sync case, on a port of this suite's range. */
-const PAGES_PORT = Number(process.env.SUGGESTIONS_TEST_PORT ?? 8930);
+/** A page server for the sync case, on a free port the system gives when it starts (parallel runs never meet). */
+let PAGES_PORT = 0;
 
 const typed = (...texts: string[]): Candidate[] => texts.map((text) => ({ text, origin: "typed" }));
 const feed = (...texts: string[]): Candidate[] => texts.map((text) => ({ text, origin: "feed" }));
@@ -185,7 +186,8 @@ describe.skipIf(!DB)("checks of suggested questions (postgres)", () => {
       if (rq.url === "/parking.md") return send("text/markdown", "# Parcheggi in centro\n\nI parcheggi a pagamento costano due euro l'ora.");
       rs.writeHead(404).end();
     });
-    await new Promise<void>((r) => pages.listen(PAGES_PORT, "127.0.0.1", r));
+    await new Promise<void>((r) => pages.listen(0, "127.0.0.1", r));
+    PAGES_PORT = (pages.address() as AddressInfo).port;
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);

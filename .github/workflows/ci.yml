@@ -68,6 +68,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      # Required: the tests drop and recreate this database (and its `_preview` twin) on the job's own service.
+      E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/m_ai_a_e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
