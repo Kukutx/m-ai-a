@@ -238,8 +238,12 @@ test.describe("on a phone, the text at 125 %", () => {
     const sets = page.getByRole("dialog", { name: "Aggiungi a una serie di test" });
     await expect(sets).toBeVisible();
     await expect(sets.getByRole("combobox", { name: "Serie di test" })).toBeFocused();
-    const footer = await sets.locator('[data-slot="dialog-footer"]').boundingBox();
-    const hint = await sets.getByText("Una frase per riga", { exact: true }).boundingBox();
+    // Fields 4 steps apart on a phone (20 px at this text size), not 6: how much fits depends on the question's length,
+    // the rhythm does not. A hint scrolled into view is above the footer, not under it.
+    expect(await sets.locator("form").evaluate((f) => parseFloat(getComputedStyle(f).rowGap))).toBeLessThanOrEqual(20.5);
+    const last = sets.getByText("Una frase per riga", { exact: true });
+    await last.scrollIntoViewIfNeeded();
+    const [footer, hint] = await Promise.all([sets.locator('[data-slot="dialog-footer"]').boundingBox(), last.boundingBox()]);
     expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
     // Four lines of description: from the start of each line, the title with it; a short one stays centred.
     const header = sets.locator('[data-slot="dialog-header"]');
