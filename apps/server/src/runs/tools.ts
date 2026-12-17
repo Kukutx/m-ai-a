@@ -20,7 +20,10 @@ export interface RunTool {
   confirm: boolean;
   /** Where it comes from and at which revision, for an action or an MCP server: saved again, it is another version. */
   source?: string;
-  /** For an action or an MCP server: still there, on and at the same revision (a confirmation does not carry over to another). */
+  /**
+   * For an action or an MCP tool: still attached to the assistant, on, and as it was (the same revision; for an MCP tool,
+   * still approved as it was). A confirmation does not carry over to another version.
+   */
   stillCurrent?: () => Promise<boolean>;
   /** Server-side implementation (absent for client tools). */
   run?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolOutput>;
@@ -170,9 +173,10 @@ export function handoffEventData(r: HandoffResult): Extract<RunEvent, { type: "h
   };
 }
 
-/** Server-side HTTP action as a tool. With `sql`, a confirmed call checks first that the action was not changed meanwhile. */
-export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], sql?: Sql): RunTool {
+/** Server-side HTTP action as a tool. With `current`, a confirmed call checks first that the action was not changed meanwhile. */
+export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], current?: { sql: Sql; assistantId: string }): RunTool {
   const revision = a.revision ?? 0;
+  const sql = current?.sql;
   return {
     def: { name: a.name, description: a.description, parameters: a.parameters },
     title: a.title,
@@ -182,7 +186,11 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], sq
     ...(sql
       ? {
           stillCurrent: async () =>
-            (await sql`SELECT 1 FROM actions WHERE id = ${a.id} AND tenant_id = ${a.tenant_id} AND enabled AND revision = ${revision}`).length > 0,
+            (
+              await sql`
+                SELECT 1 FROM actions WHERE id = ${a.id} AND tenant_id = ${a.tenant_id} AND enabled AND revision = ${revision}
+                  AND EXISTS (SELECT 1 FROM assistants WHERE id = ${current!.assistantId} AND ${a.id} = ANY(action_ids))`
+            ).length > 0,
         }
       : {}),
     run: async (input) => {

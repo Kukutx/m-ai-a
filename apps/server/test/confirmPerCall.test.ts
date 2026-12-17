@@ -83,6 +83,8 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
   let adminKey: string;
   let widgetId: string;
   let cancelId: string;
+  let refundId: string;
+  let assistantId: string;
   let visitors = 0;
 
   const req = (method: string, path: string, opts: { token?: string; body?: unknown; origin?: string | null } = {}) =>
@@ -178,7 +180,9 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
     const cancel = await action("cancel_order", "Cancel an order");
     const refund = await action("refund_order", "Refund an order");
     cancelId = cancel.id;
+    refundId = refund.id;
     const a = await json(admin("POST", "/assistants", { name: "Orders", modelAlias: "scripted", actionIds: [cancel.id, refund.id] }), 201);
+    assistantId = a.id;
     const w = await json(admin("POST", "/widgets", { assistantId: a.id, name: "Shop", allowedOrigins: [ORIGIN] }), 201);
     widgetId = w.widget.id;
   });
@@ -240,21 +244,25 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
     await asksAgain("same call ids=call_0/call_0", { name: "cancel_order", input: { orderId: "A-1" }, url: "/orders/A-1/cancel_order" });
   });
 
-  it("does not perform an action changed, turned off or limited to signed-in users while the visitor was asked", async () => {
+  it("does not perform an action changed, turned off, limited to signed-in users or detached while the visitor was asked", async () => {
     const current = await json(admin("GET", `/actions/${cancelId}`), 200);
+    const detach = { path: `/assistants/${assistantId}`, body: { actionIds: [refundId] } };
+    const attach = { path: `/assistants/${assistantId}`, body: { actionIds: [cancelId, refundId] } };
+    const onAction = (body: object) => ({ path: `/actions/${cancelId}`, body });
     for (const [change, undo] of [
-      [{ url: `${base}/orders/{orderId}/other` }, { url: current.url }],
-      [{ enabled: false }, { enabled: true }],
-      [{ requireUser: true }, { requireUser: false }],
+      [onAction({ url: `${base}/orders/{orderId}/other` }), onAction({ url: current.url })],
+      [onAction({ enabled: false }), onAction({ enabled: true })],
+      [onAction({ requireUser: true }), onAction({ requireUser: false })],
+      [detach, attach],
     ] as const) {
       hits.length = 0;
       const { token, runId } = await start("one call ids=call_0/call_0");
       const asked = await waitEvent(runId, "tool.input_required");
-      await json(admin("PATCH", `/actions/${cancelId}`, change), 200);
+      await json(admin("PATCH", change.path, change.body), 200);
       await json(answer(token, runId, { callId: asked.callId, approved: true }), 204);
       expect(await completed(runId), JSON.stringify(change)).toMatch(/changed by the organization.*not performed/);
       expect(hits, JSON.stringify(change)).toHaveLength(0);
-      await json(admin("PATCH", `/actions/${cancelId}`, undo), 200);
+      await json(admin("PATCH", undo.path, undo.body), 200);
     }
     // Unchanged, the same confirmation is performed.
     hits.length = 0;
@@ -294,5 +302,27 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
     expect(await answerQuestion(sql, runId, "call_q3", { approved: true })).toBe("closed");
     // Through the API too: the run is no longer waiting.
     await json(answer(token, runId, { callId: "call_q3", approved: true }), 409);
+  });
+
+  it("refuses an answer to a question the run closed while it still runs, and keeps an older instance's answers apart", async () => {
+    hits.length = 0;
+    const { token, runId } = await start("one call ids=call_0/call_0");
+    const asked = await waitEvent(runId, "tool.input_required");
+    const b = bindingOf("cancel_order", { orderId: "A-1" }, "action/act_1@1#x");
+    expect(await recordQuestion(sql, runId, "call_closed", b, 60_000)).toBe(true);
+    await closeQuestion(sql, runId, "call_closed");
+    const closed = await json(answer(token, runId, { callId: "call_closed", approved: true }), 409);
+    expect(closed.error.details).toMatchObject({ reason: "not_waiting" });
+    // A question an older instance asked (an event only, during a rolling update): answered as before, once, and never
+    // taken by this version's runs.
+    await sql`INSERT INTO run_events (run_id, seq, type, data) VALUES (${runId}, 9000, 'tool.input_required', ${sql.json({ callId: "call_legacy", name: "cancel_order", title: "x", kind: "confirmation", input: { orderId: "A-1" }, timeoutMs: 1 })})`;
+    await json(answer(token, runId, { callId: "call_legacy", approved: true }), 204);
+    await json(answer(token, runId, { callId: "call_legacy", approved: true }), 409);
+    expect(await takeAnswer(sql, runId, "call_legacy", b)).toBeNull();
+    expect((await sql`SELECT tool_name FROM run_inputs WHERE run_id = ${runId} AND call_id = 'call_legacy'`)[0]).toEqual({ tool_name: null });
+    // The run's own question is answered as usual.
+    await json(answer(token, runId, { callId: asked.callId, approved: true }), 204);
+    expect(await completed(runId)).toMatch(/^Done: /);
+    expect(hits.map((h) => h.url)).toEqual(["/orders/A-1/cancel_order"]);
   });
 });

@@ -88,7 +88,10 @@ export async function takeAnswer(sql: Sql, runId: string, callId: string, b: Cal
   return rows[0]?.data ?? null;
 }
 
-/** The run stops waiting: no answer is accepted from now on (one that came first can still be taken). */
+/**
+ * The run stops waiting: no answer is accepted from now on (one stored before can still be taken). -infinity, not now():
+ * an answer that started before and waited for the row sees the closed question when it gets it.
+ */
 export async function closeQuestion(sql: Sql, runId: string, callId: string): Promise<void> {
-  await sql`UPDATE run_inputs SET expires_at = least(expires_at, now()) WHERE run_id = ${runId} AND call_id = ${callId} AND data IS NULL`;
+  await sql`UPDATE run_inputs SET expires_at = '-infinity' WHERE run_id = ${runId} AND call_id = ${callId} AND data IS NULL`;
 }

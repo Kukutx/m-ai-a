@@ -162,6 +162,9 @@ const MAX_TOOL_STEPS = 6;
 export const ANSWER_MAX_OUTPUT_TOKENS = 4096;
 const INPUT_TIMEOUT_MS = 120_000;
 const INPUT_POLL_MS = 400;
+/** For the model: an action or MCP tool changed by the organization during the run is not performed. */
+const CHANGED_MEANWHILE =
+  "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
 export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
@@ -422,14 +425,14 @@ export class RunExecutor {
         };
         for (const x of actions) {
           if (tools.has(x.name)) continue;
-          tools.set(x.name, actionTool(x, { key: this.opts.secretsKey, signingSecret, signingUnreadable, caller, allowPrivate: this.opts.allowPrivateNetworks, log: this.log }, this.sql));
+          tools.set(x.name, actionTool(x, { key: this.opts.secretsKey, signingSecret, signingUnreadable, caller, allowPrivate: this.opts.allowPrivateNetworks, log: this.log }, { sql: this.sql, assistantId: a.id }));
         }
       }
     }
     if (a.mcp_server_ids.length) {
       const servers = await listMcpServers(this.sql, job.tenantId, a.mcp_server_ids);
       const deps = { sql: this.sql, key: this.opts.secretsKey, allowPrivate: this.opts.allowPrivateNetworks, version: this.opts.version ?? "1", log: this.log };
-      for (const t of mcpRunTools(deps, servers, job.subject.kind === "user")) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
+      for (const t of mcpRunTools(deps, servers, job.subject.kind === "user", a.id)) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
     }
     if (a.client_tools) for (const t of job.clientTools ?? []) if (!tools.has(t.name)) tools.set(t.name, clientTool(t));
     return tools;
@@ -1224,13 +1227,22 @@ export class RunExecutor {
     }
     if (tool.kind === "client" || tool.confirm) {
       const kind = tool.kind === "client" ? "client" : "confirmation";
+      const metricTool = tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name;
+      // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
+      if (tool.stillCurrent && !(await tool.stillCurrent())) {
+        await send("tool.started", { callId, name: call.name, title: tool.title });
+        await send("tool.completed", { callId, name: call.name, isError: true });
+        metrics.tools.inc({ tool: metricTool, status: "error" });
+        return { content: CHANGED_MEANWHILE, isError: true };
+      }
       // Recorded before it is asked: the answer applies to this call only (this tool, these arguments, this version).
       const binding = bindingOf(call.name, call.input, toolVersion(tool));
       if (!(await recordQuestion(this.sql, job.runId, callId, binding, INPUT_TIMEOUT_MS))) {
         this.log.error({ run: job.runId, callId }, "tool call id already used in the run");
         await send("tool.started", { callId, name: call.name, title: tool.title });
         await send("tool.completed", { callId, name: call.name, isError: true });
-        return { content: "This action could not be offered for confirmation, so it was not performed.", isError: true };
+        metrics.tools.inc({ tool: metricTool, status: "error" });
+        return { content: "This step could not be put to the user, so it was not done.", isError: true };
       }
       await send("tool.input_required", {
         callId,
@@ -1260,14 +1272,11 @@ export class RunExecutor {
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);
-      // Changed, turned off or removed while the visitor was asked: the confirmation was for the version shown.
+      // Changed, turned off, detached or removed while the visitor was asked: the confirmation was for the version shown.
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
         await send("tool.completed", { callId, name: call.name, isError: true });
-        metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: "error" });
-        return {
-          content: "This action was changed by the organization while the user was asked to confirm it, so it was not performed. Tell the user, and ask how else you can help.",
-          isError: true,
-        };
+        metrics.tools.inc({ tool: metricTool, status: "error" });
+        return { content: CHANGED_MEANWHILE, isError: true };
       }
     } else {
       await send("tool.started", { callId, name: call.name, title: tool.title });
