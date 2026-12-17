@@ -155,8 +155,6 @@ export default {
   handoffWaitingFor: "担当者を待っています（{n}分）",
   requestLeft: "担当者にリクエストを残しました",
   answerWhenBack: "対応できる担当者がいるときに、こちらで返信します。",
-  leaveThen: "リクエストを残すと、対応できる担当者がいるときに、こちらで返信します。",
-  leaveContact: "連絡先を残すこともできます。",
   handoffCancelled: "リクエストを取り消しました。",
   offerYes: "担当者と話すことを選びました。",
   offerNo: "アシスタントとの会話を続けることを選びました。",

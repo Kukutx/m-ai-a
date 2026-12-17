@@ -548,6 +548,12 @@ describe("base answering rules", () => {
     // The reply to a request left while nobody is there ends as the widget's strip does: no time, no «soon», nobody «logs in».
     const plain = (s: string) => s.replace(/’/g, "'");
     for (const l of LANGUAGES) expect(plain(messages(l).handoffRecordedSoon).endsWith(` ${plain(STRINGS[l].answerWhenBack)}`) || plain(messages(l).handoffRecordedSoon).endsWith(`。${STRINGS[l].answerWhenBack}`), l).toBe(true);
+    // The card's note under its buttons and the names of the office's contacts on a run's card are the widget's own, so
+    // a card is in one language and says what the strip says.
+    for (const l of LANGUAGES) {
+      expect(messages(l).handoffCard.leaveNote, l).toBe(STRINGS[l].answerWhenBack);
+      expect(messages(l).contactNames, l).toEqual({ page: STRINGS[l].contactPage, call: STRINGS[l].contactCall, mail: STRINGS[l].contactMail, newTab: STRINGS[l].newTab });
+    }
     expect(messages("it").handoffRecordedSoon).not.toMatch(/a breve|si collega/);
     expect(messages("en").handoffRecordedSoon).not.toMatch(/soon|comes online/);
     for (const text of [messages("zh").handoffCard.busy, messages("zh").handoffCard.none, messages("zh").handoffRecordedSoon]) expect([text.includes("您"), text.includes("你")], text).toEqual([true, false]);

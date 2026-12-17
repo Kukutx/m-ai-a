@@ -222,10 +222,6 @@ export interface Strings {
   requestLeft: string;
   /** Under it, while a request waits with no limit within the hours (1.0.53): the team answers here once someone is there, at no set time. */
   answerWhenBack: string;
-  /** On the card while nobody from the team can answer now (1.0.53): what leaving the request leads to. */
-  leaveThen: string;
-  /** After it, with the leave-a-contact form on. */
-  leaveContact: string;
   /** The visitor cancelled their request for a person (1.0.47). */
   handoffCancelled: string;
   /** What stays of an answered card (1.0.47): the visitor asked for a person, or said No. */

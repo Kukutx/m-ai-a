@@ -324,6 +324,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         leave: "Lascia la richiesta al team",
         stay: "Continua con l'assistente",
         none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
+        leaveNote: "Il team ti risponderà qui quando qualcuno sarà disponibile.",
       });
     });
 
@@ -484,7 +485,14 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     const closedNow = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "contact" };
     const setHours = (hours: unknown) => admin("PUT", "/operator-hours", { hours }, 200);
     const NOBODY = "Al momento non c'è nessuno del team disponibile.";
-    const AWAY = { away: "Per contattare direttamente l'ufficio:", leave: "Lascia la richiesta al team", stay: "Continua con l'assistente" };
+    const AWAY = {
+      away: "Per contattare direttamente l'ufficio:",
+      leave: "Lascia la richiesta al team",
+      stay: "Continua con l'assistente",
+      leaveNote: "Il team ti risponderà qui quando qualcuno sarà disponibile.",
+      // The office's contacts named in the card's language, so the card is in one language throughout.
+      contacts: { page: "Pagina dei contatti", call: "Chiama", mail: "Scrivi un'e-mail", newTab: "(si apre in una nuova scheda)" },
+    };
 
     it("within the hours with nobody online: the model offers no person, the card says so with what to do; Yes leaves the request, promising nothing", async () => {
       await setHours(openNow);
@@ -508,6 +516,25 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         // A typed request: the same card, with no model call.
         const typed = await ask(token, await conversation(token), "operatore per favore");
         expect(typed.of("handoff.proposed")!.data).toMatchObject({ availability: NOBODY, ...AWAY });
+        // Asked in English on this Italian site: the whole card in English, its note and the contacts' names too.
+        const english = await ask(token, await conversation(token), "I would like to talk to a person, please");
+        expect(english.of("handoff.proposed")!.data).toMatchObject({
+          lang: "en",
+          leave: "Leave my request for the team",
+          leaveNote: "The team will answer you here when someone is available.",
+          contacts: { page: "Contact page", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
+        });
+        // The contact link's own text, in the card's language: its English version in English, its main text in Italian.
+        const a = await admin("GET", `/assistants/${sites.main!.assistantId}`, undefined, 200);
+        await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { handoff: { ...a.handoff, urlLabel: "Modulo di richiesta" }, texts: { ...a.texts, en: { ...(a.texts.en ?? {}), handoffUrlLabel: "Request form" } } }, 200);
+        try {
+          const own = await ask(token, await conversation(token), "I would like to talk to a person, please");
+          expect(own.of("handoff.proposed")!.data).toMatchObject({ lang: "en", contacts: { page: "Request form", call: "Call" } });
+          const main = await ask(token, await conversation(token), "operatore per favore");
+          expect(main.of("handoff.proposed")!.data).toMatchObject({ lang: "it", contacts: { page: "Modulo di richiesta", call: "Chiama" } });
+        } finally {
+          await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { handoff: { ...a.handoff, urlLabel: a.handoff.urlLabel ?? null }, texts: a.texts }, 200);
+        }
       } finally {
         await setHours(null);
       }

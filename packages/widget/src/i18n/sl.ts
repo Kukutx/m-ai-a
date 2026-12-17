@@ -155,8 +155,6 @@ export default {
   handoffWaitingFor: "Čakanje na operaterja: {n} min",
   requestLeft: "Zahteva puščena ekipi",
   answerWhenBack: "Ekipa vam bo odgovorila tukaj, ko bo kdo na voljo.",
-  leaveThen: "Če pustite zahtevo, vam bo ekipa odgovorila tukaj, ko bo kdo na voljo.",
-  leaveContact: "Pustite lahko tudi svoje kontaktne podatke.",
   handoffCancelled: "Preklicali ste zahtevo.",
   offerYes: "Zaprosili ste za pogovor z operaterjem.",
   offerNo: "Odločili ste se, da nadaljujete s pomočnikom.",

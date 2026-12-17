@@ -155,8 +155,6 @@ export default {
   handoffWaitingFor: "正在等待工作人员（已等待 {n} 分钟）",
   requestLeft: "已把请求留给工作人员",
   answerWhenBack: "有工作人员在线时，会在这里回复您。",
-  leaveThen: "留下请求后，有工作人员在线时会在这里回复您。",
-  leaveContact: "您也可以留下联系方式。",
   handoffCancelled: "您已取消人工服务请求。",
   offerYes: "您已请求与工作人员交谈。",
   offerNo: "您已选择继续与 AI 助手交谈。",

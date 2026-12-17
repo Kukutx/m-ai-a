@@ -155,8 +155,6 @@ export default {
   handoffWaitingFor: "Esperando a un operador desde hace {n} min",
   requestLeft: "Solicitud dejada al equipo",
   answerWhenBack: "El equipo te responderá aquí cuando haya alguien disponible.",
-  leaveThen: "Si dejas tu solicitud, el equipo te responderá aquí cuando haya alguien disponible.",
-  leaveContact: "También podrás dejar un contacto.",
   handoffCancelled: "Has cancelado tu solicitud.",
   offerYes: "Has pedido hablar con un operador.",
   offerNo: "Has elegido seguir con el asistente.",

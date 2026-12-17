@@ -92,8 +92,8 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date): Promise<Tea
  * recorded without a limit on the wait and marked (`handoff_outside_at`, the webhook's `outsideHours`). The result then
  * says `recorded`, `available` and `opensAt`; without hours it is as before. Within them while nobody of the team is
  * online (1.0.53), a request is recorded as in `message` mode, without a limit on the wait (it stays in the Inbox until
- * someone answers or resolves it), is not `available`, and the visitor reads that it was passed on and that someone
- * replies here if they come online soon, never a promise of a reply. In `contact` mode outside the hours, an assistant
+ * someone answers or resolves it), is not `available`, and the visitor reads that it was passed on and that the team will
+ * answer there when someone is available, never a promise of a reply at a time. In `contact` mode outside the hours, an assistant
  * that asks first is told so at once (`onlyOpen`): there is nothing to offer.
  */
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams & { onlyOpen?: false | undefined }): Promise<HandoffResult>;

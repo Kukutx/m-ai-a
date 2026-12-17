@@ -56,9 +56,29 @@ export interface Messages {
    * every case: no promise of a reply), its two buttons, the button that cancels a waiting request, and the line shown
    * when nobody joined within the limit. Sent to clients in the public config (`languages[L].handoff`) and with the
    * `handoff.proposed` run event. While nobody of the team can answer now (1.0.53): `away` leads the office's contacts,
-   * `leave` and `stay` replace yes and no, and `none` replaces `busy` after a wait nobody could answer.
+   * `leave` and `stay` replace yes and no, `leaveNote` says under them what leaving the request leads to (the widget's
+   * own line on it, word for word), and `none` replaces `busy` after a wait nobody could answer.
    */
-  handoffCard: { question: string; line: string; yes: string; no: string; cancel: string; busy: string; away: string; leave: string; stay: string; none: string };
+  handoffCard: {
+    question: string;
+    line: string;
+    yes: string;
+    no: string;
+    cancel: string;
+    busy: string;
+    away: string;
+    leave: string;
+    stay: string;
+    none: string;
+    leaveNote: string;
+  };
+  /**
+   * The office's contacts on the card of a run while nobody of the team can answer (1.0.53, the `handoff.proposed` run
+   * event's `contacts`), so the card is all in the visitor's language: the contact page (when the assistant gives its link
+   * no text of its own), a phone call, an e-mail, and what screen readers hear after a link that opens a new tab. The
+   * widget's own words, word for word.
+   */
+  contactNames: { page: string; call: string; mail: string; newTab: string };
   /** Operator hours (1.0.47): a request for a person outside them, when it is not recorded. */
   handoffUnavailable: string;
   /** When the team is back: `{when}` is the opening, from `when.at` (i18n/phrases.ts whenText). */

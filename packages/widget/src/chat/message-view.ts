@@ -16,7 +16,7 @@ import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
 import { contactForm } from "./contact-form.js";
 import { cardTexts, saidText } from "./human.js";
-import { handoffParts, type Handoff, type ViewMessage } from "./model.js";
+import { handoffParts, type ContactNames, type Handoff, type ViewMessage } from "./model.js";
 import { openImage } from "../image-viewer.js";
 
 export interface MessageDeps {
@@ -430,8 +430,11 @@ function handoffBox(env: Env, ho: Handoff, linkOnly?: boolean): HTMLElement {
   return box;
 }
 
-/** The contact link's name: the assistant's own (1.0.53), else the widget's. */
-const pageName = (env: Env) => env.cfg?.handoff?.urlLabel?.trim() || env.t.contactPage;
+/**
+ * The contact link's name: in the card's language (`names`, a run's: the assistant's own there, else the server's), else
+ * the assistant's own (1.0.53), else the widget's.
+ */
+const pageName = (env: Env, names?: ContactNames) => names?.page || env.cfg?.handoff?.urlLabel?.trim() || env.t.contactPage;
 
 /** A request's notice followed by the leave-a-contact form: not passed on, or passed on while nobody could answer (1.0.53). */
 const formAfter = (ho: Handoff | null | undefined) => ho?.recorded === false || ho?.available === false;
@@ -458,30 +461,28 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   // Answered: what the visitor chose, in the widget's language; else its question, in the card's.
   if (!p.open) return h("div", { class: "ga-system", lang: p.said ? undefined : x.lang, text: p.said ? saidText(d.env.t, p.said) : x.question });
   // While nobody from the team can answer (1.0.53): that line first, then the office's contacts, then leaving the request
-  // for the team or going on with the assistant; no question whether to talk to a person.
+  // for the team or going on with the assistant, and under them what leaving it leads to; no question whether to talk to a
+  // person. All in the card's language.
   const away = x.nobody;
-  const cards = away ? contactCards(d.env) : null;
-  // The contacts' names are the widget's, in its language, in a card that may be in another.
-  if (cards && d.env.lang) cards.lang = d.env.lang;
+  const cards = away ? contactCards(d.env, undefined, away.contacts) : null;
+  // Without names from the run (the settings' card, in the widget's language; an older run), the widget's, in its language.
+  if (cards && !away?.contacts && d.env.lang) cards.lang = d.env.lang;
   const q = h("p", { class: "ga-propose-q", id: `ga-pq-${vm.key}`, text: away ? x.back : x.question });
   const line = away && !cards ? null : h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: away ? away.lead : x.line });
   // Nobody can answer, from an older card: that line under the question, in the card's language.
   const back = x.back && !away ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, text: x.back }) : null;
-  // What leaving the request leads to, in the widget's language: the team answers here once someone is there (and the
-  // leave-a-contact form, when it is on).
-  const t = d.env.t;
-  const then = away
-    ? h("p", { class: "ga-propose-line", id: `ga-pt-${vm.key}`, lang: d.env.lang, text: d.env.cfg?.features.contactForm === true ? `${t.leaveThen} ${t.leaveContact}` : t.leaveThen })
-    : null;
+  // What leaving the request leads to, a small note under the buttons (they come first on a small screen): the team
+  // answers here once someone is there.
+  const note = away?.note ? h("p", { class: "ga-propose-line ga-propose-note", id: `ga-pn-${vm.key}`, text: away.note }) : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
   const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: away?.leave ?? x.yes, "aria-disabled": p.busy && "true", "data-k": "yes" });
   const no = h("button", { class: "ga-btn", type: "button", text: away?.stay ?? x.no, "aria-disabled": p.busy && "true", "data-k": "no" });
-  const described = [line?.id, back?.id, then?.id].filter(Boolean).join(" ");
+  const described = [line?.id, back?.id, note?.id].filter(Boolean).join(" ");
   const card = h(
     "div",
     { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", lang: x.lang, "aria-labelledby": q.id, "aria-describedby": described || undefined, "data-k": "card" },
     h("span", { class: "ga-propose-icon", "aria-hidden": "true", html: I.person }),
-    h("div", { class: "ga-propose-body" }, q, line, back, cards, then, h("div", { class: "ga-confirm-row" }, yes, no)),
+    h("div", { class: "ga-propose-body" }, q, line, back, cards, h("div", { class: "ga-confirm-row" }, yes, no), note),
   );
   yes.addEventListener("click", () => d.answer(vm, true));
   no.addEventListener("click", () => d.answer(vm, false));
@@ -521,21 +522,25 @@ function busyBox(env: Env, text: string): HTMLElement {
   return box;
 }
 
-/** The office's contacts from the settings, each a button: its page (`url`, else the settings'), phone, e-mail; null without any. */
-function contactCards(env: Env, url?: string | null): HTMLElement | null {
+/**
+ * The office's contacts from the settings, each a button: its page (`url`, else the settings'), phone, e-mail; null without
+ * any. One look wherever they show (a notice, the card while nobody can answer). `names`: in the card's language (1.0.53),
+ * else the widget's.
+ */
+function contactCards(env: Env, url?: string | null, names?: ContactNames): HTMLElement | null {
   const t = env.t;
   const ho = env.cfg?.handoff;
   const items: [icon: string, label: string, detail: (Node | string)[], href: string][] = [];
   const page = webUrl(url ?? ho?.url);
   // The page by its site's name: a long path would take lines.
-  if (page) items.push(["link", pageName(env), site(page), page]);
+  if (page) items.push(["link", pageName(env, names), site(page), page]);
   // Phone and e-mail as the server checked them when they were saved.
-  if (ho?.phone) items.push(["phone", t.contactCall, [ho.phone], `tel:${ho.phone.replace(/[^\d+]/g, "")}`]);
-  if (ho?.email) items.push(["mail", t.contactMail, breakable(ho.email), `mailto:${ho.email}`]);
+  if (ho?.phone) items.push(["phone", names?.call ?? t.contactCall, [ho.phone], `tel:${ho.phone.replace(/[^\d+]/g, "")}`]);
+  if (ho?.email) items.push(["mail", names?.mail ?? t.contactMail, breakable(ho.email), `mailto:${ho.email}`]);
   if (!items.length) return null;
-  const list = h("div", { class: "ga-links" });
+  const list = h("div", { class: "ga-links ga-contacts" });
   for (const [icon, label, detail, href] of items) {
-    const a = link(t, href, "card", { class: "ga-link-card" }, h("span", { class: "ga-link-text" }, h("b", { text: label }), h("span", { class: "ga-link-detail", dir: "ltr" }, ...detail)));
+    const a = link(names ? { ...t, newTab: names.newTab } : t, href, "card", { class: "ga-link-card" }, h("span", { class: "ga-link-text" }, h("b", { text: label }), h("span", { class: "ga-link-detail", dir: "ltr" }, ...detail)));
     a.insertAdjacentHTML("afterbegin", LINK_ICONS[icon]!);
     list.appendChild(a);
   }

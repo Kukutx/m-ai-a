@@ -7,7 +7,7 @@ import { ApiError, needsSignIn, notTheirs } from "../client.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
-import { fromMessage, handoffOf, handoffParts, localMessage, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
+import { fromMessage, handoffOf, handoffParts, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
 
 /** A notice's text, or its text and what is read out after it. */
 type Notice = string | [text: string, more: string];
@@ -33,17 +33,21 @@ function language(env: { cfg?: PublicWidgetConfig | null; lang?: string }): Publ
 /**
  * The card's texts (1.0.47): the run's (`own`), else the settings' in the language in use; null without either (an
  * older server). While nobody from the team can answer, `back` says so (when they are back, outside the hours), in the
- * card's language: the run's own line, else the settings' (1.0.53); with `nobody`, what the card offers then.
+ * card's language: the run's own line, else the settings' (1.0.53); with `nobody`, what the card offers then, all in
+ * that language: the note under its buttons and, from a run, the office's contacts' names.
  */
 export function cardTexts(
   env: { cfg?: PublicWidgetConfig | null; lang?: string },
   own?: ProposalTexts,
-): (ProposalTexts & { back?: string; nobody?: { lead: string; leave: string; stay: string } }) | null {
+): (ProposalTexts & { back?: string; nobody?: { lead: string; leave: string; stay: string; note?: string; contacts?: ContactNames } }) | null {
   const l = language(env);
   const x = own ?? l?.handoff;
   if (!x) return null;
   const back = own ? own.availability : env.cfg?.handoff?.availability?.open === false ? l?.availability : undefined;
-  const nobody = back && x.leave && x.stay ? { lead: x.away ?? "", leave: x.leave, stay: x.stay } : undefined;
+  const nobody =
+    back && x.leave && x.stay
+      ? { lead: x.away ?? "", leave: x.leave, stay: x.stay, ...(x.leaveNote ? { note: x.leaveNote } : {}), ...(own?.contacts ? { contacts: own.contacts } : {}) }
+      : undefined;
   return { question: x.question, line: x.line, yes: x.yes, no: x.no, ...(own?.lang ? { lang: own.lang } : {}), ...(back ? { back } : {}), ...(nobody ? { nobody } : {}) };
 }
 

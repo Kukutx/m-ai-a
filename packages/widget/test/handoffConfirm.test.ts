@@ -1676,6 +1676,7 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     leave: "Lascia la richiesta al team",
     stay: "Continua con l'assistente",
     none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
+    leaveNote: "Il team ti risponderà qui quando qualcuno sarà disponibile.",
   };
   const SOON = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.";
   const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
@@ -1718,14 +1719,17 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     w.person()!.click();
     await until(() => w.card());
     const card = w.card()!;
-    // Named by what is true now, described by where the contacts are and what leaving the request leads to (the form is on);
-    // no question whether to talk to a person.
+    // Named by what is true now, described by where the contacts are and what leaving the request leads to (the form is on,
+    // and not promised: it shows itself after Leave); no question whether to talk to a person.
     expect(w.root.getElementById(card.getAttribute("aria-labelledby")!)!.textContent).toBe(NOBODY);
     const described = card.getAttribute("aria-describedby")!.split(" ").map((id) => w.root.getElementById(id)!);
-    expect(described.map((el) => el.textContent)).toEqual([AWAY.away, `${IT.leaveThen} ${IT.leaveContact}`]);
-    expect(described[1]!.getAttribute("lang")).toBe("it");
-    // Just before Leave, which it explains.
-    expect(described[1]!.nextElementSibling!.querySelector("button")!.textContent).toBe(AWAY.leave);
+    expect(described.map((el) => el.textContent)).toEqual([AWAY.away, AWAY.leaveNote]);
+    // In the card's language, as the rest of it.
+    expect(described[1]!.hasAttribute("lang")).toBe(false);
+    // A note under Leave and Continue, the last thing in the card: the buttons come first on a small screen.
+    expect(described[1]!.previousElementSibling!.classList.contains("ga-confirm-row")).toBe(true);
+    expect(described[1]!.previousElementSibling!.querySelector("button")!.textContent).toBe(AWAY.leave);
+    expect(described[1]!.nextElementSibling).toBeNull();
     expect(card.textContent).not.toContain(HO.question);
     expect(hrefs(card)).toEqual([PAGE, "tel:+390612345678", "mailto:urp@comune.example.com"]);
     expect(w.$$(".ga-propose button").map((b) => b.textContent)).toEqual([AWAY.leave, AWAY.stay]);
@@ -1742,7 +1746,7 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     expect(w.said.join(" ")).not.toContain(IT.handoffWaiting);
   });
 
-  it("with the leave-a-contact form off, the card says only that the team answers here once someone is there", async () => {
+  it("with the leave-a-contact form off, the card's note is the same: that the team answers here once someone is there", async () => {
     const c = nobody();
     (c.features as Json).contactForm = false;
     server({ config: c, route: taken });
@@ -1750,7 +1754,7 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     await until(() => w.person()?.hidden === false);
     w.person()!.click();
     await until(() => w.button(AWAY.leave));
-    expect(w.$$(".ga-propose-line").map((p) => p.textContent)).toEqual([AWAY.away, IT.leaveThen]);
+    expect(w.$$(".ga-propose-line").map((p) => p.textContent)).toEqual([AWAY.away, AWAY.leaveNote]);
   });
 
   it("a request after one left while nobody was there: the assistant's, while someone is, waits for a person", async () => {
@@ -1931,9 +1935,13 @@ describe("nobody from the team can answer now (1.0.53)", () => {
       away: "To contact the office directly:",
       leave: "Leave my request for the team",
       stay: "Continue with the assistant",
+      leaveNote: "The team will answer you here when someone is available.",
+      // The contact link's own text in English, as the server gives it from the assistant's English version.
+      contacts: { page: "Request form", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
     };
     server({
-      config: nobody(),
+      // The site's own text of the link, in Italian: not in an English card.
+      config: nobody({ urlLabel: "Modulo di richiesta" }),
       runs: [[
         ["run.started", {}],
         ["message.started", { messageId: "msg_a" }],
@@ -1948,11 +1956,39 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     await until(() => w.$(".ga-msg-assistant .ga-propose"));
     const card = w.$(".ga-msg-assistant .ga-propose")!;
     expect(card.getAttribute("lang")).toBe("en");
-    // The office's contacts are named in the widget's language.
-    expect(card.querySelector(".ga-links")!.getAttribute("lang")).toBe("it");
     expect(card.querySelector(".ga-propose-q")!.textContent).toBe(EN.availability);
     expect(card.textContent).not.toContain(NOBODY);
     expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual([EN.leave, EN.stay]);
+    // English throughout: the office's contacts by the run's names, and the note under the buttons, none marked otherwise.
+    const names = [...card.querySelectorAll(".ga-link-card b")].map((b) => b.textContent);
+    expect(names).toEqual([EN.contacts.page, EN.contacts.call, EN.contacts.mail]);
+    expect(card.querySelector(".ga-propose-note")!.textContent).toBe(EN.leaveNote);
+    expect(card.querySelector(".ga-link-card .ga-sr")!.textContent).toBe(` ${EN.contacts.newTab}`);
+    expect(card.querySelectorAll("[lang]")).toHaveLength(0);
+    expect(card.textContent).not.toContain(AWAY.leaveNote);
+    expect(card.textContent).not.toContain("Modulo di richiesta");
+  });
+
+  it("an earlier run's card without the contacts' names: the widget's, marked in its language, and no note", async () => {
+    const proposal = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true };
+    server({
+      config: nobody(),
+      runs: [[
+        ["run.started", {}],
+        ["message.started", { messageId: "msg_a" }],
+        ["handoff.proposed", { messageId: "msg_a", ...HO, lang: "en", availability: "Nobody from the team is available right now.", away: "To contact the office directly:", leave: "Leave my request for the team", stay: "Continue with the assistant" }],
+        ["message.completed", { message: proposal }],
+        ["run.completed", { usage: null }],
+      ]],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("I want to talk to a person");
+    await until(() => w.$(".ga-msg-assistant .ga-propose"));
+    const card = w.$(".ga-msg-assistant .ga-propose")!;
+    expect(card.querySelector(".ga-contacts")!.getAttribute("lang")).toBe("it");
+    expect([...card.querySelectorAll(".ga-link-card b")].map((b) => b.textContent)).toEqual([IT.contactPage, IT.contactCall, IT.contactMail]);
+    expect(card.querySelector(".ga-propose-note")).toBeNull();
   });
 
   it("a contact left: the thanks is the one state, with no wait above the input, also after an update of the conversation", async () => {

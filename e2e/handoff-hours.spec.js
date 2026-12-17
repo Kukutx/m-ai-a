@@ -23,6 +23,12 @@ async function inView(panel, el) {
   expect(box.y, "starts below the top of the chat").toBeGreaterThanOrEqual(view.y - 0.5);
   expect(box.y + Math.min(box.height, 24), "its first line above the bottom of the chat").toBeLessThanOrEqual(view.y + view.height + 0.5);
 }
+/** All of `el` inside the chat's visible area, with no scrolling. */
+async function fullyInView(panel, el, what) {
+  const [box, view] = [await el.boundingBox(), await panel.locator(".ga-body").boundingBox()];
+  expect(box.y, `${what}: starts below the top of the chat`).toBeGreaterThanOrEqual(view.y - 0.5);
+  expect(box.y + box.height, `${what}: ends above the bottom of the chat`).toBeLessThanOrEqual(view.y + view.height + 0.5);
+}
 const CLOSED = /^Al momento non c'è nessuno del team disponibile\. Il team torna .+\.$/;
 
 /** Closed now (UTC): open only from 09:00 to 10:00 in three days; contact mode. Tenant-wide: put back in `finally`. */
@@ -233,6 +239,15 @@ test("within the hours with nobody online: the card says so, the office's contac
   }
 });
 
+/**
+ * Forgets the last visitor from a page of the same site without the widget: cleared under a running widget, a
+ * request of its can follow the old conversation with a new visitor's session, which the server answers with a 404.
+ */
+async function newVisitor(page) {
+  await page.goto("/healthz");
+  await page.evaluate(() => localStorage.clear());
+}
+
 for (const [mode, hours] of [
   ["outside the hours with only the contacts, after the person button", closedNow],
   ["within the hours with nobody online, after leaving the request", openNow],
@@ -247,8 +262,7 @@ for (const [mode, hours] of [
       for (const [screen, size] of SCREENS) {
         await page.setViewportSize(size);
         // A new visitor each time.
-        await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
-        await page.evaluate(() => localStorage.clear());
+        await newVisitor(page);
         await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
         await page.getByRole("button", { name: "Assistente virtuale" }).click();
         const panel = page.locator(".ga-panel");
@@ -283,8 +297,7 @@ test("on a phone with large text the header says the request was sent in full, i
       ["en", "Virtual assistant", "Request sent"],
       ["ja", /アシスタント/, "リクエスト送信済み"],
     ]) {
-      await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
-      await page.evaluate(() => localStorage.clear());
+      await newVisitor(page);
       await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
       await page.getByRole("button", { name: launcher }).first().click();
       const panel = page.locator(".ga-panel");
@@ -298,6 +311,51 @@ test("on a phone with large text the header says the request was sent in full, i
       await expect(subtitle).toHaveText(sent);
       // Not cut: all of it fits, with no ellipsis.
       expect(await subtitle.evaluate((el) => el.scrollWidth - el.clientWidth), locale).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await tenant.remove();
+  }
+});
+
+test("on a phone with large text, nobody online: the card's two buttons show without scrolling, in Italian, English and Japanese; its contacts look as in a notice", async ({ page, request }) => {
+  const tenant = await ownTenant(request);
+  const w = await handoffWidget(request, {}, { adminKey: tenant.key });
+  try {
+    const current = await w.admin("GET", `/widgets/${w.widget.id}`);
+    // The widget offers English and Japanese (a text of its own in each), so its card texts come in them too.
+    await w.admin("PATCH", `/widgets/${w.widget.id}`, {
+      features: { ...current.features, contactForm: true },
+      texts: { en: { subtitle: "Citizens' help desk" }, ja: { subtitle: "市民相談窓口" } },
+    });
+    await w.admin("PUT", "/operator-hours", { hours: openNow() });
+    await page.setViewportSize(SCREENS[1][1]);
+    for (const [locale, launcher, leave, stay, note] of [
+      ["it", "Assistente virtuale", "Lascia la richiesta al team", "Continua con l'assistente", "Il team ti risponderà qui quando qualcuno sarà disponibile."],
+      ["en", "Virtual assistant", "Leave my request for the team", "Continue with the assistant", "The team will answer you here when someone is available."],
+      ["ja", /アシスタント/, "担当者にリクエストを残す", "アシスタントを続ける", "対応できる担当者がいるときに、こちらで返信します。"],
+    ]) {
+      await newVisitor(page);
+      await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
+      await page.getByRole("button", { name: launcher }).first().click();
+      const panel = page.locator(".ga-panel");
+      await panel.locator("button.ga-icon-btn[data-open]").click();
+      const card = panel.locator(".ga-propose");
+      await expect(card.locator(".ga-btn-primary")).toHaveText(leave);
+      await page.waitForTimeout(300);
+      await test.step(locale, async () => {
+        await fullyInView(panel, card.getByRole("button", { name: leave }), `${locale} ${leave}`);
+        await fullyInView(panel, card.getByRole("button", { name: stay }), `${locale} ${stay}`);
+      });
+      // The note on what leaving the request leads to: under the buttons, in the card's words.
+      await expect(card.locator(".ga-confirm-row + .ga-propose-note")).toHaveText(note);
+      // The office's contacts in the notices' look: the name in the link colour, the icon at the text's size.
+      const look = await card.locator(".ga-link-card").first().evaluate((a) => {
+        const svg = a.querySelector("svg");
+        return { name: getComputedStyle(a.querySelector("b")).color, icon: svg.getBoundingClientRect().width / parseFloat(getComputedStyle(svg).fontSize) };
+      });
+      const link = await card.locator(".ga-propose-icon").evaluate((el) => getComputedStyle(el).color);
+      expect(look.name, `${locale}: the contact's name in the link colour`).toBe(link);
+      expect(look.icon, `${locale}: the contact's icon at the text's size`).toBeLessThanOrEqual(1);
     }
   } finally {
     await tenant.remove();

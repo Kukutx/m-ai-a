@@ -1,9 +1,9 @@
 import { withSpan } from "../lib/telemetry.js";
 import type { Logger } from "pino";
-import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
+import { inLanguage, type ClientToolDef, type PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { assistantTextsOf, finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
@@ -573,8 +573,10 @@ export class RunExecutor {
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
         // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
-        // answer (1.0.53), that line and what the card offers instead.
+        // answer (1.0.53), that line and what the card offers instead, with the office's contacts' names in that language:
+        // the contact link's own text in its version there (else its main text), as the channels give it.
         const card = messages(spoken.language).handoffCard;
+        const urlLabel = inLanguage(assistantTextsOf(a), spoken.language)?.handoffUrlLabel?.trim() || a.handoff.urlLabel?.trim();
         await send("handoff.proposed", {
           messageId: assistantMsg.id,
           question: card.question,
@@ -582,7 +584,16 @@ export class RunExecutor {
           yes: card.yes,
           no: card.no,
           lang: spoken.language,
-          ...(team && away ? { availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date()), away: card.away, leave: card.leave, stay: card.stay } : {}),
+          ...(team && away
+            ? {
+                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date()),
+                away: card.away,
+                leave: card.leave,
+                stay: card.stay,
+                leaveNote: card.leaveNote,
+                contacts: { ...messages(spoken.language).contactNames, ...(urlLabel ? { page: urlLabel } : {}) },
+              }
+            : {}),
         });
       };
       const onHandoff = async (reason: string): Promise<string> => {

@@ -187,8 +187,8 @@ export const PublicLanguage = z.object({
    *
    * While nobody from the team can answer (1.0.53, `handoff.availability.open` false): the card says so (`availability`)
    * and offers the office's contacts first, with `away` before them, `leave` to leave the request for the team and `stay`
-   * to go on with the assistant; `none` replaces `busy` when a wait ends at the limit while nobody is there. Absent on
-   * older servers: the card as before.
+   * to go on with the assistant, and `leaveNote` under them on what leaving it leads to; `none` replaces `busy` when a
+   * wait ends at the limit while nobody is there. Absent on older servers: the card as before.
    */
   handoff: z
     .object({
@@ -202,6 +202,7 @@ export const PublicLanguage = z.object({
       leave: z.string().optional(),
       stay: z.string().optional(),
       none: z.string().optional(),
+      leaveNote: z.string().optional(),
     })
     .optional(),
 });
@@ -904,7 +905,9 @@ export const RunEvent = z.discriminatedUnion("type", [
    * on message `messageId` (which then has `handoffProposed`) with these texts, in the visitor's language. Nothing was
    * sent to the team: "yes" is POST /v1/conversations/{id}/handoff with `proposalId: messageId`; "no" sends nothing.
    * With operator hours (1.0.53), in the same language: `availability` while nobody from the team can answer, and the
-   * card's texts for then (`away`, `leave`, `stay`, as `languages[L].handoff`).
+   * card's texts for then (`away`, `leave`, `stay`, `leaveNote`, as `languages[L].handoff`), with `contacts`, the words
+   * of the office's contacts in that language (the contact link's text: the assistant's own in that language, else its
+   * main one, else "Contact page"; a call; an e-mail; `newTab`, what screen readers hear after a link that opens a new tab).
    */
   z.object({
     ...base,
@@ -920,6 +923,8 @@ export const RunEvent = z.discriminatedUnion("type", [
       away: z.string().optional(),
       leave: z.string().optional(),
       stay: z.string().optional(),
+      leaveNote: z.string().optional(),
+      contacts: z.object({ page: z.string(), call: z.string(), mail: z.string(), newTab: z.string() }).optional(),
     }),
   }),
   /** The assistant handed the conversation to a human. */

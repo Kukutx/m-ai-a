@@ -10,7 +10,8 @@ export interface ToolChip {
 
 /**
  * The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language; while nobody
- * from the team can answer (1.0.53), that line and what the card offers instead (see the run event handoff.proposed).
+ * from the team can answer (1.0.53), that line and what the card offers instead, and from a run the office's contacts'
+ * names in that language (see the run event handoff.proposed).
  */
 export interface ProposalTexts {
   question: string;
@@ -22,6 +23,16 @@ export interface ProposalTexts {
   away?: string;
   leave?: string;
   stay?: string;
+  leaveNote?: string;
+  contacts?: ContactNames;
+}
+
+/** The words of the office's contacts (1.0.53): the contact page, a phone call, an e-mail, a link that opens a new tab. */
+export interface ContactNames {
+  page: string;
+  call: string;
+  mail: string;
+  newTab: string;
 }
 
 /**

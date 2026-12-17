@@ -155,8 +155,6 @@ export default {
   handoffWaitingFor: "Se așteaptă un operator de {n} min",
   requestLeft: "Solicitare lăsată echipei",
   answerWhenBack: "Echipa vă va răspunde aici când va fi cineva disponibil.",
-  leaveThen: "Dacă lăsați solicitarea, echipa vă va răspunde aici când va fi cineva disponibil.",
-  leaveContact: "Puteți lăsa și datele de contact.",
   handoffCancelled: "Ați anulat solicitarea.",
   offerYes: "Ați cerut să vorbiți cu un operator.",
   offerNo: "Ați ales să continuați cu asistentul.",
