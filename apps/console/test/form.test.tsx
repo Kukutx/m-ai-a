@@ -210,6 +210,48 @@ describe("Advanced settings", () => {
     act(() => void screen.getByLabelText("Price").dispatchEvent(new Event("invalid", { bubbles: false, cancelable: true })));
     expect(fold.open).toBe(true);
   });
+
+  it("opened by the person, brings its first setting into view and leaves the focus on the toggle", async () => {
+    const seen: { el: string; how: ScrollIntoViewOptions | boolean | undefined }[] = [];
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement, how) {
+      seen.push({ el: this.textContent ?? "", how });
+    });
+    wrap(
+      <Advanced>
+        <p>Context window</p>
+        <p>Temperature</p>
+      </Advanced>,
+    );
+    const toggle = screen.getByText("Advanced settings");
+    toggle.focus();
+    const fold = document.querySelector<HTMLDetailsElement>('details[data-slot="advanced"]')!;
+    await act(async () => {
+      fireEvent.click(toggle);
+      await new Promise((r) => setTimeout(r, 0));
+      // The browser sends «toggle» after the click opens it; the test DOM may not.
+      fold.dispatchEvent(new Event("toggle"));
+    });
+    expect(fold.open).toBe(true);
+    expect(seen).toEqual([{ el: "Context window", how: expect.objectContaining({ block: "nearest" }) }]);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("opened for a refused field, scrolls nothing itself: the form focuses that field", () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+    const { rerender } = wrap(
+      <Advanced>
+        <p>Price</p>
+      </Advanced>,
+    );
+    rerender(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <Advanced refused>
+          <p>Price</p>
+        </Advanced>
+      </I18nProvider>,
+    );
+    expect(scroll).not.toHaveBeenCalled();
+  });
 });
 
 describe("a tick box", () => {

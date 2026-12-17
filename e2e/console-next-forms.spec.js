@@ -243,9 +243,8 @@ test.describe("on a phone, the text at 125 %", () => {
     await last.scrollIntoViewIfNeeded();
     const [footer, hint] = await Promise.all([sets.locator('[data-slot="dialog-footer"]').boundingBox(), last.boundingBox()]);
     expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
-    // Four lines of description: from the start of each line, the title with it; a short one stays centred.
+    // The title and the description read from the start of each line, as in every dialog (never centred).
     const header = sets.locator('[data-slot="dialog-header"]');
-    await expect(header).toHaveAttribute("data-long", "");
     expect(await header.evaluate((h) => getComputedStyle(h).textAlign)).toBe("start");
   });
 });

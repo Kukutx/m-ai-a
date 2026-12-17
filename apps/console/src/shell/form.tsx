@@ -210,6 +210,17 @@ export function Advanced({ refused = false, children }: { refused?: boolean; chi
     if (refused) setOpen(true);
   }
   const box = React.useRef<HTMLDetailsElement>(null);
+  // Opened by the person (a click, Enter or Space on the toggle): in a dialog whose toggle sits just above the footer
+  // (a phone, an iPad upright) the settings opened under the footer and only the chevron moved. The first one is
+  // brought into view; the focus stays on the toggle (Stripe's «More options», Material's expansion panels).
+  const asked = React.useRef(false);
+  const toggled = (el: HTMLDetailsElement) => {
+    setOpen(el.open);
+    if (!el.open || !asked.current) return;
+    asked.current = false;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.querySelector<HTMLElement>(":scope > div > *")?.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  };
   React.useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -222,8 +233,12 @@ export function Advanced({ refused = false, children }: { refused?: boolean; chi
     return () => el.removeEventListener("invalid", invalid, true);
   }, []);
   return (
-    <details ref={box} data-slot="advanced" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/advanced">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-primary outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+    <details ref={box} data-slot="advanced" open={open} onToggle={(e) => toggled(e.currentTarget)} className="group/advanced">
+      <summary
+        onClick={() => {
+          asked.current = true;
+        }}
+        className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-primary outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open/advanced:rotate-90" />
         {t("Advanced settings")}
       </summary>

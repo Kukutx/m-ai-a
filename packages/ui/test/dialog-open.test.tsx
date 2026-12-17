@@ -145,35 +145,54 @@ describe("a dialog that opens", () => {
   });
 });
 
+describe("a dialog opened on a list", () => {
+  it("focuses its title, not the list's filter (no keyboard over the list on a phone)", async () => {
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Answers</DialogTitle>
+          <label htmlFor="filter">Filter</label>
+          <input id="filter" type="search" />
+          <ul>
+            <li>How do I renew my ID card?</li>
+          </ul>
+        </DialogContent>
+      </Dialog>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Answers" })));
+    expect(screen.getByRole("heading", { name: "Answers" }).tabIndex).toBe(-1);
+  });
+
+  it("whose search is the form's question, focuses that field", async () => {
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Test search</DialogTitle>
+          <form>
+            <label htmlFor="q">Question</label>
+            <input id="q" type="search" />
+          </form>
+        </DialogContent>
+      </Dialog>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Question" })));
+  });
+});
+
 describe("a dialog's header", () => {
-  /** Lays the description out at `lines` lines of 20 px. */
-  function header(lines: number) {
-    const real = window.getComputedStyle;
-    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
-      const style = real(el, pseudo);
-      return (el as HTMLElement).dataset?.slot === "dialog-description" ? ({ ...style, lineHeight: "20px", fontSize: "14px" } as CSSStyleDeclaration) : style;
-    });
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return { height: this.dataset.slot === "dialog-description" ? lines * 20 : 0, width: 300, top: 0, left: 0, right: 300, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-    });
+  it("is read from the start of each line at every width: never centred, whatever its length", () => {
     render(
       <Dialog open>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add to a test set</DialogTitle>
-            <DialogDescription>The question becomes a case of the test set.</DialogDescription>
+            <DialogTitle>Documents</DialogTitle>
+            <DialogDescription>Short.</DialogDescription>
           </DialogHeader>
         </DialogContent>
       </Dialog>,
     );
-    return screen.getByRole("dialog").querySelector<HTMLElement>('[data-slot="dialog-header"]')!;
-  }
-
-  it("stays centred on a phone while its description takes up to two lines", () => {
-    expect(header(2).hasAttribute("data-long")).toBe(false);
-  });
-
-  it("is read from the start of each line when its description takes more", () => {
-    expect(header(4).hasAttribute("data-long")).toBe(true);
+    const header = screen.getByRole("dialog").querySelector<HTMLElement>('[data-slot="dialog-header"]')!;
+    expect(header.className.split(/\s+/)).toContain("text-start");
+    expect(header.className).not.toMatch(/text-center/);
   });
 });

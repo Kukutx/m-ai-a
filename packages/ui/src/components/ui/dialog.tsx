@@ -87,7 +87,7 @@ function DialogContent({
             ? "inset-0"
             : size === "reader"
               ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 *:data-[slot=dialog-header]:pe-8 *:data-[slot=dialog-header]:text-start [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-full sm:max-w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
-              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg *:data-[slot=dialog-header]:pe-4 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
         onOpenAutoFocus={focusOnOpen(onOpenAutoFocus)} // m-ai-a: lib/open-focus.ts
@@ -111,41 +111,11 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-  const box = React.useRef<HTMLDivElement>(null)
-  const long = useLongDescription(box)
   return (
-    // m-ai-a: centred on a phone as the kit has it, while the description is at most two lines; a longer one is read
-    // from the start of each line (centred lines of uneven length are hard to follow), and the title with it.
-    <div
-      ref={box}
-      data-slot="dialog-header"
-      data-long={long ? "" : undefined}
-      className={cn("flex flex-col gap-2 text-center data-long:text-start sm:text-left", className)}
-      {...props}
-    />
+    // m-ai-a: read from the start of each line at every width (Material 3's dialogs, GOV.UK): centred on a phone, as the
+    // kit has it, sibling dialogs differed with the length of their text, its language and the text size.
+    <div data-slot="dialog-header" className={cn("flex flex-col gap-2 text-start", className)} {...props} />
   )
-}
-
-/** Whether the header's description takes more than two lines, measured with its own line height as it wraps. */
-function useLongDescription(box: React.RefObject<HTMLDivElement | null>): boolean {
-  const [long, setLong] = React.useState(false)
-  React.useLayoutEffect(() => {
-    const text = box.current?.querySelector<HTMLElement>('[data-slot="dialog-description"]')
-    if (!text) return
-    const measure = () => {
-      const style = getComputedStyle(text)
-      const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5
-      const height = text.getBoundingClientRect().height
-      // Half a line of room: rounding and a descender never make a two-line text long.
-      setLong(line > 0 && height > line * 2.5)
-    }
-    measure()
-    if (typeof ResizeObserver === "undefined") return
-    const watch = new ResizeObserver(measure)
-    watch.observe(text)
-    return () => watch.disconnect()
-  }, [box])
-  return long
 }
 
 function DialogFooter({
