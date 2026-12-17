@@ -123,7 +123,7 @@ test("a link opens the widget on a category; every hint shows whole, its details
   await expect(panel.locator(".one-line")).toHaveCount(0);
   // A field's own details: «?» after its label opens them under its hint, and the field keeps its label as its name.
   const storage = dialog.getByRole("combobox", { name: "Where the conversation is kept", exact: true });
-  await expect(storage).toHaveAccessibleDescription("Only in the open tab: for shared computers.");
+  await expect(storage).toHaveAccessibleDescription("In the browser: kept after closing it. Only in the open tab: for shared computers.");
   const details = dialog.getByText("The conversation is forgotten when the visitor closes the tab", { exact: false });
   await expect(details).toBeHidden();
   await storage.locator("xpath=ancestor::label[1]").locator(".label-line").getByRole("button", { name: "Read more" }).click();

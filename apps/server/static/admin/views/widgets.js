@@ -65,8 +65,8 @@ export async function widgets(main) {
                   h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
                   h(
                     "td",
-                    // One line of actions (admin.css td.row.one-line), the other columns wrapping first.
-                    { class: "row one-line" },
+                    // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
+                    { class: "row keep-line" },
                     h("button", { class: "btn", type: "button", onclick: opener((e, signal) => showSnippet(w, signal), forms), text: tx("Embed") }),
                     h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
                     canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null,

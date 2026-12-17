@@ -223,6 +223,9 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .check-hint{margin:2px 0 0 24px}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
 .link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,.9fr) auto;gap:8px;align-items:center}
+/* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as
+   the remove button). */
+.link-head{align-items:end;font-size:.8125rem;font-weight:600;color:var(--fg)}
 .ack-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:start}.ack-row>button{grid-row:1;grid-column:3}.ack-row>[data-field-error]{grid-column:2}.ack-row>input+[data-field-error]{grid-row:2;grid-column:1/-1}
 .ack-details{display:grid;gap:8px;margin:4px 0 0 26px}
 /* Visitor texts per language: a tab per language (styled as the Inbox's), the list of languages to add, notes above Save. */
@@ -276,8 +279,9 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
     table:has(td.row) td{overflow-wrap:break-word}
     table:has(td.row) :is(td:first-child,td.mono,td .mono){overflow-wrap:anywhere}
   }
-  /* A row-actions cell marked one-line keeps its buttons on one line (phones still stack them, table.stacked). */
-  td.row.one-line{white-space:nowrap}
+  /* A row-actions cell marked keep-line keeps its buttons on one line (phones still stack them, table.stacked). Not
+     .one-line: that class clamps a hint to one line and would take the cell out of the table. */
+  td.row.keep-line{white-space:nowrap}
   /* Narrower still: tags wrap too. */
   @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:2px}}
 }
@@ -699,6 +703,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .link-row{grid-template-columns:minmax(0,1fr) auto;padding-bottom:8px;border-bottom:1px solid var(--border)}
   .link-row:last-child{padding-bottom:0;border-bottom:0}
   .link-row>input,.link-row>select{grid-column:1}.link-row>button{grid-column:2;grid-row:1}
+  .link-head{display:none}
   .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-row>textarea,.ack-row>[data-field-error]{grid-column:1}.ack-row>button{grid-column:2;grid-row:1}
   .ack-details{margin-left:0}
 }
