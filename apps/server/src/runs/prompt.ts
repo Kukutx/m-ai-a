@@ -19,11 +19,21 @@ export interface PromptInput {
 const HISTORY_CHAR_BUDGET = 24_000;
 const HISTORY_MAX_TURNS = 12;
 
+/**
+ * A question about only a fee or charge the organisation sets in a national procedure asks for its own facts, though the
+ * procedure is national: no official website states them (the official search tool's description and the prompt's rule
+ * both say so). Only fees and charges: how to book, for one, can be national too (the identity card is booked on the
+ * Ministry's own platform), so a booking question still searches.
+ */
+export const OWN_PART_ONLY =
+  "nor when the question asks only for a fee or charge this organization sets in a national procedure (such as its secretarial fees for a document): " +
+  "an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.";
+
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
   p: Pick<PromptInput, "assistantName" | "instructions" | "groundedOnly"> & {
     /** `page`: the model can open a whole page of the sources (read_source_page, with the search). */
-    tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean; page?: boolean | undefined } | undefined;
+    tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean; law?: boolean; page?: boolean | undefined } | undefined;
     /**
      * The handoff tool only offers a person and the visitor chooses on a card (1.0.47, `handoff.confirm`): the model
      * calls it instead of asking in its own words. Absent or false: the tool hands over, after the model's offer.
@@ -54,9 +64,17 @@ export function buildSystemPrompt(
             (t.search ? "(and search_knowledge does not find the rest either) " : "") +
             "(typically missing: the documents needed, the cost, the time it takes, the steps, who issues it), call search_official_sources for the missing part before answering or saying you don't know. " +
             "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
-            "and never for this organization's own facts (its offices, opening hours, local services, events, people). " +
-            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; " +
+            `and never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} ` +
+            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with a link to the page under the page's name, in the words its result gives, " +
+            "and cite them with their numbers like any source (that sentence does not replace the numbers); " +
             "that sentence is not about what comes from this organization's own sources, so make clear which part comes from where. Never add a national fee and a local one into one sum the organization's own sources do not state."
+          : "",
+        t.law
+          ? "When the sources do not answer a question governed by a national law (a right, a duty, a deadline, a requirement or a procedure that a law sets), " +
+            (t.search ? "and search_knowledge found nothing either, " : "") +
+            "call read_law_article for the article that governs it before saying you don't know, and answer from the text it returns, with that article's link: never only a general link to a database of laws when the article could be read. " +
+            (t.official ? "For what a law itself says, use read_law_article, not search_official_sources. " : "") +
+            "When this organization's own sources answer, they come first; when they and the law differ, say both. Never name an act, an article, a number or a deadline of a law that you have not read with read_law_article or found in the sources: what was not read is taken out of the answer."
           : "",
         t.actions
           ? "Use the other tools when they help the user (look something up, perform a task they asked for). Ask for missing required details instead of guessing them. Never claim an action happened unless a tool result confirms it."
@@ -336,16 +354,43 @@ export function trimHistory(history: TextTurn[]): TextTurn[] {
   return merged;
 }
 
-/** "Doc title › Section" so several passages from one document stay distinguishable; never "X › X". */
+/** Text as titles are compared: letters and digits only, without accents, in lower case, one space between words. */
+const bareWords = (x: string) =>
+  x
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * "Doc title › Section" so several passages from one document stay distinguishable. A heading path that starts with the
+ * page's title, word for word, keeps its own parts ("Servizi demografici › Carta d'identità › Costi" under "Servizi");
+ * any other gives the title and its last part ("TARIFFE › Scadenze" under "TARI": TARIFFE is another word). A part that
+ * only repeats the end of what comes before it, case, accents, punctuation and brackets aside, is left out: "X › X",
+ * "Servizio: X › X", "Aree amministrative › Aree Amministrative", "… (D.Lgs. 82/2005, art. 64) › Art. 64" (a card shows
+ * two lines, and on a phone the repeat takes the room the title needs).
+ */
 export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): string {
   const heading = s.heading?.trim();
   if (!heading) return s.title;
-  if (heading.startsWith(s.title)) return heading;
-  const section = heading.split(" › ").at(-1)!.trim();
-  const fold = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
-  // A section named like the page ("Servizio: X" and "X") adds nothing.
-  if (!section || fold(s.title).endsWith(fold(section))) return s.title;
-  return `${s.title} › ${section}`;
+  const parts = heading.split(" › ");
+  const title = bareWords(s.title);
+  const all = bareWords(heading);
+  let path = [s.title, parts.at(-1)!];
+  if (title && (all === title || all.startsWith(`${title} `))) {
+    // Its first parts as the page's title writes them, when they are the title's words.
+    const lead = parts.findIndex((_, i) => bareWords(parts.slice(0, i + 1).join(" ")) === title);
+    path = lead < 0 ? parts : [s.title, ...parts.slice(lead + 1)];
+  }
+  const kept: string[] = [];
+  for (const part of path) {
+    const words = bareWords(part);
+    const before = bareWords(kept.join(" "));
+    if (kept.length && (!words || before === words || before.endsWith(` ${words}`))) continue;
+    kept.push(part.trim());
+  }
+  return kept.join(" › ");
 }
 
 /** An official website as the answer names it: its host without "www.", in its own letters (interno.gov.it). */

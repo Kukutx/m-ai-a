@@ -57,6 +57,8 @@ export default {
   stepHandoff: "Contact avec l'équipe",
   stepPlaybook: "Lecture du guide",
   stepPage: "Lecture de la page",
+  stepOfficial: "Consultation des sites officiels",
+  stepLaw: "Lecture du texte de loi",
   memoryTitle: "Ce dont je me souviens",
   memoryHint: "Ce que vous m'avez dit et que je garde d'une conversation à l'autre. Supprimez ce que vous ne voulez pas que je retienne.",
   memoryEmpty: "Rien en mémoire pour l'instant.",
