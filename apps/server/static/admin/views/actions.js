@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, helpLine, formActions, ask } from "../lib/ui.js";
+import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -10,7 +11,7 @@ export async function actions(main) {
   // Changing and testing actions needs config:write; other roles may look at them.
   const write = allowed("config:write");
   main.append(
-    h("p", { class: "muted", text: tx("HTTP endpoints the assistant can call as tools: look up an order, create a ticket, book a demo. Requests are signed (GA-Signature) with the widget identity secret.") }),
+    helpLine(tx("Services the assistant can call, for example to look up an order."), tx("Requests are signed (GA-Signature) with the widget's identity secret."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
     h(
       "div",
@@ -48,7 +49,7 @@ export async function actions(main) {
                           type: "button",
                           text: tx("Delete"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Delete action \"{0}\"?", x.title), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
                             await api("DELETE", `/actions/${x.id}`);
                             route();
                           }),
@@ -74,7 +75,8 @@ function actionForm(x) {
     url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://api.example.com/orders/{orderId}" }),
     parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
-    timeoutMs: h("input", { name: "timeoutMs", type: "number", min: 1000, max: 30000, step: 1, value: x?.timeoutMs ?? 10000 }),
+    // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
+    timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -97,7 +99,7 @@ function actionForm(x) {
               method: f.method.value,
               url: f.url.value.trim(),
               parameters: parseJson(f.parameters.value || "{}", f.parameters),
-              timeoutMs: Number(f.timeoutMs.value),
+              timeoutMs: secondsToMs(f.timeoutMs.value),
               confirm: f.confirm.checked,
               requireUser: f.requireUser.checked,
               enabled: f.enabled.checked,
@@ -111,17 +113,17 @@ function actionForm(x) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Tool name"), f.name, tx("What the model calls. {0}", nameRule)), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    h("div", { class: "two" }, field(tx("Tool name"), f.name, tx("For example get_order_status.")), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description),
-    h("div", { class: "two" }, field(tx("Method"), f.method), field(tx("Timeout (ms)"), f.timeoutMs, tx("From 1,000 to 30,000 (1 to 30 seconds)."))),
-    field(tx("URL"), f.url, tx("{name} placeholders are filled from arguments. Other arguments go to the query string (GET, DELETE) or the JSON body.")),
+    h("div", { class: "two" }, field(tx("Method"), f.method), field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30."))),
+    field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body.")),
     field(tx("Parameters (JSON Schema)"), f.parameters),
     field(tx("Headers (JSON, stored encrypted)"), f.headers, x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : null),
     h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (use for anything that changes data)")),
     h("label", { class: "check" }, f.requireUser, tx("Signed-in users only; forward their identity as GA-User-* headers")),
     h("label", { class: "check" }, f.enabled, tx("Action enabled")),
     msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
   );
   if (write) guardUnsaved(form);
   else readOnly(form);

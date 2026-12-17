@@ -23,7 +23,7 @@ import { Section } from "../shell/Section";
 import { ClassicConsoleLink } from "./ClassicPage";
 
 const SCOPES: Record<string, string> = { mcp: msg("Knowledge for AI tools (MCP)"), admin: msg("Full admin access") };
-const ACCESS: Record<string, string> = { public: msg("public (everyone)"), users: msg("users (anyone signed in)") };
+const ACCESS: Record<string, string> = { public: msg("Everyone"), users: msg("Anyone signed in") };
 
 export function SettingsPage() {
   const { t } = useI18n();
@@ -84,7 +84,7 @@ function DataAndUsage({ settings: st }: { settings: TenantSettings }) {
           <TriangleAlert />
           <AlertDescription>
             {owner
-              ? t("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): set a retention period.")
+              ? t("Conversations are kept forever: set a retention period.")
               : t("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period.")}
           </AlertDescription>
         </Alert>

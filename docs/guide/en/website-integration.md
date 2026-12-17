@@ -101,7 +101,7 @@ Up to 20 labels, short text values. Never put names, e-mail addresses, tax codes
 Needed in two cases:
 
 - the widget is set to **Only people signed in to the site** (**Widgets → Edit → Who can use the assistant**), or
-- some knowledge is reserved to signed-in users or to groups (access tags other than `public`).
+- some knowledge is reserved to signed-in users or to groups (sources not readable by **Everyone**).
 
 How it works: your site already knows who is signed in. A small function on your **server** creates a short-lived signed token for that person; the chat asks for it and sends it to the assistant. The token is signed with the widget's **identity secret**, shown once when the widget was created (an administrator can create a new one with **Rotate secret**).
 

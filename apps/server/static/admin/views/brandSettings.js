@@ -2,7 +2,7 @@
 import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, rememberBrand } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, notice, setBrand, supportLine } from "../lib/ui.js";
+import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, notice, setBrand, supportLine, helpLine } from "../lib/ui.js";
 import { THEMES } from "../lib/tokens.js";
 
 // The theme's own accent, which an organisation's colour replaces (the theme in use now: it can change on this page).
@@ -97,7 +97,7 @@ export function brandCard(saved) {
     const d = draft();
     const mark = page();
     name.placeholder = brandName({ page: mark });
-    nameHint.textContent = tx("Shown in the menu, on the sign-in page and in the browser tab. Empty: {0}.", brandName({ page: mark }));
+    nameHint.textContent = tx("Empty: {0}.", brandName({ page: mark }));
     pageLogoHint.hidden = !mark?.logo;
     logoBox.replaceChildren(
       d.logo
@@ -150,7 +150,7 @@ export function brandCard(saved) {
     "div",
     { class: "card" },
     h("h2", { text: tx("Console look") }),
-    h("p", { class: "muted small", text: tx("Make the console look like your organization's own tool. Everyone who signs in sees it. The sign-in page shows it too when this server has only one organization.") }),
+    helpLine(tx("Your organization's name, logo and colour."), tx("Everyone who signs in sees them. The sign-in page shows them too when this server has only one organization.")),
     h(
       "form",
       {
@@ -174,7 +174,7 @@ export function brandCard(saved) {
         "div",
         { class: "two" },
         field(tx("Name"), name, nameHint),
-        field(tx("Subtitle"), subtitle, tx("The line under the name. Empty: \"Admin console\" in each person's language.")),
+        field(tx("Subtitle"), subtitle, tx("Empty: \"Admin console\".")),
       ),
       // Logo and colour are groups of controls, shown unboxed like the fields beside them.
       h(
@@ -192,7 +192,7 @@ export function brandCard(saved) {
               "div",
               {},
               h("div", { class: "row" }, choose, removeLogo, file),
-              h("p", { class: "hint", text: tx("PNG, JPEG or WebP, up to {0} KB. A square image works best. Also used as the icon of the browser tab.", fmtNumber(LOGO_MAX_BYTES / 1024)) }),
+              h("p", { class: "hint", text: tx("Square PNG, JPEG or WebP, up to {0} KB.", fmtNumber(LOGO_MAX_BYTES / 1024)) }),
               pageLogoHint,
             ),
           ),
@@ -203,12 +203,12 @@ export function brandCard(saved) {
           { class: "field" },
           h("legend", { text: tx("Accent color") }),
           h("div", { class: "row" }, picker, code, resetAccent),
-          h("p", { class: "hint", text: tx("Buttons, links and highlights. The text color on buttons and the shade for the dark theme are worked out automatically.") }),
+          h("p", { class: "hint", text: tx("Buttons, links and highlights.") }),
           pageWarn,
           textWarn,
         ),
       ),
-      h("div", { class: "two" }, field(tx("Support contact"), contact, tx("Shown in the account menu and on the sign-in page as \"Need help? …\". An e-mail address or an https:// address becomes a link."))),
+      h("div", { class: "two" }, field(tx("Support contact"), contact, tx("Shown as \"Need help?\". An e-mail or web address becomes a link."))),
       h("div", { class: "brand-preview-wrap" }, h("p", { class: "small muted", text: tx("Preview") }), preview),
       msg,
       h(
