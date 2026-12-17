@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { handoffWidget } from "./handoff-widget.js";
 
 // E-mail to the office (1.0.55) in the console, in Italian, against the server's mail sink (e2e/start-server.mjs): the
@@ -35,13 +35,15 @@ test("the setting on Operator hours: checked, saved, a test e-mail to each saved
     await expect(card.getByRole("heading", { name: "E-mail all'ufficio" })).toBeVisible();
     // The server has mail (the sink): no warning. Off by default: no address, and the test needs a saved one.
     await expect(card.locator(".notice.warn")).toHaveCount(0);
+    await expect(card).not.toContainText("null");
     const list = card.getByRole("textbox", { name: "Indirizzi" });
     await expect(list).toHaveValue("");
     const test = card.getByRole("button", { name: "Invia un'e-mail di prova" });
     await expect(test).toBeDisabled();
     await expect(card.getByRole("combobox", { name: "Promemoria se nessuno prende in carico la richiesta" })).toHaveValue("15");
 
-    // A wrong address is said at the field.
+    // A wrong address is said at the field (the browser logs the server's 400).
+    allowConsoleError(page, /status of 400 .*\/v1\/admin\/handoff-mail/);
     await list.fill(`${office}\nnon un indirizzo`);
     await card.getByRole("button", { name: "Salva" }).click();
     await expect(card.getByRole("alert")).toContainText("scrivi indirizzi e-mail come ufficio@example.org");

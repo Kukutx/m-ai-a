@@ -431,16 +431,19 @@ export function mailCard(saved) {
     );
     const done = guardUnsaved(form);
     if (!write) readOnly(form);
+    // replaceChildren() writes a null as the text "null": the warning is left out of the list instead.
     card.replaceChildren(
-      h("h2", { text: tx("E-mail to the office") }),
-      helpLine(
-        tx("When someone waits for a person and nobody has the console open."),
-        tx("One e-mail when someone starts waiting and nobody who answers has the console open, or when someone leaves a contact; one reminder if nobody takes the request. Requests close together come in one e-mail. It names the channel, the time and a link to the request, never what the person wrote."),
-      ),
-      view.mailConfigured
-        ? null
-        : h("p", { class: "notice warn", role: "status", text: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail.") }),
-      form,
+      ...[
+        h("h2", { text: tx("E-mail to the office") }),
+        helpLine(
+          tx("When someone waits for a person and nobody has the console open."),
+          tx("One e-mail when someone starts waiting and nobody who answers has the console open, or when someone leaves a contact; one reminder if nobody takes the request. Requests close together come in one e-mail. It names the channel, the time and a link to the request, never what the person wrote."),
+        ),
+        view.mailConfigured
+          ? null
+          : h("p", { class: "notice warn", role: "status", text: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail.") }),
+        form,
+      ].filter(Boolean),
     );
   };
   drawCard(saved);

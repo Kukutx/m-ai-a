@@ -6,7 +6,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Before you upgrade
 
-- **Migration 066** adds two empty tables, `handoff_mail_settings` and `handoff_mail_sent`; nothing existing changes and no table in use is locked. Rolling back leaves them unused: no e-mail to the office is sent, and the addresses stay and are used again after upgrading once more.
+- **Migration 066** adds two empty tables, `handoff_mail_settings` and `handoff_mail_sent`; nothing existing changes. Their foreign keys hold writes to `tenants` and `conversations` for a moment, and the lock is waited for at most 5 seconds (then nothing changes and the server stops, to be started again). Rolling back leaves them unused: no e-mail to the office is sent, and the addresses stay and are used again after upgrading once more.
 
 ### New
 

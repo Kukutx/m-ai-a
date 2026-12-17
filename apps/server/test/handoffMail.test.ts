@@ -342,7 +342,26 @@ describe.skipIf(!DB)("e-mail to the office (postgres)", () => {
     await waiting();
     await pass(GATHER_SECONDS + 1);
     mail.holding = true;
+    // Both rounds read the organization's row before either records anything: what they record waits for this lock.
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let locked!: () => void;
+    const holding = new Promise<void>((r) => (locked = r));
+    const holder = sql.begin(async (tx) => {
+      await tx`LOCK TABLE handoff_mail_sent IN SHARE ROW EXCLUSIVE MODE`;
+      locked();
+      await gate;
+    });
+    await holding;
     const both = Promise.all([round(mail, sql), round(mail, sql2)]);
+    const stopped = async () =>
+      Number((await sql2`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO handoff_mail_sent%'`)[0]!.n);
+    for (let i = 0; i < 100 && (await stopped()) === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await stopped()).toBe(1);
+    // The other round has had time to read the row too (and, without the row's lock, to stop at the same insert).
+    await new Promise((r) => setTimeout(r, 500));
+    open();
+    await holder;
     await new Promise((r) => setTimeout(r, 200));
     mail.release();
     const [a, b] = await both;
@@ -376,11 +395,13 @@ describe.skipIf(!DB)("e-mail to the office (postgres)", () => {
     const test = await call("POST", "/handoff-mail/test");
     expect(test.status).toBe(409);
     expect(JSON.stringify(test.body)).toContain("mail_not_configured");
-    await waiting();
+    const conv = await waiting();
     await pass(GATHER_SECONDS + 1);
     expect(await round(none)).toBe(0);
     expect(none.sent).toHaveLength(0);
-    expect(await sql`SELECT 1 FROM handoff_mail_sent WHERE tenant_id = ${tenantId} AND first_at IS NOT NULL AND requested_at > now() - interval '1 minute'`).toHaveLength(0);
+    // Nothing recorded either: the request is mailed about once the server has mail.
+    expect(await sql`SELECT 1 FROM handoff_mail_sent WHERE conversation_id = ${conv}`).toHaveLength(0);
+    expect((await sql<{ last_sent_at: Date | null }[]>`SELECT last_sent_at FROM handoff_mail_settings WHERE tenant_id = ${tenantId}`)[0]!.last_sent_at).toBeNull();
     await s2.executor.shutdown(1000);
   });
 });

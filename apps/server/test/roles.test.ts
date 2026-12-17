@@ -65,6 +65,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/evals/{id}",
   "GET /v1/admin/evals/{id}/cases",
   "GET /v1/admin/evals/{id}/runs",
+  // The office's own addresses for requests for a person, and the reminder (1.0.55), as operator hours: no visitor text.
+  "GET /v1/admin/handoff-mail",
   "GET /v1/admin/insights",
   "GET /v1/admin/insights/topics",
   "GET /v1/admin/insights/topics/{id}",

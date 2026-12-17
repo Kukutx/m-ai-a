@@ -1,6 +1,8 @@
--- 1.0.55: an e-mail to the office when a person waits for the team. Two new tables, empty: nothing existing changes, so
--- the migration takes no lock on a table in use. Rolling back leaves them unused: no e-mail is sent, the addresses stay
--- in the table and are used again after upgrading once more.
+-- 1.0.55: an e-mail to the office when a person waits for the team. Two new tables, empty: nothing existing changes.
+-- Their foreign keys lock tenants and conversations briefly (against writes, not reads); the lock is waited for at most
+-- 5 s (then nothing changes and the server stops, to be started again). Rolling back leaves the tables unused: no e-mail
+-- is sent, the addresses stay in the table and are used again after upgrading once more.
+SET LOCAL lock_timeout = '5s';
 
 -- The office's addresses, one row per organization that saved some (no row, or no address: nothing is sent).
 CREATE TABLE IF NOT EXISTS handoff_mail_settings (
