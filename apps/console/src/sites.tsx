@@ -64,7 +64,8 @@ export function FilterField({ label, children }: { label: string; children: (id:
  * The site and assistant filters, each only when there is more than one to choose from; a place kept for them while
  * they load, so the row does not jump. A long name is cut in the field, as wide as the classic one, and whole in the
  * list and in the field's tooltip. `folds`: in a toolbar that folds them (FilterField): each with its name, across the
- * open panel; in the row of a page of middle width they share the filters' row, each up to the classic one's width.
+ * open panel; at middle width they share the filters' row in equal parts, across it (at least 10rem each, so a long
+ * name never pushes the row wider); wide, each as wide as it needs up to the classic one's width.
  */
 export function SourceFilters({
   sources,
@@ -92,7 +93,7 @@ export function SourceFilters({
               title={sources.siteName.get(site) ?? t("All sites")}
               value={site}
               onChange={(e) => onChange({ site: e.target.value })}
-              className={folds ? "w-full @lg/filters:w-auto @lg/filters:max-w-56 @lg/filters:grow @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
+              className={folds ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
             >
               <NativeSelectOption value="">{t("All sites")}</NativeSelectOption>
               {sources.widgets.map((w) => (
@@ -110,7 +111,7 @@ export function SourceFilters({
               title={sources.assistantName.get(assistant) ?? t("All assistants")}
               value={assistant}
               onChange={(e) => onChange({ assistant: e.target.value })}
-              className={folds ? "w-full @lg/filters:w-auto @lg/filters:max-w-56 @lg/filters:grow @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
+              className={folds ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
             >
               <NativeSelectOption value="">{t("All assistants")}</NativeSelectOption>
               {sources.assistants.map((a) => (

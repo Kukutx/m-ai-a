@@ -1,6 +1,6 @@
 // The Conversations toolbar of the new console measured in a browser (the review of 1.0.55): on an iPad upright and
-// sideways the search fills the first row and the filters share the second, at most two rows and none more than half
-// empty, in Italian and in English, with a filter on or none; «Azzera filtri» starts at the fields' edge, under them.
+// sideways the search fills the first row and the filters share the second, at most two rows, each across the toolbar
+// (none half empty or ragged), in Italian and in English, with a filter on or none; «Azzera filtri» in line under them.
 // On a phone with the text at 125 %, the search and an icon button beside it, named «Filtri (n)», with the count on a
 // counter and filled while open; the folded filters each with their name above them; nothing wider than the screen.
 // The rules without a browser: apps/console/test/console-filters.test.tsx.
@@ -11,7 +11,7 @@ import { preview } from "./preview.js";
 const OPENER = /^(Open the menu|Apri il menu)$/;
 const PAGES = /^(Pages|Pagine)$/;
 // A device's sizes and touch without its browser type (each project's own Chromium runs it).
-const device = ({ defaultBrowserType, ...use }) => use;
+const device = ({ defaultBrowserType: _browser, ...use }) => use;
 
 test.beforeEach(() => clearSignInLimits(preview.database));
 
@@ -93,7 +93,7 @@ for (const [name, use] of [
     test.use(use);
 
     for (const lang of ["it", "en"]) {
-      test(`in ${lang}: at most two rows, the search filling the first, no row more than half empty`, async ({ page, request, baseURL }) => {
+      test(`in ${lang}: at most two rows, each across the toolbar`, async ({ page, request, baseURL }) => {
         await setUp(request, baseURL);
         await openConversations(page, lang);
         const site = lang === "it" ? "Sito" : "Site";
@@ -103,9 +103,8 @@ for (const [name, use] of [
           if (on) await period.selectOption({ index: 2 });
           const found = await rows(page);
           expect(found.length, JSON.stringify(found)).toBeLessThanOrEqual(2);
-          for (const row of found) expect(row.filled, JSON.stringify(found)).toBeGreaterThanOrEqual(0.5);
-          // The search fills its row: its right edge is the toolbar's, or the next control's left less the gap.
-          expect(found[0].filled, JSON.stringify(found)).toBeGreaterThanOrEqual(0.9);
+          // No row half empty, nor ragged: each row's controls run across the toolbar, the gaps between them aside.
+          for (const row of found) expect(row.filled, JSON.stringify(found)).toBeGreaterThanOrEqual(0.95);
         }
         // «Azzera filtri» under the filters, in line: where the fields start, or after what is shown.
         const clear = page.getByRole("button", { name: lang === "it" ? "Azzera filtri" : "Clear filters" });

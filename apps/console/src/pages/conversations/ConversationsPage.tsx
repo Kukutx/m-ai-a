@@ -181,9 +181,10 @@ export function ConversationsPage() {
         {/* By the page's own width (a container query, so the side menu and the text size count). Narrow (a phone):
             the search, and beside it a filter button with how many are on, which folds out the site, the assistant and
             the period, each with its name (GitHub's and Gmail's on a phone; the classic console's «Filters (n)»).
-            Middle (a tablet): the search across the first row, the filters sharing the second. Wide: all in one row,
-            the search taking the room left (GitHub's issue list). Under them, what is shown and «Clear filters» while
-            any is on, as GitHub's issue list says it above the list. */}
+            Middle (a tablet): the search across the first row, the filters sharing the second in equal parts, so both
+            rows end at the same edge. Wide: all in one row, the search taking the room left (GitHub's issue list).
+            Under them, what is shown and «Clear filters» while any is on, as GitHub's issue list says it above the
+            list. */}
         <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-2">
           <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
           <Button
@@ -216,7 +217,7 @@ export function ConversationsPage() {
                   id={field}
                   value={String(days)}
                   onChange={(e) => setDays(Number(e.target.value))}
-                  className="w-full @lg/filters:w-auto @lg/filters:max-w-56 @lg/filters:grow @4xl/filters:grow-0"
+                  className="w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0"
                 >
                   {ACTIVITY_PERIODS.map(([d, label]) => (
                     <NativeSelectOption key={d} value={String(d)}>
