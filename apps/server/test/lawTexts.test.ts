@@ -411,6 +411,21 @@ describe("the check of an answer that relies on law texts", () => {
     expect(check(text)).toEqual({ text, dropped: [] });
   });
 
+  it("keeps the date the article is in force since, as the answer states it; not another date, nor the day it was read for", () => {
+    const url = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:1992-04-30;285~art202!vig=2026-12-17";
+    const sources = [OWN_OFFICE, { ...law(5, "decreto.legislativo:285:1992", "202", ["1"], "1. Il trasgressore è ammesso a pagare una somma pari al minimo fissato dalle singole norme.", url), modified: "2016-04-15" }];
+    const text = [
+      "Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([Articolo 202 del D.Lgs. 285/1992, testo in vigore dal 15 aprile 2016](" + url + ")).",
+      "Si tratta dell'articolo 202 del decreto legislativo 30 aprile 1992, n. 285 (Pagamento in misura ridotta), testo in vigore dal 15 aprile 2016.",
+    ].join(" ");
+    expect(check(text, sources)).toEqual({ text, dropped: [] });
+    for (const wrong of ["16 maggio 2016", "15 maggio 2016", "17 dicembre 2026"])
+      expect(check(`Si tratta dell'articolo 202 del decreto legislativo 30 aprile 1992, n. 285, in vigore dal ${wrong}.`, sources).dropped, wrong).toHaveLength(1);
+    // Another article's date is not this one's.
+    const other = { ...law(6, "decreto.legislativo:285:1992", "203", ["1"], "1. Il trasgressore può proporre ricorso al prefetto."), modified: "2010-07-30" };
+    expect(check("Secondo l'art. 202 del codice della strada, in vigore dal 30 luglio 2010 [5].", [...sources, other]).dropped).toHaveLength(1);
+  });
+
   it("keeps a sentence on a read article that names its act by its common name", () => {
     const sources = [
       law(1, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche da rendersi dai responsabili riguardano il trasferimento di residenza."),
