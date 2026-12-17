@@ -17,14 +17,38 @@ export interface Column<T> {
   corner?: boolean;
 }
 
-export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; rows: readonly T[]; rowKey: (row: T) => string; columns: readonly Column<T>[] }) {
+/**
+ * From what width of its own box the rows are a table: 42rem, room for the narrowest of the console's few-column
+ * tables (Settings' keys, about 33rem); `wide`, for a table of many columns (Conversations, about 46rem at its
+ * narrowest in Italian), 52rem, where it reads without squeezing. Measured at 100 % text; in rem, so at any.
+ */
+const SWITCH = {
+  normal: { blocks: "@2xl/rows:hidden", table: "hidden @2xl/rows:block" },
+  wide: { blocks: "@min-[52rem]/rows:hidden", table: "hidden @min-[52rem]/rows:block" },
+} as const;
+
+export function DataTable<T>({
+  label,
+  rows,
+  rowKey,
+  columns,
+  wide = false,
+}: {
+  label: string;
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  columns: readonly Column<T>[];
+  /** Many columns: a table only from 52rem of its box. */
+  wide?: boolean;
+}) {
   const [first, ...rest] = columns;
   if (!first) return null;
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
+  const at = SWITCH[wide ? "wide" : "normal"];
   return (
     <div className="@container/rows rounded-lg border bg-card text-card-foreground tabular-nums">
-      <ul className="divide-y @3xl/rows:hidden" aria-label={label}>
+      <ul className={`divide-y ${at.blocks}`} aria-label={label}>
         {rows.map((r) => (
           <li key={rowKey(r)} className="p-4">
             <div className="flex items-start gap-2">
@@ -54,7 +78,7 @@ export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; 
           </li>
         ))}
       </ul>
-      <div className="hidden @3xl/rows:block">
+      <div className={at.table}>
         <Table aria-label={label}>
           <TableHeader>
             <TableRow>
