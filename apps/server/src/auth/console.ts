@@ -327,10 +327,10 @@ export async function resolveLogin(
   const domainOk = sso.allowed_domains.length === 0 || sso.allowed_domains.includes(domain);
   const verified = id.emailVerified === true || (id.emailVerified === null && sso.provider_omits_email_verified);
   return sql.begin(async (tx) => {
-    // Held until the link is made: a save of the settings waits for it, or this sees the save and stops.
-    const [now] = await tx<{ enabled: boolean; updated_at: Date }[]>`
-      SELECT enabled, updated_at FROM sso_configs WHERE tenant_id = ${sso.tenant_id} FOR SHARE`;
-    if (!now?.enabled || now.updated_at.getTime() !== sso.updated_at.getTime()) {
+    // Held until the link is made: a save of the settings (switching them off included) waits for it, or this sees
+    // the save, or the removal, and stops.
+    const [now] = await tx<{ updated_at: Date }[]>`SELECT updated_at FROM sso_configs WHERE tenant_id = ${sso.tenant_id} FOR SHARE`;
+    if (!now || now.updated_at.getTime() !== sso.updated_at.getTime()) {
       return { ok: false, reason: SSO_SETTINGS_CHANGED } as const;
     }
     let [user] = await tx<UserRow[]>`
