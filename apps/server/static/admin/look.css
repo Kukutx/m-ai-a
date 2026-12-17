@@ -220,17 +220,21 @@ fieldset.box{min-width:0}
 
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
-   the page's (Data, Console look, Theme, Vendor, API keys, Erase). Two columns from 1600 px, the keys and the erase form
-   side by side at the end; three from 2200 px, read column by column. A taller Theme card (more sign-in languages) grows
+   the page's (Data, Console look, Theme, Vendor, API keys, Erase). Two columns from 1600 px, the erase form under Vendor
+   and the keys across the end, read row by row (reading-flow); three from 2200 px, read column by column. A taller Theme card (more sign-in languages) grows
    into the last row, which is flexible, instead of pushing the others apart. */
 @media (min-width:1600px){
   .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto;
-    grid-template-areas:"data brand" "theme brand" "theme vendor" "theme ." "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
+    grid-template-areas:"data brand" "theme brand" "theme vendor" "theme erase" "keys keys";gap:var(--space-5) var(--space-4);align-items:start;reading-flow:grid-rows}
   .page[data-route^="#/settings"]>.content>.card{margin-bottom:0}
   .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-vendor,.set-keys,.set-erase){grid-column:1/-1}
   .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
   /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
   td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
+  /* A list this wide does not scroll sideways: its actions stay in their place, and the line under the column names runs
+     under the actions' column too (a sticky cell paints over it). */
+  td.row:last-child,table:has(td.row)>thead th:last-child{position:static}
+  td.row:last-child::before,table:has(td.row)>thead th:last-child::before{content:none}
   /* A list's short columns (status, counts, dates) take their content's width and the first, the name, takes the rest;
      a column of longer text (data-wrap: sites, channels, sources) shares it: no empty gaps between columns (1.0.55). */
   table.fit>*>tr>:not(:first-child,:last-child){width:1%;white-space:nowrap}

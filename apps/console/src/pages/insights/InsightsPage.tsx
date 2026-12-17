@@ -37,6 +37,7 @@ import { ShowAll, useFirstRows } from "./firstRows";
 import { withAnswerText } from "../overview/figures";
 import { barShare, insightsQuery, resolutionText } from "./insightsText";
 import { Topics } from "./Topics";
+import { TileGrid } from "../../shell/TileGrid";
 
 export function InsightsPage() {
   const { t, lang } = useI18n();
@@ -115,11 +116,11 @@ function Loading() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-6" role="status" aria-label={t("Loading")}>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <TileGrid max={{ base: 2 }}>
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <Skeleton key={i} className="h-28 w-full" />
         ))}
-      </div>
+      </TileGrid>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Skeleton className="h-64 w-full" />
         <Skeleton className="h-64 w-full" />
@@ -152,14 +153,14 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   const r = ins.resolution;
   return (
     <div className="flex flex-col gap-3">
-      <section aria-label={t("The period's figures")} className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <TileGrid as="section" max={{ base: 2 }} aria-label={t("The period's figures")}>
         <Figure title={t("Conversations")} value={f.num(ins.conversations)} />
         {r ? <Figure title={t("Resolved by the assistant")} value={pct(r.rate)} ring={r.rate} detail={withAnswerText({ t, lang }, f, r.resolved, r.engaged)} /> : null}
         <Figure title={t("Questions")} value={f.num(ins.questions)} />
         <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
         <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={t("{0} of conversations", f.share(ins.handoffs, ins.conversations))} />
         <Figure title={t("Satisfaction")} value={pct(ins.satisfaction)} ring={ins.satisfaction} detail={t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown))} />
-      </section>
+      </TileGrid>
       {r?.engaged ? (
         <p className="max-w-prose text-sm text-muted-foreground">{resolutionText(t, lang, f, r)}</p>
       ) : null}
