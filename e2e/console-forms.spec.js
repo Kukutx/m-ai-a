@@ -279,6 +279,11 @@ test.describe("the form pattern", () => {
           await goTo(page, view);
           await holds(shownPage(page), view);
         }
+        // The week's hours, their time zone and the message outside them show once hours are chosen.
+        await goTo(page, "hours");
+        await shownPage(page).getByRole("radio", { name: /On a weekly schedule/ }).check();
+        await expect(shownPage(page).getByLabel("Time zone")).toBeVisible();
+        await holds(shownPage(page), "hours, on a weekly schedule");
       } finally {
         await page.request.delete(`/v1/admin/evals/${suite.id}`, { headers: auth() });
         const list = await (await page.request.get("/v1/admin/channels", { headers: auth() })).json();
