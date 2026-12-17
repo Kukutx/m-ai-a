@@ -22,7 +22,7 @@ export interface SignInRules {
   idleMinutes: number;
 }
 export interface SignInPolicyView {
-  policy: SignInRules & { preset: "standard" | "strict" | "custom" };
+  policy: SignInRules & { preset: "standard" | "strict" | "custom" | "platform" };
   chosen: boolean;
   floor: SignInRules;
   withoutSecondFactor: number;
@@ -36,6 +36,7 @@ const PRESET: Record<SignInPolicyView["policy"]["preset"], string> = {
   standard: msg("Standard"),
   strict: msg("Strict"),
   custom: msg("Custom"),
+  platform: msg("Fixed for the provider's staff"),
 };
 
 function useRules(): (r: SignInRules) => Fact[] {
