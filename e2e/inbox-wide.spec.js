@@ -843,7 +843,7 @@ test("on a phone a request opened from the list shows the way back whole under t
   const a = "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile.";
   // Two to fourteen messages, two with a very long newest one, and two with a long question before a short answer: the
   // page a little or much taller than the screen.
-  const threads = [[q, a], [q, a, q], [q, a, q, a], [q, a, q, a, q], Array.from({ length: 14 }, (_, i) => (i % 2 ? a : q)), [q, Array(30).fill(a).join(" ")], [[q, q, q].join(" "), "Sì, certo."]];
+  const threads = [[q, a], [q, a, q], [q, a, q, a], [q, a, q, a, q], Array.from({ length: 14 }, (_, i) => (i % 2 ? a : q)), [q, Array(30).fill(a).join(" ")], [[q, q, q, q].join(" "), "Sì, certo."]];
   const ids = [];
   for (const [n, texts] of threads.entries()) {
     const cid = await oneRequest(made.widgets[0], (208 + n) * MIN, `Carta d'identità ${n + 1}`);
