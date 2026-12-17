@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
@@ -431,7 +431,7 @@ async function evalSuite(main, id) {
                 text: tx("Delete test set"),
                 onclick: safely(async () => {
                   if (!(await confirmAction(ask(tx("Delete \"{0}\" with its questions and runs?"), suite.name), tx("Delete")))) return;
-                  await api("DELETE", `/evals/${id}`);
+                  await deleteItem(`/evals/${id}`);
                   location.hash = "#/evals";
                 }),
               }),
@@ -462,7 +462,7 @@ async function evalSuite(main, id) {
                           onclick: safely(async () => {
                             const question = c.question.length > 80 ? `${c.question.slice(0, 80)}…` : c.question;
                             if (!(await confirmAction(ask(tx("Delete the question \"{0}\" from this test set?"), question), tx("Delete")))) return;
-                            await api("DELETE", `/evals/${id}/cases/${c.id}`);
+                            await deleteItem(`/evals/${id}/cases/${c.id}`);
                             reload();
                           }),
                         }),
