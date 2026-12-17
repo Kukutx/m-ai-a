@@ -2938,5 +2938,21 @@
 "These MCP servers were deleted: {0}. Untick them and save again.": "Questi server MCP sono stati eliminati: {0}. Togli la spunta e salva di nuovo.",
 "The playbook “{0}” was deleted. Untick it and save again.": "La procedura «{0}» è stata eliminata. Togli la spunta e salva di nuovo.",
 "These playbooks were deleted: {0}. Untick them and save again.": "Queste procedure sono state eliminate: {0}. Togli la spunta e salva di nuovo.",
-"{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.": "{0}: nel frattempo è stato eliminato un elemento di questo elenco. Salva di nuovo per continuare senza, oppure chiudi questa finestra e aprila di nuovo."
+"{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.": "{0}: nel frattempo è stato eliminato un elemento di questo elenco. Salva di nuovo per continuare senza, oppure chiudi questa finestra e aprila di nuovo.",
+"No longer available": "Non più disponibile",
+"The widget “{0}” was deleted meanwhile.": "Il widget «{0}» è stato eliminato nel frattempo.",
+"The widget “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.": "Il widget «{0}» non è più disponibile per te: è stato eliminato, oppure non è più tra i tuoi siti.",
+"The assistant “{0}” was deleted meanwhile.": "L'assistente «{0}» è stato eliminato nel frattempo.",
+"The channel “{0}” was deleted meanwhile.": "Il canale «{0}» è stato eliminato nel frattempo.",
+"The channel “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.": "Il canale «{0}» non è più disponibile per te: è stato eliminato, oppure non è più tra i tuoi siti.",
+"The playbook “{0}” was deleted meanwhile.": "La procedura «{0}» è stata eliminata nel frattempo.",
+"The action “{0}” was deleted meanwhile.": "L'azione «{0}» è stata eliminata nel frattempo.",
+"The MCP server “{0}” was deleted meanwhile.": "Il server MCP «{0}» è stato eliminato nel frattempo.",
+"The source “{0}” was deleted meanwhile.": "La fonte «{0}» è stata eliminata nel frattempo.",
+"The quick reply “{0}” was deleted meanwhile.": "La risposta rapida «{0}» è stata eliminata nel frattempo.",
+"Quick reply “{0}” moved up.": "Risposta rapida «{0}» spostata su.",
+"Quick reply “{0}” moved down.": "Risposta rapida «{0}» spostata giù.",
+"Quick reply “{0}” deleted.": "Risposta rapida «{0}» eliminata.",
+".": ".",
+"; ": "; "
 }

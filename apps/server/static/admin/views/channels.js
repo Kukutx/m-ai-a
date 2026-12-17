@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -349,15 +349,23 @@ export async function channels(main) {
   const adapterOf = (id) => adapters.items.find((a) => a.id === id);
   const forms = { opening: false };
   const edit = (w, at = null) => opener(async (e, signal) => {
-    // As saved now: another administrator may have changed it since the page loaded.
-    const [now, conn, assistantsNow] = await Promise.all([api("GET", `/widgets/${w.id}`), api("GET", `/widgets/${w.id}/channel`).catch(() => null), api("GET", "/assistants")]);
+    // As saved now: another administrator may have changed it since the page loaded, or deleted it (see readItem).
+    const [now, conn, assistantsNow] = await Promise.all([
+      readItem(
+        `/widgets/${w.id}`,
+        tx("The channel “{0}” was deleted meanwhile.", w.name),
+        tx("The channel “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.", w.name),
+      ),
+      api("GET", `/widgets/${w.id}/channel`).catch(() => null),
+      api("GET", "/assistants"),
+    ]);
     if (!signal.aborted) connectionForm(now, conn, assistantsNow, adapters.items, at);
   }, forms);
   // main is a plain element: its append would print a missing part as "null".
   main.append(
     ...[
       helpLine(tx("The assistant on messaging services."), tx("People write to your bot or number and the assistant answers there; requests for a person reach the Inbox. A new channel is off until you switch it on."), "muted"),
-      write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistants.length, onclick: opener(() => newChannel(assistants, adapters.items), forms), text: tx("New channel") })) : null,
+      write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistants.length, onclick: opener((e, signal) => newChannel(assistants, adapters.items, signal), forms), text: tx("New channel") })) : null,
       h(
         "div",
         { class: "card" },
@@ -402,7 +410,7 @@ export async function channels(main) {
                             text: tx("Delete"),
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
-                              await api("DELETE", `/widgets/${w.id}`);
+                              await deleteItem(`/widgets/${w.id}`);
                               route();
                             }),
                           })
@@ -466,8 +474,10 @@ function switchButton(w, c, adapter, { done, beforeOn = async () => true, report
 }
 
 /** A new channel: its name, assistant, language and provider; the connection follows. */
-async function newChannel(assistants, adapters) {
+async function newChannel(assistants, adapters, signal) {
   await installation();
+  // Given up meanwhile (another dialog opened, the page was left): nothing opens (see opener).
+  if (signal.aborted) return;
   const name = h("input", { ...NOT_SIGN_IN, name: "name", required: true, maxlength: 100, placeholder: tx("e.g. Telegram help desk") });
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const language = h("select", { name: "language" }, interfaceLanguages().map(([code, label]) => h("option", { value: code, selected: code === installationLanguage(), text: label })));

@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -116,7 +116,7 @@ export async function conversations(main) {
                 return busy(e.currentTarget, async () => {
                   if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
                   try {
-                    await api("DELETE", `/conversations/${c.id}`);
+                    await deleteItem(`/conversations/${c.id}`);
                     tr.remove();
                     filter();
                   } catch (err) {
