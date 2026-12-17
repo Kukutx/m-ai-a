@@ -14,7 +14,10 @@
  * The tenant shapes (`Tenant`, `TenantInput`, `TenantPatch`…) stay in admin.ts; this file adds the rest.
  */
 import { z } from "zod";
-import { AuditEvent } from "./admin.js";
+import { AuditEvent, Tenant } from "./admin.js";
+import { TenantHealth } from "./platformHealth.js";
+
+export * from "./platformHealth.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -251,3 +254,13 @@ export const PlatformLogQuery = z.object({
   to: z.iso.datetime({ offset: true }).optional(),
 });
 export type PlatformLogQuery = z.infer<typeof PlatformLogQuery>;
+
+// ---------------------------------------------------------------------------
+// Customers as the platform sees them: GET /v1/platform/tenants (customers only), GET /v1/platform/tenants/{id}
+// ---------------------------------------------------------------------------
+
+/** A customer with its health: in the list with `health=true`, always on a customer's own page (with each site's). */
+export const PlatformTenant = Tenant.extend({ health: TenantHealth.optional() });
+export type PlatformTenant = z.infer<typeof PlatformTenant>;
+export const PlatformTenantList = z.object({ items: z.array(PlatformTenant), nextCursor: z.string().nullable() });
+export type PlatformTenantList = z.infer<typeof PlatformTenantList>;

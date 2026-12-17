@@ -25,7 +25,7 @@ export async function manageable(c: Context<AppEnv>, sql: Services["sql"]): Prom
   const u = await getUser(sql, c.get("tenantId"), param(c, "id"));
   if (!u) throw notFound("user");
   if (actor.type === "user" && u.id === actor.id) throw badRequest("you cannot change or remove yourself; ask another administrator");
-  if (!canManageRole(actor.role, u.role)) throw forbidden("only owners can manage owners");
+  if (!canManageRole(actor, u.role)) throw forbidden("only owners can manage owners");
   return u;
 }
 
@@ -37,7 +37,7 @@ export async function manageable(c: Context<AppEnv>, sql: Services["sql"]): Prom
 export const signInResetAllowed =
   (c: Context<AppEnv>) =>
   (role: Role): void => {
-    if (role === "owner" || role === "admin") requireOwner(c.get("actor").role, "users.sign-in-reset");
+    if (role === "owner" || role === "admin") requireOwner(c.get("actor"), "users.sign-in-reset");
   };
 
 export function accountRoutes(app: Hono<AppEnv>, s: Services): void {

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, SsoConfigInput, type Role } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
-import { canManageRole, routePermission } from "../src/auth/permissions.js";
+import { canManageRole, personActor, routePermission } from "../src/auth/permissions.js";
 import { loadConfig } from "../src/config.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -123,9 +123,10 @@ const VIEWER_ROUTES = [
 describe("roles", () => {
   it("gives the viewer statistics and configuration to read, nothing else", () => {
     expect([...ROLE_PERMISSIONS.viewer].sort()).toEqual(["analytics:read", "config:read"]);
-    for (const target of ["owner", "admin", "editor", "analyst", "agent", "viewer"] as Role[]) expect(canManageRole("viewer", target)).toBe(false);
-    expect(canManageRole("admin", "viewer")).toBe(true);
-    expect(canManageRole("admin", "owner")).toBe(false);
+    const as = (role: Role) => personActor({ id: "usr_x", name: null, email: "x@example.com", role, tenant_id: "ten_x" });
+    for (const target of ["owner", "admin", "editor", "analyst", "agent", "viewer"] as Role[]) expect(canManageRole(as("viewer"), target)).toBe(false);
+    expect(canManageRole(as("admin"), "viewer")).toBe(true);
+    expect(canManageRole(as("admin"), "owner")).toBe(false);
     // Single sign-on can create viewers on first sign-in, never owners.
     expect(SsoConfigInput.parse({ issuer: "https://login.example.com", clientId: "x", autoProvisionRole: "viewer" }).autoProvisionRole).toBe("viewer");
     expect(SsoConfigInput.safeParse({ issuer: "https://login.example.com", clientId: "x", autoProvisionRole: "owner" }).success).toBe(false);
