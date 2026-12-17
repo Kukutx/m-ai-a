@@ -22,6 +22,9 @@ describe("the end of a sentence", () => {
     expect(upToEnd("Rivolgersi al Sig. Rossi o alla Dott.ssa Bianchi, tel. 035 123")).toBeNull();
     expect(upToEnd("Documenti, certificati, ecc. e moduli")).toBeNull();
     expect(upToEnd("Porta un documento (es. la carta d'identità) allo sportello")).toBeNull();
+    // Dotted short forms not in any list.
+    expect(upToEnd("Lo prevede il D.M. 12/2020 del Ministero")).toBeNull();
+    expect(upToEnd("Sie brauchen Unterlagen, z.B. Pass und Meldebescheinigung")).toBeNull();
   });
 
   it("is after a number that closes a reference", () => {
