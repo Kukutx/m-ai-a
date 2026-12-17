@@ -11,7 +11,7 @@
     gap: 1rem;
   }
   .tile-grid > * {
-    flex: 1 1 calc((100% - (var(--cols, 1) - 1) * 1rem) / var(--cols, 1) - 0.5px);
+    flex: 1 1 calc((100% - (var(--cols, 1) - 1) * 1rem) / var(--cols, 1) - 0.05rem);
     min-width: 0;
   }
 }
