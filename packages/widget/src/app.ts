@@ -1315,10 +1315,8 @@ class App {
     const closed = team && !team.open ? team.text : null;
     const text = !closed && minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    // That the assistant answers meanwhile: not once a person has the conversation (1.0.54).
-    const person = this.chat.human.mode === "human";
-    this.waitMore.textContent = closed ?? (person ? "" : t.handoffMeanwhile);
-    this.waitMore.hidden = this.nav.view === "paused" || !this.waitMore.textContent;
+    this.waitMore.textContent = closed ?? t.handoffMeanwhile;
+    this.waitMore.hidden = this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
     this.waitBar.hidden = false;
