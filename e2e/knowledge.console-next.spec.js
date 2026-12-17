@@ -107,7 +107,7 @@ test.describe("Knowledge, computer", () => {
     await expect(dialog.getByLabel("Keep in sync")).toHaveValue("24");
     await expect(dialog.getByLabel("Keep in sync").locator("option:checked")).toHaveText("Daily");
     await dialog.getByLabel("Name").fill("E2E add website");
-    await dialog.getByRole("radio", { name: "Only some access groups" }).check();
+    await dialog.getByRole("radio", { name: "Only these groups" }).check();
     await dialog.getByLabel("Access groups", { exact: true }).fill("staff, hr");
     await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
@@ -118,16 +118,16 @@ test.describe("Knowledge, computer", () => {
     const made = (await admin(request, "GET", "/sources")).find((s) => s.name === "E2E add website");
     expect(made).toMatchObject({ type: "website", url: "https://www.example.invalid/e2e-add/", access: ["staff", "hr"], syncIntervalHours: 24 });
 
-    // Edit: the name stays as written; signed-in visitors only; weekly.
+    // Edit: the name stays as written; anyone signed in; weekly.
     await row.getByRole("button", { name: "More actions for E2E add website" }).click();
     await page.getByRole("menuitem", { name: "Edit" }).click();
     const edit = page.getByRole("dialog", { name: "Edit E2E add website" });
-    await edit.getByRole("radio", { name: "Signed-in visitors only" }).check();
+    await edit.getByRole("radio", { name: "Anyone signed in" }).check();
     await edit.getByText("Advanced settings", { exact: true }).click();
     await edit.getByLabel("Keep in sync").selectOption({ label: "Weekly" });
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(edit).toBeHidden();
-    await expect(sourceRow(page, "E2E add website").getByText("Signed-in visitors only")).toBeVisible();
+    await expect(sourceRow(page, "E2E add website").getByText("Anyone signed in")).toBeVisible();
     // The focus is back on the menu button the dialog was opened from.
     await expect(sourceRow(page, "E2E add website").getByRole("button", { name: "More actions for E2E add website" })).toBeFocused();
     expect((await admin(request, "GET", `/sources/${made.id}`)).syncIntervalHours).toBe(168);

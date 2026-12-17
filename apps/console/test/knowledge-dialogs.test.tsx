@@ -117,7 +117,7 @@ describe("the source form", () => {
     show(<SourceDialog source={saved} onClose={noop} onCreated={noop} onCloseAutoFocus={noop} />);
     await screen.findByRole("textbox", { name: "URL" });
     expect(screen.queryByRole("note")).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "Signed-in visitors only" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Anyone signed in" }));
     const note = await screen.findByRole("note");
     expect(note.textContent).toContain("Changing who can read it applies to all stored documents immediately.");
     expect(described(screen.getByRole("radiogroup"))).toEqual(["Changing who can read it applies to all stored documents immediately."]);

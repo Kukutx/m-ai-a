@@ -1,7 +1,7 @@
 /**
  * Add a source, or change one (views/knowledge.js sourceForm and sourceEdit). C07: the address first, with the name
- * taken from it until the person writes one; who may read it as a choice of every visitor, signed-in visitors or some
- * access groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
+ * taken from it until the person writes one; who may read it as a choice of everyone, anyone signed in or only these
+ * groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
  * typed and offers to reload the source with this person's changes put back on it.
  */
 import * as React from "react";
@@ -321,7 +321,7 @@ export function SourceDialog({
 /** Headers typed that are not a JSON object of texts: shown on the field, nothing is sent. */
 class HeadersError extends Error {}
 
-/** Who may read a source (C07): every visitor, signed-in visitors only, or the access groups written. */
+/** Who may read a source (C07), in the glossary's words (docs/console-texts.md rule 8), as the classic console says it. */
 function AccessField({
   form,
   opened,
@@ -345,9 +345,9 @@ function AccessField({
       <RadioGroup value={form.access} onValueChange={(v) => set({ access: v as SourceForm["access"] })} aria-describedby={changing ? "source-access-note" : undefined}>
         {(
           [
-            ["public", t("Every visitor")],
-            ["users", t("Signed-in visitors only")],
-            ["groups", t("Only some access groups")],
+            ["public", t("Everyone")],
+            ["users", t("Anyone signed in")],
+            ["groups", t("Only these groups")],
           ] as const
         ).map(([v, label]) => (
           <div key={v} className="flex items-center gap-2">

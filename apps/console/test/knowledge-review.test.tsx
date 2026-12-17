@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The Knowledge windows as the #262 review asked (docs/console-texts.md): the answers window says what it is in one
-// line, with no internal term, and the rest behind «?»; its title reads well whatever the source's name.
+// line, with no internal term, and the rest behind «?»; its title reads well whatever the source's name. Who can read a
+// source is said in the glossary's words (rule 8), the classic console's.
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -17,6 +18,8 @@ vi.mock("../src/session/session", () => ({
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { AnswersDialog } = await import("../src/pages/knowledge/answers/AnswersDialog");
+const { SourceDialog } = await import("../src/pages/knowledge/SourceDialog");
+const { accessText } = await import("../src/pages/knowledge/sourceWords");
 
 beforeEach(() => {
   api.mockReset();
@@ -65,5 +68,24 @@ describe("the answers window", () => {
     api.mockResolvedValue([]);
     show(<AnswersDialog source={source} onClose={noop} onCloseAutoFocus={noop} />, "it");
     expect(await screen.findByRole("dialog", { name: "Risposte dell'anagrafe" })).toBeTruthy();
+  });
+});
+
+describe("who can read a source", () => {
+  const GLOSSARY = {
+    en: ["Everyone", "Anyone signed in", "Only these groups"],
+    it: ["Tutti", "Chi ha effettuato l'accesso", "Solo questi gruppi"],
+  } as const;
+  for (const lang of ["en", "it"] as const) {
+    it(`offers the glossary's three choices (${lang})`, async () => {
+      show(<SourceDialog source={null} onClose={noop} onCreated={noop} onCloseAutoFocus={noop} />, lang);
+      const group = await screen.findByRole("radiogroup");
+      expect(within(group).getAllByRole("radio").map((r) => r.getAttribute("id") && document.querySelector(`label[for="${r.id}"]`)?.textContent)).toEqual(GLOSSARY[lang]);
+    });
+  }
+
+  it("says the same words in the list of sources", () => {
+    const t = (k: string, ...v: unknown[]) => k.replace(/\{(\d+)\}/g, (_, i) => String(v[Number(i)]));
+    expect([accessText(t, ["public"]), accessText(t, ["users"])]).toEqual(["Everyone", "Anyone signed in"]);
   });
 });

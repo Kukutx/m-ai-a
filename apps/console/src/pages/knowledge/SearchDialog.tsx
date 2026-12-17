@@ -72,7 +72,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             placeholder="staff, hr"
             value={groups}
             onChange={setGroups}
-            hint={t("Comma-separated. Without them, only what every visitor may read is searched.")}
+            hint={t("Comma-separated. Empty: only what everyone may read.")}
           />
         </form>
         <div aria-live="polite" className="flex flex-col gap-3">

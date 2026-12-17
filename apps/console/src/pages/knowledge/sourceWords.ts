@@ -99,7 +99,7 @@ export function syncChoices(w: Words, current: number | null | undefined, feed: 
 }
 
 export type AccessChoice = "public" | "users" | "groups";
-/** Who may read a source (C07): every visitor, signed-in visitors only, or some access groups. */
+/** Who may read a source (C07): everyone, anyone signed in, or only some groups. */
 export function accessChoice(access: readonly string[]): AccessChoice {
   if (access.length === 1 && access[0] === "public") return "public";
   if (access.length === 1 && access[0] === "users") return "users";
@@ -111,8 +111,8 @@ export const tagList = (text: string): string[] => [...new Set(text.split(/[\s,]
 /** Who may read a source, in words. */
 export function accessText(t: I18n["t"], access: readonly string[]): string {
   const choice = accessChoice(access);
-  if (choice === "public") return t("Every visitor");
-  if (choice === "users") return t("Signed-in visitors only");
+  if (choice === "public") return t("Everyone");
+  if (choice === "users") return t("Anyone signed in");
   return t("Access groups: {0}", access.join(", "));
 }
 
