@@ -185,7 +185,7 @@ function signInPageForm(view) {
 export function appearanceCard(theme, page) {
   return h(
     "section",
-    { class: "card", "aria-labelledby": "appearance-title" },
+    { class: "card set-theme", "aria-labelledby": "appearance-title" },
     h("h2", { id: "appearance-title", text: tx("Theme and sign-in page") }),
     !theme.editable || !page.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     themeForm(theme),
