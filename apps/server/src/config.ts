@@ -42,8 +42,8 @@ const EnvSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
   /**
    * How long one statement of the server's pool may run in the database (ms), then PostgreSQL stops it; 0 = no limit.
-   * Migrations, vector index builds, maintenance tasks and streamed exports run without it. 60 s: a reverse proxy
-   * commonly gives up on a request after that long.
+   * Migrations, vector index builds, maintenance tasks, the conversations export and deleting a source or an
+   * organization run without it. 60 s: a reverse proxy commonly gives up on a request after that long.
    */
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce
     .number()
