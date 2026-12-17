@@ -5,7 +5,9 @@
  */
 let module;
 let renderer = null;
-export const loadMarkdown = () => (module ??= import("/widget/markdown.js").then((m) => (renderer = m), () => null));
+// An address, not a module the tests' bundler resolves (the widget's bundle is served by the server).
+const BUNDLE = "/widget/markdown.js";
+export const loadMarkdown = () => (module ??= import(/* @vite-ignore */ BUNDLE).then((m) => (renderer = m), () => null));
 
 const cite = (n) => Object.assign(document.createElement("sup"), { className: "cite", textContent: `[${n}]` });
 
