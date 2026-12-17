@@ -180,14 +180,17 @@ test("the overview's lines for a channel open the channel, its readiness items a
     await expect(form.locator("legend", { hasText: "State" })).toBeInViewport();
     await close();
 
-    // Its readiness items: the channel opened at its readiness check, which has the focus, with the item to do.
+    // Its readiness items: the channel opened at its readiness check, which has the focus, with the items in view once
+    // they are listed (the first is the channel's own).
     await (await line(`readiness items to complete for the channel ${name}`)).getByRole("link").click();
     await expect(page).toHaveURL(/#\/channels$/);
     await expect(form.locator(".top h2")).toHaveText(`Edit ${name}`);
     const heading = form.locator("h3.rd-heading");
     await expect(heading).toBeFocused();
+    const item = form.locator('[data-check="channel"]');
+    await expect(item).toContainText("The channel is off");
     await expect(heading).toBeInViewport();
-    await expect(form.locator('[data-check="channel"]')).toContainText("The channel is off");
+    await expect(item).toBeInViewport();
     await close();
 
     // A website widget, as before: its settings in Widgets, and its readiness.

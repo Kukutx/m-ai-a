@@ -490,7 +490,10 @@ export function readinessPanel(r, refresh) {
   return h("section", { class: "readiness", "aria-label": tx("Readiness check") }, summary, h("ul", { class: "rd-list" }, rows));
 }
 
-/** A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. */
+/**
+ * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
+ * settles once the first check (or its error) is shown.
+ */
 export function readinessBox(widgetId) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
@@ -503,7 +506,7 @@ export function readinessBox(widgetId) {
       box.removeAttribute("aria-busy");
     }
   };
-  load();
+  box.loaded = load();
   return box;
 }
 

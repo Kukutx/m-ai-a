@@ -772,10 +772,15 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   else readOnly(form);
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   if (at === "readiness") {
+    // At its start, the heading with the focus; again once its items are listed (they load after the form opens),
+    // unless the person scrolled meanwhile.
     const heading = form.querySelector(".rd-heading");
+    const body = dlg.querySelector(".dlg-body");
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: "start" });
+    const shown = body.scrollTop;
+    form.querySelector(".rd-box").loaded.then(() => body.scrollTop === shown && dlg.open && heading.scrollIntoView({ block: "start" }));
   }
   dlg.addEventListener("close", () => changed && route());
 }
