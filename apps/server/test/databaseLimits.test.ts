@@ -28,7 +28,7 @@ import { closeDatabase, createServices } from "../src/services.js";
 const DB = process.env.TEST_DATABASE_URL;
 /** Ports where something accepts connections and never answers, and where a database lets clients in and then answers no query. */
 const SILENT_PORT = Number(process.env.DB_LIMITS_TEST_PORT ?? 8988);
-const STUCK_PORT = SILENT_PORT + 1;
+const STUCK_PORT = Number(process.env.DB_LIMITS_STUCK_TEST_PORT ?? 8989);
 /** The statement limit of the pools under test, the pool wait, and how long the tests hold a lock: past the limit. */
 const LIMIT_MS = 500;
 const WAIT_MS = 300;
