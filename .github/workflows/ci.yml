@@ -57,8 +57,9 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (17), with a minute to spare.
-    timeout-minutes: 25
+    # About a minute of setup (the browser takes under one from its cache) and the tests' limit (26), with about 5
+    # left for a browser install without the cache (its own limit is 6).
+    timeout-minutes: 32
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -122,10 +123,10 @@ jobs:
             ~/.cache/ms-playwright
             ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.key }}
-      # About 13 minutes now (11 before the new console's device sweep and touch check of every page, about 2 more), so
-      # 17 leaves room for a slower runner.
+      # About 15 and a half minutes in 1.0.54, about 2 more with the new console's device sweep and touch check of every
+      # page: 26 leave room for a slower runner.
       - run: pnpm e2e
-        timeout-minutes: 17
+        timeout-minutes: 26
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

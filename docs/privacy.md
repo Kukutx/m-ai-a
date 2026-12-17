@@ -209,19 +209,28 @@ strictly necessary rather than asking for consent; check with your own policy.
 A conversation stays on the device as the widget's storage says (above). What a later opening shows is set per widget
 (*Widgets → Edit*, `theme.resumeConversation` and `theme.resumeAfterMinutes`, 1.0.50), for computers that several people use:
 
-- `ask` (the default): an opening of the chat, by the visitor or by the page itself (then without taking the focus),
-  first shows "Continue your previous conversation?" with **Continue** and **New chat**, and nothing of the
-  conversation, which is not read from the server until **Continue** (also not for the paused screen, nor while the
-  settings are read again). A reload or another page while the question is on screen asks again. **New chat**, or a
-  question asked instead, starts a new conversation, as the menu's **New chat** does. Not asked: on the next pages of a
-  tab that had the chat open (another tab, or a tab closed with the chat open, is asked); while another tab of this
-  browser shows that conversation in the same widget's open chat (it is in view there anyway; not History, Help or
-  another screen: before asking, the tabs are asked through a `BroadcastChannel` named after the widget, with only the
-  conversation id, and a tab still deciding does not answer; no answer within 150 ms, or no `BroadcastChannel`, asks);
-  and for a conversation the visitor chose to keep on the device (**Keep for 7 days**, whose notice says that anyone
-  using the browser can open it). Until the chat has decided, the message box is out of reach, and a question sent
-  meanwhile waits, then starts a new conversation if the visitor is asked.
-- `continue`: the conversation shows at once, as before 1.0.50. `new`: such an opening starts a new one.
+- `new` (the default since 1.0.54): an opening of the chat starts a new conversation, as the menu's **New chat** does,
+  and shows nothing of the last one, which stays in the menu's **History** in this browser (as in chat apps: each time
+  the visitor closes the chat and opens it again, it starts afresh; with History off, only `ask` leads back to it). The
+  start screen then has one quiet line, **Continue the previous conversation**, which opens it again as History does:
+  it names nothing of the conversation, and goes once the visitor asks something or starts a new chat. Not while a person on the team handles the
+  conversation or a request for one is open: then it shows. Not on the next pages of a tab that had the chat open, nor
+  while another tab of this browser shows that conversation in the same widget's open chat, nor for a conversation
+  kept on the device (the same exceptions as `ask`, below): then it shows.
+- `ask` (the default from 1.0.50 to 1.0.53): an opening of the chat, by the visitor or by the page itself (then without
+  taking the focus), first shows "Continue your previous conversation?" with **Continue** and **New chat** under the
+  greeting, and nothing of the conversation, which is not read from the server until **Continue** (also not for the
+  paused screen, nor while the settings are read again); the suggested questions and links come once the visitor
+  chose. A reload or another page while the question is on screen asks again. **New chat**, or a question asked
+  instead, starts a new conversation, as the menu's **New chat** does. Not asked: on the next pages of a tab that had
+  the chat open (another tab, or a tab closed with the chat open, is asked); while another tab of this browser shows
+  that conversation in the same widget's open chat (it is in view there anyway; not History, Help or another screen:
+  before asking, the tabs are asked through a `BroadcastChannel` named after the widget, with only the conversation
+  id, and a tab still deciding does not answer; no answer within 150 ms, or no `BroadcastChannel`, asks); and for a
+  conversation the visitor chose to keep on the device (**Keep for 7 days**, whose notice says that anyone using the
+  browser can open it). Until the chat has decided, the message box is out of reach, and a question sent meanwhile
+  waits, then starts a new conversation if the visitor is asked.
+- `continue`: the conversation shows at once, as before 1.0.50.
 - `resumeAfterMinutes` (30 when absent, 0 never, at most 1,440): a conversation left alone longer starts new at the next
   opening without asking, whatever the setting, unless a person on the team is handling it or a request for one is open.
 - The chat's menu has **Delete conversation**, which removes the open conversation from this device at any time: it is
@@ -241,6 +250,7 @@ Data leaves the server only to the services you configure.
 | Reranker (`RERANK_*`) | The question and candidate passages | Each search, when configured |
 | The model provider's web search (official websites, 1.0.50) | The search words the model writes for `search_official_sources` (which the provider passes to its search engine), without e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers, nor a signed-in visitor's own e-mail address and name, which the server takes out before they leave it, whatever the assistant's masking setting: up to six parts, the full name or any two or more of its parts next to each other in any order (`Mario Rossi` for Mario Giuseppe Rossi or ROSSI Mario Giuseppe), a name in a script without spaces, a one-word user name (`mrossi85`), in any case, with or without accents. Particles (`de`, `della`, `di`, `van`, `bin`, `al` …) do not count as parts: a particle with one surname word is one surname and is not masked alone (`sentenza della Corte costituzionale` stays for Francesco Della Corte), though the whole name always is. Two parts besides particles can still match a place named like the visitor (a street or a hospital named after a person), and a two-character Chinese or Japanese name is removed inside a longer word too: accepted, as it errs toward privacy. A single part of the visitor's name or a plain one-word name is left (alone it says little, and it is often a word of the question: `carta`, `conti`, `Roma`), and so is an initial with a surname (`M. Rossi`, too close to street names such as `Via G. Garibaldi`). Names of people other than the signed-in visitor are not masked: there is no reliable way to recognise them; the model is instructed not to put personal data (names, tax codes, addresses, case numbers) into the search words. And the websites to search. Turning the setting on opens the data-protection review again | When an assistant with `officialSources` on searches them (off by default) |
 | Official websites the assistant lists | Requests for the pages a search found, with the server's user agent; nothing of the visitor | Each such search, up to three pages |
+| Normattiva (national law texts, 1.0.54) | The act's kind, number and year and the article's number (the model writes them; nothing of the visitor), each refused before sending unless it has an act's shape (year 1800 to next year, number up to 5 digits, article up to 4 digits with its Latin suffix, annex 1 to 20), with the server's user agent | When an assistant with `lawSources` on reads an article (off by default) |
 | Your HTTP actions and MCP servers | The arguments the model fills in for a tool call | When the assistant calls that tool |
 | Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript; `handoff.requested` also the e-mail, phone and message a visitor left with the leave-a-contact form (off by default) | On each event you subscribed to |
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
@@ -278,6 +288,7 @@ they are separate, the backup storage, and the messaging provider of each channe
 | Audit log | `AUDIT_RETENTION_DAYS` (default 400) |
 | Rate-limit counters | 2 days |
 | Daily counts of searches of official websites (`official_searches`: assistant, day, number; no visitor data) | 2 days |
+| Daily counts of law articles read (`law_reads`: assistant, day, number; no visitor data) | 2 days |
 | Finished background jobs | 30 days |
 | Backups (single-server install) | 14 days on the server; 35 days in Oracle Object Storage with the off-site script (`KEEP_DAYS`) |
 
