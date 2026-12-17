@@ -24,7 +24,7 @@ jobs:
         # Node.js the Docker image runs with the newest pgvector and Postgres. Pinned tags, so an
         # upstream release cannot turn main red overnight; db-canary.yml tries the moving tags.
         include:
-          - node: 22
+          - node: 24
             db: pgvector/pgvector:0.8.7-pg16-bookworm
           - node: 26
             db: pgvector/pgvector:1.0.0-pg18-trixie

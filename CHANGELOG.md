@@ -6,6 +6,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Before you upgrade
 
+- **Node.js 24 or later is required** (was 22.19; Node.js 22 reaches its end of life on 2027-04-30). The Docker image already runs Node.js 26; a server run from a `pnpm deploy` folder (shared hosting included) needs Node.js 24 or 26 on the host. CI now tests Node.js 24 and 26.
 - **Migration 066** adds `assistants.law_sources` and `conversations.law_reads` (no default: nothing is rewritten; the lock is waited for at most 5 s) and the table `law_reads` (daily counts, deleted after 2 days). Going back to an earlier version leaves them unused: assistants no longer read law texts.
 
 ### New
