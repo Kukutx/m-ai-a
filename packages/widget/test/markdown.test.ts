@@ -185,7 +185,7 @@ describe("renderMarkdown", () => {
   it("plain text for screen readers has no Markdown", () => {
     const md = "### Orari\n\nVedi la [pagina dei servizi](https://e.it/servizi) [1], il codice `URP-12` e **gli orari** di *oggi*.\n\n| A | B |\n|---|---|\n| 1 | 2 |";
     const text = plainText(md);
-    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\n| A | B |\n\n| 1 | 2 |");
+    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\nA\tB\n1\t2");
     expect(plainText("[sito](https://e.it/x)", { urls: true })).toBe("sito (https://e.it/x)");
     expect(plainText("snake_case_name e 2 * 3 * 4")).toBe("snake_case_name e 2 * 3 * 4");
   });

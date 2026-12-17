@@ -197,6 +197,8 @@ export function shortUrl(href: string): string {
 
 function finishLink(a: HTMLAnchorElement, opts: RenderOptions): void {
   if (opts.link) return opts.link(a);
+  // Writing or calling opens no page.
+  if (/^(mailto|tel):/.test(a.href)) return;
   a.target = "_blank";
   a.rel = "noopener noreferrer nofollow";
 }
