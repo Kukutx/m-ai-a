@@ -248,8 +248,6 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/src/http/routes/auth.ts", 'OLD_STATE_COOKIE = "ea_oidc"', "sign-in state cookie before 1.0.45 (alias)"],
   ["apps/server/src/runs/events.ts", 'CHANNEL = "ga_run_events"', "notify channel shared across versions"],
   ["apps/server/src/runs/events.ts", 'CONV_CHANNEL = "ga_conversation_events"', "notify channel shared across versions"],
-  ["apps/server/src/runs/events.ts", 'OLD_CHANNEL = "ea_run_events"', "notify channel of instances before 1.0.45 (alias)"],
-  ["apps/server/src/runs/events.ts", 'OLD_CONV_CHANNEL = "ea_conversation_events"', "notify channel of instances before 1.0.45 (alias)"],
   ["apps/server/src/insights/topics.ts", "'m-ai-a:digests'", "advisory lock shared across versions"],
   ["apps/server/src/insights/topics.ts", 'OLD_DIGESTS_LOCK = "embed-assistant:digests"', "advisory lock of instances before 1.0.45 (alias)"],
   ["apps/server/src/lib/maintenance.ts", "`m-ai-a:${task}`", "advisory lock shared across versions"],

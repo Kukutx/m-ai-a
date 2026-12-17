@@ -7,6 +7,8 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### Before you upgrade
 
 - **Migration 066** adds `assistants.law_sources` and `conversations.law_reads` (no default: nothing is rewritten; the lock is waited for at most 5 s) and the table `law_reads` (daily counts, deleted after 2 days). Going back to an earlier version leaves them unused: assistants no longer read law texts.
+- **The names from before 1.0.45 are no longer read.** Since 1.0.45 everything carries the name m-ai-a (short name `ga`), and each old name (`embed-assistant`, `ea`) was still read as an alias «until 1.0.48». Those aliases are now removed, with no further notice: whatever still uses an old name below must switch to the new one before this upgrade.
+  - **Notification channels:** servers notify and listen only on `ga_run_events` and `ga_conversation_events`. A server of 1.0.44 or older cannot run beside this one during a rolling update (`ea_run_events` and `ea_conversation_events` are no longer used).
 
 ### New
 
