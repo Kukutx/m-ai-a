@@ -58,9 +58,15 @@ function DialogContent({
   size = "default",
   onOpenAutoFocus,
   onCloseAutoFocus,
+  opensOn = "field",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /**
+   * m-ai-a: where it opens (lib/open-focus.ts): on its first field, or, for a dialog opened to read a list that has a
+   * form under it, on its title. A list whose first field is its filter opens on its title without saying so.
+   */
+  opensOn?: "field" | "title"
   /**
    * m-ai-a: "screen" covers the whole screen, a page of its own over the one below (signing in again); "reader", for a
    * long read (a conversation) or a long form, is the whole screen on a phone, its header at the start beside the close
@@ -90,7 +96,7 @@ function DialogContent({
               : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg *:data-[slot=dialog-header]:pe-8 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
-        onOpenAutoFocus={focusOnOpen(onOpenAutoFocus)} // m-ai-a: lib/open-focus.ts
+        onOpenAutoFocus={focusOnOpen(onOpenAutoFocus, opensOn)} // m-ai-a: lib/open-focus.ts
         onCloseAutoFocus={returnFocus}
         {...props}
       >

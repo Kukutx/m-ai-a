@@ -59,11 +59,17 @@ function place(target: HTMLElement) {
  * dialog that opens while its form still loads (a skeleton) has no field yet: the focus goes to its first control, and
  * to the first field when that arrives, unless the person has moved the focus meanwhile.
  */
-export function focusOnOpen(own?: (e: Event) => void) {
+export function focusOnOpen(own?: (e: Event) => void, opensOn: "field" | "title" = "field") {
   return (e: Event) => {
     own?.(e)
     if (e.defaultPrevented || !(e.currentTarget instanceof HTMLElement)) return
     const box = e.currentTarget
+    // A list with a form under it (a source's documents and «add a document»): the page says it opens to read.
+    if (opensOn === "title") {
+      e.preventDefault()
+      ;(titleOf(box) ?? box).focus()
+      return
+    }
     const field = firstOf(box, FIELDS)
     const target = field ? openOn(box, field) : firstOf(box, FOCUSABLE)
     if (target) {
