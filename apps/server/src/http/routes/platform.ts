@@ -59,7 +59,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       const page = await listTenants(sql, query);
-      const items = page.items.filter((t) => customer(t)).map(toTenant);
+      const items = page.items.map(toTenant);
       return c.json({ items: query.health === "true" ? await withHealth(healthDeps(s), items) : items, nextCursor: page.nextCursor });
     });
 
@@ -188,7 +188,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/platform/tenants/{id}/keys", confirm: { action: "platform.key", when: "always" }, tag: T, summary: "Issue an admin API key for a tenant (recovery)",
+      method: "post", path: "/v1/platform/tenants/{id}/keys", confirm: { action: "platform.recovery", when: "always" }, tag: T, summary: "Issue an admin API key for a tenant (recovery)",
       description:
         "For when a tenant lost access to its console: the new key holds every permission. It is recorded in the tenant's audit log. " +
         "Only the shared PLATFORM_ADMIN_TOKEN may (`platform:recovery-key`): operators recover a customer through a link to an address on record.",

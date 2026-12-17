@@ -14,7 +14,8 @@ export type Auth = "none" | "session" | "admin" | "platform";
 
 /**
  * A call that gives or widens a way in (ADR 0008): on a console session in the browser's cookie it is refused until the
- * person confirms again (POST /v1/admin/session/confirm). Requests in Authorization are never asked.
+ * person confirms again (POST /v1/admin/session/confirm). Requests in Authorization are never asked, except an operator's
+ * session on /v1/platform, which sends a current authenticator code in PLATFORM_CODE_HEADER.
  * - `always`: every call; route() takes the proof for this exact request before the handler, and gives it back if the
  *   call fails.
  * - `on-change`: only when the request gives or widens access (a raised role, passwords turned on or off); the handler
@@ -261,7 +262,7 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
       ...(r.description || r.auth === "admin" || r.auth === "platform"
         ? { description: [r.description, r.auth === "admin" ? requiredPermissionText(r.method, r.path, r.owner) : null, r.auth === "platform" ? platformPermissionText(r.permission) : null, r.confirm ? confirmText(r.confirm, r.auth) : null].filter(Boolean).join("\n\n") }
         : {}),
-      ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : r.auth === "platform" ? { "x-permission": r.permission ?? null } : {}),
+      ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : r.auth === "platform" ? { "x-platform-permission": r.permission ?? null } : {}),
       ...(r.owner ? { "x-owner-only": true } : {}),
       ...(r.confirm ? { "x-confirm": r.confirm } : {}),
       operationId: `${r.method}${r.path.replace(/\/v1/, "").replace(/[{}]/g, "").replace(/[/-](\w)/g, (_, ch: string) => ch.toUpperCase())}`,

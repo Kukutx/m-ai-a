@@ -46,7 +46,7 @@ export async function listTenants(
   // Tenant ids are ULIDs: id order is creation order and a stable cursor.
   const rows = await sql<TenantRow[]>`
     SELECT ${WITH_USAGE(sql)} FROM tenants t
-    WHERE true
+    WHERE t.kind = 'customer'
       ${p.cursor ? sql`AND t.id > ${p.cursor}` : sql``}
       ${p.status ? sql`AND t.status = ${p.status}` : sql``}
       ${p.externalId ? sql`AND t.external_id = ${p.externalId}` : sql``}

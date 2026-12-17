@@ -645,8 +645,9 @@ individually in the console or API if they may have leaked.
 ## Tenants
 
 One installation can serve many tenants (customers, business units or
-environments), fully isolated in every query. With `PLATFORM_ADMIN_TOKEN` set,
-operators manage them over the platform API:
+environments), fully isolated in every query. The provider's staff, the
+**operators**, manage them over the platform API (`/v1/platform`, on with
+`PLATFORM_API=on`, or, unset, when `PLATFORM_ADMIN_TOKEN` is set):
 
 | Call | |
 | --- | --- |
@@ -658,13 +659,54 @@ operators manage them over the platform API:
 | `DELETE /v1/platform/tenants/{id}` | Delete the tenant and all its data. Only after suspending it. |
 | `GET`, `PATCH /v1/platform/vendor` | The vendor settings of the installation (1.0.45): who supplies and runs it, shown to every tenant. With the platform API on, or more than one tenant, only the operator changes them, here; each change is in every tenant's audit log ([API](api.md#vendor-settings)). |
 | `GET`, `PATCH /v1/platform/sign-in-page`, `/v1/platform/console-theme` | The console's sign-in page (texts, images, who provides the service) and the consoles' theme (1.0.51), by the same rules as the vendor settings ([API](api.md#sign-in-page-and-console-theme)). |
+| `GET /v1/platform/tenants?health=true`, `GET /v1/platform/tenants/{id}` | `GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health). |
+| `GET /v1/platform/me` | Who is calling: an operator, a platform key or the token, with role and permissions (1.0.55). |
+| `GET`, `POST /v1/platform/operators`, `PATCH`, `DELETE /v1/platform/operators/{id}` | The operators and their platform roles: invite, change, disable, remove (1.0.55). |
+| `GET`, `POST /v1/platform/keys`, `DELETE /v1/platform/keys/{id}` | Named platform keys for automation, with a role and an expiry (1.0.55). |
+| `GET /v1/platform/log` | The platform log: every operator's, key's and the token's action (1.0.55). |
+
+**Operators (1.0.55).** Operators are the people of one reserved organization,
+the *platform organization* (made on first need, named «Platform operators»).
+They sign in to the console like anyone else, with a second factor (an
+authenticator app or a passkey; without one the platform API refuses them),
+and each holds one platform role: `platform_owner`, `operations`, `support`,
+`billing` or `viewer` ([API](api.md#platform-api) lists what each may do). The
+first `platform_owner` is invited with the token:
+
+```sh
+curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
+  -H "Authorization: Bearer $PLATFORM_ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"email":"owner@example.org","role":"platform_owner"}'
+```
+
+They open the invitation (e-mailed, or `invitation.url` in the answer without
+e-mail), set a password and a second factor, and invite the others from then
+on; the token cannot invite once there is a platform owner. An address is an
+operator's or a customer's person's, never both. Operators never reach a
+customer's `/v1/admin`: their own organization's console shows only My
+account, Team, Audit and Settings, and they act on customers through the
+platform API only. A new role, disabling or removing an operator ends their
+sessions at once.
+
+**Platform keys** (`ga_platform_…`) are for automation: one role
+(`operations`, `billing` or `viewer`), 90 days by default (at most 365),
+revoked at once. They open `/v1/platform` only. Prefer them, and operators'
+own sessions, to the shared token: each key and person is named in the logs.
+
+**The shared token** stays for scripts and recovery: it holds what it did
+before 1.0.55 except support access, person search, exports and the managing
+of operators and keys, and it alone issues recovery admin keys. Unset it once
+operators and keys do its work (`PLATFORM_API=on` keeps the API on without
+it); `PLATFORM_API=off` turns the whole API off (`404`) whatever is set.
 
 A **suspended** tenant keeps its data, but its widgets disappear (within
 5 seconds), and its admin keys, MCP keys, console sessions and single sign-on
 stop working until it is reactivated. Scheduled crawls pause. Every platform
-action is written to the tenant's own audit log as the actor
-`platform operator`, so tenants can see what the operator did, with secrets
-redacted like the admin API's entries ([audit log](api.md#audit-log)).
+action is written to the platform log and, when it is about a customer, to
+that customer's own audit log too: as the operator (actor type `operator`,
+their address, or a platform key's name), or as `platform operator` for the
+token, so tenants can see what the provider did, with secrets redacted like
+the admin API's entries ([audit log](api.md#audit-log)).
 
 `externalId` holds your own customer or billing id (unique), and `metadata`
 up to 30 string labels such as plan or region.
@@ -679,9 +721,18 @@ the end, and from then on every upload is refused with 507; the capacity
 report warns at `CAPACITY_ALERT_STORAGE_PERCENT` (80%) first. Set retention
 days, and raise the cap where a site keeps many files.
 
-Keep the platform token out of tenant hands: it controls every tenant. Put
-the platform API behind your internal network if you can (it lives under
-`/v1/platform/`).
+Keep the platform token and platform keys out of tenant hands: they act on
+every tenant. Put the platform API behind your internal network if you can (it
+lives under `/v1/platform/`). An address that sends 30 wrong credentials in
+15 minutes is refused (`429`) before its next one is checked.
+
+**Rolling back from 1.0.55.** Migration 069 adds the organization kind, the
+platform role, platform keys and two columns of the audit log; an earlier
+server ignores them. Its rules stay in the database: there, an invitation of a
+customer's person with an operator's address fails (`500`), as does suspending
+or deleting the platform organization, which an earlier server lists and
+counts as one more tenant; operators cannot use the platform API (only the
+token works).
 
 ## Console access
 
