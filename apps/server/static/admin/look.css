@@ -72,7 +72,7 @@ td{padding-block:var(--space-3)}
 td>div.ellipsis{display:block}
 /* Conversations: the title opens the conversation and reads as the row's name, not as one more button. */
 .btn.cell-btn:not(.primary):not(.ghost),.btn.cell-btn:not(.primary):not(.ghost):hover{border-color:transparent;background:transparent}
-.btn.cell-btn{padding-inline:0;font-weight:600;color:var(--ink)}
+.btn.cell-btn{padding:0;font-weight:600;color:var(--ink)}
 .btn.cell-btn:hover{color:var(--accent)}
 .btn.cell-btn:hover>.clamp{text-decoration:underline;text-underline-offset:2px}
 /* A phone's stacked rows name each value as the header does, in sentence case. */

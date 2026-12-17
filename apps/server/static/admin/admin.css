@@ -674,8 +674,9 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-row>textarea,.ack-row>[data-field-error]{grid-column:1}.ack-row>button{grid-column:2;grid-row:1}
   .ack-details{margin-left:0}
 }
-/* Phones: tables marked "stacked" become a list of cards, each value under its column's name. */
-@media (max-width:600px){
+/* Phones, and an upright tablet at a larger text size (1.0.54): tables marked "stacked" become a list of cards, each value
+   under its column's name, instead of narrow columns that scroll sideways. */
+@media (max-width:760px){
   table.stacked,table.stacked>tbody,table.stacked>tbody>tr,table.stacked>tbody>tr>td{display:block;width:auto}
   table.stacked>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   table.stacked>tbody>tr{padding:10px 0;border-bottom:1px solid var(--border)}
