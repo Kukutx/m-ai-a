@@ -330,7 +330,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               ) : null}
               {conversationId ? (
                 <p className="text-sm text-muted-foreground">
-                  {t("Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden. Before saving, check names, addresses and other personal details yourself.")}
+                  {t("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names and addresses yourself.")}
                 </p>
               ) : null}
               <AreaField

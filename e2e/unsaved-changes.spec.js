@@ -4,7 +4,7 @@
 // is no sign-in: password managers are told not to fill the person's login there.
 import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
 
-const ASK = "You have changes that are not saved. Leave without saving them?";
+const ASK = "Leave without saving your changes?";
 const shown = (page) => page.locator("section.page:not(.pending)");
 const asked = (page) => page.locator("dialog[open]", { hasText: ASK });
 /** Fields a password manager fills: text boxes, password boxes and text areas. */
@@ -67,13 +67,12 @@ test("Users and access: the single sign-on secret is no sign-in field; typed and
 
   // A real edit asks; staying keeps it, leaving drops it.
   await openPage(page, "team");
-  const invite = shown(page).locator("form", { has: page.getByRole("button", { name: "Invite", exact: true }) });
-  await invite.locator('input[name="email"]').fill("not-sent@example.com");
+  await clientId.fill(`${was}x`);
   await page.locator('.nav [data-view="overview"]').click();
   await expect(asked(page)).toBeVisible();
   await asked(page).getByRole("button", { name: "Cancel" }).click();
   await expect(page).toHaveURL(/#\/team$/);
-  await expect(invite.locator('input[name="email"]')).toHaveValue("not-sent@example.com");
+  await expect(clientId).toHaveValue(`${was}x`);
   await page.locator('.nav [data-view="overview"]').click();
   await asked(page).getByRole("button", { name: "Leave without saving" }).click();
   await expect(page).toHaveURL(/#\/overview$/);

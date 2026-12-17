@@ -267,6 +267,7 @@ export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter
     return {
       widgetId: w.id,
       widgetName: w.name,
+      widgetKind: w.kind ?? "website",
       assistantId: a.id,
       assistantName: a.name,
       ready: open("blocking") === 0,

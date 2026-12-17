@@ -98,6 +98,17 @@ export interface PausedExtras {
   linksIn: string[];
 }
 
+/** A channel's pause is its switch: off since when and by whom, and what people who write get. */
+export function channelOffText(w: Words, p: { at: string; by: string | null; mode: string }): string {
+  const { t, lang } = w;
+  const at = dateTime(lang, p.at);
+  return sentences(
+    lang,
+    p.by ? t("Off since {0} by {1}.", at, p.by) : t("Off since {0}.", at),
+    p.mode === "hide" ? t("People who write get no reply.") : t("People who write are told that the assistant is paused."),
+  );
+}
+
 /**
  * A pause as the console tells it: since when and by whom, and what visitors see. `afterBadge`: next to a "Paused"
  * badge, which says it already. `shows`: what the widget has, when known; otherwise its notice and links are named in

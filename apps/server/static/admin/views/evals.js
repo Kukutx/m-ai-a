@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
@@ -23,7 +23,7 @@ export async function evals(main) {
   const names = new Map(assistantsList.map((a) => [a.id, a.name]));
   const canWrite = allowed("config:write");
   main.append(
-    h("p", { class: "muted", text: tx("Test sets of real questions with what a good answer must contain. Run them after changing instructions, models, knowledge or guardrails to measure quality and see what got worse before visitors do.") }),
+    h("p", { class: "muted", text: tx("Test questions with the expected answer: run them after each change.") }),
     canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", text: tx("New test set"), onclick: () => suiteForm(null, assistantsList) })) : "",
     h(
       "div",
@@ -83,7 +83,7 @@ function suiteForm(suite, assistantsList, done = () => route()) {
     field(tx("Description"), f.description),
     field(tx("Assistant"), f.assistantId),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") })),
   );
   guardUnsaved(form);
   const dlg = modal(suite ? tx("Edit test set") : tx("New test set"), form);
@@ -143,7 +143,7 @@ function caseForm(suiteId, c, done) {
     field(tx("Earlier conversation"), f.history, tx("Lines starting with User: or Assistant: (a line without one continues the turn above).")),
     h("div", { class: "two" }, field(tx("Visitor access groups"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags"), f.tags)),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") })),
   );
   guardUnsaved(form);
   const dlg = modal(c ? tx("Edit question") : tx("Add question"), form, { wide: true });
@@ -239,7 +239,7 @@ function importCases(suiteId, done, existing = []) {
             });
             if (repeated.length) {
               const list = repeated.slice(0, 5).map((c) => `“${c.question.slice(0, 80)}”`).join(", ") + (repeated.length > 5 ? " …" : "");
-              const message = plural(repeated.length, tx("{0} question is already in this test set or listed twice: {1}. Import the others only?", repeated.length, list), tx("{0} questions are already in this test set or listed twice: {1}. Import the others only?", repeated.length, list));
+              const message = ask(plural(repeated.length, tx("{0} question is already in this test set or listed twice: {1}. Import the others only?"), tx("{0} questions are already in this test set or listed twice: {1}. Import the others only?")), repeated.length, list);
               if (!(await confirmAction(message, tx("Import the others"), { danger: false }))) return;
               cases = cases.filter((c) => !repeated.includes(c));
               if (!cases.length) throw new Error(tx("Nothing to import."));
@@ -261,7 +261,7 @@ function importCases(suiteId, done, existing = []) {
     h("p", { class: "muted small", text: tx("One question per line, JSON Lines, or a JSON array of questions (fields: question, expectedAnswer, mustInclude, mustNotInclude, expectedSources, expectedOutcome, access, tags). Up to 500 per test set.") }),
     area,
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Import") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Import") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Import questions"), form, { wide: true });
@@ -297,7 +297,7 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     field(tx("Question"), q),
     field(tx("Must include"), must),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Add to a test set"), form);
@@ -430,7 +430,7 @@ async function evalSuite(main, id) {
                 type: "button",
                 text: tx("Delete test set"),
                 onclick: safely(async () => {
-                  if (!(await confirmAction(tx("Delete \"{0}\" with its questions and runs?", suite.name), tx("Delete")))) return;
+                  if (!(await confirmAction(ask(tx("Delete \"{0}\" with its questions and runs?"), suite.name), tx("Delete")))) return;
                   await api("DELETE", `/evals/${id}`);
                   location.hash = "#/evals";
                 }),
@@ -461,7 +461,7 @@ async function evalSuite(main, id) {
                           text: tx("Delete"),
                           onclick: safely(async () => {
                             const question = c.question.length > 80 ? `${c.question.slice(0, 80)}…` : c.question;
-                            if (!(await confirmAction(tx("Delete the question \"{0}\" from this test set?", question), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete the question \"{0}\" from this test set?"), question), tx("Delete")))) return;
                             await api("DELETE", `/evals/${id}/cases/${c.id}`);
                             reload();
                           }),

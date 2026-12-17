@@ -5,6 +5,7 @@
  * browser's DOM, in English.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { utcMidnightClock } from "../static/admin/lib/words.js";
 
 /** Just enough of a DOM element for the console's h() helper and the settings page. */
 class El {
@@ -187,10 +188,13 @@ async function keysTable(as: string, by: typeof signedInWith = { type: "user", i
   const card = main.all("div").find((d) => d.all("h2").some((x) => x.textContent === "API keys"))!;
   const rows = card.all("tbody")[0]!.all("tr");
   const row = (name: string) => rows.find((r) => r.textContent.includes(name))!;
+  // The scopes a new key can have: in the New key dialog.
+  card.all("button").find((b) => b.textContent === "New key")!.listeners.click!({});
+  const dialog = ui.body.children.at(-1) as El;
   return {
     buttons: (name: string) => row(name).all("button").map((b) => b.textContent),
     text: (name: string) => row(name).textContent,
-    scopes: card.all("option").map((o) => o.value),
+    scopes: dialog.all("select").find((s) => s.attrs.name === "scopes")!.all("option").map((o) => o.value),
   };
 }
 
@@ -225,6 +229,19 @@ describe("console: keys with full admin access", () => {
   });
 });
 
+describe("console: the daily token limit", () => {
+  it("says when the count starts again on the reader's clock, not in UTC", async () => {
+    role = "owner";
+    signedInWith = { type: "user", id: "usr_1" };
+    await ui.signedIn();
+    const main = new El("main");
+    await ui.settings(main);
+    const label = main.all("label").find((l) => l.all("input").some((i) => i.attrs.name === "dailyTokenBudget"))!;
+    expect(label.textContent).toContain(`The count starts again every day at ${utcMidnightClock("en")}.`);
+    expect(label.textContent).not.toContain("UTC");
+  });
+});
+
 describe("console: owner-only actions", () => {
   /** The retention field of the settings page and the line under it, for someone with this role. */
   async function retentionField(as: string) {
@@ -234,14 +251,14 @@ describe("console: owner-only actions", () => {
     const main = new El("main");
     await ui.settings(main);
     const label = main.all("label").find((l) => l.all("input").some((i) => i.attrs.name === "retentionDays"))!;
-    return { readOnly: "readonly" in label.all("input")[0]!.attrs, hint: label.all("span")[0]!.textContent };
+    return { readOnly: "readonly" in label.all("input")[0]!.attrs, hint: label.all("span").find((s) => s.className === "hint")!.textContent };
   }
 
   it("shows the retention period read-only to an Admin, with the reason", async () => {
     expect(await retentionField("admin")).toEqual({ readOnly: true, hint: "Only an Owner can change how long conversations are kept." });
     const owner = await retentionField("owner");
     expect(owner.readOnly).toBe(false);
-    expect(owner.hint).toContain("90–180 days is recommended.");
+    expect(owner.hint).toContain("90–180 recommended.");
   });
 
   it("names the refused action in plain words", () => {

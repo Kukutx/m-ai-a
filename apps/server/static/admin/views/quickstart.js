@@ -114,15 +114,15 @@ export async function quickStart(signal) {
           }
         }),
     },
-    h("p", { class: "muted", text: tx("Three answers and the chat is ready for your website. You can change everything later.") }),
+    h("p", { class: "muted", text: tx("Three steps. You can change everything later.") }),
     h("fieldset", { class: "qs" }, h("legend", { text: tx("1. What will it help with?") }), h("div", { class: "choices" }, radios)),
     h(
       "fieldset",
       { class: "qs" },
       h("legend", { text: tx("2. Your website") }),
-      field(tx("Address"), f.website, tx("The assistant learns from its pages (up to 200, kept up to date weekly) and the chat is allowed there. Leave empty to add knowledge later.")),
+      field(tx("Address"), f.website, tx("Optional: the assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later.")),
     ),
-    h("fieldset", { class: "qs" }, h("legend", { text: tx("3. Name") }), field(tx("Name"), f.name, tx("Visitors see it as the chat's title and next to the answers."))),
+    h("fieldset", { class: "qs" }, h("legend", { text: tx("3. Name") }), field(tx("Name"), f.name, tx("The chat's title."))),
     msg,
     h("div", { class: "row end" }, submit),
   );

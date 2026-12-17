@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ audit log
 import { tx } from "../lib/i18n.js";
-import { api, busy, errorNotice, fmtDate, h, headRow, modal } from "../lib/ui.js";
+import { api, busy, errorNotice, fmtDate, h, headRow, modal, helpLine } from "../lib/ui.js";
 
 // Readable names of the audited actions. The server names them `resource.verb` after the admin route.
 const RESOURCES = {
@@ -142,7 +142,7 @@ export async function auditLog(main) {
   for (const el of [kind, from, to]) el.onchange = () => load(true);
 
   main.append(
-    h("p", { class: "muted", text: tx("Every change made in this console or through the admin API, and every export of conversations. Entries cannot be changed or deleted. To keep a copy in another system, add a webhook for the event “A change is recorded in the audit log”.") }),
+    helpLine(tx("Every change and export. Entries cannot be changed."), tx("Changes made here or through the admin API, and every export of conversations. To keep a copy elsewhere, add a webhook for the event “A change is recorded in the audit log”."), "muted"),
     h(
       "div",
       { class: "row", style: "margin-bottom:12px;flex-wrap:wrap" },

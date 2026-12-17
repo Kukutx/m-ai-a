@@ -2,7 +2,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
-import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
 import { correctable, verifyAnswerDialog, withoutCitations } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
@@ -34,7 +34,7 @@ export async function insights(main) {
       "div",
       { class: "card" },
       h("h2", { text: title }),
-      hint ? h("p", { class: "muted small", text: hint }) : null,
+      hint ? (hint instanceof Node ? hint : h("p", { class: "muted small", text: hint })) : null,
       rows.length ? h("table", { class: "stacked" }, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
     );
   main.append(...present(
@@ -100,7 +100,10 @@ function quoteLists(ins, { list, question, act }) {
   return [
     list(
       tx("Knowledge gaps"),
-      tx("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most."),
+      helpLine(
+        tx("Questions your knowledge does not answer: write or fix these documents."),
+        tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most."),
+      ),
       ins.knowledgeGaps.map((q) =>
         h(
           "tr",
@@ -235,7 +238,7 @@ async function addSuggestionDialog(question) {
     current,
     h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. Visitors see it on the chat's start screen, in this language.") }),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Add to suggested questions"), form);
