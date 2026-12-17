@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.54 (Unreleased)
+
+### Added
+
+- **Where to report a vulnerability, and an SBOM with each release.** An installation publishes the security contact of its vendor settings in `/.well-known/security.txt` ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116): `Contact`, `Expires`, `Preferred-Languages`, and with an https `PUBLIC_BASE_URL` also `Canonical` and `Policy`; `/security.txt` redirects to it) and on a public page `/security`, in Italian and English with the installation's theme: who to write to, what to include, what to expect (an acknowledgement within 5 working days, a measure that reduces the risk within 7 days and a fix within 90, as ACN's national disclosure policy asks), the rules for research in good faith, the supported versions and the SBOM of the version that runs. With no contact set, security.txt answers 404 and the readiness check gives advice (`security_contact`), also while `PUBLIC_BASE_URL` is not https. Each GitHub release carries CycloneDX SBOMs of the code's dependencies and of each platform of the image, made with read rights only by Syft pinned by hash (`scripts/sbom.sh`); the security workflow makes the source one on every PR, and the release is created by a job of its own, the only one that writes to the repository. `SECURITY.md` holds the disclosure policy (the project for the software, the operator for an installation), and `docs/incident-response.md` a runbook for incidents with Italian notice templates (`docs/guide/it/modelli-notifica-incidenti.md`). Rollback: nothing is stored; an older version serves no security.txt and no `/security`.
+
 ## 1.0.53
 
 ### Changed
