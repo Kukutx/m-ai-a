@@ -162,6 +162,18 @@ test("each page from the menu fits the screen, with its controls on it and big e
     for (const c of seen.small) found.push(`${id}: ${c} is too small for a finger`);
     for (const c of seen.scrolled) found.push(`${id}: ${c}`);
     if (seen.title !== null) found.push(`${id}: the title is squeezed to ${seen.title} px beside the actions`);
+    if (id === "insights") {
+      // The window a knowledge gap opens, the visitor's question (an address in it) in its fields.
+      await page.getByRole("button", { name: /^(Write the answer|Scrivi la risposta)/ }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      const inside = await layout(page);
+      const wide = await dialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+      if (wide > 0) found.push(`insights, the answer's window: its content is ${wide} px wider than the window`);
+      for (const c of inside.offScreen) found.push(`insights, the answer's window: ${c} is off the screen`);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
   }
   expect(found, `${info.project.name}, ${width} px`).toEqual([]);
 });
