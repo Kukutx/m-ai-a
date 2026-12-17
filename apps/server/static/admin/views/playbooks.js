@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, parseJson, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 /** How many non-empty lines the steps have, in words. */
@@ -13,6 +13,13 @@ function lineCount(text) {
 export async function playbooks(main) {
   const { items } = await api("GET", "/playbooks");
   const canWrite = allowed("config:write");
+  // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
+  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  const forms = { opening: false };
+  const edit = (x) => opener(async (e, signal) => {
+    const now = await api("GET", `/playbooks/${x.id}`);
+    if (!signal.aborted) playbookForm(now);
+  }, forms);
   main.append(
     helpLine(tx("Steps the assistant follows for one kind of request."), tx("The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings."), "muted"),
     canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", onclick: () => playbookForm(null), text: tx("New playbook") })) : "",
@@ -37,7 +44,7 @@ export async function playbooks(main) {
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", onclick: () => playbookForm(x), text: canWrite ? tx("Edit") : tx("View") }),
+                    h("button", { class: "btn", onclick: edit(x), text: canWrite ? tx("Edit") : tx("View") }),
                     canWrite
                       ? h("button", {
                           class: "btn danger",
@@ -80,6 +87,7 @@ function playbookForm(x) {
   };
   for (const [k, el] of Object.entries(f)) el.name = k;
   const msg = h("div");
+  const rev = x ? { revision: x.revision } : null;
   const form = h(
     "form",
     {
@@ -87,7 +95,8 @@ function playbookForm(x) {
         busySubmit(e, async () => {
           const body = { name: f.name.value.trim(), title: f.title.value.trim(), description: f.description.value.trim(), instructions: f.instructions.value.trim(), enabled: f.enabled.checked };
           try {
-            await api(x ? "PATCH" : "POST", x ? `/playbooks/${x.id}` : "/playbooks", body);
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            if (x ? !(await savedMeanwhile("PATCH", `/playbooks/${x.id}`, body, rev, { ask: tx("Someone else saved this playbook meanwhile. Replace their version with yours? To see their changes, close this window and open the playbook again."), notSaved: tx("Not saved. To see their changes, close this window and open the playbook again.") }, msg)) : !(await api("POST", "/playbooks", body))) return;
             saved();
             dlg.close();
             route();
