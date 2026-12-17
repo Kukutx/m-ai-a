@@ -7,9 +7,10 @@ import { ApiError, badRequest } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import type { ImageInput } from "../models/types.js";
 import { bomEncoding, declaredCharset } from "../knowledge/decode.js";
-import { storedName } from "./names.js";
+import { fileName, storedName } from "./names.js";
+import { activeByName, activeContentMessage, checkWordFile, zipEntries, type WordFileProblem } from "./office.js";
 
-export { cleanName, storedName } from "./names.js";
+export { cleanName, fileName, storedName } from "./names.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 type MediaType = Attachment["mediaType"];
@@ -43,7 +44,8 @@ export function sniffImage(b: Uint8Array): MediaType | null {
 /**
  * Read an uploaded file (PDF, Word, Markdown, plain text or CSV) as text, once.
  * The type comes from the bytes and the name, never from the declared type alone;
- * anything else (HTML, archives, executables...) is refused.
+ * anything else (HTML, archives, executables...) is refused, and so is a Word file
+ * that carries macros, embedded objects or programs (office.ts).
  */
 export async function readFileText(
   data: Uint8Array,
@@ -68,8 +70,13 @@ export async function readFileText(
             : null;
   if (!mediaType) throw new ApiError(ErrorCode.FileType, "unsupported file: use PDF, Word (.docx), text, Markdown or CSV, or an image");
   // The content must be what the type says, also for a person (who opens the file) and for a file without text.
-  const wrong = contentProblem(kind!, bytes, o.contentType);
-  if (wrong) throw new ApiError(ErrorCode.FileType, wrong);
+  if (kind === "docx") {
+    const word = await checkWordFile(bytes, o.signal);
+    if (word) throw wordRefusal(word);
+  } else {
+    const wrong = contentProblem(kind!, bytes, o.contentType);
+    if (wrong) throw new ApiError(ErrorCode.FileType, wrong);
+  }
   let text: string;
   let partial = false;
   try {
@@ -94,17 +101,25 @@ export async function readFileText(
   return { mediaType, text: text.slice(0, FILE_TEXT_MAX_CHARS), truncated };
 }
 
+/** A Word file refused: not one, damaged (it cannot be checked whole), or with active content, named in `details.found`. */
+function wordRefusal(w: WordFileProblem): ApiError {
+  if (w.problem === "not_word") return new ApiError(ErrorCode.FileType, "the file is not a Word document (.docx)");
+  if (w.problem === "damaged") return new ApiError(ErrorCode.FileUnreadable, "the Word file is damaged and cannot be checked: save it again, or as PDF");
+  return new ApiError(ErrorCode.FileType, activeContentMessage(w.found), { reason: "active_content", found: w.found });
+}
+
 /**
  * Why the bytes are not a file of `kind`, or null. A PDF starts with its header; a Word file is a ZIP holding the
- * document and no macros; text holds no control characters (an executable or an archive renamed .txt or .csv).
+ * document, and its parts' names show no macros, objects or programs (readFileText then checks the rest: office.ts);
+ * text holds no control characters (an executable or an archive renamed .txt or .csv).
  */
 export function contentProblem(kind: "pdf" | "docx" | "markdown" | "text" | "html", bytes: Buffer, contentType: string): string | null {
   if (kind === "pdf") return bytes.subarray(0, 5).toString("latin1") === "%PDF-" ? null : "the file is not a PDF";
   if (kind === "docx") {
-    const names = zipNames(bytes);
-    if (!names?.includes("word/document.xml")) return "the file is not a Word document (.docx)";
-    if (names.some((n) => /(^|\/)vbaProject\.bin$/i.test(n))) return "Word files with macros are not accepted";
-    return null;
+    const entries = zipEntries(bytes);
+    if (!entries?.some((e) => e.name === "word/document.xml")) return "the file is not a Word document (.docx)";
+    const found = activeByName(entries);
+    return found.length ? activeContentMessage(found) : null;
   }
   return looksBinary(bytes, contentType) ? "the file is not text" : null;
 }
@@ -132,24 +147,9 @@ function looksBinary(bytes: Buffer, contentType: string): boolean {
   }
 }
 
-/** The entry names of a ZIP archive, from its central directory; null when there is none to follow. */
+/** The entry names of a ZIP archive, walked strictly (office.ts); null when it cannot be walked so. */
 export function zipNames(b: Buffer): string[] | null {
-  if (b.length < 22 || b.readUInt32LE(0) !== 0x04034b50) return null;
-  // The end record: the last 22 bytes, or before a comment of up to 64 KiB.
-  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) {
-    if (b.readUInt32LE(i) !== 0x06054b50) continue;
-    const count = b.readUInt16LE(i + 10);
-    let at = b.readUInt32LE(i + 16);
-    const names: string[] = [];
-    for (let k = 0; k < count; k++) {
-      if (at + 46 > b.length || b.readUInt32LE(at) !== 0x02014b50) return null;
-      const n = b.readUInt16LE(at + 28);
-      names.push(b.subarray(at + 46, at + 46 + n).toString("utf8"));
-      at += 46 + n + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
-    }
-    return names;
-  }
-  return null;
+  return zipEntries(b)?.map((e) => e.name) ?? null;
 }
 
 interface AttachmentRow {
@@ -163,10 +163,11 @@ interface AttachmentRow {
   created_at: Date;
 }
 
+/** As every client gets it: the name is the server's, for uploads stored under an older rule too. */
 const toAttachment = (r: Pick<AttachmentRow, "id" | "media_type" | "name" | "size">): Attachment => ({
   id: r.id,
   mediaType: r.media_type,
-  name: r.name,
+  name: storedName(r.name, r.media_type),
   size: r.size,
 });
 
@@ -251,7 +252,7 @@ export async function loadFileTexts(sql: Sql, tenantId: string, conversationId: 
     SELECT name, media_type, text, truncated, message_id FROM attachments
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND message_id IS NOT NULL AND text IS NOT NULL
     ORDER BY created_at DESC, id DESC LIMIT 20`;
-  return rows.map((r) => ({ name: r.name ?? "file", mediaType: r.media_type, text: r.text, truncated: r.truncated, current: r.message_id === currentMessageId }));
+  return rows.map((r) => ({ name: storedName(r.name, r.media_type) ?? "file", mediaType: r.media_type, text: r.text, truncated: r.truncated, current: r.message_id === currentMessageId }));
 }
 
 /** One attachment with its bytes, scoped to a conversation. */
@@ -274,17 +275,22 @@ export async function deleteUnsentAttachment(sql: Sql, tenantId: string, convers
   return rows.length > 0;
 }
 
-/** Serve an attachment so a browser can only ever display an image, and downloads a file (never runs anything). */
+/**
+ * Serve an attachment so a browser can only ever display an image, and downloads a file (never runs anything), under
+ * the name a disk and a mail program take (fileName). filename* spells it whole: RFC 8187 leaves only a few characters
+ * unescaped, and the apostrophe (which ends its charset), the brackets and the asterisk are not among them.
+ */
 export function attachmentResponse(a: { mediaType: MediaType; name?: string | null; data: Buffer }, cache: string): Response {
   // Also for files stored before 1.0.50: the name has the extension of the type served.
-  const name = (storedName(a.name ?? "file", a.mediaType) ?? "file").replace(/["\\\r\n]/g, "_");
+  const name = fileName(a.name, a.mediaType);
+  const spelled = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return new Response(new Uint8Array(a.data), {
     headers: {
       "content-type": a.mediaType,
       "content-length": String(a.data.byteLength),
       "content-disposition": isImage(a.mediaType)
         ? "inline"
-        : `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        : `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${spelled}`,
       "cache-control": cache,
       "content-security-policy": "default-src 'none'; sandbox",
       "x-content-type-options": "nosniff",
