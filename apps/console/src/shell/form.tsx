@@ -8,6 +8,9 @@
  * - Note: a line in the warning colour where the person decides, with its own «?».
  * - UnitInput: a field with its unit at its end, read with the value.
  * - useFollow: a value the form fills in and keeps following until the person types their own.
+ * Fields by API path, with a save's refused values marked on them: formFields.tsx. A form puts its fields in a column
+ * with `gap-6`, as a row's fields stacked on a narrow screen and «Advanced settings» do: one rhythm, twice the room
+ * between fields that a label has from its control.
  * Each is how mature settings pages do it (Stripe, Vercel, Linear; GOV.UK and Bootstrap Italia for the tone).
  */
 import * as React from "react";
@@ -50,11 +53,14 @@ function useDetails(id: string, label: React.ReactNode, more: React.ReactNode | 
   };
 }
 
-/** A label and its «?» right after the label's last word, on the same line whatever the width. */
-function Head({ id, label, help }: { id: string; label: React.ReactNode; help: React.ReactNode }) {
+/**
+ * A label and its «?» right after the label's last word, on the same line whatever the width. The «?» is outside the
+ * label, so the control is named by the label's text alone. `option`: a tick box's text (regular weight).
+ */
+function Head({ id, label, help, variant = "default" }: { id: string; label: React.ReactNode; help: React.ReactNode; variant?: "default" | "option" }) {
   return (
     <div data-slot="field-head">
-      <FieldLabel htmlFor={id} className="inline">
+      <FieldLabel htmlFor={id} variant={variant} className="inline">
         <span className={help ? "pe-6.5" : undefined}>{label}</span>
       </FieldLabel>
       {help}
@@ -138,7 +144,7 @@ export function CheckField({ id, label, hint, more, helpName, checked, onChange,
         className="mt-0.5"
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <Head id={id} label={label} help={button} />
+        <Head id={id} label={label} help={button} variant="option" />
         {hint ? <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription> : null}
         {reason ? <FieldDescription id={`${id}-reason`}>{reason}</FieldDescription> : null}
         {details}
@@ -179,7 +185,7 @@ export function Advanced({ refused = false, children }: { refused?: boolean; chi
         <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open/advanced:rotate-90" />
         {t("Advanced settings")}
       </summary>
-      <div className="mt-6 flex flex-col gap-7">{children}</div>
+      <div className="mt-6 flex flex-col gap-6">{children}</div>
     </details>
   );
 }
