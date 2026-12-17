@@ -84,7 +84,7 @@ export function resolveTheme(options: ThemeOptions, saved: SavedTheme | undefine
   const base = PRESET_BASE[preset];
   const explicit = toHex(options.accentColor);
   const wantsHost = options.accentColor === "auto" || (!explicit && base.accentFromHost);
-  const accent = explicit ?? (wantsHost ? hostAccent(options.accentProbe) : undefined) ?? toHex(saved?.accentColor) ?? fallbackAccent;
+  const accent = explicit ?? (wantsHost ? hostAccent(options.accentProbe) : undefined) ?? toHex(saved?.accentColor) ?? base.accent ?? fallbackAccent;
   const mode = options.mode ?? saved?.mode ?? "auto";
   return {
     preset,

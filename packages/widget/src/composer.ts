@@ -2,7 +2,6 @@
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
 import { I, fileLabel, h, label, link } from "./dom.js";
-import type { Strings } from "./i18n/types.js";
 import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
@@ -99,14 +98,6 @@ const isReadableFile = (f: Blob) =>
   ATTACHMENT_FILE_TYPES.includes(f.type) || ATTACHMENT_FILE_EXTENSIONS.some((x) => ((f as File).name ?? "").toLowerCase().endsWith(x));
 
 // ------------------------------------------------------------------ composer
-/** Longest name the placeholder shows in full; longer ones (often an office or team) would be cut or wrap. */
-const PLACEHOLDER_NAME_MAX = 20;
-
-/** "Message Maria Rossi…" for a short name, else a generic "Write to the support team…". */
-export function personPlaceholder(t: Strings, name: string): string {
-  const n = name.trim().replace(/\s+/g, " ");
-  return [...n].length <= PLACEHOLDER_NAME_MAX ? t.messagePerson.replace("{name}", n) : t.messageTeam;
-}
 
 export interface ComposerDeps {
   env: Env;
@@ -266,7 +257,7 @@ export class Composer {
 
   /** The widget's settings: footer notice, dictation, attachments. */
   configure() {
-    this.renderDisclaimer();
+    this.syncNotice();
     this.d.ack.render();
     this.micBtn.hidden = !(this.d.env.cfg?.features.voice && speechRecognition());
     this.syncAttach();
@@ -283,14 +274,18 @@ export class Composer {
     this.syncSendButton();
   }
 
-  /** The footer notice, and the privacy link next to it. */
-  private renderDisclaimer() {
+  /**
+   * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
+   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). After the first answer CSS keeps both
+   * on one line, the notice cut short (its whole text is still read out).
+   */
+  syncNotice() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(text);
+    if (text) this.disclaimer.append(h("span", { class: "ga-disclaimer-text", title: text, text }));
     if (privacy) {
       if (text) this.disclaimer.append(" ");
       this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));
@@ -303,7 +298,7 @@ export class Composer {
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
     const { human } = this.d.chat;
-    const person = human.mode === "human" && human.agentName?.trim() ? personPlaceholder(t, human.agentName) : null;
+    const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
     this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
