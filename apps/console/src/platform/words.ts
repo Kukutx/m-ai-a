@@ -52,6 +52,7 @@ export const LOG_ACTION: Record<string, string> = {
   "tenant.recovery-approve": msg("Recovery of access approved"),
   "tenant.recovery-cancel": msg("Recovery of access cancelled"),
   "tenant.recovery-link": msg("Recovery link sent"),
+  "tenant.token-ceiling": msg("Daily ceiling changed"),
   "keys.create": msg("Recovery key issued"),
   "operators.invite": msg("Operator invited"),
   "operators.update": msg("Operator changed"),
