@@ -22,8 +22,8 @@ stays formal and plain.
    *Stripe's prefilled forms, Vercel's framework presets.*
 3. **One hint under a control, details behind «?» right after the label.** At most one short line under a control;
    «?» sits right after the label's text (after a tick box's text, after a note's text) and opens the rest below.
-   «?» never stands alone on a line or at the far edge of a field. *Stripe's help icon beside the label; Bootstrap
-   Italia's form text under the control.*
+   When the text wraps, «?» follows its last word on the last line; it never stands alone on a line or at the far edge
+   of a field. *Stripe's help icon beside the label; Bootstrap Italia's form text under the control.*
 4. **Two fields side by side line up and leave no empty cell.** Their labels, controls and hints share rows, so the
    controls start at the same height even when one label wraps; a hidden field takes no cell, its neighbour spans the
    row. On a narrow screen they stack; on a wide one, where a page's card lays its fields out in columns, a row takes

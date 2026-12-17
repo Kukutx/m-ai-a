@@ -41,11 +41,11 @@ const audit = (root) =>
       if (!shown(q)) continue;
       const slot = q.parentElement;
       const where = labelOf(q);
-      if (!slot.matches(".label-line, .fm-check-label, .fm-note-line, .help-block > .hint-line")) {
+      if (!slot.matches(".label-line, .fm-check-body, .fm-note-line, .help-block > .hint-line")) {
         out.push(`«?» outside its place: ${where} (in ${slot.className || slot.tagName})`);
         continue;
       }
-      // Where the text itself ends: a help line keeps room for its «?» at its end (padding), which the «?» sits in.
+      // Where the text itself ends, on its last line: the text keeps room for its «?» at its end (padding), which the «?» sits in.
       const before = q.previousElementSibling ?? null;
       const range = document.createRange();
       if (before) range.selectNodeContents(before);
@@ -166,6 +166,19 @@ test.describe("the form pattern", () => {
           await dialog.getByLabel("Provider").selectOption(provider);
           expect(await audit(dialog), provider).toEqual([]);
         }
+        // A label, a tick box's text and a note that wrap keep their «?» right after the last word: not at the far
+        // edge, not alone on a line.
+        const wrapped = await dialog.evaluate((el) => {
+          const kinds = new Set();
+          for (const q of el.querySelectorAll(".hint-more")) {
+            if (!q.getClientRects().length || !q.previousElementSibling) continue;
+            q.previousElementSibling.append(" with words enough to wrap onto a second line of the dialog, and a few more after them");
+            kinds.add(q.parentElement.classList[0]);
+          }
+          return [...kinds].sort();
+        });
+        expect(wrapped).toEqual(expect.arrayContaining(["fm-check-body", "fm-note-line", "label-line"]));
+        expect(await audit(dialog), "with labels that wrap").toEqual([]);
       } finally {
         await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
       }

@@ -2,10 +2,13 @@
    a control and «?» right after its label, fields side by side that line up and leave no empty cell. Colours, fonts and
    radii come from the theme's tokens (themes.css), as everywhere in the console. */
 
-/* A label with its «?»: the «?» right after the label's text, whatever the label's length (Stripe's and Bootstrap
-   Italia's help icon), never pushed to the far edge of the field. */
-.fm-label{justify-content:flex-start}
-.fm-label>span{min-width:0}
+/* A label, a tick box's text or a note with its «?»: the «?» right after the last word (Stripe's and Bootstrap Italia's
+   help icon), also when the text wraps, never at the far edge of the field nor alone on a line. The text keeps the
+   «?»'s room at its end (its gap and width), which wraps with the last word, and the «?» moves back into that room,
+   as a help line's does (look.css). */
+.fm-label{display:block;min-width:0}
+:is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
+:is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-block:0;margin-inline:-18px 0}
 
 /* Fields side by side. auto-fit makes as many columns as fit and drops the ones no field uses, so a hidden field
    leaves no empty cell (its neighbour spans the row). Each field takes the rows of the grid as its own (subgrid):
@@ -42,7 +45,7 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-check{display:grid;gap:2px;min-width:0}
 .fm-check-label{align-items:center}
 .fm-check-label>input{flex:none;margin:0;width:13px;height:13px}
-.fm-check-label>.hint-more{margin-top:0}
+.fm-check-body{min-width:0}
 .fm-check>.hint{margin:0 0 0 21px;font-weight:400;color:var(--muted);font-size:.75rem}
 .fm-check>.hint.bad{color:var(--danger)}
 .fm-check>.help-text{margin:4px 0 0 21px}
@@ -72,10 +75,9 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-affix>.fm-unit{display:inline-flex;align-items:center;flex:none;padding:0 10px;border:var(--control-border) solid var(--border-strong);border-left:0;border-radius:0 var(--radius-control) var(--radius-control) 0;background:var(--code);color:var(--muted);font-weight:500;font-size:.8125rem}
 .fm-affix:has(>.fm-unit:not([hidden]))>input{border-top-right-radius:0;border-bottom-right-radius:0}
 
-/* A line that must be seen in a form (data processed outside the EU): the warning colour, its «?» after the text. */
+/* A line that must be seen in a form (data processed outside the EU): the warning colour, its «?» after the text (above). */
 .fm-note{margin:0;font-size:.8125rem;line-height:1.5}
 .fm-note-line{margin:0}
-.fm-note-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-inline-start:6px}
 .fm-note>.help-text{margin:6px 0 0}
 
 /* Model types in the model dialog: the reason a type cannot be ticked sits next to it, in the warning colour. */
