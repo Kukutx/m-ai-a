@@ -366,8 +366,8 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 231.5 KB (2026-12-17, 1.0.54, with #208; measured 231.3 KB, over 236,800 B and under 236,902 B, rounded up to the
 // next 256 B): the redesign's 230.25 KB, the 1 KB the line under an answer in the row with its copy button added over
 // 1.0.53's 225.5 KB, and the plain rule hiding earlier answers' buttons with the exception before a notice in @supports.
-// App 232 KB (2026-12-17, 1.0.54, with #208 and #223's 2a8bca5c; measured 231.9 KB, under 237,517 B, rounded up to the
-// next 256 B): an offer of a person that grows after it is drawn kept in view (a ResizeObserver on the messages).
+// App 232 KB (2026-12-17, 1.0.54, #208 with #223's 8a831801; measured 237,520 B, rounded up to the next 256 B): with
+// the above, the offer of a person that grows after it is drawn kept in view (a ResizeObserver on the messages).
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 232 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
