@@ -167,7 +167,9 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-heading text-lg leading-tight font-semibold text-heading", className)}
+      // m-ai-a: balanced lines (text-wrap: balance), so a title that wraps never leaves one word alone on its last line
+      // («Aggiungi a una serie di / test» on a phone with large text).
+      className={cn("font-heading text-lg leading-tight font-semibold text-balance text-heading", className)}
       {...props}
     />
   )
