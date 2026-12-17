@@ -60,7 +60,7 @@ import { newId } from "../lib/ids.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
-import { connectorOf } from "../knowledge/connectors/registry.js";
+import { connectorOf, readTypes } from "../knowledge/connectors/registry.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
 import type { Sql } from "./pool.js";
@@ -1540,11 +1540,11 @@ export function originOf(url: string): string | null {
   }
 }
 
-/** Crawled sources whose sync interval has elapsed and that are not already queued. */
+/** Sources a sync reads (of a kind this server reads) whose sync interval has elapsed and that are not already queued. */
 export async function dueSources(sql: Sql, limit = 50): Promise<{ id: string; tenant_id: string }[]> {
   return sql<{ id: string; tenant_id: string }[]>`
     SELECT id, tenant_id FROM knowledge_sources
-    WHERE type NOT IN ('manual', 'answers') AND sync_interval_hours IS NOT NULL AND status NOT IN ('queued', 'running')
+    WHERE type IN ${sql(readTypes())} AND sync_interval_hours IS NOT NULL AND status NOT IN ('queued', 'running')
       AND tenant_id IN (SELECT id FROM tenants WHERE status = 'active')
       -- updated_at moves with every status change, so it marks the last attempt (successful or not).
       AND updated_at < now() - make_interval(hours => sync_interval_hours)

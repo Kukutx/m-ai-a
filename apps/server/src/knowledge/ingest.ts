@@ -14,7 +14,7 @@ import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
 import { crawl, crawlScope, fetchRobots, hopAllowed, inScope, landedScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
-import { connectorOf } from "./connectors/registry.js";
+import { connectorOf, isKnownSourceType } from "./connectors/registry.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch, type FetchedDocument } from "./safeFetch.js";
 import { privateNetworkMessage } from "../lib/outbound.js";
@@ -837,6 +837,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     await acceptanceFailed(deps, tenantId, sourceId, run, "only api and sitemap sources refuse a shorter list", true);
     run = null;
   }
+  // A kind a newer version added (a rolling update): this server has nothing to read it with; its job tries again, on
+  // a server of that version when there is one.
+  if (!isKnownSourceType(source.type)) throw new Error(`this server cannot read ${source.type} sources (a newer version added them)`);
   if (connectorOf(source.type).intake !== "read") {
     await lease.write((tx) => setSourceStatus(tx, tenantId, sourceId, "succeeded"));
     return;

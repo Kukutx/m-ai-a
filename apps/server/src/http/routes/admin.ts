@@ -115,6 +115,8 @@ import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importA
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { connectorOf, sourceKinds } from "../../knowledge/connectors/registry.js";
+import { hideWriteOnly } from "../../knowledge/connectors/settings.js";
+import { auditedBody } from "../../lib/audit.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
@@ -597,6 +599,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   // ------------------------------------------------------------------ knowledge
+  /** The audit log's copy of a source's body: the write-only settings of its kind (credentials) hidden, whatever their names. */
+  const auditSettings = async (c: Context<AppEnv>, type: string) => {
+    const raw = (await c.req.json().catch(() => null)) as { config?: unknown } | null;
+    if (raw && typeof raw === "object" && raw.config !== undefined) c.set("auditChanges", auditedBody({ ...raw, config: hideWriteOnly(connectorOf(type), raw.config) }));
+  };
   route(app, {
       method: "get", path: "/v1/admin/source-kinds", tag: A, summary: "List the kinds of knowledge source",
       description: "What each kind of source is (how it gets its documents, whether it needs an address or keeps credentials, when it is read) and the JSON Schema of its settings (`config`), for a client that draws a source's form from it.",
@@ -618,6 +625,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     },
     async (c, { body }) => {
       const src = await createSourceChecked(sql, writer(c), body);
+      await auditSettings(c, src.type);
       if (src.description) await embedSourceDescriptions(s.ingest, { tenantId: tid(c), sourceId: src.id });
       if (!isPushedSource(src.type) && (await queueSourceSync(sql, tid(c), src.id))) src.status = "queued";
       return c.json(toSource(src, s.secretsKey), 201);
@@ -688,6 +696,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const saved = await updateSourceChecked(sql, writer(c), param(c, "id"), body);
       if (!saved) throw notFound("source");
       const { before, source: src } = saved;
+      await auditSettings(c, src.type);
       if (src.description && src.description !== before.description) await embedSourceDescriptions(s.ingest, { tenantId: tid(c), sourceId: src.id });
       // Who may read it, or its description, can change what answers suggested questions.
       await sourceChanged(sql, tid(c), src.id);
@@ -890,7 +899,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   const answersSource = async (c: Context<AppEnv>) => {
     const src = await getSource(sql, tid(c), param(c, "id"));
     if (!src) throw notFound("source");
-    if (src.type !== "answers") throw badRequest("verified answers belong in an answers source");
+    if (connectorOf(src.type).intake !== "answers") throw badRequest("verified answers belong in an answers source");
     return src;
   };
 

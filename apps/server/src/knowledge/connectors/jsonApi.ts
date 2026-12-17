@@ -10,7 +10,10 @@ import { openSecret, type SecretOwner } from "../../lib/storedSecrets.js";
 import { eventRangeOf } from "../eventDates.js";
 import { DocumentReadError, extractDocument } from "../extract.js";
 import { HTML_LIMITS_TEXT, normalizeDate } from "../html.js";
-import { conditionalHeaders, safeFetch } from "../safeFetch.js";
+import { conditionalHeaders, safeFetch, type FetchedDocument, type SafeFetchOptions } from "../safeFetch.js";
+
+/** A request with the outbound checks of safeFetch (private networks as the server allows them, every redirect checked), bound to them. */
+export type OutboundFetch = (url: string, opts: Omit<SafeFetchOptions, "allowPrivate">) => Promise<FetchedDocument>;
 import { outboundProblem } from "../../lib/outbound.js";
 import type { DocumentPayload } from "../ingest.js";
 
@@ -405,6 +408,8 @@ export interface ApiPageRecord {
 
 export interface ApiReadOptions {
   allowPrivate: boolean;
+  /** Reads the network in its place (a sync's own, SyncContext.fetch); else safeFetch with `allowPrivate`. Either way with the outbound checks. */
+  fetch?: OutboundFetch;
   /** Sent only to the API's own origin (not to a next-page URL elsewhere). */
   headers: Record<string, string>;
   /** Items to read at most (the source's maxPages). */
@@ -505,8 +510,7 @@ async function fetchPage(url: string, cfg: ApiPagesConfig, o: ApiReadOptions, or
   let validators = known;
   for (let attempt = 0; ; attempt++) {
     const sameOrigin = new URL(url).origin === origin;
-    const res = await safeFetch(url, {
-      allowPrivate: o.allowPrivate,
+    const res = await (o.fetch ?? ((u: string, x: Omit<SafeFetchOptions, "allowPrivate">) => safeFetch(u, { ...x, allowPrivate: o.allowPrivate })))(url, {
       maxBytes: MAX_RESPONSE_BYTES,
       accept: ACCEPT,
       headers: { ...(sameOrigin ? o.headers : {}), ...conditionalHeaders(validators ? { etag: validators.etag, last_modified: validators.lastModified } : null) },

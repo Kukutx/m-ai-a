@@ -14,7 +14,7 @@ import type { Sql } from "../../db/pool.js";
 import type { SourceRow } from "../../db/store.js";
 import type { ApiSyncState } from "../apiSyncState.js";
 import type { DocumentPayload } from "../ingest.js";
-import type { ApiPageRecord } from "./jsonApi.js";
+import type { ApiPageRecord, OutboundFetch } from "./jsonApi.js";
 
 /** A kind's settings: what the admin API takes in `config`, and how it is stored. */
 export interface ConnectorConfig<In = unknown> {
@@ -35,7 +35,13 @@ export interface SyncContext {
   sql: Sql;
   log: Logger;
   tenantId: string;
-  /** Private network addresses may be read (INGEST_ALLOW_PRIVATE_NETWORKS). */
+  /**
+   * The only way a connector reads the network: safeFetch bound to the sync's outbound checks (private networks only
+   * as INGEST_ALLOW_PRIVATE_NETWORKS allows, every redirect checked, sizes and time limited). A connector never calls
+   * fetch, http or safeFetch itself (sourceKinds.test.ts checks the files).
+   */
+  fetch: OutboundFetch;
+  /** Whether `fetch` reads private network addresses (INGEST_ALLOW_PRIVATE_NETWORKS), for the words of its errors only. */
   allowPrivate: boolean;
   /** Opens the credentials sealed with the source. */
   secretsKey?: Buffer;

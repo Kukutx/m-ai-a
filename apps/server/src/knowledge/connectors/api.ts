@@ -57,6 +57,7 @@ export const apiConnector: SourceConnector<ApiPlan> = {
     let storeFailures = 0;
     const result = await syncApi(source.url!, { ...source.config!, timeZone: plan.timeZone }, {
       allowPrivate: ctx.allowPrivate,
+      fetch: ctx.fetch,
       headers: openHeaders(ctx.secretsKey, source.secret_headers_enc, { kind: "source", id: sourceId, tenantId: ctx.tenantId }, ctx.log),
       maxItems: source.max_pages,
       known: plan.known,

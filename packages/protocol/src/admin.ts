@@ -1832,10 +1832,24 @@ export const KnowledgeSource = z.object({
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
 
-/** A source kind's settings, as sent: the server checks them against that kind's own schema (SourceKindInfo.config.schema). */
-export const SourceSettingsInput = z.record(z.string(), z.unknown()).meta({
-  description: "The settings of the source's kind, checked against that kind's JSON Schema in GET /v1/admin/source-kinds. An `api` source's are ApiSourceConfig (as in POST /v1/admin/sources/test-api), required there; other kinds of 1.0.55 have none.",
-});
+/**
+ * A source kind's settings, as sent: taken as any object here, the server checks them against that kind's own schema
+ * (SourceKindInfo.config.schema). Typed, and described in JSON Schema (OpenAPI, generated clients), as an `api`
+ * source's ApiSourceConfig or another kind's object, as before 1.0.55.
+ */
+export const SourceSettingsInput = z
+  .record(z.string(), z.unknown())
+  .meta({
+    description: "The settings of the source's kind, checked against that kind's JSON Schema in GET /v1/admin/source-kinds. An `api` source's are ApiSourceConfig (as in POST /v1/admin/sources/test-api), required there; other kinds of 1.0.55 have none.",
+    // In place of the record's own: undefined drops its keys from the JSON.
+    type: undefined,
+    propertyNames: undefined,
+    additionalProperties: undefined,
+    anyOf: [
+      (({ $schema: _, ...api }) => api)(z.toJSONSchema(ApiSourceConfig, { io: "input", unrepresentable: "any", target: "openapi-3.0" }) as Record<string, unknown>),
+      { type: "object", additionalProperties: true, description: "Another kind's settings." },
+    ],
+  }) as unknown as z.ZodType<ApiSourceConfig | Record<string, unknown>, z.input<typeof ApiSourceConfig> | Record<string, unknown>>;
 
 /** What a kind of knowledge source is (GET /v1/admin/source-kinds), for clients that draw a source's form from it. */
 export const SourceKindInfo = z.object({
@@ -1881,13 +1895,10 @@ export const KnowledgeSourceInput = z
     /** suggestions sources only: how to read the feed at `url` (omitted: the defaults). */
     feed: SuggestionFeedConfig.optional(),
   })
+  // Settings a kind requires (an `api` source's) are checked by the server, as their content is (1.0.55).
   .refine((v) => v.type === "manual" || v.type === "answers" || v.url !== null, {
     message: "url is required for url, sitemap, website, api and suggestions sources",
     path: ["url"],
-  })
-  .refine((v) => v.type !== "api" || v.config !== undefined, {
-    message: "config is required for api sources",
-    path: ["config"],
   });
 export type KnowledgeSourceInput = z.infer<typeof KnowledgeSourceInput>;
 

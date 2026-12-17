@@ -4,7 +4,10 @@
  * clients send are taken as before (the settings now checked by the kind, with the same 400 paths), and no secret
  * ever comes back.
  */
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -13,16 +16,18 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, getSource, insertAdminKey, isPushedSource, readsWithHeaders, type SourceRow } from "../src/db/store.js";
+import { createTenant, dueSources, getSource, insertAdminKey, isPushedSource, readsWithHeaders, type SourceRow } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
-import { issueDetail } from "../src/http/define.js";
+import { issueDetail, openApiDocument } from "../src/http/define.js";
 import type { Services } from "../src/http/env.js";
-import { isListSource } from "../src/knowledge/apiSyncState.js";
+import { isListSource, type ApiSyncState } from "../src/knowledge/apiSyncState.js";
 import { apiConnector } from "../src/knowledge/connectors/api.js";
-import type { SyncContext } from "../src/knowledge/connectors/connector.js";
+import type { SourceConnector, SyncContext } from "../src/knowledge/connectors/connector.js";
 import { openHeaders } from "../src/knowledge/connectors/jsonApi.js";
-import { documentsDigest } from "../src/knowledge/ingest.js";
-import { connectorOf, sourceKinds } from "../src/knowledge/connectors/registry.js";
+import { documentsDigest, ingestSource, upsertDocument } from "../src/knowledge/ingest.js";
+import { safeFetch } from "../src/knowledge/safeFetch.js";
+import { connectorOf, isKnownSourceType, knownConnectorOf, readTypes, sourceKinds } from "../src/knowledge/connectors/registry.js";
+import { checkSettings, hideWriteOnly, settingsJsonSchema, writeOnlyPaths } from "../src/knowledge/connectors/settings.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -42,7 +47,21 @@ describe("the kinds of source", () => {
     }
     expect(sourceKinds().map((k) => k.type)).toEqual(["website", "sitemap", "url", "api", "suggestions", "manual", "answers"]);
     for (const k of sourceKinds()) SourceKindInfo.parse(k);
-    expect(() => connectorOf("ftp")).toThrow(/unknown source type/);
+  });
+
+  it("reads a kind it does not know (a newer version's) as cautiously as can be, and never changes it", () => {
+    const unknown = connectorOf("csv");
+    expect(unknown).toMatchObject({ type: "csv", intake: "read", address: true, credentials: true, list: false, schedule: { defaultHours: null, maxHours: null } });
+    expect(unknown.config).toBeUndefined();
+    expect(unknown.plan).toBeUndefined();
+    expect(unknown.fetch).toBeUndefined();
+    // Read paths: its address only to who may see credentials, nothing pushed, no list guard.
+    expect([readsWithHeaders("csv" as SourceType), isPushedSource("csv" as SourceType), isListSource("csv")]).toEqual([true, false, false]);
+    for (const name of ["constructor", "toString", "__proto__"]) expect(isKnownSourceType(name), name).toBe(false);
+    expect(isKnownSourceType("api")).toBe(true);
+    expect(() => knownConnectorOf("csv")).toThrow(/does not know csv sources/);
+    expect(knownConnectorOf("api")).toBe(connectorOf("api"));
+    expect(readTypes()).toEqual(["website", "sitemap", "url", "api", "suggestions"]);
   });
 
   it("answers what the server asked of each type before, the same way", () => {
@@ -97,6 +116,72 @@ describe("the kinds of source", () => {
   });
 });
 
+/** A kind made up for the tests: a repository read with a token (`pat`), write-only and required, and a group with a write-only part. */
+const fakeKind = (): SourceConnector => ({
+  ...connectorOf("url"),
+  type: "url",
+  config: {
+    schema: z
+      .object({
+        repo: z.string().min(1),
+        pat: z.string().min(8).meta({ writeOnly: true }),
+        auth: z.object({ user: z.string(), password: z.string().meta({ writeOnly: true }) }).optional(),
+        keys: z.array(z.string().meta({ writeOnly: true })).optional(),
+        either: z.union([z.string().meta({ writeOnly: true }), z.number()]).optional(),
+      })
+      .refine((v) => v.repo !== "forbidden", { message: "not that one", path: ["repo"] }),
+    required: true,
+    store: (input: Record<string, unknown>) => ({ config: { repo: input.repo } }),
+  },
+});
+
+describe("a kind's settings, whatever the kind", () => {
+  it("finds every write-only part in the JSON Schema of the settings, and hides them in a copy for the audit log", () => {
+    const kind = fakeKind();
+    expect(writeOnlyPaths(settingsJsonSchema(kind))).toEqual([["pat"], ["auth", "password"], ["keys", "*"], ["either"]]);
+    expect(writeOnlyPaths(settingsJsonSchema(connectorOf("api")))).toEqual([["headers"]]);
+    const sent = { repo: "a/b", pat: "ghp_0123456789", auth: { user: "anna", password: "pw-secret" }, keys: ["k1", "k2"], either: "s3", other: 1 };
+    expect(hideWriteOnly(kind, sent)).toEqual({ repo: "a/b", pat: "[redacted]", auth: { user: "anna", password: "[redacted]" }, keys: ["[redacted]", "[redacted]"], either: "[redacted]", other: 1 });
+    // The settings sent are left as they were; empty values stay empty.
+    expect(sent.pat).toBe("ghp_0123456789");
+    expect(hideWriteOnly(kind, { repo: "a/b", pat: "" })).toEqual({ repo: "a/b", pat: "" });
+    expect(hideWriteOnly(connectorOf("url"), { pat: "x" })).toEqual({ pat: "x" });
+  });
+
+  it("checks settings against the kind's schema, a change without its write-only fields, with the same 400 paths", () => {
+    const kind = fakeKind();
+    const fail = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (e) {
+        return (e as { details?: unknown }).details;
+      }
+      throw new Error("no 400");
+    };
+    // Creating: the token is required.
+    expect(fail(() => checkSettings(kind, { repo: "a/b" }))).toEqual([expect.objectContaining({ path: "config.pat" })]);
+    expect(checkSettings(kind, { repo: "a/b", pat: "ghp_0123456789" })).toEqual({ repo: "a/b", pat: "ghp_0123456789" });
+    // Changing: left out, the stored one stays (the kind's store decides); sent, it is checked as on creation.
+    expect(checkSettings(kind, { repo: "a/b" }, true)).toEqual({ repo: "a/b" });
+    expect(fail(() => checkSettings(kind, { repo: "a/b", pat: "short" }, true))).toEqual([expect.objectContaining({ path: "config.pat" })]);
+    expect(checkSettings(kind, { repo: "a/b", auth: { user: "anna" } }, true)).toEqual({ repo: "a/b", auth: { user: "anna" } });
+    expect(fail(() => checkSettings(kind, { repo: "a/b", auth: { user: "anna" } }))).toEqual([expect.objectContaining({ path: "config.auth.password" })]);
+    // Everything else as on creation, the schema's own checks included.
+    expect(fail(() => checkSettings(kind, { repo: "" }, true))).toEqual([expect.objectContaining({ path: "config.repo" })]);
+    expect(fail(() => checkSettings(kind, { repo: "forbidden" }, true))).toEqual([expect.objectContaining({ path: "config.repo", message: "not that one" })]);
+  });
+
+  it("lets a connector read the network only through its sync's fetch", () => {
+    const dir = fileURLToPath(new URL("../src/knowledge/connectors/", import.meta.url));
+    // jsonApi.ts is the reader the api connector calls: it takes the sync's fetch (ApiReadOptions.fetch).
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts") && x !== "jsonApi.ts")) {
+      // The code without its comments; a method named fetch (`async fetch(`) is not a call.
+      const code = readFileSync(join(dir, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      expect(code, f).not.toMatch(/(?<!(?:[.\w]|async\s))fetch\(|globalThis\.fetch|node:https?|node:net|undici|safeFetch/);
+    }
+  });
+});
+
 describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () => {
   let sql: Sql;
   let s: Services;
@@ -125,10 +210,13 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
   const context = (state: SyncContext["state"], failId: string | null = null, ends = false) => {
     const stored: string[] = [];
     let checks = 0;
+    let requests = 0;
     const ctx: SyncContext = {
       sql,
       log: createLogger("silent"),
       tenantId,
+      // The sync's fetch, the outbound checks bound (here private addresses allowed, for the local stand-in).
+      fetch: (url, o) => (requests++, safeFetch(url, { ...o, allowPrivate: true })),
       allowPrivate: true,
       secretsKey: s.secretsKey,
       pageDelayMs: 0,
@@ -140,7 +228,7 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
       },
       endsRead: (err) => ends && (err as Error).message === "lease lost",
     };
-    return { ctx, stored, checks: () => checks };
+    return { ctx, stored, checks: () => checks, requests: () => requests };
   };
   /** The 400 details the protocol gave before 1.0.55, when it checked an api source's `config` itself. */
   const protocolDetails = (config: unknown) => z.object({ config: ApiSourceConfig }).safeParse({ config }).error!.issues.map(issueDetail);
@@ -185,6 +273,18 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
     expect((await call("GET", "/source-kinds", undefined, null)).status).toBe(401);
     const kinds = await admin("GET", "/source-kinds", undefined, 200);
     expect(kinds).toEqual(JSON.parse(JSON.stringify(sourceKinds())));
+  });
+
+  it("describes a source's settings in the API reference as an api source's ApiSourceConfig or another kind's object", () => {
+    const doc = openApiDocument("https://example.org", "test") as { paths: Record<string, Record<string, { requestBody?: { content: Record<string, { schema: { properties: Record<string, unknown> } }> } }>> };
+    for (const [path, method] of [["/v1/admin/sources", "post"], ["/v1/admin/sources/{id}", "patch"]] as const) {
+      const config = doc.paths[path]![method]!.requestBody!.content["application/json"]!.schema.properties.config as { anyOf: { type?: string; properties?: Record<string, { writeOnly?: boolean }>; required?: string[] }[] };
+      expect(config.anyOf, path).toHaveLength(2);
+      expect(Object.keys(config.anyOf[0]!.properties!)).toEqual(expect.arrayContaining(["itemsPath", "fields", "pagination", "headers"]));
+      expect(config.anyOf[0]!.properties!.headers!.writeOnly).toBe(true);
+      expect(config.anyOf[1]).toMatchObject({ type: "object" });
+      expect(config).not.toHaveProperty("propertyNames");
+    }
   });
 
   it("takes every kind's create and change bodies as before, and never returns a secret", async () => {
@@ -273,6 +373,8 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
     const read = await api.fetch!(source, plan, run.ctx);
     expect(run.stored).toEqual(["1", "2", "3"]);
     expect(run.checks()).toBeGreaterThan(0);
+    // Every request through the sync's own fetch.
+    expect(run.requests()).toBe(2);
     expect(read).toMatchObject({ attempted: 3, failures: 0, kept: [], partial: null, notes: [], partialNotes: [], list: { items: 3, failed: false } });
     expect(read.validators!.key).toBe(plan.key);
     expect(read.validators!.pages.map((p) => p.etag)).toEqual(['"p1"', '"p2"']);
@@ -310,5 +412,81 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
     // No settings: the sync fails with its code before any request.
     run = context(null);
     await expect(api.plan!({ ...source, config: null }, run.ctx)).rejects.toMatchObject({ syncError: { code: "settings_missing" } });
+  });
+  it("reads like the sync's own api branch: the same documents, notes, validators and list", async () => {
+    const config = { itemsPath: "data", fields: { id: "id", title: "name", body: "text" }, pagination: { type: "page", size: 2 } };
+    const bySync = await admin("POST", "/sources", { name: "By the sync", type: "api", url: `${base}/items`, config }, 201);
+    const byConnector = await admin("POST", "/sources", { name: "By the connector", type: "api", url: `${base}/items`, config }, 201);
+    const deps = { ...s.ingest, apiPageDelayMs: 0 };
+    /** What a read stored, without what names the source. */
+    const documents = (id: string) =>
+      sql<{ external_id: string; title: string; url: string | null; content_hash: string; chunks: string[] }[]>`
+        SELECT d.external_id, d.title, d.url, d.content_hash, array(SELECT c.content FROM chunks c WHERE c.document_id = d.id ORDER BY c.ord) AS chunks
+        FROM documents d WHERE d.source_id = ${id} ORDER BY d.external_id`;
+    /** The connector's read, its documents stored as the sync stores them. */
+    const connectorRead = async () => {
+      const source = (await getSource(sql, tenantId, byConnector.id))!;
+      const ctx: SyncContext = {
+        sql,
+        log: createLogger("silent"),
+        tenantId,
+        fetch: (url, o) => safeFetch(url, { ...o, allowPrivate: true }),
+        allowPrivate: true,
+        secretsKey: s.secretsKey,
+        pageDelayMs: 0,
+        state: null,
+        check: () => {},
+        store: (doc) => upsertDocument(deps, source, doc),
+        endsRead: () => false,
+      };
+      return apiConnector.fetch!(source, await apiConnector.plan!(source, ctx), ctx);
+    };
+    for (const pageFails of [false, true]) {
+      failing = pageFails;
+      await ingestSource(deps, tenantId, bySync.id);
+      const read = await connectorRead();
+      const synced = (await getSource(sql, tenantId, bySync.id))!;
+      const state = synced.sync_state as ApiSyncState | null;
+      expect(synced.status, `page fails: ${pageFails}`).toBe("succeeded");
+      // The same documents, and what the sync said is what the read says.
+      expect(await documents(byConnector.id)).toEqual(await documents(bySync.id));
+      expect(read.notes.join("; ") || null).toBe(synced.last_error);
+      expect(read.partialNotes).toEqual(state?.partial?.notes ?? []);
+      if (!pageFails) {
+        // A complete read: the validators the sync kept, and the list it measured.
+        expect(read.validators!.pages).toEqual(state!.pages);
+        expect(read.list).toEqual({ items: state!.goodItems, failed: false });
+        expect(read.partial).toBeNull();
+      } else {
+        // A read in part: no validators kept, nothing removed, the last complete list's measure kept.
+        expect(read.validators).toBeNull();
+        expect(state!.pages).toBeUndefined();
+        expect(read.partial).not.toBeNull();
+        expect(read.list).toEqual({ items: 2, failed: true });
+        expect(state!.goodItems).toBe(3);
+      }
+    }
+    failing = false;
+  });
+
+  it("answers for a source of a kind it does not know, and neither changes nor reads it", async () => {
+    // A row a newer version wrote (its type is not in this version's check).
+    await sql`ALTER TABLE knowledge_sources DROP CONSTRAINT IF EXISTS knowledge_sources_type_check`;
+    const id = "src_newkind";
+    await sql`INSERT INTO knowledge_sources (id, tenant_id, name, type, url, access, max_pages, sync_interval_hours, config, secret_headers_enc)
+              VALUES (${id}, ${tenantId}, 'Newer', 'csv', ${`${base}/data.csv`}, ${["public"]}, 10, 1, ${sql.json({ sheet: "x" })}, NULL)`;
+    await sql`UPDATE knowledge_sources SET updated_at = now() - interval '2 hours' WHERE id = ${id}`;
+    try {
+      const listed = (await admin("GET", "/sources", undefined, 200)).find((x: { id: string }) => x.id === id);
+      expect(listed).toMatchObject({ type: "csv", config: null });
+      expect((await admin("GET", `/sources/${id}`, undefined, 200)).config).toBeNull();
+      // Never changed by a server that does not know it.
+      expect((await call("PATCH", `/sources/${id}`, { name: "Renamed" })).status).toBe(409);
+      // Not scheduled here, and a sync asked of it fails saying why.
+      expect((await dueSources(sql, 500)).map((x) => x.id)).not.toContain(id);
+      await expect(ingestSource({ ...s.ingest, apiPageDelayMs: 0 }, tenantId, id)).rejects.toThrow(/cannot read csv sources/);
+    } finally {
+      await sql`DELETE FROM knowledge_sources WHERE id = ${id}`;
+    }
   });
 });

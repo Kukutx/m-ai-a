@@ -68,7 +68,7 @@ export async function knowledge(main) {
                         ? null
                         : h("button", { class: "btn", type: "button", onclick: () => documentsDialog(s), text: tx("Documents") }),
                     s.type === "manual" && canEdit() ? h("button", { class: "btn", type: "button", onclick: () => uploadDialog(s), text: tx("Upload files") }) : null,
-                    !canEdit() || (readsWithHeaders(s) && !canEditApi()) ? null : h("button", { class: "btn", type: "button", onclick: edit(s), text: tx("Edit") }),
+                    canEditSource(s) ? h("button", { class: "btn", type: "button", onclick: edit(s), text: tx("Edit") }) : null,
                     !isPushed(s) && canEdit()
                       ? h("button", {
                           class: "btn",
@@ -562,15 +562,31 @@ async function searchTester() {
   );
 }
 
-/** The kinds of source as the server describes them (GET /v1/admin/source-kinds), read once per page load. */
+/**
+ * The kinds of source of 1.0.55 as the server describes them (GET /v1/admin/source-kinds), without their settings'
+ * schemas: what this page goes by when the server does not answer that request (a server of an older version).
+ * consoleSourceKinds.test.ts holds it to what the server says.
+ */
+const byHand = { defaultHours: null, maxHours: null };
+const builtIn = (type, title, intake, unit, address, credentials, list, config = null, schedule = byHand) => ({ type, title, description: "", intake, unit, address, credentials, list, schedule, config });
+export const BUILT_IN_KINDS = [
+  builtIn("website", "Website (follow links)", "read", "pages", true, false, false),
+  builtIn("sitemap", "Sitemap or llms.txt", "read", "pages", true, false, true),
+  builtIn("url", "Single page", "read", "pages", true, false, false),
+  builtIn("api", "API (JSON)", "read", "items", true, true, true, { required: true, schema: {} }),
+  builtIn("suggestions", "Suggested questions (feed)", "read", "items", true, true, false, null, { defaultHours: 24, maxHours: 144 }),
+  builtIn("manual", "Manual / API push", "documents", "pages", false, false, false),
+  builtIn("answers", "Verified answers", "answers", "pages", false, false, false),
+];
+/** The kinds of source, read once per page load; the built-in ones when the server does not say (asked again on the next load). */
 let kinds = [];
 let kindsRequest = null;
-const loadKinds = () =>
+export const loadKinds = () =>
   (kindsRequest ??= api("GET", "/source-kinds").then(
     (k) => (kinds = k),
-    (err) => {
+    () => {
       kindsRequest = null;
-      throw err;
+      return (kinds = BUILT_IN_KINDS);
     },
   ));
 const kindOf = (type) => kinds.find((k) => k.type === type) ?? null;
@@ -580,8 +596,13 @@ const isPushed = (s) => (kindOf(s.type)?.intake ?? "read") !== "read";
 const canEdit = () => allowed("knowledge:write");
 /** API sources keep credentials and the server calls them: adding, changing and testing one needs config:write (sync and delete do not). */
 const canEditApi = () => allowed("config:write");
-/** Sources the server reads with stored request headers: API sources and feeds of suggested questions (same roles). */
-const readsWithHeaders = (s) => !!kindOf(s.type)?.credentials;
+/**
+ * Sources the server reads with stored request headers: API sources and feeds of suggested questions (same roles),
+ * and a kind this page does not know, which may.
+ */
+const readsWithHeaders = (s) => kindOf(s.type)?.credentials ?? true;
+/** Edit for this source: knowledge:write, and config:write for a source that keeps credentials (`may`: the permission check). */
+export const canEditSource = (s, may = allowed) => may("knowledge:write") && (!readsWithHeaders(s) || may("config:write"));
 const SOURCE_STATUS = { idle: tx("ready"), queued: tx("queued"), running: tx("updating"), succeeded: tx("up to date"), failed: tx("update failed") };
 const SOURCE_TYPES = {
   website: tx("Website (follow links)"),
@@ -828,6 +849,16 @@ const wordsOf = (name) => {
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
 
+/** A part of a JSON Schema that is write-only or holds a write-only part anywhere under it (in a list, a map, a choice). */
+const holdsWriteOnly = (schema) =>
+  !!schema &&
+  typeof schema === "object" &&
+  (schema.writeOnly === true ||
+    Object.values(schema.properties ?? {}).some(holdsWriteOnly) ||
+    holdsWriteOnly(schema.items) ||
+    holdsWriteOnly(schema.additionalProperties) ||
+    ["anyOf", "oneOf", "allOf"].some((k) => (schema[k] ?? []).some(holdsWriteOnly)));
+
 /**
  * Settings of a kind this console has no form of its own for, drawn from the JSON Schema of its settings
  * (GET /v1/admin/source-kinds): text and addresses, numbers, choices, yes or no, lists (one item a line), groups of
@@ -847,16 +878,20 @@ export function schemaSettings(kind, s) {
       const label = tx(prop.title ?? wordsOf(name));
       const hint = prop.description ? tx(prop.description) : undefined;
       const required = (schema.required ?? []).includes(name);
-      const current = value?.[name] ?? (s ? undefined : prop.default);
-      if (type === "object" && prop.properties && !prop.writeOnly) {
+      // A group of fields is drawn field by field (each write-only one opaque); anything else that holds a write-only
+      // part is opaque as a whole: never shown back, its saved value never looked into.
+      const group = type === "object" && prop.properties && !prop.writeOnly;
+      const opaque = !group && holdsWriteOnly(prop);
+      const current = opaque ? undefined : (value?.[name] ?? (s ? undefined : prop.default));
+      if (group) {
         rows.push(h("p", { class: "small", style: "margin:12px 0 4px", text: label }));
-        draw(prop, at, current);
+        draw(prop, at, value?.[name] ?? (s ? undefined : prop.default));
         continue;
       }
       const attrs = { name: `config.${at.join(".")}` };
       let input;
       let read;
-      if (prop.writeOnly) {
+      if (opaque) {
         // Never shown back: on a saved source, left empty it keeps what is stored.
         const keep = s ? tx("Leave empty to keep what is stored.") : "";
         input = type === "string" ? secretInput({ ...attrs, placeholder: keep }) : h("textarea", { ...attrs, class: "mono", rows: 2, value: "", placeholder: keep || "{ }" });
@@ -884,7 +919,7 @@ export function schemaSettings(kind, s) {
         input = h("textarea", { ...attrs, class: "mono", rows: 3, value: current === undefined ? "" : JSON.stringify(current, null, 2) });
         read = () => (input.value.trim() ? parseJson(input.value, input) : undefined);
       }
-      inputs.push({ path: at, input, read, required: required && !prop.writeOnly && type !== "boolean" });
+      inputs.push({ path: at, input, read, required: required && !opaque && type !== "boolean" });
       rows.push(field(label, input, hint));
     }
   };

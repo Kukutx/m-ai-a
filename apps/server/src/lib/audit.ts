@@ -283,6 +283,12 @@ export function redactForAudit(value: unknown, depth = 0, parentKey = ""): unkno
   return out;
 }
 
+/** What the audit log keeps of a request body: redacted (redactForAudit), and only a mark when it is too long. */
+export function auditedBody(body: unknown): unknown {
+  const changes = redactForAudit(body);
+  return JSON.stringify(changes ?? null).length > MAX_JSON ? { truncated: true } : changes;
+}
+
 export interface AuditRow {
   id: string;
   tenant_id: string;
@@ -402,8 +408,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
       const type = c.req.header("content-type") ?? "";
       if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${c.req.routePath.slice("/v1/admin".length)}`)) {
         // The route already parsed the body; Hono caches it, so this does not read the stream again.
-        changes = redactForAudit(await c.req.json().catch(() => null));
-        if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
+        changes = auditedBody(await c.req.json().catch(() => null));
       }
       const targetId = (a.targetParam ? c.req.param(a.targetParam) : null) ?? (await createdId(c.res));
       const ids = activeTraceIds();

@@ -8,12 +8,11 @@ import { SuggestionFeedConfig, type KnowledgeSourceInput, type KnowledgeSourcePa
 import { can } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { createSource, feedSettingsOf, getSource, updateSource, type SourceRow, type StoredFeedSettings } from "../db/store.js";
-import { issueDetail } from "../http/define.js";
 import { badRequest, forbidden } from "../lib/errors.js";
 import { FEED_KEEP_DAYS, FEED_MAX_SYNC_HOURS } from "../suggestions/feed.js";
-import type { SourceConnector } from "./connectors/connector.js";
 import { sealHeaders } from "./connectors/jsonApi.js";
-import { connectorOf } from "./connectors/registry.js";
+import { knownConnectorOf } from "./connectors/registry.js";
+import { checkSettings } from "./connectors/settings.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -43,13 +42,6 @@ function storedFeed(feed: SuggestionFeedConfig, headerNames: string[]): StoredFe
 /** A 400 for one field of the body, as the body's own checks give it. */
 const invalid = (path: string, message: string) => badRequest("invalid body", [{ path, message, code: "custom" }]);
 
-/** The settings sent for a kind, checked against its schema: a 400 names the fields under `config`. */
-function settingsOf(kind: SourceConnector, config: Record<string, unknown>): unknown {
-  const r = kind.config!.schema.safeParse(config);
-  if (!r.success) throw badRequest("invalid body", r.error.issues.map((i) => issueDetail({ ...i, path: ["config", ...i.path] })));
-  return r.data;
-}
-
 /** Who saves, and the key that seals request headers. */
 export interface SourceWriter {
   tenantId: string;
@@ -59,13 +51,14 @@ export interface SourceWriter {
 
 /** Creates a source from the admin API's input, with its rules. */
 export async function createSourceChecked(sql: Tx, w: SourceWriter, body: KnowledgeSourceInput): Promise<SourceRow> {
-  const kind = connectorOf(body.type);
-  if (kind.credentials) assertHeadersWrite(w.role);
+  const kind = knownConnectorOf(body.type);
+  // Before the role's check, as when the protocol checked it: a body without them is a 400 for every role.
   if (kind.config?.required && body.config === undefined) throw invalid("config", `config is required for ${body.type} sources`);
+  if (kind.credentials) assertHeadersWrite(w.role);
   const { config, feed: feedInput, ...input } = body;
   const feed = body.type === "suggestions" ? (feedInput ?? SuggestionFeedConfig.parse({})) : null;
   if (feed) assertFeedInterval(input.syncIntervalHours);
-  const api = kind.config && config ? kind.config.store(settingsOf(kind, config), { secretsKey: w.secretsKey, before: null }) : {};
+  const api = kind.config && config ? kind.config.store(checkSettings(kind, config), { secretsKey: w.secretsKey, before: null }) : {};
   const fed = feed ? { config: storedFeed(feed, Object.keys(feed.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, feed.headers ?? {}) } : {};
   // Left out: the kind's own schedule (a suggestions feed daily, others only by hand).
   const syncIntervalHours = input.syncIntervalHours === undefined ? kind.schedule.defaultHours : input.syncIntervalHours;
@@ -77,7 +70,7 @@ export async function updateSourceChecked(sql: Tx, w: SourceWriter, id: string, 
   const { config, feed, ...rest } = body;
   const before = await getSource(sql, w.tenantId, id);
   if (!before) return null;
-  const kind = connectorOf(before.type);
+  const kind = knownConnectorOf(before.type);
   if (kind.credentials) assertHeadersWrite(w.role);
   if (before.type === "suggestions") assertFeedInterval(rest.syncIntervalHours);
   const patch: Parameters<typeof updateSource>[3] = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
@@ -87,7 +80,8 @@ export async function updateSourceChecked(sql: Tx, w: SourceWriter, id: string, 
     if (feed.headers !== undefined) patch.secretHeadersEnc = sealHeaders(w.secretsKey, feed.headers);
   }
   if (config && kind.config) {
-    const stored = kind.config.store(settingsOf(kind, config), { secretsKey: w.secretsKey, before });
+    // Write-only settings left out keep the stored ones.
+    const stored = kind.config.store(checkSettings(kind, config, true), { secretsKey: w.secretsKey, before });
     patch.config = stored.config as never;
     if (stored.secretHeadersEnc !== undefined) patch.secretHeadersEnc = stored.secretHeadersEnc;
   }

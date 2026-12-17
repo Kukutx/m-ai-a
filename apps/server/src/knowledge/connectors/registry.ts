@@ -2,12 +2,13 @@
  * Every kind of knowledge source, by type. Their syncs still run ingest.ts's own branches (an api source's too, until
  * ingest.ts reads the kinds that have `fetch` through them); the entries say what the rest of the server asks about them.
  */
-import { z } from "zod";
 import type { SourceKindInfo, SourceType } from "@m-ai-a/protocol";
 import { FEED_MAX_SYNC_HOURS, FEED_SYNC_HOURS } from "../../suggestions/feed.js";
 import { apiConnector } from "./api.js";
+import { conflict } from "../../lib/errors.js";
 import type { SourceConnector } from "./connector.js";
 import { manualConnector } from "./manual.js";
+import { settingsJsonSchema } from "./settings.js";
 
 /** A kind ingest.ts still reads with its own branch: what the rest of the server asks about it. */
 const crawled = (type: SourceType, title: string, description: string, list = false): SourceConnector => ({
@@ -58,12 +59,39 @@ function connectors(): Record<SourceType, SourceConnector> {
   });
 }
 
-/** The connector of a source type. */
+/**
+ * A type this server does not know: a row a newer version wrote, read by an older one during a rolling update. Read
+ * as cautiously as can be: its address shown whole only to who may see credentials, no settings given back, nothing
+ * to read it with (its sync fails, saying so), and never changed (`knownConnectorOf`).
+ */
+const unknownKind = (type: string): SourceConnector => ({
+  type: type as SourceType,
+  title: type,
+  description: "",
+  intake: "read",
+  unit: "pages",
+  address: true,
+  credentials: true,
+  list: false,
+  schedule: { defaultHours: null, maxHours: null },
+});
+
+/** A type this server has a connector for. */
+export const isKnownSourceType = (type: string): type is SourceType => Object.hasOwn(connectors(), type);
+
+/** The connector of a source type, for reading: a type this server does not know reads as `unknownKind`. */
 export function connectorOf(type: string): SourceConnector {
-  const c = connectors()[type as SourceType];
-  if (!c) throw new Error(`unknown source type: ${type}`);
-  return c;
+  return isKnownSourceType(type) ? connectors()[type] : unknownKind(type);
 }
+
+/** The connector of a source type, for a change: one this server does not know is refused (409). */
+export function knownConnectorOf(type: string): SourceConnector {
+  if (!isKnownSourceType(type)) throw conflict(`this server does not know ${type} sources (a newer version added them): change it on a server of that version`);
+  return connectors()[type];
+}
+
+/** The types a sync reads (the others are pushed), for the schedule. */
+export const readTypes = (): SourceType[] => Object.values(connectors()).filter((c) => c.intake === "read").map((c) => c.type);
 
 /** What GET /v1/admin/source-kinds says of each kind, in the order a console offers them, with its settings' JSON Schema for the consoles' forms. */
 export function sourceKinds(): SourceKindInfo[] {
@@ -77,6 +105,6 @@ export function sourceKinds(): SourceKindInfo[] {
     credentials: c.credentials,
     list: c.list,
     schedule: c.schedule,
-    config: c.config ? { required: c.config.required, schema: z.toJSONSchema(c.config.schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown> } : null,
+    config: c.config ? { required: c.config.required, schema: settingsJsonSchema(c)! } : null,
   }));
 }

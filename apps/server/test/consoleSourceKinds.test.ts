@@ -5,6 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { sourceKinds as serverKinds } from "../src/knowledge/connectors/registry.js";
 
 /** Just enough of a DOM element for the console's h() helper, its error marks and folds. */
 class El {
@@ -96,6 +97,11 @@ class El {
 
 type Box = { el: El; value: () => Record<string, unknown>; show: (on: boolean) => void };
 let schemaSettings: (kind: unknown, s: unknown) => Box;
+let loadKinds: () => Promise<unknown[]>;
+let canEditSource: (s: { type: string }, may?: (perm: string) => boolean) => boolean;
+let BUILT_IN_KINDS: { type: string; config: { required: boolean } | null }[];
+/** What GET /v1/admin/source-kinds answers next: the kinds, or a status the server failed with. */
+let kindsAnswer: unknown[] | number = [];
 const doc = { activeElement: null as unknown };
 
 beforeAll(async () => {
@@ -125,8 +131,16 @@ beforeAll(async () => {
   g.location = { hash: "#/knowledge", pathname: "/admin/", search: "" };
   g.history = { replaceState() {} };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
+  (g.sessionStorage as { setItem: (k: string, v: string) => void }).setItem("m-ai-a-admin-key", "ga_cs_test");
+  g.fetch = async (url: string) => {
+    const path = String(url).split("?")[0]!;
+    const failed = path === "/v1/admin/source-kinds" && typeof kindsAnswer === "number";
+    const body = path === "/v1/admin/source-kinds" && !failed ? kindsAnswer : failed ? { error: { code: "internal", message: "down" } } : {};
+    const status = failed ? (kindsAnswer as number) : 200;
+    return { ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+  };
   // @ts-expect-error plain browser module without types
-  ({ schemaSettings } = await import("../static/admin/views/knowledge.js"));
+  ({ schemaSettings, loadKinds, canEditSource, BUILT_IN_KINDS } = await import("../static/admin/views/knowledge.js"));
 });
 
 /** A kind as GET /v1/admin/source-kinds gives it, its settings from a zod schema as the server draws them. */
@@ -204,5 +218,51 @@ describe("console: a kind's settings drawn from its schema", () => {
     expect(box.value()).not.toHaveProperty("token");
     f.get("config.token")!.value = "new-token";
     expect(box.value()).toMatchObject({ token: "new-token" });
+  });
+  it("never shows back what holds a write-only part: in a list, a choice or a group marked whole", () => {
+    const schema = z.object({
+      name: z.string(),
+      keys: z.array(z.string().meta({ writeOnly: true })).optional(),
+      either: z.union([z.string().meta({ writeOnly: true }), z.number()]).optional(),
+      login: z.object({ user: z.string(), password: z.string() }).optional().meta({ writeOnly: true }),
+      group: z.object({ user: z.string(), password: z.string().meta({ writeOnly: true }) }).optional(),
+    });
+    const saved = { config: { name: "n", keys: ["k-secret"], either: "e-secret", login: { user: "u", password: "l-secret" }, group: { user: "g", password: "g-secret" } } };
+    const box = schemaSettings(kindWith(schema), saved);
+    const f = inputs(box);
+    const shown = box.el.all().filter((e) => /secret/.test(`${e.value} ${Object.values(e.attrs).join(" ")} ${e.textContent}`));
+    expect(shown).toEqual([]);
+    // A group's own fields show, but for the write-only one.
+    expect(f.get("config.group.user")!.value).toBe("g");
+    expect(f.get("config.name")!.value).toBe("n");
+    for (const name of ["config.keys", "config.either", "config.login", "config.group.password"]) expect(f.get(name)!.attrs.placeholder, name).toBe("Leave empty to keep what is stored.");
+    // Left empty, none of them is sent: the stored ones stay.
+    expect(box.value()).toEqual({ name: "n", group: { user: "g" } });
+  });
+
+  it("goes by the kinds it knows when the server does not say, and asks again on the next page", async () => {
+    // The first request of the page fails: the built-in kinds, and the next one asks again.
+    kindsAnswer = 500;
+    expect(await loadKinds()).toEqual(BUILT_IN_KINDS);
+    expect(canEditSource({ type: "api" }, (p) => p === "knowledge:write")).toBe(false);
+    kindsAnswer = JSON.parse(JSON.stringify(serverKinds()));
+    expect(await loadKinds()).toEqual(kindsAnswer);
+  });
+
+  it("offers Edit of a source that keeps credentials only to who may change configuration", async () => {
+    kindsAnswer = JSON.parse(JSON.stringify(serverKinds()));
+    await loadKinds();
+    const editor = (perm: string) => perm === "knowledge:write";
+    const admin = (perm: string) => perm === "knowledge:write" || perm === "config:write";
+    const viewer = () => false;
+    for (const type of ["website", "sitemap", "url", "manual", "answers"]) expect([canEditSource({ type }, editor), canEditSource({ type }, viewer)], type).toEqual([true, false]);
+    for (const type of ["api", "suggestions"]) expect([canEditSource({ type }, editor), canEditSource({ type }, admin)], type).toEqual([false, true]);
+    // A kind this page does not know may keep some.
+    expect([canEditSource({ type: "csv" }, editor), canEditSource({ type: "csv" }, admin)]).toEqual([false, true]);
+  });
+
+  it("knows the kinds the server describes, as it describes them", () => {
+    const outline = (k: { config: { required: boolean } | null; description?: string }) => ({ ...k, description: undefined, config: k.config && { required: k.config.required } });
+    expect(BUILT_IN_KINDS.map(outline)).toEqual(serverKinds().map(outline));
   });
 });
