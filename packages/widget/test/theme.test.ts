@@ -345,7 +345,9 @@ describe("theme resolution", () => {
     expect(sheets(root).at(-1)![1]).toContain("--ga-accent: #305631");
     const host = root.host;
     expect(host.getAttribute("data-ga-header")).toBe("solid");
-    expect(host.getAttribute("data-ga-suggestions")).toBe("list");
+    // Cards and bubbles since 1.0.54 (list rows and full-width boxes before).
+    expect(host.getAttribute("data-ga-suggestions")).toBe("cards");
+    expect(host.getAttribute("data-ga-messages")).toBe("bubble");
     expect(host.getAttribute("data-ga-feedback")).toBe("icons");
     expect(host.getAttribute("data-ga-meta")).toBe("name-time");
     expect(host.getAttribute("data-ga-meta-show")).toBe("hover");

@@ -29,9 +29,18 @@ const withoutAuto = (s: string) => {
   for (const x of ["ga-launcher-label", "ga-teaser-text"]) if (s.includes(`class="${x}"`)) expect(s).toContain(`class="${x}" dir="auto"`);
   return s.replaceAll(' dir="auto"', "");
 };
+/**
+ * And (1.0.54) the button's lift under the pointer only where a pointer hovers (a mouse): the same rule inside
+ * `@media (hover:hover)`, so a tap leaves none behind. Both sides are compared with the rule unwrapped.
+ */
+const HOVER = /@media \(hover: ?hover\)\s*\{\s*(\.ga-launcher:hover\s*\{[^}]*\})\s*\}/;
+const withoutHoverMedia = (s: string) => {
+  expect(s).toMatch(HOVER);
+  return s.replace(HOVER, "$1");
+};
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(withoutAuto(now))).toBe(withoutSizes(old));
+  expect(withoutSizes(withoutAuto(withoutHoverMedia(now)))).toBe(withoutSizes(old));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
