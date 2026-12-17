@@ -2,7 +2,8 @@
 
 How every dialog and form of the classic console (`apps/server/static/admin`) is laid out. The words in them follow
 [console-texts.md](console-texts.md); this page is about where things go. The helpers are in `lib/form.js`, their
-styles in `form.css`; `e2e/console-forms.spec.js` holds each dialog and form that uses them to the rules below.
+styles in `form.css`; `e2e/console-forms.spec.js` holds each dialog and form that uses them to the rules below, with
+the check in `e2e/form-audit.js`, which other specs call on the forms they open.
 
 Nothing here is new: each rule is how mature settings pages already do it, named next to the rule. Where Bootstrap
 Italia (the Italian public administration's design system) has the same pattern, it is named too: the console's tone
@@ -29,12 +30,15 @@ stays formal and plain.
    row. On a narrow screen they stack; on a wide one, where a page's card lays its fields out in columns, a row takes
    two of those columns and a `narrow()` field one, at the width of the fields around them. *Stripe's and Linear's
    two-column settings rows; Bootstrap's grid rows.*
-5. **A hint never repeats its placeholder.** The placeholder shows a value's shape (`support`, `https://…/v1`); the
-   hint says what people would otherwise get wrong. When the placeholder says it, there is no hint. A field that may
-   be left empty says so in its label, «(optional)», never in its placeholder or at the start of its hint; a list
-   shows short names, and what the chosen one means goes in the hint under it. *Each thing said once:
-   console-texts.md rule 1; Stripe's fields, where the placeholder is an example and the help says something else;
-   GOV.UK's optional fields and selects.*
+5. **A hint never repeats its placeholder.** The placeholder shows a value's shape (`support`, `https://…/v1`) or the
+   default an empty field takes; it never repeats the label and never holds an instruction («One phrase per line»),
+   which goes when typing starts: that is the hint under the field. When the placeholder says it, there is no hint.
+   In a dialog, a field that may be left empty says so in its label, «(optional)» (or its group's name does), never
+   in its placeholder or at the start of its hint. A settings form whose fields all fall back to a default when empty
+   (shown in their placeholders, or said once above them) marks none and carries `data-all-optional`. A list shows
+   short names, and what the chosen one means goes in the hint under it. *Each thing said once: console-texts.md
+   rule 1; Stripe's fields, where the placeholder is an example and the help says something else; GOV.UK's optional
+   fields, hint text and selects; NN/g on placeholders; GitHub's and Stripe's settings, which mark no field optional.*
 6. **A line that must be seen is a note, not a value.** Something with consequences (data processed outside the EU) is
    said in the warning colour where the person decides, not only as the value of a list further down.
    *Stripe's and Vercel's inline callouts.*

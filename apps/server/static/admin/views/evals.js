@@ -81,7 +81,7 @@ function suiteForm(suite, assistantsList, done = () => route()) {
         }),
     },
     row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
-    field(tx("Description"), f.description),
+    field(tx("Description (optional)"), f.description),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") })),
   );
@@ -93,9 +93,9 @@ function caseForm(suiteId, c, done) {
   const f = {
     question: h("textarea", { name: "question", value: c?.question ?? "", rows: 2, required: true, maxlength: 4000 }),
     expectedAnswer: h("textarea", { name: "expectedAnswer", value: c?.expectedAnswer ?? "", rows: 3, maxlength: 8000 }),
-    mustInclude: h("textarea", { name: "mustInclude", value: (c?.mustInclude ?? []).join("\n"), rows: 2, placeholder: tx("One phrase per line") }),
-    mustNotInclude: h("textarea", { name: "mustNotInclude", value: (c?.mustNotInclude ?? []).join("\n"), rows: 2, placeholder: tx("One phrase per line") }),
-    expectedSources: h("textarea", { name: "expectedSources", value: (c?.expectedSources ?? []).join("\n"), rows: 2, placeholder: tx("URL, document id or part of a title, one per line") }),
+    mustInclude: h("textarea", { name: "mustInclude", value: (c?.mustInclude ?? []).join("\n"), rows: 2 }),
+    mustNotInclude: h("textarea", { name: "mustNotInclude", value: (c?.mustNotInclude ?? []).join("\n"), rows: 2 }),
+    expectedSources: h("textarea", { name: "expectedSources", value: (c?.expectedSources ?? []).join("\n"), rows: 2 }),
     expectedOutcome: h("select", { name: "expectedOutcome" }, h("option", { value: "", text: tx("Not checked") }), Object.entries(OUTCOMES).map(([v, t]) => h("option", { value: v, text: t }))),
     access: h("input", { name: "access", value: (c?.access ?? []).join(", "), placeholder: tx("e.g. customers, staff") }),
     tags: h("input", { name: "tags", value: (c?.tags ?? []).join(", ") }),
@@ -139,14 +139,14 @@ function caseForm(suiteId, c, done) {
     field(tx("Question"), f.question),
     // What the reference answer is for is a hint, not a placeholder that goes once typing starts.
     field(tx("Reference answer (optional)"), f.expectedAnswer, tx("An AI model compares the answer with it and gives a score from 1 to 5.")),
-    row(field(tx("Must include"), f.mustInclude), field(tx("Must not include"), f.mustNotInclude)),
+    row(field(tx("Must include (optional)"), f.mustInclude, tx("One phrase per line.")), field(tx("Must not include (optional)"), f.mustNotInclude, tx("One phrase per line."))),
     // The sources across (a list, one per line); the expected behavior a short choice, one column.
-    field(tx("Must cite"), f.expectedSources),
+    field(tx("Must cite (optional)"), f.expectedSources, tx("Addresses, document ids or parts of a title, one per line.")),
     narrow(field(tx("Expected behavior"), f.expectedOutcome, null, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person."))),
     // Follow-up questions, restricted knowledge and tags: for some questions only.
     advanced(
       field(tx("Earlier conversation (optional)"), f.history, tx("For follow-up questions: lines starting with User: or Assistant: (a line without one continues the turn above).")),
-      row(field(tx("Visitor access groups"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags"), f.tags)),
+      row(field(tx("Visitor access groups (optional)"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags (optional)"), f.tags)),
     ),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") })),
@@ -282,8 +282,8 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     return;
   }
   const select = h("select", { name: "suite" }, suites.map((x) => h("option", { value: x.id, text: x.name })));
-  const q = h("textarea", { name: "question", value: question, rows: 2, maxlength: 4000 });
-  const must = h("textarea", { name: "mustInclude", rows: 2, placeholder: tx("One phrase per line") });
+  const q = h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: 4000 });
+  const must = h("textarea", { name: "mustInclude", rows: 2 });
   const msg = h("div");
   const form = h(
     "form",
@@ -301,7 +301,7 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     },
     field(tx("Test set"), select),
     field(tx("Question"), q),
-    field(tx("Must include (optional)"), must),
+    field(tx("Must include (optional)"), must, tx("One phrase per line.")),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );

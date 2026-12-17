@@ -128,11 +128,11 @@ function actionForm(x) {
     row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
-    field(tx("Parameters (JSON Schema)"), f.parameters),
+    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes.")),
     field(
-      tx("Headers (JSON, stored encrypted)"),
+      tx("Headers (optional)"),
       f.headers,
-      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : null,
+      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : tx("JSON, stored encrypted. For example an API key."),
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
     advanced(

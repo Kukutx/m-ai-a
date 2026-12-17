@@ -202,16 +202,16 @@ function mcpForm(x) {
     row(field(tx("Name"), f.name, tx("Prefix of its tools.")), field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
-      tx("Headers (JSON, stored encrypted)"),
+      tx("Headers (optional)"),
       f.headers,
       x?.headersUnreadable
         ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") })
         : x?.headerNames?.length
           ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", "))
-          : tx("For example an API key."),
+          : tx("JSON, stored encrypted. For example an API key."),
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("Each tool can be set apart under Tools.")),
-    advanced(field(tx("Allowed tools"), f.allowedTools, tx("Tool names, comma-separated.")), check(f.requireUser, tx("Signed-in users only")), check(f.enabled, tx("Server enabled"))),
+    advanced(field(tx("Allowed tools (optional)"), f.allowedTools, tx("Tool names, comma-separated.")), check(f.requireUser, tx("Signed-in users only")), check(f.enabled, tx("Server enabled"))),
     msg,
     write ? formActions(submit) : null,
   );

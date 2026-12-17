@@ -530,7 +530,7 @@ function modelForm(x, names, markings, first, taken = []) {
   const prices = h(
     "fieldset",
     { class: "fm-group" },
-    h("legend", { text: tx("Price per million tokens") }),
+    h("legend", { text: tx("Price per million tokens (optional)") }),
     row(field(tx("Input"), inBox), field(tx("Output"), outBox)),
     priceHint,
   );
@@ -798,7 +798,7 @@ function modelForm(x, names, markings, first, taken = []) {
         tx("How the provider marks the answers as AI-generated. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: the readiness check tells you when it is missing."),
       ),
       field(
-        tx("Available until"),
+        tx("Available until (optional)"),
         f.availableUntil,
         tx("You are warned before that day."),
         tx("The last day the model or its key can be used, when the provider retires the model or the key expires. The Overview and the readiness check warn ahead of it."),

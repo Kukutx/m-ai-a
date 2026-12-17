@@ -276,6 +276,10 @@ test.describe("the form pattern", () => {
         // Add to a test set, as Insights and Conversations open it.
         await page.evaluate(() => import("/admin/views/evals.js").then((m) => m.addToSuite("Do you ship to Canada?")));
         await holds(page.locator("dialog[open]"), "Add to a test set");
+        // An instruction stays when typing starts: it is the hint under the field, read with it, not a placeholder (GOV.UK, NN/g).
+        const must = page.locator("dialog[open]").getByRole("textbox", { name: "Must include (optional)" });
+        await expect(must).toHaveAccessibleDescription("One phrase per line.");
+        await expect(must).not.toHaveAttribute("placeholder", /./);
         await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
 
         // A new channel, then its connection form (Telegram: its address of the provider is an advanced setting).

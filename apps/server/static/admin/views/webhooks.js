@@ -190,7 +190,7 @@ function webhookForm(w) {
         }),
     },
     field(tx("Endpoint URL"), url),
-    field(tx("Description"), description),
+    field(tx("Description (optional)"), description),
     events,
     check(enabled, tx("Webhook enabled")),
     msg,
