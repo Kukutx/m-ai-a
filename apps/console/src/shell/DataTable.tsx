@@ -2,8 +2,9 @@
  * Rows of facts: a table where there is room for one, one block per row where there is not, where a wide table would
  * scroll sideways. The room is the table's own width (a container query), not the screen's: the side menu, a dialog
  * and the text size all count. The first column names the row and takes the room the others leave: a short column (a
- * figure, a date, a badge, the menu) is as wide as its widest value, on one line, and a column of several parts
- * (`stack`) shares the room with the name, as Linear's and GitHub's lists and the classic console's `fit` tables.
+ * figure, a date, a badge, the menu) is as wide as its heading or its widest value, each on one line, and a column of
+ * several parts (`stack`) shares the room with the name, as Linear's, GitHub's and Polaris' tables and the classic
+ * console's `fit` tables. The switch widths below leave room for the longest headings on one line.
  */
 import * as React from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
@@ -88,7 +89,7 @@ export function DataTable<T>({
             <TableRow>
               {columns.map((c) => (
                 <TableHead key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
-                  {c.head}
+                  {short(c) ? <span className="whitespace-nowrap">{c.head}</span> : c.head}
                 </TableHead>
               ))}
             </TableRow>

@@ -1,6 +1,7 @@
-// The new console's tables fit their columns as Linear's and GitHub's lists, and the classic console's `fit` tables: a
-// short column (a figure, a date, a badge) is as wide as its widest value and its heading's longest word, and the name
-// column takes the rest, so a wide screen does not spread a few columns across it (shell/DataTable.tsx). Usage's tables.
+// The new console's tables fit their columns as Linear's, GitHub's and Polaris' tables, and the classic console's `fit`
+// tables: a short column (a figure, a date, a badge) is as wide as its heading or its widest value, each on one line, and
+// the name column takes the rest, so a wide screen does not spread a few columns across it, and no table scrolls
+// sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations' and Settings' tables.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -33,7 +34,10 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-/** The columns after the first that are wider than their widest value and their heading's longest word. */
+/**
+ * The columns after the first that are wider than their heading or their widest value, short columns whose heading
+ * takes more than one line, and tables wider than their box.
+ */
 const loose = (page) =>
   page.evaluate(() => {
     const textWidth = (el) => {
@@ -43,43 +47,53 @@ const loose = (page) =>
       for (const x of r.getClientRects()) if (x.width) rows.set(Math.round(x.top), (rows.get(Math.round(x.top)) ?? 0) + x.width);
       return Math.max(0, ...rows.values());
     };
-    const leastWidth = (el) => {
-      const probe = el.cloneNode(true);
-      probe.style.cssText = "position:absolute;visibility:hidden;width:min-content;white-space:normal";
-      el.parentElement.append(probe);
-      const w = probe.getBoundingClientRect().width;
-      probe.remove();
-      return w;
+    const lines = (el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return new Set([...r.getClientRects()].filter((x) => x.width).map((x) => Math.round(x.top))).size;
     };
     const out = [];
     let tables = 0;
     for (const table of document.querySelectorAll("main table")) {
       if (!table.checkVisibility()) continue;
       tables++;
+      const box = table.parentElement;
+      if (box.scrollWidth > box.clientWidth + 1) out.push(`a table ${box.scrollWidth} px wide in ${box.clientWidth} px`);
       const heads = [...table.querySelectorAll(":scope>thead>tr>th")];
       heads.forEach((th, i) => {
         if (i === 0) return;
         const cells = [...table.querySelectorAll(`:scope>tbody>tr>td:nth-child(${i + 1})`)];
         const pad = parseFloat(getComputedStyle(th).paddingLeft) + parseFloat(getComputedStyle(th).paddingRight);
-        const need = Math.max(leastWidth(th), ...cells.map((td) => textWidth(td) + pad));
+        const need = Math.max(textWidth(th) + pad, ...cells.map((td) => textWidth(td) + pad));
         const width = th.getBoundingClientRect().width;
         if (width > need + 2) out.push(`«${th.textContent.trim()}»: ${Math.round(width)} px for ${Math.round(need)} px`);
+        if (lines(th) > 1) out.push(`«${th.textContent.trim()}»: its heading on ${lines(th)} lines`);
       });
     }
     return { tables, out };
   });
 
-for (const [width, height] of [
-  [2576, 1354],
-  [1920, 1080],
-  [1366, 768],
+for (const [width, height, text] of [
+  [2576, 1354, 1],
+  [1920, 1080, 1],
+  [1366, 768, 1],
+  [768, 1024, 1],
+  [1366, 768, 1.25],
 ]) {
-  test(`${width} px: a table's short columns are as wide as their values, the name takes the rest`, async ({ page }) => {
+  test(`${width} px, text at ${text * 100} %: a table's short columns fit their heading and values, the name takes the rest`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
+    if (text !== 1)
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 * text } });
     await signIn(page);
-    await openFromMenu(page, "usage");
-    const { tables, out } = await loose(page);
+    let tables = 0;
+    const out = [];
+    for (const id of ["usage", "conversations", "settings"]) {
+      await openFromMenu(page, id);
+      const seen = await loose(page);
+      tables += seen.tables;
+      out.push(...seen.out.map((x) => `${id}: ${x}`));
+    }
     expect(tables, "tables were measured").toBeGreaterThan(0);
     expect(out).toEqual([]);
   });
