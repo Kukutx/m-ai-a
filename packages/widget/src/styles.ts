@@ -431,6 +431,9 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-disclaimer{margin:8px 8px 0;font-size:var(--ga-fs-xs);line-height:1.45;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
 .ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
+/* On phones at most two lines under the field at the first open (12px, about 0.4em a character: some 130 characters
+   with the privacy link at 390px), the muted colour still 4.5:1 and more in every preset. */
+@media (max-width:640px){.ga-disclaimer{margin-inline:0;font-size:12px;line-height:1.35}}
 /* After the first answer (1.0.54): one short line, the notice cut with an ellipsis before the privacy link, more room to read. */
 .ga-panel:has(.ga-msg-assistant) .ga-disclaimer:not(.ga-notes-open){display:flex;justify-content:center;gap:.3em;white-space:nowrap}
 .ga-panel:has(.ga-msg-assistant) .ga-disclaimer-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -590,8 +593,10 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-greet{display:flex;flex-direction:column;gap:10px}
 .ga-start .ga-greet h2{margin:0;font:inherit;letter-spacing:normal;color:inherit;text-wrap:pretty}
 .ga-start .ga-intro{margin:0;color:inherit}
-/* The suggested questions as pills in the theme colour (1.0.54), wrapping under the greeting on the visitor's side. */
-:host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:0}
+/* The suggested questions as pills in the theme colour (1.0.54): the assistant's offer, so a group flowing from the
+   greeting bubble's edge (after the picture's column), not on the visitor's side. */
+:host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:0}
+.ga-greet.ga-with-icon~:is(.ga-suggestions,.ga-previous){margin-inline-start:38px}
 :host .ga-start .ga-suggestion,.ga-followup{display:block;max-width:100%;min-height:40px;font:inherit;font-size:var(--ga-fs-sm);font-weight:500;line-height:1.35;text-align:start;
   color:var(--ga-accent-link);background:var(--ga-card-bg);border:1px solid color-mix(in srgb,var(--ga-accent-ui) 45%,var(--ga-border));
   border-radius:min(22px,var(--ga-radius-input));padding:9px 16px;text-decoration:none;box-shadow:0 1px 2px rgba(16,24,40,.06);cursor:pointer}
