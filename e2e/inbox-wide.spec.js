@@ -740,7 +740,7 @@ test("in the bar a long channel name gives way, whole in its tip, so the next ch
         sameRow: Math.abs(a.nextElementSibling.getBoundingClientRect().top - a.getBoundingClientRect().top) < 4,
       };
     });
-    expect(m.width).toBeLessThanOrEqual(20 * m.rem + 1);
+    expect(m.width).toBeLessThanOrEqual(24 * m.rem + 1);
     expect(m).toMatchObject({ cut: true, sameRow: true });
   } finally {
     await drop(ids);

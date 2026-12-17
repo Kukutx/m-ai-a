@@ -281,8 +281,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
   /* The channels in two rows at most (fitBar in views/inbox.js); the others in a list that opens under «More channels». */
   .ib-sites>.ib-views{display:contents}
   .ib-site.ib-off{display:none}
-  /* A long name gives way, whole in its tip, so the bar's two rows hold more channels. */
-  .ib-sites>.ib-views>.ib-site{max-width:20rem}
+  /* A long name gives way, whole in its tip, so the bar's two rows hold more channels: two always fit on a row. */
+  .ib-sites>.ib-views>.ib-site{max-width:min(24rem,calc(50% - 4px))}
   /* The list hangs under the bar, at its right edge, so it never runs past the Inbox's box. */
   .ib-rail{position:relative}
   .ib-more>summary{white-space:nowrap;font-size:inherit;padding:6px 10px}
