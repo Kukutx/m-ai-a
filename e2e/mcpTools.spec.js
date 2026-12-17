@@ -412,3 +412,90 @@ test("approving all waiting tools works past the most one request may name", asy
     await desk.remove();
   }
 });
+
+/** Holds a GET of the admin API until released, as a slow server would; `requested` says whether it was asked for. */
+async function hold(page, path) {
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  const held = { requested: false, release: () => release() };
+  await page.route(`**/v1/admin${path}`, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    held.requested = true;
+    await released;
+    await route.continue();
+  });
+  return held;
+}
+
+/**
+ * Releases a held read and waits for its answer, and for a dialog it would open: a read never asked for (a click that
+ * did nothing) is waited for a second and a half, as nothing else would say so.
+ */
+async function answer(page, held, path) {
+  const answered = page.waitForResponse((r) => r.url().endsWith(`/v1/admin${path}`), { timeout: 1500 }).catch(() => null);
+  held.release();
+  await answered;
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+}
+
+test("Tools and Edit clicked while the server is slow open one dialog, the one asked first; a dialog opened meanwhile gives Tools up", async ({ page, request }) => {
+  const desk = await helpDesk(request);
+  const tools = `/mcp-servers/${desk.id}/tools`;
+  const server = `/mcp-servers/${desk.id}`;
+  try {
+    await signIn(page);
+    await openPage(page, "mcp");
+    const row = page.getByRole("row", { name: /Help desk/ });
+    const open = page.locator("dialog[open]");
+    // In both orders the read of the tools answers last, as a slow one would.
+    for (const order of [["Tools", "Edit"], ["Edit", "Tools"]]) {
+      const slowTools = await hold(page, tools);
+      const slowEdit = await hold(page, server);
+      for (const name of order) await row.getByRole("button", { name, exact: true }).click();
+      await answer(page, slowEdit, server);
+      await answer(page, slowTools, tools);
+      await expect(page.getByRole("dialog", { name: order[0] === "Tools" ? "Tools of Help desk" : "Edit Help desk" })).toBeVisible();
+      await expect(open, `${order.join(", then ")}`).toHaveCount(1);
+      await open.getByRole("button", { name: "Close" }).first().click();
+      await expect(open).toHaveCount(0);
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    // A dialog that needs no read opens while the tools are read (Remove asks first): Tools opens nothing over it.
+    const slowTools = await hold(page, tools);
+    await row.getByRole("button", { name: "Tools", exact: true }).click();
+    await row.getByRole("button", { name: "Remove" }).click();
+    const asked = page.getByRole("dialog", { name: 'Remove MCP server "Help desk"?' });
+    await expect(asked).toBeVisible();
+    await answer(page, slowTools, tools);
+    expect(slowTools.requested).toBe(true);
+    await expect(open).toHaveCount(1);
+    await asked.getByRole("button", { name: "Cancel" }).click();
+    await expect(open).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await desk.remove();
+  }
+});
+
+test("Tools on an MCP server deleted meanwhile says so in a plain notice, and the list goes on without it", async ({ page, request }) => {
+  const desk = await helpDesk(request);
+  let removed = false;
+  try {
+    await signIn(page);
+    await openPage(page, "mcp");
+    const row = page.getByRole("row", { name: /Help desk/ });
+    await expect(row).toHaveCount(1);
+    await desk.remove();
+    removed = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/mcp-servers\/\w+\/tools$/);
+    await row.getByRole("button", { name: "Tools", exact: true }).click();
+    const said = page.getByRole("dialog", { name: "No longer available" });
+    await expect(said.locator(".notice")).toHaveText("The MCP server “Help desk” was deleted meanwhile.");
+    await expect(said.locator(".error, [role=alert]")).toHaveCount(0);
+    await said.getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+  } finally {
+    if (!removed) await desk.remove();
+  }
+});
