@@ -9,18 +9,20 @@
 --   organization's row fails its key's validation: the whole update is rolled back, nothing changes, and the server
 --   stops saying to list those rows with deploy/check-tenant-links.sql, read-only, on any version (run it before the
 --   update: docs/operations.md, "Rows linked across organizations").
--- Locks: every table it changes is locked at once, in SHARE ROW EXCLUSIVE mode: reads go on, writes wait until the
---   commit (a few hundred milliseconds on a database of today's size, see CHANGELOG.md); each lock is waited for at
---   most 5 s, then nothing changes and the server stops, to be started again. messages and runs keep their row type
---   (no column added), so a server of the previous version still running keeps its prepared statements.
+-- Locks: every table it changes is locked first, in SHARE ROW EXCLUSIVE mode, one after the other in the order the
+--   server writes them (so a transaction of a server still running finishes instead of crossing it): reads go on,
+--   writes wait until the commit (about 2 s with 1M messages, 200k runs and 500k passages, see CHANGELOG.md); each
+--   lock is waited for at most 5 s, then nothing changes and the server stops, to be started again. messages and runs
+--   keep their row type (no column added), so a server of the previous version still running keeps its prepared
+--   statements.
 -- Safe to run twice: each key and index is added only if missing, never dropped first, which would lock the table
 --   against reads.
 -- Rollback: an older version runs on this schema unchanged; the keys stay and keep checking its writes.
 
 SET LOCAL lock_timeout = '5s';
 
--- Every table it changes, locked at once (reads go on; writes wait until the commit).
-LOCK TABLE assistant_versions, attachments, channel_connections, channel_inbound, channel_outbound, chunks, eval_cases, eval_runs, handoff_proposals, handoff_waits, message_authors, runs, saved_replies, suggestion_checks, suggestion_items, suggestion_origins, suggestion_runs, verified_answers, messages, channel_threads, conversations, documents, eval_suites, console_users, knowledge_sources, widgets, assistants
+-- Every table it changes, locked first in the order the server writes them (reads go on; writes wait until the commit).
+LOCK TABLE handoff_proposals, messages, message_authors, attachments, runs, channel_outbound, conversations, handoff_waits, channel_threads, channel_inbound, eval_runs, assistant_versions, channel_connections, chunks, eval_cases, saved_replies, suggestion_checks, suggestion_items, suggestion_origins, suggestion_runs, verified_answers, documents, eval_suites, console_users, knowledge_sources, widgets, assistants
   IN SHARE ROW EXCLUSIVE MODE;
 
 -- 1. Each parent's (tenant_id, id), which the keys below point to.
@@ -36,52 +38,85 @@ CREATE UNIQUE INDEX IF NOT EXISTS widgets_tenant_key ON widgets (tenant_id, id);
 
 -- 2. The keys, each with its link's own ON DELETE (CASCADE, or SET NULL of the link's column only), added NOT VALID:
 --    from here on every new or changed row is checked. A key is added only if missing (the migration can run twice);
---    dropping one first would lock its table against reads.
-CREATE OR REPLACE FUNCTION tenant_key_073(child regclass, col name, parent regclass, on_delete text) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE
-  key name := format('%s_%s_tenant_fkey', child, col);
+--    dropping one first would lock its table against reads. Each statement is written out whole, as the function's
+--    last argument, so the migration rules (test/migrations.test.ts) read it like any other.
+CREATE OR REPLACE FUNCTION add_key_073(child regclass, key name, statement text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = child AND conname = key) THEN
-    EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I FOREIGN KEY (tenant_id, %I) REFERENCES %s (tenant_id, id) ON DELETE %s NOT VALID',
-      child, key, col, parent, on_delete);
+    EXECUTE statement;
   END IF;
 END $$;
-SELECT tenant_key_073('assistant_versions', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('attachments', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('attachments', 'message_id', 'messages', 'CASCADE');
-SELECT tenant_key_073('channel_connections', 'widget_id', 'widgets', 'CASCADE');
-SELECT tenant_key_073('channel_inbound', 'thread_id', 'channel_threads', 'CASCADE');
-SELECT tenant_key_073('channel_inbound', 'widget_id', 'widgets', 'CASCADE');
-SELECT tenant_key_073('channel_outbound', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('channel_outbound', 'thread_id', 'channel_threads', 'CASCADE');
-SELECT tenant_key_073('channel_outbound', 'widget_id', 'widgets', 'CASCADE');
-SELECT tenant_key_073('channel_threads', 'conversation_id', 'conversations', 'SET NULL (conversation_id)');
-SELECT tenant_key_073('channel_threads', 'widget_id', 'widgets', 'CASCADE');
-SELECT tenant_key_073('chunks', 'document_id', 'documents', 'CASCADE');
-SELECT tenant_key_073('chunks', 'source_id', 'knowledge_sources', 'CASCADE');
-SELECT tenant_key_073('conversations', 'assignee_id', 'console_users', 'SET NULL (assignee_id)');
-SELECT tenant_key_073('conversations', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('conversations', 'widget_id', 'widgets', 'CASCADE');
-SELECT tenant_key_073('documents', 'source_id', 'knowledge_sources', 'CASCADE');
-SELECT tenant_key_073('eval_cases', 'suite_id', 'eval_suites', 'CASCADE');
-SELECT tenant_key_073('eval_runs', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('eval_runs', 'suite_id', 'eval_suites', 'CASCADE');
-SELECT tenant_key_073('eval_suites', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('handoff_proposals', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('handoff_waits', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('message_authors', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('messages', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('runs', 'conversation_id', 'conversations', 'CASCADE');
-SELECT tenant_key_073('saved_replies', 'owner_id', 'console_users', 'CASCADE');
-SELECT tenant_key_073('suggestion_checks', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('suggestion_items', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('suggestion_items', 'source_id', 'knowledge_sources', 'CASCADE');
-SELECT tenant_key_073('suggestion_origins', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('suggestion_runs', 'assistant_id', 'assistants', 'CASCADE');
-SELECT tenant_key_073('verified_answers', 'document_id', 'documents', 'CASCADE');
-SELECT tenant_key_073('verified_answers', 'source_id', 'knowledge_sources', 'CASCADE');
-SELECT tenant_key_073('widgets', 'assistant_id', 'assistants', 'CASCADE');
-DROP FUNCTION tenant_key_073(regclass, name, regclass, text);
+SELECT add_key_073('assistant_versions', 'assistant_versions_assistant_id_tenant_fkey',
+  'ALTER TABLE assistant_versions ADD CONSTRAINT assistant_versions_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('attachments', 'attachments_conversation_id_tenant_fkey',
+  'ALTER TABLE attachments ADD CONSTRAINT attachments_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('attachments', 'attachments_message_id_tenant_fkey',
+  'ALTER TABLE attachments ADD CONSTRAINT attachments_message_id_tenant_fkey FOREIGN KEY (tenant_id, message_id) REFERENCES messages (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_connections', 'channel_connections_widget_id_tenant_fkey',
+  'ALTER TABLE channel_connections ADD CONSTRAINT channel_connections_widget_id_tenant_fkey FOREIGN KEY (tenant_id, widget_id) REFERENCES widgets (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_inbound', 'channel_inbound_thread_id_tenant_fkey',
+  'ALTER TABLE channel_inbound ADD CONSTRAINT channel_inbound_thread_id_tenant_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES channel_threads (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_inbound', 'channel_inbound_widget_id_tenant_fkey',
+  'ALTER TABLE channel_inbound ADD CONSTRAINT channel_inbound_widget_id_tenant_fkey FOREIGN KEY (tenant_id, widget_id) REFERENCES widgets (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_outbound', 'channel_outbound_conversation_id_tenant_fkey',
+  'ALTER TABLE channel_outbound ADD CONSTRAINT channel_outbound_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_outbound', 'channel_outbound_thread_id_tenant_fkey',
+  'ALTER TABLE channel_outbound ADD CONSTRAINT channel_outbound_thread_id_tenant_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES channel_threads (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_outbound', 'channel_outbound_widget_id_tenant_fkey',
+  'ALTER TABLE channel_outbound ADD CONSTRAINT channel_outbound_widget_id_tenant_fkey FOREIGN KEY (tenant_id, widget_id) REFERENCES widgets (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('channel_threads', 'channel_threads_conversation_id_tenant_fkey',
+  'ALTER TABLE channel_threads ADD CONSTRAINT channel_threads_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE SET NULL (conversation_id) NOT VALID');
+SELECT add_key_073('channel_threads', 'channel_threads_widget_id_tenant_fkey',
+  'ALTER TABLE channel_threads ADD CONSTRAINT channel_threads_widget_id_tenant_fkey FOREIGN KEY (tenant_id, widget_id) REFERENCES widgets (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('chunks', 'chunks_document_id_tenant_fkey',
+  'ALTER TABLE chunks ADD CONSTRAINT chunks_document_id_tenant_fkey FOREIGN KEY (tenant_id, document_id) REFERENCES documents (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('chunks', 'chunks_source_id_tenant_fkey',
+  'ALTER TABLE chunks ADD CONSTRAINT chunks_source_id_tenant_fkey FOREIGN KEY (tenant_id, source_id) REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('conversations', 'conversations_assignee_id_tenant_fkey',
+  'ALTER TABLE conversations ADD CONSTRAINT conversations_assignee_id_tenant_fkey FOREIGN KEY (tenant_id, assignee_id) REFERENCES console_users (tenant_id, id) ON DELETE SET NULL (assignee_id) NOT VALID');
+SELECT add_key_073('conversations', 'conversations_assistant_id_tenant_fkey',
+  'ALTER TABLE conversations ADD CONSTRAINT conversations_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('conversations', 'conversations_widget_id_tenant_fkey',
+  'ALTER TABLE conversations ADD CONSTRAINT conversations_widget_id_tenant_fkey FOREIGN KEY (tenant_id, widget_id) REFERENCES widgets (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('documents', 'documents_source_id_tenant_fkey',
+  'ALTER TABLE documents ADD CONSTRAINT documents_source_id_tenant_fkey FOREIGN KEY (tenant_id, source_id) REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('eval_cases', 'eval_cases_suite_id_tenant_fkey',
+  'ALTER TABLE eval_cases ADD CONSTRAINT eval_cases_suite_id_tenant_fkey FOREIGN KEY (tenant_id, suite_id) REFERENCES eval_suites (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('eval_runs', 'eval_runs_assistant_id_tenant_fkey',
+  'ALTER TABLE eval_runs ADD CONSTRAINT eval_runs_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('eval_runs', 'eval_runs_suite_id_tenant_fkey',
+  'ALTER TABLE eval_runs ADD CONSTRAINT eval_runs_suite_id_tenant_fkey FOREIGN KEY (tenant_id, suite_id) REFERENCES eval_suites (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('eval_suites', 'eval_suites_assistant_id_tenant_fkey',
+  'ALTER TABLE eval_suites ADD CONSTRAINT eval_suites_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('handoff_proposals', 'handoff_proposals_conversation_id_tenant_fkey',
+  'ALTER TABLE handoff_proposals ADD CONSTRAINT handoff_proposals_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('handoff_waits', 'handoff_waits_conversation_id_tenant_fkey',
+  'ALTER TABLE handoff_waits ADD CONSTRAINT handoff_waits_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('message_authors', 'message_authors_conversation_id_tenant_fkey',
+  'ALTER TABLE message_authors ADD CONSTRAINT message_authors_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('messages', 'messages_conversation_id_tenant_fkey',
+  'ALTER TABLE messages ADD CONSTRAINT messages_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('runs', 'runs_conversation_id_tenant_fkey',
+  'ALTER TABLE runs ADD CONSTRAINT runs_conversation_id_tenant_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('saved_replies', 'saved_replies_owner_id_tenant_fkey',
+  'ALTER TABLE saved_replies ADD CONSTRAINT saved_replies_owner_id_tenant_fkey FOREIGN KEY (tenant_id, owner_id) REFERENCES console_users (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('suggestion_checks', 'suggestion_checks_assistant_id_tenant_fkey',
+  'ALTER TABLE suggestion_checks ADD CONSTRAINT suggestion_checks_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('suggestion_items', 'suggestion_items_assistant_id_tenant_fkey',
+  'ALTER TABLE suggestion_items ADD CONSTRAINT suggestion_items_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('suggestion_items', 'suggestion_items_source_id_tenant_fkey',
+  'ALTER TABLE suggestion_items ADD CONSTRAINT suggestion_items_source_id_tenant_fkey FOREIGN KEY (tenant_id, source_id) REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('suggestion_origins', 'suggestion_origins_assistant_id_tenant_fkey',
+  'ALTER TABLE suggestion_origins ADD CONSTRAINT suggestion_origins_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('suggestion_runs', 'suggestion_runs_assistant_id_tenant_fkey',
+  'ALTER TABLE suggestion_runs ADD CONSTRAINT suggestion_runs_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('verified_answers', 'verified_answers_document_id_tenant_fkey',
+  'ALTER TABLE verified_answers ADD CONSTRAINT verified_answers_document_id_tenant_fkey FOREIGN KEY (tenant_id, document_id) REFERENCES documents (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('verified_answers', 'verified_answers_source_id_tenant_fkey',
+  'ALTER TABLE verified_answers ADD CONSTRAINT verified_answers_source_id_tenant_fkey FOREIGN KEY (tenant_id, source_id) REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE NOT VALID');
+SELECT add_key_073('widgets', 'widgets_assistant_id_tenant_fkey',
+  'ALTER TABLE widgets ADD CONSTRAINT widgets_assistant_id_tenant_fkey FOREIGN KEY (tenant_id, assistant_id) REFERENCES assistants (tenant_id, id) ON DELETE CASCADE NOT VALID');
+DROP FUNCTION add_key_073(regclass, name, text);
 
 -- 3. Rows already there. One that points to another organization's row stops the update here, rolled back whole.
 ALTER TABLE assistant_versions VALIDATE CONSTRAINT assistant_versions_assistant_id_tenant_fkey;

@@ -47,6 +47,7 @@ describe("start-up database errors", () => {
       [pgError("57P03", "the database system is starting up"), /starting up or shutting down/, null],
       [pgError("53300", "sorry, too many clients already"), /no free connections .*DATABASE_POOL_MAX/, null],
       [pgError("55P03", "canceling statement due to lock timeout", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing was changed\. Start this server again/, null],
+      [pgError("40P01", "deadlock detected", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing was changed\. Start this server again/, null],
       [
         pgError("23503", 'insert or update on table "messages" violates foreign key constraint "messages_conversation_id_tenant_fkey"', {
           severity: "ERROR",

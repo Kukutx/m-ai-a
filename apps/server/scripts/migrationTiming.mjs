@@ -40,6 +40,7 @@ const sql = postgres(url, { max: 1, onnotice: () => {} });
 const probe = postgres(url, { max: 2, onnotice: () => {} });
 const watcher = postgres(url, { max: 1, onnotice: () => {} });
 const ms = (t0) => Math.round(performance.now() - t0);
+let probeWrites = 0;
 
 /** Statements of a migration file, split at top-level semicolons (not inside quotes, comments or $$ bodies). */
 function split(text) {
@@ -119,10 +120,9 @@ function probes(pid) {
     }
   })();
   const writer = (async () => {
-    let i = 0;
     while (!stop) {
       const t0 = performance.now();
-      await probe`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status) VALUES (${`probe_${pid}_${i++}`}, 'ten_3', 'conv_2', 'user', 'probe', 'complete')`.catch(() => out.writeErrors++);
+      await probe`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status) VALUES (${`probe_${probeWrites++}`}, 'ten_3', 'conv_2', 'user', 'probe', 'complete')`.catch(() => out.writeErrors++);
       out.writeMaxMs = Math.max(out.writeMaxMs, ms(t0));
       out.writes++;
       await new Promise((r) => setTimeout(r, 20));

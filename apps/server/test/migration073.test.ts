@@ -67,7 +67,7 @@ describe.skipIf(!DB)("migration 073: rows of one organization point only to rows
     if (!stop) await migrate(sql);
   };
 
-  it("adds a validated key for every link the check script lists, with the link's own ON DELETE", async () => {
+  it("adds a validated key for every link the check script lists, with the link's own ON DELETE", { timeout: 120_000 }, async () => {
     await fresh(true);
     const links = await tenantLinks(sql);
     const old = await sql<{ link: string; del: string }[]>`
@@ -211,6 +211,43 @@ describe.skipIf(!DB)("migration 073: rows of one organization point only to rows
     expect(write).toBe("55P03");
     release();
     await run;
+  });
+
+  it("lets a question of a server still running finish (its message, then its run, its files and its conversation) while it waits", async () => {
+    await fresh(true);
+    const watch = createSql(DB!, 1);
+    try {
+      let wrote!: () => void;
+      const written = new Promise<void>((r) => (wrote = r));
+      let goOn!: () => void;
+      const going = new Promise<void>((r) => (goOn = r));
+      // The question's transaction (src/runs/ask.ts): its message first, then what follows once 073 waits for it.
+      const question = other
+        .begin(async (tx) => {
+          await tx`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status) VALUES ('ten_a_q2', 'ten_a', 'ten_a_conv', 'user', 'Q', 'complete')`;
+          wrote();
+          await going;
+          await tx`UPDATE attachments SET message_id = 'ten_a_q2' WHERE id = 'ten_a_file'`;
+          await tx`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version)
+                   VALUES ('ten_a_run2', 'ten_a', 'ten_a_conv', 'ten_a_wid', 'ten_a_q2', 'queued', 'default', 1)`;
+          await tx`UPDATE conversations SET updated_at = now() WHERE id = 'ten_a_conv'`;
+        })
+        .then(
+          () => "committed",
+          (e: { code?: string }) => e.code,
+        );
+      await written;
+      const update = migrate(sql).catch((e: { code?: string }) => e.code);
+      for (let i = 0; i < 100 && !(await watch`SELECT 1 FROM pg_locks WHERE locktype = 'relation' AND NOT granted`).length; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(await watch`SELECT 1 FROM pg_locks WHERE locktype = 'relation' AND NOT granted`).toHaveLength(1);
+      goOn();
+      expect(await question).toBe("committed");
+      expect(await update).toEqual([ADDED]);
+      expect(await tenantKeys(sql)).toHaveLength(35);
+      expect(await sql`SELECT user_message_id FROM runs WHERE id = 'ten_a_run2'`).toEqual([{ user_message_id: "ten_a_q2" }]);
+    } finally {
+      await watch.end({ timeout: 5 });
+    }
   });
 });
 

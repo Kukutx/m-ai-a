@@ -521,6 +521,12 @@ organization, empty it where the line offers that, or delete the row. Back up
 first ([backups](#backups-and-restore)), fix the rows in one transaction, and
 run the check again until it says `ready`.
 
+Run the check before a rolling update (Helm, or several servers): on a
+database with a row to fix, each new server stops at start-up, is started
+again by its orchestrator, and at each start takes the write locks of 073
+again (writes pause for up to the migration's time, about 2 s with 1M
+messages), until the rows are fixed or the update is rolled back.
+
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,
 1.0.45 moves the stored secrets to a key that earlier versions cannot read. Move
