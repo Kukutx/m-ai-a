@@ -77,7 +77,7 @@ test("institutional: 4px corners, rows, full-width answer boxes, capital section
   expect(start.picture.greeting).toBeGreaterThanOrEqual(start.picture.bottom);
   // The AI notice in the text's small size (not smaller), at the start of the line.
   expect(start.notice.align).toBe("start");
-  expect(parseFloat(start.notice.size)).toBeGreaterThanOrEqual(parseFloat(start.text) * 0.85);
+  expect(parseFloat(start.notice.size)).toBeGreaterThanOrEqual(parseFloat(start.notice.text) * 0.85);
   expect(start.preset).toBe("institutional");
   expect(start.panelRadius).toBe("4px");
   expect(start.composerRadius).toBe("5.6px");
