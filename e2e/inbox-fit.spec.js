@@ -4,8 +4,6 @@
 // column with its details beside it.
 import { expect, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
-test.describe.configure({ mode: "serial" });
-
 const TITLE = "How do I add the assistant to my website?";
 const LONG = 'Add one script tag to any page: `<script src="https://YOUR-SERVER.example.com/widget/loader.js" data-widget-id="wgt_0123456789abcdef0123456789" async></script>`';
 let conv = null;
