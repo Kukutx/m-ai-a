@@ -559,6 +559,7 @@ describe("fonts and text size (1.0.49)", () => {
 
   it("uses :has() only under @supports: older browsers (Firefox ESR 115, Safari 15) drop a whole rule they cannot read", async () => {
     const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
     /** The CSS with every @supports selector(:has(…)) block taken out, braces balanced. */
     const outside = (text: string) => {
       const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -578,7 +579,8 @@ describe("fonts and text size (1.0.49)", () => {
     expect(STYLES).toContain("@supports selector(:has(a)){");
     expect(outside(STYLES)).not.toContain(":has(");
     for (const file of ["launcher-look.ts", "loader.ts"]) {
-      const src = readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+      // From the package (vitest runs there); import.meta.url does not resolve to a file in this setup.
+      const src = readFileSync(join(process.cwd(), "src", file), "utf8");
       expect(outside(src), file).not.toContain(":has(");
     }
     // The earlier answers' buttons stay hidden until hover in every browser: main's rule is whole.
