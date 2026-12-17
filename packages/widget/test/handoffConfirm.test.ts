@@ -1354,7 +1354,7 @@ describe("operator hours (1.0.49)", () => {
   const NOTE = "m-ai-a:wgt_1:handoff";
   const OPEN = "Una persona del team è disponibile fino alle 17:30.";
   const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
-  const RECORDED = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da domani alle 9:00.";
+  const RECORDED = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna domani alle 9:00 e ti risponderà qui.";
   const closed = (opensIn = 3600_000) => config({ availability: { open: false, opensAt: iso(opensIn) } }, { availability: BACK });
   /** POST …/handoff outside hours: not passed on (contact mode) or passed on for when the team is back (message mode). */
   const outside =
@@ -1513,9 +1513,9 @@ describe("operator hours (1.0.49)", () => {
       expect(w.$(".ga-contact-form")).toBeNull();
       await until(() => w.said.join(" ").includes(IT.contactFormSent));
       // The request it made is left for the team (1.0.53): the thanks is the one state shown, no wait above the input, and
-      // the header says the request was left.
+      // the header says the request was sent (short enough for a phone with large text).
       await tick(80);
-      expect([w.waitBar().hidden, w.$(".ga-subtitle")!.textContent]).toEqual([true, IT.requestLeft]);
+      expect([w.waitBar().hidden, w.$(".ga-subtitle")!.textContent]).toEqual([true, IT.handoffRequested]);
       expect(w.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
     });
 
@@ -1677,7 +1677,7 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     stay: "Continua con l'assistente",
     none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
   };
-  const SOON = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: se qualcuno si collega a breve, ti risponderà qui.";
+  const SOON = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.";
   const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
   /** Within the hours with nobody online: a request is still taken and waits with its limit. */
   const nobody = (extra: Json = {}) => {
@@ -1718,9 +1718,14 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     w.person()!.click();
     await until(() => w.card());
     const card = w.card()!;
-    // Named by what is true now, described by where the contacts are; no question whether to talk to a person.
+    // Named by what is true now, described by where the contacts are and what leaving the request leads to (the form is on);
+    // no question whether to talk to a person.
     expect(w.root.getElementById(card.getAttribute("aria-labelledby")!)!.textContent).toBe(NOBODY);
-    expect(w.root.getElementById(card.getAttribute("aria-describedby")!)!.textContent).toBe(AWAY.away);
+    const described = card.getAttribute("aria-describedby")!.split(" ").map((id) => w.root.getElementById(id)!);
+    expect(described.map((el) => el.textContent)).toEqual([AWAY.away, `${IT.leaveThen} ${IT.leaveContact}`]);
+    expect(described[1]!.getAttribute("lang")).toBe("it");
+    // Just before Leave, which it explains.
+    expect(described[1]!.nextElementSibling!.querySelector("button")!.textContent).toBe(AWAY.leave);
     expect(card.textContent).not.toContain(HO.question);
     expect(hrefs(card)).toEqual([PAGE, "tel:+390612345678", "mailto:urp@comune.example.com"]);
     expect(w.$$(".ga-propose button").map((b) => b.textContent)).toEqual([AWAY.leave, AWAY.stay]);
@@ -1735,6 +1740,113 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.requestLeft, IT.answerWhenBack]);
     await until(() => w.said.join(" ").includes(IT.requestLeft));
     expect(w.said.join(" ")).not.toContain(IT.handoffWaiting);
+  });
+
+  it("with the leave-a-contact form off, the card says only that the team answers here once someone is there", async () => {
+    const c = nobody();
+    (c.features as Json).contactForm = false;
+    server({ config: c, route: taken });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(AWAY.leave));
+    expect(w.$$(".ga-propose-line").map((p) => p.textContent)).toEqual([AWAY.away, IT.leaveThen]);
+  });
+
+  it("a request after one left while nobody was there: the assistant's, while someone is, waits for a person", async () => {
+    const CANCEL = "/v1/conversations/conv_1/handoff/cancel";
+    const answer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000) };
+    const s = server({
+      config: nobody(),
+      route: (path, method, body) =>
+        path === CANCEL && method === "POST" ? json(conv({ handoffRequestedAt: iso(-1000), handoffEnded: "cancelled", handoffWaitingSince: null, handoffExpiresAt: null })) : taken(path, method, body),
+      // Its event says nothing of who is there (someone is): a person is waited for, as before 1.0.53.
+      runs: [
+        [
+          ["run.started", {}],
+          ["message.started", { messageId: "msg_a" }],
+          ["handoff.requested", { message: "Un operatore ti risponderà qui.", url: PAGE }],
+          ["message.completed", { message: answer }],
+          ["run.completed", { usage: null }],
+        ],
+      ],
+    });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(AWAY.leave));
+    w.button(AWAY.leave)!.click();
+    await until(() => s.handoffs().length === 1 && !w.waitBar().hidden);
+    expect(w.$(".ga-wait-text")!.textContent).toBe(IT.requestLeft);
+    w.$<HTMLButtonElement>(".ga-wait button")!.click();
+    await until(() => w.waitBar().hidden && w.person()!.getAttribute("aria-disabled") === null);
+    w.type("Voglio parlare con un operatore");
+    await until(() => w.person()!.getAttribute("aria-disabled") === "true");
+    await tick(50);
+    // Not «sent» as a request left while nobody was there: waiting for a person.
+    expect(w.$(".ga-subtitle")!.textContent).toBe(IT.handoffWaiting);
+  });
+
+  for (const [when, early] of [
+    ["drawn again before the answer to it", true],
+    ["drawn again just after it", false],
+  ] as const)
+    it(`the server's event on a contact comes before the answer to it, ${when}: one line of thanks, with the focus`, async () => {
+      const CONTACT = "/v1/conversations/conv_1/handoff/contact";
+      let release!: () => void;
+      const answered = new Promise<void>((r) => (release = r));
+      const s = server({
+        config: nobody(),
+        route: (path, method, body) =>
+          path === CONTACT && method === "POST"
+            ? answered.then(() => json({ message: SOON, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null }))
+            : taken(path, method, body),
+      });
+      const w = tab();
+      await until(() => w.person()?.hidden === false);
+      w.person()!.click();
+      await until(() => w.button(AWAY.leave));
+      w.button(AWAY.leave)!.click();
+      await until(() => w.$(".ga-contact-form") && s.follows.length === 1);
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      form.querySelector<HTMLInputElement>("input[type=email]")!.value = "mario.rossi@example.com";
+      form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+      await until(() => s.sent.some((r) => r.path === CONTACT));
+      s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffContactLeft: true });
+      if (early) await tick(80);
+      release();
+      await until(() => w.$(".ga-contact-sent"));
+      await tick(80);
+      expect(w.$$(".ga-contact-sent").map((p) => p.textContent)).toEqual([IT.contactFormSent]);
+      expect(w.$(".ga-contact-form")).toBeNull();
+      expect(w.root.activeElement).toBe(w.$(".ga-contact-sent"));
+    });
+
+  it("a contact left in another tab: this tab's form gives way to the line of thanks too, without a reload", async () => {
+    const s = server({ config: nobody(), route: taken });
+    const a = tab();
+    await until(() => a.person()?.hidden === false);
+    a.person()!.click();
+    await until(() => a.button(AWAY.leave));
+    a.button(AWAY.leave)!.click();
+    await until(() => s.handoffs().length === 1 && a.$(".ga-contact-form"));
+    const waiting = { handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null };
+    s.update(waiting);
+    // Tab B opens on the same conversation, with the form under the request's notice.
+    const b = tab();
+    await until(() => b.$(".ga-handoff") && b.$(".ga-contact-form") && s.follows.length >= 2);
+    // Two tabs in one document here: no focus in either (see twoTabs).
+    for (const w of [a, b])
+      try {
+        (w.root.activeElement as HTMLElement | null)?.blur();
+      } catch {
+        /* the focus is in the other one */
+      }
+    // A contact left in tab A: the server tells every tab.
+    s.update({ ...waiting, handoffContactLeft: true });
+    await until(() => b.$(".ga-contact-sent"));
+    expect(b.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
+    expect(b.$(".ga-contact-form")).toBeNull();
   });
 
   it("someone online when asked, nobody by the limit: the settings read again at the limit say so, not that they are busy", async () => {
@@ -1863,7 +1975,7 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
     await until(() => w.$(".ga-contact-sent"));
     await tick(50);
-    expect([w.waitBar().hidden, w.$(".ga-subtitle")!.textContent]).toEqual([true, IT.requestLeft]);
+    expect([w.waitBar().hidden, w.$(".ga-subtitle")!.textContent]).toEqual([true, IT.handoffRequested]);
     // The server says so with the conversation (no limit, a contact left): still one state.
     await until(() => s.follows.length === 1);
     s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffContactLeft: true });
@@ -1877,7 +1989,7 @@ describe("nobody from the team can answer now (1.0.53)", () => {
     await until(() => again.$(".ga-handoff") && again.$(".ga-contact-sent"));
     expect(again.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
     expect(again.$(".ga-contact-form")).toBeNull();
-    expect([again.waitBar().hidden, again.$(".ga-subtitle")!.textContent]).toEqual([true, IT.requestLeft]);
+    expect([again.waitBar().hidden, again.$(".ga-subtitle")!.textContent]).toEqual([true, IT.handoffRequested]);
   });
 
   it("while a person answers, the footer says so instead of the notice on AI answers; back to the assistant, the notice again", async () => {

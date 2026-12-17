@@ -67,9 +67,9 @@ export interface Messages {
   availableNow: string;
   /** While open and closing soon: `{time}` is the closing time ("18:00"). */
   availableUntil: string;
-  /** A request recorded outside hours: `{when}` is when replies start, from `when.from` (never a promise of a reply at that time). */
+  /** A request recorded outside hours: `{when}` is when the team is back, from `when.at` (no reply promised at that time). */
   handoffRecorded: string;
-  /** A request recorded within the hours while nobody of the team is online (1.0.53): no time is promised. */
+  /** A request recorded within the hours while nobody of the team is online (1.0.53): as the widget's strip says, no time. */
   handoffRecordedSoon: string;
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;
@@ -145,13 +145,10 @@ export interface WhenTexts {
 }
 
 export interface WhenMessages {
-  /** As nextAvailable says it: the team is back then ("on Monday at 9:00"). */
+  /** As nextAvailable and handoffRecorded say it: the team is back then ("on Monday at 9:00"). */
   at: WhenTexts;
-  /** As handoffRecorded says it: replies from then on ("from Monday at 9:00"). */
-  from: WhenTexts;
   /** For a time from 1:00 to 1:59: the texts that change where the language says it in the singular (it all'1:00, es a la 1:00). */
   atOne?: Partial<WhenTexts>;
-  fromOne?: Partial<WhenTexts>;
   /** availableUntil for such a time ("fino all'1:30"). */
   untilOne?: string;
   /** The first day of a month, when the language does not write it as a plain 1 (fr "1er"). */

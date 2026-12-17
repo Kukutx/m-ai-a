@@ -21,6 +21,7 @@ import {
 import { buildSystemPrompt } from "../src/runs/prompt.js";
 import { handoffResult, handoffToolDef, proposeToolDef } from "../src/runs/tools.js";
 import { templateTexts } from "../src/templates/assistants.js";
+import { STRINGS } from "../../../packages/widget/src/i18n/index.js";
 
 /** Page, session or widget locales a question may arrive with (none included). */
 const LOCALES = ["it-IT", "en", "es-ES", "pt-PT", "fr-FR", "de-DE", "ro", undefined];
@@ -543,8 +544,12 @@ describe("base answering rules", () => {
     }
   });
 
-  it("the texts while nobody from the team can answer (1.0.53): a reply only if someone comes, one form of address, one mood per card", () => {
-    expect(messages("ja").handoffRecordedSoon).toBe("お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。まもなく対応できる担当者がいれば、こちらで返信いたします。");
+  it("the texts while nobody from the team can answer (1.0.53): the widget's line on when the team answers, one form of address, one mood per card", () => {
+    // The reply to a request left while nobody is there ends as the widget's strip does: no time, no «soon», nobody «logs in».
+    const plain = (s: string) => s.replace(/’/g, "'");
+    for (const l of LANGUAGES) expect(plain(messages(l).handoffRecordedSoon).endsWith(` ${plain(STRINGS[l].answerWhenBack)}`) || plain(messages(l).handoffRecordedSoon).endsWith(`。${STRINGS[l].answerWhenBack}`), l).toBe(true);
+    expect(messages("it").handoffRecordedSoon).not.toMatch(/a breve|si collega/);
+    expect(messages("en").handoffRecordedSoon).not.toMatch(/soon|comes online/);
     for (const text of [messages("zh").handoffCard.busy, messages("zh").handoffCard.none, messages("zh").handoffRecordedSoon]) expect([text.includes("您"), text.includes("你")], text).toEqual([true, false]);
     expect([messages("sl").handoffCard.leave, messages("sl").handoffCard.stay]).toEqual(["Pustite zahtevo ekipi", "Nadaljujte s pomočnikom"]);
     expect([messages("sq").handoffCard.leave, messages("sq").handoffCard.stay]).toEqual(["Dua ta lë kërkesën për ekipin", "Dua të vazhdoj me asistentin"]);

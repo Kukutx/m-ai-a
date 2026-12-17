@@ -149,9 +149,8 @@ describe("server texts and forms of address", () => {
     }
     // The phrases of a day and a time: each kind with the placeholders of the English one.
     for (const l of LANGUAGES)
-      for (const form of ["at", "from"] as const)
-        for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
-          expect(placeholders(LANGUAGE_FILES[l].messages.when[form][kind]), `${l} ${form} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when[form][kind]));
+      for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
+        expect(placeholders(LANGUAGE_FILES[l].messages.when.at[kind]), `${l} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when.at[kind]));
     expect(LANGUAGES.map((l) => LANGUAGE_FILES[l].messages.languageInList)).toEqual(LANGUAGES.map((l) => (l === "fr" ? "en {language}" : "{language}")));
   });
 });

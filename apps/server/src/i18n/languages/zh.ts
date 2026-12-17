@@ -47,11 +47,10 @@ export default {
     nextAvailable: "工作人员将于{when}回来。",
     availableNow: "工作人员现在在线。",
     availableUntil: "工作人员在线至{time}。",
-    handoffRecorded: "已将您的请求转给工作人员。目前没有人在线，工作人员将于{when}在这里回复您。",
-    handoffRecordedSoon: "已将您的请求转给工作人员。目前没有人在线：如有工作人员稍后上线，会在这里回复您。",
+    handoffRecorded: "已将您的请求转给工作人员。目前没有人在线，工作人员将于{when}回来，并在这里回复您。",
+    handoffRecordedSoon: "已将您的请求转给工作人员。目前没有人在线。有工作人员在线时，会在这里回复您。",
     when: {
       at: { today: "今天{time}", tomorrow: "明天{time}", weekday: "{weekday}{time}", date: "{date}（{weekday}）{time}" },
-      from: { today: "今天{time}起", tomorrow: "明天{time}起", weekday: "{weekday}{time}起", date: "{date}（{weekday}）{time}起" },
     },
     answersOnlyIn: "我只用{languages}回答。",
     languageInList: "{language}",

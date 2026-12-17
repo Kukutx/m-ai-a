@@ -43,9 +43,12 @@ export function contactProblem(t: Env["t"], email: string, phone: string): [text
 export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): HTMLElement | null {
   if (d.env.cfg?.features.contactForm !== true || !d.env.cfg.handoff?.enabled) return null;
   const kept = forms.get(vm);
-  if (kept) return kept;
   const t = d.env.t;
+  // This page's own line once sent, or its form while it is sent; else a contact left elsewhere (another tab, before a
+  // reload) wins over a form kept here.
+  if (kept && (kept.tagName !== "FORM" || kept.getAttribute("aria-busy") === "true")) return kept;
   if (given !== undefined) return given ? h("p", { class: "ga-contact-sent", text: t.contactFormSent }) : null;
+  if (kept) return kept;
   const n = ++ids;
   const field = (name: string, label: string, input: HTMLElement) =>
     h("label", { class: "ga-contact-field", for: `ga-cf${n}-${name}` }, h("span", { text: label }), input);
@@ -92,6 +95,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
     const id = d.chat.conversationId;
     if (!id) return fail(t.contactFormFailed, null);
     send.disabled = true;
+    form.setAttribute("aria-busy", "true");
     error.hidden = true;
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
     // once, by the live region.
@@ -111,6 +115,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
       })
       .catch((err: unknown) => {
         send.disabled = false;
+        form.removeAttribute("aria-busy");
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;
         if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);

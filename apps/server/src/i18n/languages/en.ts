@@ -49,11 +49,10 @@ export default {
     nextAvailable: "The team is back {when}.",
     availableNow: "Someone from the team is available now.",
     availableUntil: "Someone from the team is available until {time}.",
-    handoffRecorded: "I've passed your request to the team. Nobody is available right now: someone will reply here {when}.",
-    handoffRecordedSoon: "I've passed your request to the team. Nobody is available right now: if someone comes online soon, they will reply here.",
+    handoffRecorded: "I've passed your request to the team. Nobody is available right now: the team is back {when} and will answer you here.",
+    handoffRecordedSoon: "I've passed your request to the team. Nobody is available right now. The team will answer you here when someone is available.",
     when: {
       at: { today: "today at {time}", tomorrow: "tomorrow at {time}", weekday: "on {weekday} at {time}", date: "on {weekday} {date} at {time}" },
-      from: { today: "from {time} today", tomorrow: "from tomorrow at {time}", weekday: "from {weekday} at {time}", date: "from {weekday} {date} at {time}" },
     },
     answersOnlyIn: "I answer only in {languages}.",
     languageInList: "{language}",

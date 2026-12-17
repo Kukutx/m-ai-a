@@ -136,7 +136,12 @@ export class MessageView {
       const stick = this.d.chat.running ? this.following : this.nearBottom();
       for (const m of this.queued) {
         const el = this.els.get(m);
-        if (el) fillMessage(this.d, el, m);
+        if (!el) continue;
+        const root = el.getRootNode() as Document | ShadowRoot;
+        const had = root.activeElement;
+        fillMessage(this.d, el, m);
+        // What is drawn again as it was (the leave-a-contact form, its line of thanks) keeps the focus it had.
+        if (had && had !== root.activeElement && el.contains(had)) (had as HTMLElement).focus({ preventScroll: true });
       }
       this.queued.clear();
       if (stick) this.followAnswer();
@@ -174,16 +179,19 @@ export class MessageView {
     return this.body.scrollHeight - this.body.scrollTop - this.body.clientHeight < 80;
   }
 
-  /** The end of the conversation; a card offering a person that is taller than the panel shows from its start. */
+  /**
+   * The end of the conversation; a card offering a person, or a notice with the office's contacts or the leave-a-contact
+   * form, that is taller than the panel shows from its start.
+   */
   private scrollToEnd() {
     const b = this.body;
     b.scrollTop = Math.min(b.scrollHeight, this.cardTop());
   }
 
-  /** Where the person button's open card starts, when it is the latest message (Infinity otherwise). */
+  /** Where the latest message starts when it is such a card or notice (Infinity otherwise). */
   private cardTop(): number {
     const last = this.d.chat.messages.at(-1);
-    const card = last?.role === "notice" && last.proposal?.open ? this.els.get(last) : undefined;
+    const card = last?.role === "notice" && (last.proposal?.open || last.contacts || formAfter(last.handoff)) ? this.els.get(last) : undefined;
     return card ? card.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12 : Infinity;
   }
 }
@@ -459,15 +467,21 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   const line = away && !cards ? null : h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: away ? away.lead : x.line });
   // Nobody can answer, from an older card: that line under the question, in the card's language.
   const back = x.back && !away ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, text: x.back }) : null;
+  // What leaving the request leads to, in the widget's language: the team answers here once someone is there (and the
+  // leave-a-contact form, when it is on).
+  const t = d.env.t;
+  const then = away
+    ? h("p", { class: "ga-propose-line", id: `ga-pt-${vm.key}`, lang: d.env.lang, text: d.env.cfg?.features.contactForm === true ? `${t.leaveThen} ${t.leaveContact}` : t.leaveThen })
+    : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
   const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: away?.leave ?? x.yes, "aria-disabled": p.busy && "true", "data-k": "yes" });
   const no = h("button", { class: "ga-btn", type: "button", text: away?.stay ?? x.no, "aria-disabled": p.busy && "true", "data-k": "no" });
-  const described = [line?.id, back?.id].filter(Boolean).join(" ");
+  const described = [line?.id, back?.id, then?.id].filter(Boolean).join(" ");
   const card = h(
     "div",
     { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", lang: x.lang, "aria-labelledby": q.id, "aria-describedby": described || undefined, "data-k": "card" },
     h("span", { class: "ga-propose-icon", "aria-hidden": "true", html: I.person }),
-    h("div", { class: "ga-propose-body" }, q, line, back, cards, h("div", { class: "ga-confirm-row" }, yes, no)),
+    h("div", { class: "ga-propose-body" }, q, line, back, cards, then, h("div", { class: "ga-confirm-row" }, yes, no)),
   );
   yes.addEventListener("click", () => d.answer(vm, true));
   no.addEventListener("click", () => d.answer(vm, false));

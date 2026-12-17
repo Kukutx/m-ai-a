@@ -49,11 +49,10 @@ export default {
     nextAvailable: "Ekipa bo spet na voljo: {when}.",
     availableNow: "Član ekipe je zdaj na voljo.",
     availableUntil: "Član ekipe je na voljo do {time}.",
-    handoffRecorded: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj ({when}).",
-    handoffRecordedSoon: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar: če se kdo kmalu prijavi, vam bo odgovoril tukaj.",
+    handoffRecorded: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo {when} in vam bo odgovorila tukaj.",
+    handoffRecordedSoon: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa vam bo odgovorila tukaj, ko bo kdo na voljo.",
     when: {
       at: { today: "danes ob {time}", tomorrow: "jutri ob {time}", weekday: "{weekday} ob {time}", date: "{weekday}, {date}, ob {time}" },
-      from: { today: "danes od {time}", tomorrow: "jutri od {time}", weekday: "{weekday} od {time}", date: "{weekday}, {date}, od {time}" },
     },
     answersOnlyIn: "Odgovarjam samo v teh jezikih: {languages}.",
     languageInList: "{language}",

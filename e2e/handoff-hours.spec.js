@@ -10,6 +10,19 @@ import { handoffWidget } from "./handoff-widget.js";
 // hours with nobody online, the card says so and offers the contacts and leaving the request, in the visitor's language.
 
 const YES = "Sì, parla con un operatore";
+const THANKS = "Grazie: il team ti risponderà qui o al recapito che hai lasciato, quando qualcuno sarà disponibile.";
+/** A laptop, and a 390 px phone with its text at 125 % (the page then lays out 312 px). */
+const SCREENS = [
+  ["laptop", { width: 1366, height: 768 }],
+  ["phone", { width: 312, height: 675 }],
+];
+
+/** The element's first line is in the chat's visible area (not scrolled out above or below it). */
+async function inView(panel, el) {
+  const [box, view] = [await el.boundingBox(), await panel.locator(".ga-body").boundingBox()];
+  expect(box.y, "starts below the top of the chat").toBeGreaterThanOrEqual(view.y - 0.5);
+  expect(box.y + Math.min(box.height, 24), "its first line above the bottom of the chat").toBeLessThanOrEqual(view.y + view.height + 0.5);
+}
 const CLOSED = /^Al momento non c'è nessuno del team disponibile\. Il team torna .+\.$/;
 
 /** Closed now (UTC): open only from 09:00 to 10:00 in three days; contact mode. Tenant-wide: put back in `finally`. */
@@ -129,12 +142,12 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await page.keyboard.type("Vorrei sapere lo stato della mia pratica.");
     await email.focus();
     await page.keyboard.press("Enter");
-    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore ti ricontatterà il prima possibile.");
+    await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(panel.locator(".ga-contact-sent")).toBeFocused();
     await expect(form).toHaveCount(0);
     // The request it made is left for the team (1.0.53): the thanks is the one state, no wait above the input.
     await expect(panel.locator(".ga-wait")).toBeHidden();
-    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta lasciata al team");
+    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta inviata");
     await expectAccessible(page);
     const id = await w.conversation(page);
     const conv = await w.admin("GET", `/conversations/${id}`);
@@ -144,9 +157,9 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await page.reload();
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
     await expect(panel.locator(".ga-busy").last()).toBeVisible();
-    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore ti ricontatterà il prima possibile.");
+    await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(panel.locator(".ga-contact-form")).toHaveCount(0);
-    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta lasciata al team");
+    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta inviata");
     // In the console's Inbox (1.0.53): the contact for those who answer visitors (an agent), never for an editor.
     for (const [role, sees] of [["agent", true], ["editor", false]]) {
       const staff = await page.context().newPage();
@@ -194,7 +207,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     await expect(card.getByRole("button")).toHaveText(["Lascia la richiesta al team", "Continua con l'assistente"]);
     await expectAccessible(page);
     await card.getByRole("button", { name: "Lascia la richiesta al team" }).click();
-    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile");
+    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.");
     await expect(panel.getByText("Hai lasciato la richiesta al team.")).toBeVisible();
     // Nobody is waited for (1.0.53): no limit, no minutes; the team answers here once someone is there, at no set time.
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata al team");
@@ -211,10 +224,113 @@ test("within the hours with nobody online: the card says so, the office's contac
     await page.reload();
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
     await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team.");
-    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore ti ricontatterà il prima possibile.");
+    await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(panel.locator(".ga-contact-form")).toHaveCount(0);
     await expect(panel.locator(".ga-wait")).toBeHidden();
-    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta lasciata al team");
+    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta inviata");
+  } finally {
+    await tenant.remove();
+  }
+});
+
+for (const [mode, hours] of [
+  ["outside the hours with only the contacts, after the person button", closedNow],
+  ["within the hours with nobody online, after leaving the request", openNow],
+])
+  test(`${mode}: the notice with the office's contacts and the form shows from its first line, on a laptop and a phone`, async ({ page, request }) => {
+    const tenant = await ownTenant(request);
+    const w = await handoffWidget(request, {}, { adminKey: tenant.key });
+    try {
+      const current = await w.admin("GET", `/widgets/${w.widget.id}`);
+      await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { ...current.features, contactForm: true } });
+      await w.admin("PUT", "/operator-hours", { hours: hours() });
+      for (const [screen, size] of SCREENS) {
+        await page.setViewportSize(size);
+        // A new visitor each time.
+        await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+        await page.evaluate(() => localStorage.clear());
+        await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+        await page.getByRole("button", { name: "Assistente virtuale" }).click();
+        const panel = page.locator(".ga-panel");
+        await panel.locator('button[aria-label^="Parla con un operatore"]').click();
+        // Outside the hours the contacts come at once; with nobody online, once the request is left for the team.
+        if (hours === openNow) await panel.getByRole("button", { name: "Lascia la richiesta al team" }).click();
+        const notice = panel.locator(hours === openNow ? ".ga-handoff" : ".ga-busy").last();
+        await expect(notice).toBeVisible();
+        await expect(panel.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
+        await page.waitForTimeout(300);
+        await test.step(screen, () => inView(panel, notice.locator("> span").first()));
+      }
+    } finally {
+      await tenant.remove();
+    }
+  });
+
+test("on a phone with large text the header says the request was sent in full, in Italian, English and Japanese", async ({ page, request }) => {
+  const tenant = await ownTenant(request);
+  const w = await handoffWidget(request, {}, { adminKey: tenant.key });
+  try {
+    const current = await w.admin("GET", `/widgets/${w.widget.id}`);
+    // The widget offers English and Japanese (a text of its own in each), so its card texts come in them too.
+    await w.admin("PATCH", `/widgets/${w.widget.id}`, {
+      features: { ...current.features, contactForm: true },
+      texts: { en: { subtitle: "Citizens' help desk" }, ja: { subtitle: "市民相談窓口" } },
+    });
+    await w.admin("PUT", "/operator-hours", { hours: openNow() });
+    await page.setViewportSize(SCREENS[1][1]);
+    for (const [locale, launcher, sent] of [
+      ["it", "Assistente virtuale", "Richiesta inviata"],
+      ["en", "Virtual assistant", "Request sent"],
+      ["ja", /アシスタント/, "リクエスト送信済み"],
+    ]) {
+      await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
+      await page.getByRole("button", { name: launcher }).first().click();
+      const panel = page.locator(".ga-panel");
+      await panel.locator("button.ga-icon-btn[data-open]").click();
+      await panel.locator(".ga-propose .ga-btn-primary").click();
+      const form = panel.locator(".ga-contact-form");
+      await form.locator('input[type="email"]').fill("mario.rossi@example.com");
+      await form.locator('button[type="submit"]').click();
+      await expect(panel.locator(".ga-contact-sent")).toBeVisible();
+      const subtitle = panel.locator(".ga-subtitle");
+      await expect(subtitle).toHaveText(sent);
+      // Not cut: all of it fits, with no ellipsis.
+      expect(await subtitle.evaluate((el) => el.scrollWidth - el.clientWidth), locale).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await tenant.remove();
+  }
+});
+
+test("a contact left in one tab: the other tab shows the thanks too, not an empty form", async ({ page, request }) => {
+  const tenant = await ownTenant(request);
+  const w = await handoffWidget(request, {}, { adminKey: tenant.key });
+  try {
+    const current = await w.admin("GET", `/widgets/${w.widget.id}`);
+    await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { ...current.features, contactForm: true } });
+    await w.admin("PUT", "/operator-hours", { hours: openNow() });
+    await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await page.getByRole("button", { name: "Assistente virtuale" }).click();
+    const a = page.locator(".ga-panel");
+    await a.locator('button[aria-label^="Parla con un operatore. Al momento non c\'è nessuno"]').click();
+    await a.getByRole("button", { name: "Lascia la richiesta al team" }).click();
+    await expect(a.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
+    // A second tab on the same conversation, with the form under the request's notice.
+    const other = await page.context().newPage();
+    await other.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await other.getByRole("button", { name: "Assistente virtuale" }).click();
+    const b = other.locator(".ga-panel");
+    await expect(b.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
+    const form = a.getByRole("form", { name: "Lascia un recapito" });
+    await form.getByRole("textbox", { name: "E-mail" }).fill("mario.rossi@example.com");
+    await form.getByRole("button", { name: "Invia" }).click();
+    await expect(a.locator(".ga-contact-sent")).toHaveText(THANKS);
+    await expect(b.locator(".ga-contact-sent")).toHaveText(THANKS);
+    await expect(b.locator(".ga-contact-form")).toHaveCount(0);
+    await expect(b.locator(".ga-wait")).toBeHidden();
+    await other.close();
   } finally {
     await tenant.remove();
   }

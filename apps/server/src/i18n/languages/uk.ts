@@ -49,11 +49,10 @@ export default {
     nextAvailable: "Команда знову буде на зв’язку: {when}.",
     availableNow: "Хтось із команди зараз на зв’язку.",
     availableUntil: "Хтось із команди на зв’язку до {time}.",
-    handoffRecorded: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: {when}.",
-    handoffRecordedSoon: "Ваш запит передано команді. Зараз нікого немає на зв’язку: якщо хтось незабаром з’явиться, вам відповідять тут.",
+    handoffRecorded: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку {when} і відповість вам тут.",
+    handoffRecordedSoon: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда відповість вам тут, коли хтось буде доступний.",
     when: {
       at: { today: "сьогодні о {time}", tomorrow: "завтра о {time}", weekday: "{weekday} о {time}", date: "{weekday}, {date}, о {time}" },
-      from: { today: "сьогодні о {time}", tomorrow: "завтра о {time}", weekday: "{weekday} о {time}", date: "{weekday}, {date}, о {time}" },
     },
     answersOnlyIn: "Я відповідаю лише мовами зі списку: {languages}.",
     languageInList: "{language}",

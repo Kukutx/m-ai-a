@@ -49,11 +49,10 @@ export default {
     nextAvailable: "Das Team ist {when} wieder da.",
     availableNow: "Jemand aus dem Team ist jetzt erreichbar.",
     availableUntil: "Jemand aus dem Team ist bis {time} Uhr erreichbar.",
-    handoffRecorded: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier {when} eine Antwort.",
-    handoffRecordedSoon: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Wenn sich bald jemand anmeldet, erhalten Sie hier eine Antwort.",
+    handoffRecorded: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist {when} wieder da und antwortet Ihnen hier.",
+    handoffRecordedSoon: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar. Das Team antwortet Ihnen hier, wenn jemand erreichbar ist.",
     when: {
       at: { today: "heute um {time} Uhr", tomorrow: "morgen um {time} Uhr", weekday: "am {weekday} um {time} Uhr", date: "am {weekday}, {date}, um {time} Uhr" },
-      from: { today: "ab {time} Uhr", tomorrow: "ab morgen um {time} Uhr", weekday: "ab {weekday} um {time} Uhr", date: "ab {weekday}, {date}, um {time} Uhr" },
     },
     answersOnlyIn: "Ich antworte nur auf {languages}.",
     languageInList: "{language}",

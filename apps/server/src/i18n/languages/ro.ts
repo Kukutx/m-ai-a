@@ -49,11 +49,10 @@ export default {
     nextAvailable: "Echipa revine {when}.",
     availableNow: "O persoană din echipă este disponibilă acum.",
     availableUntil: "O persoană din echipă este disponibilă până la ora {time}.",
-    handoffRecorded: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici {when}.",
-    handoffRecordedSoon: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: dacă cineva se conectează în curând, vă va răspunde aici.",
+    handoffRecorded: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine {when} și vă va răspunde aici.",
+    handoffRecordedSoon: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni. Echipa vă va răspunde aici când va fi cineva disponibil.",
     when: {
       at: { today: "astăzi la ora {time}", tomorrow: "mâine la ora {time}", weekday: "{weekday} la ora {time}", date: "{weekday}, {date}, la ora {time}" },
-      from: { today: "astăzi, începând cu ora {time}", tomorrow: "mâine, începând cu ora {time}", weekday: "{weekday}, începând cu ora {time}", date: "{weekday}, {date}, începând cu ora {time}" },
     },
     answersOnlyIn: "Răspund doar în {languages}.",
     languageInList: "{language}",

@@ -49,16 +49,10 @@ export default {
     nextAvailable: "Ekipi do të jetë sërish në dispozicion: {when}.",
     availableNow: "Një person nga ekipi është i disponueshëm tani.",
     availableUntil: "Një person nga ekipi është i disponueshëm deri në orën {time}.",
-    handoffRecorded: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: {when}.",
-    handoffRecordedSoon: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: nëse dikush lidhet së shpejti, do t'ju përgjigjet këtu.",
+    handoffRecorded: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion {when} dhe do t'ju përgjigjet këtu.",
+    handoffRecordedSoon: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm. Ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
     when: {
       at: { today: "sot në orën {time}", tomorrow: "nesër në orën {time}", weekday: "{weekday} në orën {time}", date: "{weekday}, më {date}, në orën {time}" },
-      from: {
-        today: "sot duke filluar nga ora {time}",
-        tomorrow: "nesër në orën {time}",
-        weekday: "{weekday} në orën {time}",
-        date: "{weekday}, më {date}, në orën {time}",
-      },
     },
     answersOnlyIn: "Përgjigjem vetëm në {languages}.",
     languageInList: "{language}",

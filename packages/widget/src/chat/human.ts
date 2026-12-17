@@ -259,7 +259,10 @@ export class Human {
     if (conv.handoffRequestedAt) this.askedAt = askedAt(conv);
     if (conv.handoffWaitingSince === undefined) return;
     const waiting = !!conv.handoffWaitingSince && (conv.mode ?? "assistant") === "assistant";
-    this.contactGiven = waiting && !!conv.handoffContactLeft;
+    const given = waiting && !!conv.handoffContactLeft;
+    // A contact left in another tab: the line of thanks in place of the form here too.
+    if (given !== this.contactGiven) for (const m of this.chat.messages) if (m.contacts || m.handoff) this.d.view.changed(m);
+    this.contactGiven = given;
     if (waiting && !this.waiting) {
       this.lastEnded = null;
       this.closeOffers();

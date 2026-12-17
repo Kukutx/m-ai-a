@@ -1332,7 +1332,8 @@ class App {
         ? t.handoffWith.replace("{name}", human.agentName)
         : (human.pending || human.mode === "human") && this.waitShown() === null
           ? human.left
-            ? t.requestLeft
+            ? // Short enough for the header on a phone with large text, in every language (1.0.53).
+              t.handoffRequested
             : t.handoffWaiting
           : null;
     const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";

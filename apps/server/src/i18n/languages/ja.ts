@@ -49,11 +49,10 @@ export default {
     nextAvailable: "担当者は{when}に対応を再開します。",
     availableNow: "現在、担当者が対応しています。",
     availableUntil: "担当者は{time}まで対応しています。",
-    handoffRecorded: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、{when}にこちらで返信いたします。",
-    handoffRecordedSoon: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。まもなく対応できる担当者がいれば、こちらで返信いたします。",
+    handoffRecorded: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は{when}に対応を再開し、こちらで返信いたします。",
+    handoffRecordedSoon: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。対応できる担当者がいるときに、こちらで返信します。",
     when: {
       at: { today: "本日{time}", tomorrow: "明日{time}", weekday: "{weekday}{time}", date: "{date}（{weekday}）{time}" },
-      from: { today: "本日{time}以降", tomorrow: "明日{time}以降", weekday: "{weekday}{time}以降", date: "{date}（{weekday}）{time}以降" },
     },
     answersOnlyIn: "{languages}でのみ回答します。",
     languageInList: "{language}",

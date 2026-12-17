@@ -49,16 +49,10 @@ export default {
     nextAvailable: "يعود الفريق {when}.",
     availableNow: "أحد أعضاء الفريق متاح الآن.",
     availableUntil: "أحد أعضاء الفريق متاح حتى الساعة {time}.",
-    handoffRecorded: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا {when}.",
-    handoffRecordedSoon: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: إذا اتصل أحد قريبًا، فسيرد عليك هنا.",
+    handoffRecorded: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق {when} وسيرد عليك هنا.",
+    handoffRecordedSoon: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا. سيرد عليك الفريق هنا عندما يكون أحد متاحًا.",
     when: {
       at: { today: "اليوم الساعة {time}", tomorrow: "غدًا الساعة {time}", weekday: "يوم {weekday} الساعة {time}", date: "يوم {weekday} {date} الساعة {time}" },
-      from: {
-        today: "ابتداءً من الساعة {time} اليوم",
-        tomorrow: "ابتداءً من الغد الساعة {time}",
-        weekday: "ابتداءً من يوم {weekday} الساعة {time}",
-        date: "ابتداءً من يوم {weekday} {date} الساعة {time}",
-      },
     },
     answersOnlyIn: "أجيب باللغات التالية فقط: {languages}.",
     languageInList: "{language}",
