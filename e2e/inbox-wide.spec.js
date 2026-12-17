@@ -615,17 +615,32 @@ test("Take over keeps the request open, in Mine, with the focus in the reply box
   }
 });
 
-test("a request without a title is «(untitled)» in its row and in its heading", async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await signIn(page);
-  const ended = new Date(Date.now() - 50 * MIN);
-  const cid = await oneRequest(made.widgets[9], 60 * MIN, null, { handoff_resolved_at: ended });
+test("a request asked with the chat's button before writing anything: said in its row and its heading, and its pane says the person has not written yet; on a laptop and on a phone at 20 px", async ({ page }) => {
+  // No title (it comes from the first message) and no message: the person pressed «Parla con un operatore» at once.
+  // On a channel of their own in the list, so the rows are among the few there.
+  const ids = [await oneRequest(made.widgets[3], 3 * MIN, null), await oneRequest(made.widgets[3], 4 * MIN, null)];
+  const site = made.widgets[3].id;
+  const asked = "Una persona chiede di parlare con un operatore";
   try {
-    const shown = await inboxAt(page, `#/inbox?tab=resolved&c=${cid}`);
-    await expect(shown.locator(".ib-item.current .ib-title")).toHaveText("(untitled)");
-    await expect(shown.locator(".ib-head h2")).toHaveText("(untitled)");
+    await phoneAt(page, 20);
+    for (const [size, cid] of [
+      [{ width: 390, height: 844 }, ids[0]],
+      [{ width: 1366, height: 768 }, ids[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      // The row, in the list (a phone shows the list alone).
+      const list = await inboxAt(page, `#/inbox?tab=waiting&site=${site}`);
+      await expect(list.locator(`.ib-open[href$="c=${cid}"] .ib-title`), what).toHaveText(asked);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${site}&c=${cid}`);
+      await expect(shown.locator(".ib-head h2"), what).toHaveText(asked);
+      await expect(shown.locator(".ib-thread .ib-empty"), what).toHaveText("La persona non ha ancora scritto nulla.");
+      await expect(shown.locator(".ib-thread .ib-empty"), what).toBeInViewport();
+      await expect(shown.locator(".ib-input"), what).toBeVisible();
+    }
   } finally {
-    await drop([cid]);
+    await drop(ids);
   }
 });
 
@@ -1181,5 +1196,134 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
     }
   } finally {
     await drop(ids);
+  }
+});
+
+test("leaving a request while «Prendi in carico» takes a moment, what was written given up: the person stays where they went, and the request opens again with an empty reply box; on a phone at 20 px and on a laptop", async ({ page }) => {
+  test.setTimeout(120_000);
+  const ids = [];
+  for (const n of [0, 1]) ids.push(await withMessages(await oneRequest(made.widgets[0], (270 + n) * MIN, `Carta d'identità lasciata ${n + 1}`), [Q, A]));
+  try {
+    await phoneAt(page, 20);
+    for (const [size, cid] of [
+      [{ width: 390, height: 844 }, ids[0]],
+      [{ width: 1366, height: 768 }, ids[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+      // The server takes 2.5 s to say it is taken over.
+      const assign = `**/v1/admin/conversations/${cid}/assign`;
+      let answered;
+      const done = new Promise((r) => (answered = r));
+      await page.route(assign, async (route) => {
+        await new Promise((r) => setTimeout(r, 2500));
+        await route.continue();
+        answered();
+      });
+      await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+      await shown.locator(".ib-input").click();
+      await page.keyboard.type("Testo lasciato a metà");
+      // Meanwhile to the list (a phone) or another view (a laptop), giving up what was written.
+      await (size.width > 900 ? shown.locator('.ib-view[data-view="resolved"]') : shown.locator(".ib-back")).click();
+      const leave = page.locator("dialog[open]");
+      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
+      const left = Date.now();
+      await leave.getByRole("button", { name: "Esci senza salvare" }).click();
+      const there = size.width > 900 ? /#\/inbox\?tab=resolved$/ : /#\/inbox\?tab=waiting$/;
+      await expect(page, what).toHaveURL(there);
+      await done;
+      await page.unroute(assign);
+      // Taken over: the person is not brought back to the request they left.
+      await page.waitForTimeout(1000);
+      await expect(page, what).toHaveURL(there);
+      await expect(page.locator(`section.page:not(.pending) .ib-pane .ib-input`), what).toHaveCount(0);
+      // Back to it within seconds, as from its row in Mine: nothing of what was given up comes back.
+      await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=mine&c=${cid}`);
+      const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&c=${cid}"]`);
+      await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta");
+      expect(Date.now() - left, `${what}: back within 10 s`).toBeLessThan(10_000);
+      await expect(mine.locator(".ib-input"), what).toHaveValue("");
+      await expect(page.locator("dialog[open]"), what).toHaveCount(0);
+    }
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("a reply that is only «/word» is never sent as typed: no quick reply matches, the list says so and the text stays; on a phone at 20 px and on a laptop", async ({ page }) => {
+  const ids = [await withMessages(await oneRequest(made.widgets[0], 280 * MIN, "Barra senza risposta rapida 1"), [Q, A]), await withMessages(await oneRequest(made.widgets[0], 281 * MIN, "Barra senza risposta rapida 2"), [Q, A])];
+  const sent = [];
+  page.on("request", (r) => r.method() === "POST" && /\/conversations\/[^/]+\/(reply|assign)$/.test(r.url()) && sent.push(r.url()));
+  try {
+    await phoneAt(page, 20);
+    for (const [size, cid] of [
+      [{ width: 390, height: 844 }, ids[0]],
+      [{ width: 1366, height: 768 }, ids[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+      const box = shown.locator(".ib-input");
+      await box.click();
+      await page.keyboard.type("/zzqnessuna");
+      await expect(shown.locator(".qr-pop .qr-empty"), what).toBeVisible();
+      // Ctrl+Enter, then «Invia» (its click closes the list first).
+      await page.keyboard.press("Control+Enter");
+      await shown.getByRole("button", { name: "Invia" }).click();
+      await expect(shown.locator(".qr-pop .qr-empty"), what).toBeVisible();
+      await expect(shown.locator(".qr-pop .qr-empty"), what).toContainText(/Nessuna risposta rapida corrisponde\.|Ancora nessuna risposta rapida\./);
+      await page.waitForTimeout(800);
+      expect(sent, `${what}: nothing sent, nothing taken over`).toEqual([]);
+      await expect(box, what).toHaveValue("/zzqnessuna");
+      await expect(box, what).toBeFocused();
+      await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
+      await box.fill("");
+    }
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("the quick reply's dialog ends in «Annulla» beside «Aggiungi»: «Annulla» and Esc close it and give the focus back to the button that opened it, asking first about what was typed", async ({ page }) => {
+  await phoneAt(page, 20);
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 1366, height: 768 },
+  ]) {
+    const what = `${size.width} × ${size.height}`;
+    if (size.width > 900) await textAt(page, 16);
+    await page.setViewportSize(size);
+    await page.goto("/admin/#/replies");
+    const opener = page.locator('section.page:not(.pending)[data-route="#/replies"]').getByRole("button", { name: "Nuova risposta rapida" });
+    const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Nuova risposta rapida" }) });
+    const foot = dialog.locator(".form-actions");
+    // «Annulla» first, the main button last, on one row at the foot.
+    await opener.click();
+    await expect(foot.getByRole("button"), what).toHaveText(["Annulla", "Aggiungi"]);
+    await foot.getByRole("button", { name: "Annulla" }).click();
+    await expect(dialog, what).toHaveCount(0);
+    await expect(opener, what).toBeFocused();
+    // Esc, nothing typed.
+    await opener.click();
+    await expect(dialog, what).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog, what).toHaveCount(0);
+    await expect(opener, what).toBeFocused();
+    // Something typed: «Annulla» asks first; staying keeps it, leaving closes.
+    await opener.click();
+    await dialog.getByLabel("Titolo").fill("Saluto e2e");
+    await foot.getByRole("button", { name: "Annulla" }).click();
+    const ask = page.locator("dialog[open]", { hasText: "Uscire senza salvare le modifiche?" });
+    await expect(ask, what).toBeVisible();
+    await ask.getByRole("button", { name: "Annulla" }).click();
+    await expect(dialog.getByLabel("Titolo"), what).toHaveValue("Saluto e2e");
+    await page.keyboard.press("Escape");
+    await expect(ask, what).toBeVisible();
+    await ask.getByRole("button", { name: "Esci senza salvare" }).click();
+    await expect(dialog, what).toHaveCount(0);
+    await expect(opener, what).toBeFocused();
   }
 });

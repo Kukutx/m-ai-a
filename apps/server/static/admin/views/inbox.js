@@ -65,6 +65,9 @@ function contactLine(k, channel = null) {
  * «Anonymous person» (1.0.54: no longer with a short code, which told an operator nothing; the full id is in its tip).
  */
 const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind === "anonymous" ? tx("Anonymous person") : c.subjectId.slice(0, 40));
+// A request's title: its first question. None yet when the person asked for someone from the team before writing
+// anything (the button in the chat): said so, in the list and above the conversation alike.
+const titleText = (c) => maskedText(c?.title) || tx("A person asks to talk to someone on the team");
 
 /**
  * Whether a request's reason only repeats its title: the same words, or the title and more (spaces and case aside). The
@@ -170,7 +173,7 @@ const wantFocus = (to) => (focusNext = { to, at: Date.now() });
 /**
  * What is being written in an open request's reply box when one's own action on it (taking it over, resolving it,
  * handing it back) draws the page again: the reply box drawn anew takes its text, cursor and focus, and the conversation
- * stays where it was read (act). For a few seconds at most.
+ * stays where it was read (redraw). Taken by the very next drawing of the Inbox, for that request only.
  */
 let carried = null;
 let lastFocused = null;
@@ -288,6 +291,9 @@ function staleBody(hours) {
 }
 
 export async function inbox(main) {
+  // Only the drawing that follows one's own action keeps what was written (redraw); any later one starts afresh.
+  const carry = carried;
+  carried = null;
   await adoptBrowserName();
   const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
   const tab = params.get("tab") ?? "waiting";
@@ -510,7 +516,7 @@ export async function inbox(main) {
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
     const check = el.querySelector(".ib-check");
-    if (check) check.setAttribute("aria-label", tx("Select: {0}", maskedText(c.title) || tx("(untitled)")));
+    if (check) check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
     // In the waiting views, how long the request has waited (see waitedSince); elsewhere, the last activity.
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
@@ -523,10 +529,10 @@ export async function inbox(main) {
     // A person on a channel (1.0.52): who writes is the row's name, as in a messaging app, with the channel's mark; the
     // request (or the first question) goes below. Those who may not see who it is read the question, as for anyone else.
     const person = c.channel && (c.channel.name || c.channel.address) ? personLabel(c.channel) : null;
-    const title = person ?? (maskedText(c.title) || tx("(untitled)"));
+    const title = person ?? titleText(c);
     // The reason for the request, unless it only repeats the title above it: then who asked.
     const reason = c.handoffReason && !repeats(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
-    const second = reason ?? (person ? maskedText(c.title) || tx("(untitled)") : subjectText(c));
+    const second = reason ?? (person ? titleText(c) : subjectText(c));
     const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
@@ -783,7 +789,7 @@ export async function inbox(main) {
       return null;
     });
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
-    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet) });
+    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), carried: carry?.id === openId ? carry : null });
     else
       pane.append(
         h(
@@ -1212,6 +1218,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           ),
         );
       });
+      // Asked for someone from the team before writing anything (the button in the chat): said, not an empty pane.
+      if (!out.length) out.push(h("p", { class: "ib-empty", text: tx("The person has not written anything yet.") }));
       thread.replaceChildren(...out);
       eventsKey = null;
       // A new message: the newest in sight. The first drawing is placed once the page shows (the open rule), except a
@@ -1229,10 +1237,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   /**
    * After one's own action on this request, drawn again with what it changed (the header and its buttons, the reply box's
    * hint, the list) and moved to `nextTab`: what is being written meanwhile, its cursor and where the conversation is read
-   * stay, taken when the new page takes this one's place (carried), and nothing asks about leaving.
+   * stay, taken when the new page takes this one's place (carried), and nothing asks about leaving. Left meanwhile (the
+   * list, another request, another page, what was written given up): nothing is drawn again and the person stays there.
    */
   const redraw = (nextTab) => {
-    carried = { id, at: Date.now(), from: form ? input : null, anchor: () => anchor };
+    const [where, query] = location.hash.split("?");
+    if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) return;
+    carried = { id, from: form ? input : null, anchor: () => anchor };
     ctx.follow(nextTab, true);
     route();
   };
@@ -1270,7 +1281,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   };
   const from = fromText(ctx.src, state);
   // Opened from the list or after a send, the focus comes here (focusNext): screen readers start at the heading.
-  const heading = h("h2", { dir: "auto", tabindex: "-1", text: maskedText(state?.title) || tx("(untitled)") });
+  const heading = h("h2", { dir: "auto", tabindex: "-1", text: titleText(state) });
   // Who asks, whole, then where from (channel · assistant); then how long they have waited and why, the wait first:
   // a line each, so the messages keep their room on a laptop; «Show all» opens both whole when either is cut.
   const asker = provider ? personText(state.channel, from) : subjectText(state);
@@ -1458,6 +1469,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           onsubmit: (e) => busySubmit(e, async () => {
             const content = input.value.trim();
             if (!content) return;
+            // Only «/word»: a quick reply not chosen yet (or none matches), never sent as typed.
+            if (replies?.unchosen()) return;
             // Draft parts not filled in yet: say so and select the first one, unless the person sends anyway.
             const left = toFill.filter((s) => content.includes(s));
             const unfilled = (n) =>
@@ -1556,8 +1569,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const ready = () => !!page && !page.classList.contains("pending") && !page.hasAttribute("aria-busy");
   // Drawn again after one's own action on this request (act): what was being written, with its cursor and the focus,
   // and where the conversation was read stay, as the page before had them when this one took its place.
-  const kept = carried?.id === id && Date.now() - carried.at < 10_000 ? carried : null;
-  if (kept) carried = null;
+  const kept = ctx.carried;
   const place = () => {
     const from = kept?.from;
     if (form && from?.value && !input.value) {
