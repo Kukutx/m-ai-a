@@ -56,6 +56,7 @@ export default {
   stepSearch: "Iskanje po informacijah spletnega mesta",
   stepHandoff: "Vzpostavljanje stika z operaterjem",
   stepPlaybook: "Pregled postopka",
+  stepPage: "Branje strani",
   memoryTitle: "Kaj si zapomnim",
   memoryHint: "Podatki, ki ste mi jih zaupali in si jih zapomnim za naslednje pogovore. Izbrišite tiste, za katere ne želite, da si jih zapomnim.",
   memoryEmpty: "Zaenkrat nimam shranjenih podatkov.",
