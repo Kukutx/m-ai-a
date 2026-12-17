@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, msToSeconds, nameList, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 /** A template as the console shows it in each language (the English text is the key). */
 const catalogs: Record<string, Record<string, string>> = Object.fromEntries(
@@ -122,5 +122,40 @@ describe("console words", () => {
     expect(askParts(cases[2]!.template.en, cases[2]!.values).title).toBe('Delete assistant "Uff. Tributi"?');
     // Without a question: the generic title, the whole message under it.
     expect(askParts("{0} is gone.", ["Help desk"])).toEqual({ title: null, rest: "Help desk is gone." });
+  });
+
+  it("joins the sentences around the question without a space after Chinese punctuation, with one in Italian and English", () => {
+    const template = inEach("Someone else saved this MCP server meanwhile. Replace their version with yours? To see their changes, close this window and open the MCP server again.");
+    expect(splitQuestion(template.zh).rest).toBe("在此期间有其他人保存了这个 MCP 服务器。要查看对方的更改，请关闭此窗口并重新打开该 MCP 服务器。");
+    expect(splitQuestion(template.it).rest).toBe(
+      "Nel frattempo qualcun altro ha salvato questo server MCP. Per vedere le sue modifiche, chiudi questa finestra e apri di nuovo il server MCP.",
+    );
+    expect(splitQuestion(template.en).rest).toBe("Someone else saved this MCP server meanwhile. To see their changes, close this window and open the MCP server again.");
+    // With values filled in after the split, too.
+    const answer = inEach("Someone else saved this verified answer meanwhile. Replace their answer with yours? To see theirs, open Knowledge and choose Answers on the source “{0}”.");
+    expect(askParts(answer.zh, ["Fees"]).rest).not.toMatch(/[。！？；：]\s/u);
+    expect(askParts(answer.it, ["Fees"]).rest).toBe("Nel frattempo qualcun altro ha salvato questa risposta verificata. Per vederla, apri Base di conoscenza e scegli Risposte sulla fonte «Fees».");
+    // Every Chinese question with a sentence before it and one after: the two follow each other without a space.
+    const joined = Object.values(catalogs.zh!).filter((text) => {
+      const { title, rest } = splitQuestion(text);
+      return title !== null && !text.startsWith(title) && !text.endsWith(title) && rest.length > 0;
+    });
+    // The scan finds them (it would pass on finding none).
+    expect(joined.length).toBeGreaterThanOrEqual(11);
+    for (const text of joined) expect(splitQuestion(text).rest, text).not.toMatch(/[。！？；：]\s/u);
+  });
+
+  it("lists the names of deleted items each in its language's quotes, so long names do not run together", () => {
+    const quote = (lang: "en" | "it" | "zh") => (n: string) => (lang === "en" ? "“{0}”" : catalogs[lang]!["“{0}”"]!).replace("{0}", () => n);
+    const two = ["Opening hours of the front desk", "Fees and payments"];
+    expect(nameList(two, "en", quote("en"))).toBe("“Opening hours of the front desk” and “Fees and payments”");
+    expect(nameList(two, "it", quote("it"))).toBe("«Opening hours of the front desk» e «Fees and payments»");
+    expect(nameList(two, "zh", quote("zh"))).toBe("“Opening hours of the front desk”和“Fees and payments”");
+    const three = ["A", "B", "C"];
+    expect(nameList(three, "en", quote("en"))).toBe("“A”, “B”, and “C”");
+    expect(nameList(three, "it", quote("it"))).toBe("«A», «B» e «C»");
+    expect(nameList(three, "zh", quote("zh"))).toBe("“A”、“B”和“C”");
+    // A name's own "$&" is kept as written.
+    expect(nameList(["Price $& tax", "B"], "en", quote("en"))).toBe("“Price $& tax” and “B”");
   });
 });
