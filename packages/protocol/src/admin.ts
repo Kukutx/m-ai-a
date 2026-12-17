@@ -1656,6 +1656,9 @@ export type SourceSyncInput = z.infer<typeof SourceSyncInput>;
  * between tags) were read only up to there (`count`; `url`, when there: the address of the first, 1.0.47); `linked` of
  * them, when there, are pages of a `website` whose links are followed, so the pages linked only from the rest are
  * unknown and nothing was removed (`url` is then one of those); without it the read removed what was gone as usual.
+ * `pages_moved_out` (1.0.54): pages of a website crawl that stored a document before now redirect where the crawl
+ * reads no link (another site, outside the start page's folder, a path robots.txt disallows), so they were not read
+ * (`count`; `url`: the first of them by address); their documents went as those of pages gone, as usual.
  * `gone_removed`, first when there: the read in part removed the documents of pages it found gone (`count`), and
  * nothing else.
  */
@@ -1666,6 +1669,7 @@ export const SourceSyncNote = z.discriminatedUnion("code", [
   z.object({ code: z.literal("pages_unread"), params: z.object({ count: z.number().int() }) }),
   z.object({ code: z.literal("start_unread"), params: z.object({ url: z.string() }) }),
   z.object({ code: z.literal("pages_cut"), params: z.object({ count: z.number().int(), linked: z.number().int().optional(), url: z.string().optional() }) }),
+  z.object({ code: z.literal("pages_moved_out"), params: z.object({ count: z.number().int(), url: z.string().optional() }) }),
   z.object({ code: z.literal("gone_removed"), params: z.object({ count: z.number().int() }) }),
 ]);
 export type SourceSyncNote = z.infer<typeof SourceSyncNote>;

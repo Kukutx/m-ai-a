@@ -96,6 +96,15 @@ export function partialRead({ t, lang }: Words, code: string, type: string | nul
       urlLabel,
     };
   }
+  if (code === "pages_moved_out") {
+    // Website pages that now redirect where the crawl reads no link: skipped, as pages gone.
+    return {
+      said: one ? t("A page read before now leads outside what this source reads (another site, another folder or a page robots.txt excludes), so it was not read.") : t("{0} pages read before now lead outside what this source reads (another site, another folder or pages robots.txt excludes), so they were not read.", num(count)),
+      todo: one ? t("If it is still needed, add the address it leads to as a source of its own.") : t("If they are still needed, add the addresses they lead to as sources of their own."),
+      url,
+      urlLabel: count > 1 ? t("One of them:") : null,
+    };
+  }
   if (code !== "page_limit") return null;
   if (type === "api") return { said: t("The last sync stopped at the item limit ({0}) with more items listed: nothing was removed.", n), todo: t("Raise Max items.") };
   if (type === "website") {
