@@ -15,6 +15,10 @@ export interface HomeDeps {
   showChat(): void;
   /** A search from the help box. */
   search(q: string): void;
+  /** The conversation this open left for a new one (1.0.54), while History lists it and the chat is empty; or null. */
+  previous(): string | null;
+  /** Back to it, as History opens it. */
+  openPrevious(id: string): void;
 }
 
 /**
@@ -22,9 +26,11 @@ export interface HomeDeps {
  * the conversation, the help search and the links; an empty chat then shows only the greeting.
  * An empty chat (theme.welcomeStyle `bubble`, the default since 1.0.50) starts as a conversation: the greeting as the
  * assistant's first message, theme.intro as a second one, the suggested questions as quick replies under them; `hero`
- * keeps the picture, the greeting as a heading and the lists with their headings.
+ * keeps the picture (beside the greeting since 1.0.54), the greeting as a heading and the lists with their headings.
+ * `held`: under the question whether to continue (1.0.54), the greeting only: one start at a time, no list until the
+ * visitor chose.
  */
-export function welcome(d: HomeDeps, home = false): HTMLElement {
+export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   const { env } = d;
   const cfg = env.cfg;
   const theme = cfg?.theme;
@@ -47,12 +53,25 @@ export function welcome(d: HomeDeps, home = false): HTMLElement {
   const intro = theme?.intro?.trim();
   if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
   else {
-    // A picture above the greeting (1.0.49), decorative; one that cannot be loaded leaves nothing in its place.
-    const picture = themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 96, (img) => img.remove());
-    if (picture) box.appendChild(picture);
-    // Long greetings get a smaller size, so the suggestions stay in view.
-    box.appendChild(h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }));
-    if (intro) box.appendChild(h("p", { class: "ga-intro", text: intro }));
+    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative; one that cannot be loaded leaves
+    // nothing in its place. Long greetings read as a paragraph, so the suggestions stay in view.
+    box.appendChild(
+      h(
+        "div",
+        { class: "ga-hello" },
+        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => img.remove()),
+        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null),
+      ),
+    );
+  }
+  if (held) return box;
+  // Back to the conversation this open left (a closed chat starts afresh): one quiet row under the greeting, in view
+  // before the lists, never a list or a button of the start's own.
+  const prev = home ? null : d.previous();
+  if (prev) {
+    const back = h("button", { class: "ga-previous", type: "button", html: I.history }, h("span", { text: t.resumePrevious }));
+    back.addEventListener("click", () => d.openPrevious(prev));
+    box.appendChild(back);
   }
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
