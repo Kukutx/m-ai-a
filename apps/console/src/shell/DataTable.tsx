@@ -5,6 +5,10 @@
  * figure, a date, a badge, the menu) is as wide as its heading or its widest value, each on one line, and a column of
  * several parts (`stack`) shares the room with the name, as Linear's, GitHub's and Polaris' tables and the classic
  * console's `fit` tables. The switch widths below leave room for the longest headings on one line.
+ *
+ * A table is as wide as its content, with the page's room after it, so a short name stays near its values on a wide
+ * screen (Polaris' IndexTable, GitHub's settings tables): the name and the `stack` columns wrap from 24rem. Only a table
+ * whose first column is a long title (`fill`, Conversations) takes the whole width, the title taking the rest.
  */
 import * as React from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
@@ -37,6 +41,7 @@ export function DataTable<T>({
   rowKey,
   columns,
   wide = false,
+  fill = false,
 }: {
   label: string;
   rows: readonly T[];
@@ -44,6 +49,8 @@ export function DataTable<T>({
   columns: readonly Column<T>[];
   /** Many columns: a table only from 56rem of its box. */
   wide?: boolean;
+  /** The first column is a long title: the table takes the whole width instead of its content's. */
+  fill?: boolean;
 }) {
   const [first, ...rest] = columns;
   if (!first) return null;
@@ -51,9 +58,12 @@ export function DataTable<T>({
   const facts = rest.filter((c) => !c.corner);
   const at = SWITCH[wide ? "wide" : "normal"];
   const short = (c: Column<T>) => c !== first && !c.stack;
+  /** A cell's content: short ones on one line; the name and `stack` ones wrap from 24rem unless the table fills. */
+  const content = (c: Column<T>, node: React.ReactNode) =>
+    short(c) ? <div className="whitespace-nowrap">{node}</div> : fill ? node : <div className="max-w-96">{node}</div>;
   return (
-    <div className="@container/rows rounded-lg border bg-card text-card-foreground tabular-nums">
-      <ul className={`divide-y ${at.blocks}`} aria-label={label}>
+    <div className="@container/rows text-card-foreground tabular-nums">
+      <ul className={`divide-y rounded-lg border bg-card ${at.blocks}`} aria-label={label}>
         {rows.map((r) => (
           <li key={rowKey(r)} className="p-4">
             <div className="flex items-start gap-2">
@@ -84,28 +94,30 @@ export function DataTable<T>({
         ))}
       </ul>
       <div className={at.table}>
-        <Table aria-label={label}>
-          <TableHeader>
-            <TableRow>
-              {columns.map((c) => (
-                <TableHead key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
-                  {short(c) ? <span className="whitespace-nowrap">{c.head}</span> : c.head}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={rowKey(r)}>
+        <div className={cn("rounded-lg border bg-card", !fill && "w-fit max-w-full")}>
+          <Table aria-label={label} className={fill ? undefined : "w-auto"}>
+            <TableHeader>
+              <TableRow>
                 {columns.map((c) => (
-                  <TableCell key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
-                    {short(c) ? <div className="whitespace-nowrap">{c.cell(r)}</div> : c.cell(r)}
-                  </TableCell>
+                  <TableHead key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
+                    {short(c) ? <span className="whitespace-nowrap">{c.head}</span> : c.head}
+                  </TableHead>
                 ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={rowKey(r)}>
+                  {columns.map((c) => (
+                    <TableCell key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
+                      {content(c, c.cell(r))}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       </div>
     </div>
   );

@@ -2,6 +2,8 @@
 // tables: a short column (a figure, a date, a badge) is as wide as its heading or its widest value, each on one line, and
 // the name column takes the rest, so a wide screen does not spread a few columns across it, and no table scrolls
 // sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations' and Settings' tables.
+// A table of short names is as wide as its content, with the room after its card, so a name stays near its values on
+// a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -99,5 +101,61 @@ for (const [width, height, text] of [
     }
     expect(tables, "tables were measured").toBeGreaterThan(0);
     expect(out).toEqual([]);
+  });
+}
+
+/** For each table: the widest gap between a row's name and its first value, and the room inside its card after it. */
+const spread = (page) =>
+  page.evaluate(() => {
+    const edges = (el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const rects = [...r.getClientRects()].filter((x) => x.width);
+      return rects.length ? { left: Math.min(...rects.map((x) => x.left)), right: Math.max(...rects.map((x) => x.right)) } : null;
+    };
+    return [...document.querySelectorAll("main table")]
+      .filter((t) => t.checkVisibility())
+      .map((table) => {
+        let gap = 0;
+        for (const tr of table.querySelectorAll(":scope>tbody>tr")) {
+          const [name, ...rest] = [...tr.children].map(edges);
+          const next = rest.find(Boolean);
+          if (name && next) gap = Math.max(gap, Math.round(next.left - name.right));
+        }
+        const card = table.parentElement.parentElement;
+        return {
+          name: table.getAttribute("aria-label"),
+          gap,
+          after: Math.round(card.getBoundingClientRect().width - table.getBoundingClientRect().width),
+          share: table.getBoundingClientRect().width / card.parentElement.getBoundingClientRect().width,
+        };
+      });
+  });
+
+for (const [width, height] of [
+  [2576, 1354],
+  [1920, 1080],
+]) {
+  test(`${width} px: a table with short names is as wide as its content, one of long titles the whole width`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height });
+    await signIn(page);
+    const wrong = [];
+    let seen = 0;
+    for (const id of ["usage", "settings"]) {
+      await openFromMenu(page, id);
+      for (const t of await spread(page)) {
+        seen++;
+        if (t.gap > 400) wrong.push(`${id} «${t.name}»: ${t.gap} px between a name and its first value`);
+        if (t.after > 2) wrong.push(`${id} «${t.name}»: ${t.after} px of empty card after the table`);
+      }
+    }
+    await openFromMenu(page, "conversations");
+    for (const t of await spread(page)) {
+      seen++;
+      if (t.share < 0.98) wrong.push(`conversations «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
+    }
+    expect(seen, "tables were measured").toBeGreaterThan(2);
+    expect(wrong).toEqual([]);
   });
 }
