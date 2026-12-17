@@ -1,5 +1,6 @@
 import { FORGET_TOOL, REMEMBER_TOOL } from "../../memory/memories.js";
 import { PLAYBOOK_TOOL } from "../../playbooks/playbooks.js";
+import { LAW_TOOL } from "../../runs/lawArticles.js";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
@@ -100,7 +101,7 @@ const ExportQuery = Days.extend({
   /** CSV only: `semicolon` for spreadsheets that expect `;` (Italian and many other languages). */
   separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
-const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL]);
+const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,

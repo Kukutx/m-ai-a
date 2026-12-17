@@ -42,6 +42,8 @@ export async function purgeExpired(sql: Sql, defaultDays: number): Promise<numbe
       AND x.day < ((now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))) AT TIME ZONE 'UTC')::date`;
   // Searches of official websites are counted only for their day's limit (1.0.50): older days go.
   await sql`DELETE FROM official_searches WHERE day < (now() AT TIME ZONE 'UTC')::date - 2`;
+  // Readings of law texts likewise (1.0.54).
+  await sql`DELETE FROM law_reads WHERE day < (now() AT TIME ZONE 'UTC')::date - 2`;
   // Images uploaded but never sent with a question.
   await sql`DELETE FROM attachments WHERE message_id IS NULL AND created_at < now() - interval '24 hours'`;
   await sql`DELETE FROM jobs WHERE status IN ('succeeded', 'failed') AND updated_at < now() - interval '30 days'`;
