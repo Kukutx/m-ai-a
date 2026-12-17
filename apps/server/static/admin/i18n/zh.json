@@ -2504,7 +2504,7 @@
 "Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on.": "关闭“{0}”？来信的人会收到助手已暂停的提示；期间发送的内容之后也不会被回答。与工作人员的对话照常进行。",
 "Switch on": "开启",
 "Working…": "处理中…",
-"e.g. Telegram help desk": "例如：Telegram 服务台",
+"e.g. {0} help desk": "例如：{0} 服务台",
 "The language of automatic messages.": "自动消息的语言。",
 "The channel starts off: switch it on once it is set up.": "渠道创建后处于关闭状态：设置完成后再开启。",
 "Where to find it": "在哪里找到",

@@ -2504,7 +2504,7 @@
 "Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on.": "Spegnere \"{0}\"? Chi scrive riceve l'avviso che l'assistente è sospeso; ciò che invia nel frattempo non riceverà risposta in seguito. Le conversazioni con un operatore continuano.",
 "Switch on": "Accendi",
 "Working…": "In corso…",
-"e.g. Telegram help desk": "es. Sportello Telegram",
+"e.g. {0} help desk": "es. Sportello {0}",
 "The language of automatic messages.": "La lingua dei messaggi automatici.",
 "The channel starts off: switch it on once it is set up.": "Il canale nasce spento: accendilo quando è configurato.",
 "Where to find it": "Dove trovarlo",

@@ -479,10 +479,17 @@ async function newChannel(assistants, adapters, signal) {
   await installation();
   // Given up meanwhile (another dialog opened, the page was left): nothing opens (see opener).
   if (signal.aborted) return;
-  const name = h("input", { ...NOT_SIGN_IN, name: "name", required: true, maxlength: 100, placeholder: tx("e.g. Telegram help desk") });
+  const name = h("input", { ...NOT_SIGN_IN, name: "name", required: true, maxlength: 100 });
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const language = h("select", { name: "language" }, interfaceLanguages().map(([code, label]) => h("option", { value: code, selected: code === installationLanguage(), text: label })));
   const provider = h("select", { name: "provider" }, adapters.map((a) => h("option", { value: a.id, text: adapterTitle(a) })));
+  // The name's example follows the channel chosen (none for the simulator, or a channel the console does not know).
+  const example = () => {
+    const brand = { telegram: "Telegram", whatsapp: "WhatsApp" }[provider.value];
+    name.placeholder = brand ? tx("e.g. {0} help desk", brand) : "";
+  };
+  provider.addEventListener("change", example);
+  example();
   const msg = h("div");
   const form = h(
     "form",
