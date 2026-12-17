@@ -59,7 +59,7 @@ export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "ac
       "--ga-fg": "#1a1a1a",
       "--ga-focus": "#c46a00",
       "--ga-launcher-border": "2px solid #fff",
-      "--ga-launcher-shadow": "0 8px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.14)",
+      "--ga-launcher-shadow": "0 2px 12px rgba(0,0,0,.25)",
     },
     dark: {
       "--ga-fg": "#ececee",

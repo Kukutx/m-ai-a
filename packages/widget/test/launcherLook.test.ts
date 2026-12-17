@@ -38,9 +38,19 @@ const withoutHoverMedia = (s: string) => {
   expect(s).toMatch(HOVER);
   return s.replace(HOVER, "$1");
 };
+/** And (1.0.54) the institutional preset's shape: 16px corners (4px before), and pills round (its own 4px before). */
+const withoutShape154 = (s: string) =>
+  s.includes('"Titillium Web"')
+    ? s
+        .replace("--ga-radius: var(--ea-radius, 16px); ", "--ga-radius: var(--ea-radius, 4px); ")
+        .replace(
+          "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-shadow",
+          "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); --ga-launcher-shadow",
+        )
+    : s;
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(withoutAuto(withoutHoverMedia(now)))).toBe(withoutSizes(old));
+  expect(withoutSizes(withoutAuto(withoutShape154(withoutHoverMedia(now))))).toBe(withoutSizes(old));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */

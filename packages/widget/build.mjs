@@ -342,7 +342,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // up to the next 256 B): the start screen's picture beside the greeting, one start at a time under the question whether
 // to continue, list rows of one height, a thinner scrollbar, a new conversation at each open with the way back to the
 // last one, never while a person handles it or while another tab shows it.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 226.5 * 1024, look: 27.5 * 1024 };
+// App 229.75 KB (2026-12-17, 1.0.54; measured 235,243 / 70,687 B gzip, 3,453 / 306 B more than 231,790 / 70,381, rounded
+// up to the next 256 B): the new look (bubbles, pills, the header's round picture, the start's fade, the pill field), the
+// AI notice on one line after the first answer and none while a person answers, the button to the newest content.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 229.75 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
