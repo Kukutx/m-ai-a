@@ -21,6 +21,7 @@ import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
 import { platformAuth, platformRoutes } from "./routes/platform.js";
 import { platformLifecycleRoutes } from "./routes/platformLifecycle.js";
+import { platformRuleRefusal } from "../platform/organization.js";
 import { adminAgentRoutes } from "./routes/adminAgent.js";
 import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
@@ -163,6 +164,11 @@ export function createApp(s: Services): Hono<AppEnv> {
       // A stored secret saved under another SECRET_KEY (logged once where it was read): the admin enters it again.
       const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: err.message, requestId, details: { reason: err.code } } };
       return c.json(body, 400);
+    }
+    const rule = platformRuleRefusal(err);
+    if (rule) {
+      const body: ErrorBody = { error: { code: ErrorCode.Conflict, message: rule.message, requestId, details: { reason: rule.reason } } };
+      return c.json(body, 409);
     }
     if (retryableDbError(err)) {
       s.log.warn({ requestId, path: c.req.path, code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");

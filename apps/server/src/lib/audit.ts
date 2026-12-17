@@ -14,6 +14,7 @@ import type { MiddlewareHandler } from "hono";
 import type { AuditEvent } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import type { AppEnv, Services } from "../http/env.js";
+import { handlerParam, handlerRoute } from "../http/handlerRoute.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { newId } from "./ids.js";
 import { activeTraceIds } from "./telemetry.js";
@@ -301,12 +302,16 @@ export interface AuditRow {
   request_id: string | null;
   trace_id: string | null;
   changes: unknown;
+  /** Made through support access (1.0.55): the grant. */
+  support_grant_id?: string | null;
+  /** In the platform log (1.0.55): the customer the entry is about. */
+  about_tenant_id?: string | null;
 }
 
 export const toAuditEvent = (r: AuditRow): AuditEvent => ({
   id: r.id,
   at: r.at.toISOString(),
-  actor: { type: r.actor_type as "api_key" | "user" | "system", id: r.actor_id, name: r.actor_name },
+  actor: { type: r.actor_type as AuditEvent["actor"]["type"], id: r.actor_id, name: r.actor_name, ...(r.support_grant_id ? { grantId: r.support_grant_id } : {}) },
   action: r.action,
   method: r.method,
   route: r.route,
@@ -327,13 +332,13 @@ export async function recordAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
   return row;
 }
 
-async function insertAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
+export async function insertAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
   const [row] = await sql<AuditRow[]>`
     INSERT INTO audit_log (id, tenant_id, actor_type, actor_id, actor_name, action, method, route, target_type, target_id,
-                           status, ip, user_agent, request_id, trace_id, changes)
+                           status, ip, user_agent, request_id, trace_id, changes, support_grant_id, about_tenant_id)
     VALUES (${newId("aud")}, ${e.tenant_id}, ${e.actor_type}, ${e.actor_id}, ${e.actor_name}, ${e.action}, ${e.method}, ${e.route},
             ${e.target_type}, ${e.target_id}, ${e.status}, ${e.ip}, ${e.user_agent}, ${e.request_id}, ${e.trace_id},
-            ${e.changes === null || e.changes === undefined ? null : sql.json(e.changes as never)})
+            ${e.changes === null || e.changes === undefined ? null : sql.json(e.changes as never)}, ${e.support_grant_id ?? null}, ${e.about_tenant_id ?? null})
     RETURNING *`;
   return row!;
 }
@@ -394,18 +399,19 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
     await next();
     const status = c.res.status;
     if (status < 200 || status >= 300) return;
-    const a = auditAction(c.req.method, c.req.routePath);
+    const route = handlerRoute(c);
+    const a = auditAction(c.req.method, route);
     const actor = c.get("actor");
     if (!a || !actor) return;
     try {
       let changes: unknown = c.get("auditChanges") ?? null;
       const type = c.req.header("content-type") ?? "";
-      if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${c.req.routePath.slice("/v1/admin".length)}`)) {
+      if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${route.slice("/v1/admin".length)}`)) {
         // The route already parsed the body; Hono caches it, so this does not read the stream again.
         changes = redactForAudit(await c.req.json().catch(() => null));
         if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
       }
-      const targetId = (a.targetParam ? c.req.param(a.targetParam) : null) ?? (await createdId(c.res));
+      const targetId = (a.targetParam ? handlerParam(c, a.targetParam) : null) ?? (await createdId(c.res));
       const ids = activeTraceIds();
       const entry: AuditInput = {
         tenant_id: actor.tenantId,
@@ -414,7 +420,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         actor_name: actor.type === "user" ? (actor.email ?? actor.name) : actor.name,
         action: a.action,
         method: c.req.method,
-        route: c.req.routePath.replace(/:(\w+)/g, "{$1}"),
+        route: route.replace(/:(\w+)/g, "{$1}"),
         target_type: a.targetType,
         target_id: targetId ?? null,
         status,
@@ -423,6 +429,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         request_id: c.get("requestId") ?? null,
         trace_id: "trace_id" in ids ? ids.trace_id : null,
         changes,
+        support_grant_id: actor.grantId ?? null,
       };
       let row: AuditRow;
       try {

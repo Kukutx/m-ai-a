@@ -166,7 +166,7 @@ export async function findDemoGallery(sql: Sql): Promise<Map<string, string>> {
     FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
     JOIN knowledge_sources k ON k.tenant_id = a.tenant_id AND a.source_ids = ARRAY[k.id]::text[]
       AND k.type = 'manual' AND k.name = a.name || ' (demo)'
-    WHERE w.tenant_id = (SELECT id FROM tenants ORDER BY created_at LIMIT 1)
+    WHERE w.tenant_id = (SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1)
       AND w.name = ANY(${GALLERY_SITES.map(widgetName)}::text[])
       AND EXISTS (SELECT 1 FROM assistant_versions v WHERE v.assistant_id = a.id AND v.version = 1 AND v.created_by = ${GALLERY_ACTOR})
     ORDER BY w.created_at, w.id`;
