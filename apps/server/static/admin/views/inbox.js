@@ -1187,6 +1187,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (now) chan = now;
     drawChannel();
   };
+  const answerActions = (...buttons) => (present(buttons).length ? h("span", { class: "ib-msg-acts" }, buttons) : null);
   // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
   const draw = async () => {
@@ -1218,8 +1219,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               { class: "ib-msg-who" },
               h("span", { dir: "auto", text: who(m) }),
               h("time", { datetime: m.createdAt, title: fmtDate(m.createdAt), text: timeOf(m.createdAt) }),
-              traceButton(traces.get(m.id)),
-              correctButton(msgs.items, i, state?.assistantId, traces.get(m.id)),
+              // The answer's buttons as one group: on a narrow screen they go under who wrote together, not one by one.
+              answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id))),
             ),
             h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id)), attachmentThumbs(id, m)),
             slot,

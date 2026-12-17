@@ -1301,6 +1301,7 @@
 "Also add to a test set": "Aggiungi anche a una serie di test",
 "Checks on every run that the assistant still gives this answer.": "A ogni esecuzione verifica che l'assistente dia ancora questa risposta.",
 "Correct this answer": "Correggi questa risposta",
+"Correct": "Correggi",
 "Save the right answer as a verified answer: assistants will follow it next time.": "Salva la risposta corretta come risposta verificata: la prossima volta gli assistenti useranno questa.",
 "Write the answer": "Scrivi la risposta",
 "The first {0} rows were saved before the error.": "Le prime {0} righe sono state salvate prima dell'errore.",

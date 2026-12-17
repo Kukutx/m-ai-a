@@ -401,14 +401,16 @@ export function correctButton(msgs, i, assistantId, trace) {
   const m = msgs[i];
   if (m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
   const question = msgs.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? "";
+  // On a narrow screen the button says only «Correct», so it fits the line of who wrote and when; screen readers hear the
+  // whole name either way.
   return h("button", {
     class: "btn small",
     type: "button",
-    text: tx("Correct this answer"),
     title: tx("Save the right answer as a verified answer: assistants will follow it next time."),
+    "data-short": tx("Correct"),
     // A reply that found no knowledge is no starting point for the right answer.
     onclick: safely(() => verifyAnswerDialog({ question: maskedText(question), answer: m.citations.length ? withoutCitations(m.content) : "", assistantId, fromVisitor: true })),
-  });
+  }, h("span", { class: "long", text: tx("Correct this answer") }));
 }
 
 // ------------------------------------------------------------------ CSV files
