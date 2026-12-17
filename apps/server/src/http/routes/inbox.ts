@@ -13,7 +13,6 @@
 import type { Context, Hono } from "hono";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
-import type { Sql } from "../../db/pool.js";
 import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
@@ -27,7 +26,7 @@ import type { AppEnv, Services } from "../env.js";
 const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count, " +
   "(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = conversations.widget_id) AS channel_provider";
 
-type Tx = Sql | import("postgres").TransactionSql<{}>;
+type TransactionSql = import("postgres").TransactionSql<{}>;
 
 /**
  * The API key handling the conversation, only when the current take-over stored it: older releases
@@ -72,7 +71,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
    * Run `fn` on the conversation with its row locked, so take-overs, replies and hand-backs of one
    * conversation happen one at a time, each on the state the one before left.
    */
-  async function locked<T>(c: Context<AppEnv>, fn: (tx: Tx, conv: ConversationRow) => Promise<T>): Promise<T> {
+  async function locked<T>(c: Context<AppEnv>, fn: (tx: TransactionSql, conv: ConversationRow) => Promise<T>): Promise<T> {
     return sql.begin(async (tx) => {
       const [conv] = await tx<ConversationRow[]>`SELECT * FROM conversations WHERE tenant_id = ${c.get("tenantId")} AND id = ${param(c, "id")} FOR UPDATE`;
       if (!conv) throw notFound("conversation");
@@ -80,20 +79,19 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     });
   }
 
-  /** Stop any AI answer in progress (here, or on another instance via its heartbeat). */
-  async function stopRuns(conversationId: string): Promise<void> {
-    const active = await sql<{ id: string }[]>`SELECT id FROM runs WHERE conversation_id = ${conversationId} AND status IN ('queued', 'running')`;
-    for (const r of active) {
-      if (!s.executor.cancelLocal(r.id)) await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${r.id} AND status IN ('queued', 'running')`;
-    }
+  /** Tell every open tab, in the transaction that changed the conversation: the change and its event commit together. */
+  async function announce(tx: TransactionSql, row: ConversationRow): Promise<void> {
+    await s.bus.appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) }, tx);
   }
 
-  async function announce(row: ConversationRow): Promise<void> {
-    await s.bus.appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) });
-  }
-
-  /** Take over the locked conversation (409 when someone else handles it, unless `force`). */
-  async function takeOver(tx: Tx, actor: Actor, conv: ConversationRow, name: string, force: boolean): Promise<ConversationRow> {
+  /**
+   * Take over the locked conversation (409 when someone else handles it, unless `force`). The AI's answers in progress
+   * are stopped in the same transaction, so none outlives the take-over, also when this server stops right after it (an
+   * executor on another server sees the cancel at its heartbeat). A question asked meanwhile waited for the row lock
+   * (runs/ask.ts): it is stopped here, or it reads the take-over and goes to the person. Tells the widget when
+   * something it shows changed. Returns the runs stopped, for stopRuns once it committed.
+   */
+  async function takeOver(tx: TransactionSql, actor: Actor, conv: ConversationRow, name: string, force: boolean): Promise<{ row: ConversationRow; stopped: string[] }> {
     if (conv.mode === "human" && !force && !handledBy(conv, actor, name)) throw busy(conv);
     const userId = actor.type === "user" ? actor.id : null;
     const keyId = actor.type === "api_key" ? actor.id : null;
@@ -105,13 +103,16 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
     // Joined before the limit: the wait ends here, so it cannot end at the limit as well.
     await endWait(tx, conv.id);
-    return row!;
+    const stopped = await tx<{ id: string }[]>`
+      UPDATE runs SET status = 'cancelled' WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND status IN ('queued', 'running')
+      RETURNING id`;
+    if (conv.mode !== "human" || conv.assignee_name !== row!.assignee_name) await announce(tx, row!);
+    return { row: row!, stopped: stopped.map((r) => r.id) };
   }
 
-  /** After a take-over committed: stop the AI and tell the widget when something it shows changed. */
-  async function afterTakeOver(before: ConversationRow, row: ConversationRow): Promise<void> {
-    await stopRuns(row.id);
-    if (before.mode !== "human" || before.assignee_name !== row.assignee_name) await announce(row);
+  /** After a take-over committed: the answers it stopped that run here end now (elsewhere at their heartbeat). */
+  function stopRuns(stopped: string[]): void {
+    for (const id of stopped) s.executor.cancelLocal(id);
   }
 
   // Registered after /v1/admin/conversations/export so that path keeps working.
@@ -134,7 +135,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const actor = c.get("actor");
-      const { before, row, greeting } = await locked(c, async (tx, conv) => {
+      const { row, stopped } = await locked(c, async (tx, conv) => {
         const { name, own } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
         const fresh = !(conv.mode === "human" && handledBy(conv, actor, name));
         // Whoever already wrote to the visitor (a greeting, a reply) does not say hello again, also after handing the
@@ -143,16 +144,16 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           SELECT 1 FROM messages m LEFT JOIN message_authors a ON a.message_id = m.id
           WHERE m.conversation_id = ${conv.id} AND m.role = 'assistant'
             AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
-        const row = await takeOver(tx, actor, conv, name, body.force);
+        const { row, stopped } = await takeOver(tx, actor, conv, name, body.force);
         // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
         // says nothing); taking it over again changes nothing for the visitor. A person on a channel reads the channel's
         // own line instead, which goes out only with a reply when their reply window is closed: no second hello.
         const text = fresh && own && !known && !threadOfSubject(conv.subject_id) ? await greetingFor(tx, row, name) : null;
         const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name, authorId: actor.id }) : null;
-        return { before: conv, row, greeting };
+        if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) }, tx);
+        return { row, stopped };
       });
-      await afterTakeOver(before, row);
-      if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) });
+      stopRuns(stopped);
       return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
     });
 
@@ -168,7 +169,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const actor = c.get("actor");
       // Decided and stored on the locked row: a reply never lands after a hand-back it did not see.
-      const { before, row, msg } = await locked(c, async (tx, conv) => {
+      const { message, stopped } = await locked(c, async (tx, conv) => {
         // A key's own label stored as the name by older releases: taken over again under the right name.
         const bridged = conv.mode === "human" && conv.assignee_id === null && conv.assignee_name !== null;
         const label = bridged && actor.type === "api_key" && !assigneeKeyId(conv) && conv.assignee_name === actor.name;
@@ -177,20 +178,22 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         // displayName, else 409.
         const { name } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
         let row = conv;
-        if (conv.mode !== "human" || label) row = await takeOver(tx, actor, conv, name, label);
+        let stopped: string[] = [];
+        if (conv.mode !== "human" || label) ({ row, stopped } = await takeOver(tx, actor, conv, name, label));
         else if (!handledBy(conv, actor, name)) throw busy(conv);
         else if (conv.assignee_name !== name) {
           // The same handler under another name: visitors see the new one from now on.
           const [renamed] = await tx<ConversationRow[]>`UPDATE conversations SET assignee_name = ${name} WHERE id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
           row = renamed!;
+          await announce(tx, row);
         }
         const msg = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name, authorId: actor.id });
         await tx`UPDATE conversations SET updated_at = now() WHERE id = ${conv.id}`;
-        return { before: conv, row, msg };
+        const message = toMessage(msg);
+        await s.bus.appendConversation(row.id, "message.created", { message }, tx);
+        return { message, stopped };
       });
-      if (row !== before) await afterTakeOver(before, row);
-      const message = toMessage(msg);
-      await s.bus.appendConversation(row.id, "message.created", { message });
+      stopRuns(stopped);
       return c.json(message, 201);
     });
 
@@ -224,7 +227,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ReleaseRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
-      const { conv, row } = await locked(c, async (tx, conv) => {
+      const row = await locked(c, async (tx, conv) => {
         const [row] = await tx<ConversationRow[]>`
           UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
             handoff_resolved_at = ${body.resolve ? tx`now()` : null}, handoff_released_at = ${body.resolve ? null : tx`now()`},
@@ -232,10 +235,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
         // The visitor no longer waits (closed, or handed back): no limit runs on.
         await endWait(tx, conv.id);
-        return { conv, row };
+        // Also when nobody had joined: the visitor is no longer waiting.
+        if (conv.mode === "human" || handoffEnded(conv) !== handoffEnded(row!)) await announce(tx, row!);
+        return row!;
       });
-      // Also when nobody had joined: the visitor is no longer waiting.
-      if (conv.mode === "human" || handoffEnded(conv) !== handoffEnded(row!)) await announce(row!);
-      return c.json(toAdminConversation(row!, true));
+      return c.json(toAdminConversation(row, true));
     });
 }

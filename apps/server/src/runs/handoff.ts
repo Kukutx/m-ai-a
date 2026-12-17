@@ -251,6 +251,21 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   return result(open.handoff_at);
 }
 
+/**
+ * For the transaction that stores a run's answer as complete (runs/executor.ts): whether it still may. It locks the
+ * conversation's row until that transaction ends, so a take-over (http/routes/inbox.ts, which cancels the run in its own
+ * transaction) either comes after the stored answer, or came first and this is false: the run was stopped with it, and
+ * a run on another server learns it here and not only at its next heartbeat. Also false when the run ended otherwise.
+ */
+export async function answerStillWanted(tx: import("postgres").TransactionSql<{}>, conversationId: string, runId: string): Promise<boolean> {
+  const [r] = await tx<{ ok: boolean }[]>`
+    SELECT c.mode = 'assistant' AND r.status = 'running' AND r.finished_at IS NULL AS ok
+    FROM conversations c JOIN runs r ON r.conversation_id = c.id AND r.id = ${runId}
+    WHERE c.id = ${conversationId}
+    FOR NO KEY UPDATE OF c`;
+  return r?.ok === true;
+}
+
 /** The language of the visitor's latest messages (the newest that shows one), else of these locales (page, session, widget). */
 async function conversationLanguage(sql: Tx, tenantId: string, conversationId: string, locales: (string | null | undefined)[]): Promise<VisitorLanguage> {
   const rows = await sql<{ content: string }[]>`

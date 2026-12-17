@@ -3,6 +3,8 @@ import { EventEmitter } from "node:events";
 import type { ConversationEvent, ConversationEventType, RunEvent, RunEventType } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 
+type TransactionSql = import("postgres").TransactionSql<{}>;
+
 const CHANNEL = "ga_run_events";
 const CONV_CHANNEL = "ga_conversation_events";
 /**
@@ -273,16 +275,33 @@ export class RunEventBus {
 
   // ---------------------------------------------------------------- conversation events
 
+  /**
+   * Store a conversation event and announce it; returns its id (0 when the conversation is gone). An event's id is the
+   * cursor of GET /v1/conversations/{id}/events, so the events of one conversation are stored one at a time, each under
+   * the conversation's row lock until it commits: their ids commit in order, and a follower that sent an event never
+   * misses one with a smaller id that was still being written. With `tx` (a transaction that changes the conversation,
+   * e.g. a take-over) the event commits with the change and is announced at that commit. Never call it from a
+   * transaction on another connection that holds the conversation's row: it would wait for that transaction.
+   */
   async appendConversation<T extends ConversationEventType>(
     conversationId: string,
     type: T,
     data: Extract<ConversationEvent, { type: T }>["data"],
+    tx?: TransactionSql,
   ): Promise<number> {
-    const [row] = await this.sql<{ id: string }[]>`
-      INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`;
-    this.conversationHeard(conversationId);
-    await this.sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
-    return Number(row!.id);
+    const write = async (q: TransactionSql): Promise<number> => {
+      const [conv] = await q`SELECT 1 FROM conversations WHERE id = ${conversationId} FOR NO KEY UPDATE`;
+      if (!conv) return 0;
+      const [row] = await q<{ id: string }[]>`
+        INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${q.json(data as never)}) RETURNING id`;
+      // Delivered when the transaction commits (this instance hears its own notice too).
+      await q`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
+      return Number(row!.id);
+    };
+    if (tx) return write(tx);
+    const id = await this.sql.begin(write);
+    if (id) this.conversationHeard(conversationId);
+    return id;
   }
 
   async conversationSince(conversationId: string, afterId: number): Promise<ConversationEvent[]> {

@@ -119,7 +119,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
         const again = await tx<RunRow[]>`SELECT * FROM runs WHERE conversation_id = ${conv.id} AND idempotency_key = ${p.idempotencyKey}`;
         if (again[0]) return { replay: again[0] };
       }
-      const [mode] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id}`;
+      // Locked until this question and its run commit: a take-over (http/routes/inbox.ts, FOR UPDATE) waits for them and
+      // then stops the run, or this waits for the take-over and reads it. Never an answer in a conversation a person holds.
+      const [mode] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id} FOR NO KEY UPDATE`;
       if (mode?.mode === "human") throw conflictBecause("a person is handling this conversation", "human_mode", { mode: "human" });
       // Paused now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this question, or
       // this waits for the pause and reads it, so no question is taken once the pause has returned.
@@ -198,7 +200,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
 
 /**
  * Store a message from the visitor to the person handling the conversation (no AI answer), tell the conversation's
- * followers and the `message.received` webhook. The caller checks the mode, the acknowledgement and its own limits.
+ * followers and the `message.received` webhook. The caller checks the acknowledgement and its own limits, and the mode
+ * as it read it; the mode is read again under the conversation's row lock: handed back meanwhile, 409 `assistant_mode`
+ * and nothing is stored (the widget then asks the assistant; a channel asks it on its next pass).
  */
 export async function postVisitorMessage(
   s: Services,
@@ -215,6 +219,10 @@ export async function postVisitorMessage(
   const { conv } = p;
   const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
   const msg = await sql.begin(async (tx) => {
+    // A hand-back (FOR UPDATE on the row) waits for this message, or this waits for it and reads it.
+    const [now] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} FOR NO KEY UPDATE`;
+    if (!now) throw notFound("conversation");
+    if (now.mode !== "human") throw conflictBecause("nobody from the team handles this conversation now; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
     const m = await insertMessage(tx, {
       tenantId: conv.tenant_id,
       conversationId: conv.id,
