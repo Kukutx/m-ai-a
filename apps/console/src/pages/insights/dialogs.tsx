@@ -221,11 +221,10 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Add to suggested questions")}</DialogTitle>
-          {/* Where the question goes first, then what saving does to it; the language only when there is one to choose. */}
+          {/* Where the question goes; the language only when there is one to choose. What saving does to the text is
+              said under the field, where it is read while writing. */}
           <DialogDescription>
-            {versions.length
-              ? t("The question shows on the chat's start screen, in the language chosen. Personal data such as e-mail addresses and phone numbers is masked when saved.")
-              : t("The question shows on the chat's start screen. Personal data such as e-mail addresses and phone numbers is masked when saved.")}
+            {versions.length ? t("The question shows on the chat's start screen, in the language chosen.") : t("The question shows on the chat's start screen.")}
           </DialogDescription>
         </DialogHeader>
         {assistants.isPending ? (
@@ -282,9 +281,14 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
               id={`${id}-text`}
               label={t("Suggested question")}
               error={written.missing ? t("Write the question.") : undefined}
-              // While the text is the visitor's: one line on where it came from, announced as it comes and goes (the
-              // live region stays, empty, once the text is the team's).
-              hint={<span role="status">{visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}</span>}
+              // What saving does to the text, then, while the text is the visitor's, where it came from, announced as it
+              // comes and goes (the live region stays, empty, once the text is the team's).
+              hint={
+                <>
+                  {t("Personal data such as email addresses and phone numbers is masked when saved.")}{" "}
+                  <span role="status">{visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}</span>
+                </>
+              }
               describedBy={`${id}-current`}
             >
               {(p) => (

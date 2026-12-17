@@ -156,16 +156,16 @@ describe("Insights: the dialogs' words", () => {
     const dialog = await screen.findByRole("dialog", { name: "Aggiungi alle domande suggerite" });
     await within(dialog).findByRole("combobox", { name: "Assistente" });
     const description = () => dialog.querySelector('[data-slot="dialog-description"]')!.textContent;
-    expect(description()).toBe(
-      "La domanda compare nella schermata iniziale della chat. I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio.",
+    expect(description()).toBe("La domanda compare nella schermata iniziale della chat.");
+    // What saving masks, under the field where it is read while writing; «email» whole, never broken at a hyphen.
+    expect(document.getElementById(within(dialog).getByRole("textbox", { name: "Domanda suggerita" }).getAttribute("aria-describedby")!.split(" ")[0])!.textContent).toMatch(
+      /^I dati personali, come indirizzi email e numeri di telefono, vengono mascherati al salvataggio\. /,
     );
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita.")).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/questa lingua/);
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Assistente" }), { target: { value: "a2" } });
     await within(dialog).findByRole("combobox", { name: "Lingua" });
-    expect(description()).toBe(
-      "La domanda compare nella schermata iniziale della chat, nella lingua scelta. I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio.",
-    );
+    expect(description()).toBe("La domanda compare nella schermata iniziale della chat, nella lingua scelta.");
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita in questa lingua.")).toBeTruthy();
   });
 
