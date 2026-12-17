@@ -10,6 +10,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **The names from before 1.0.45 are no longer read.** Since 1.0.45 everything carries the name m-ai-a (short name `ga`), and each old name (`embed-assistant`, `ea`) was still read as an alias «until 1.0.48». Those aliases are now removed, with no further notice: whatever still uses an old name below must switch to the new one before this upgrade.
   - **Notification channels:** servers notify and listen only on `ga_run_events` and `ga_conversation_events`. A server of 1.0.44 or older cannot run beside this one during a rolling update (`ea_run_events` and `ea_conversation_events` are no longer used).
   - **Locks of periodic tasks:** only `m-ai-a:<task>` and `m-ai-a:digests` are taken (`embed-assistant:<task>` no longer).
+  - **Metrics:** `/metrics` serves each metric once, under its `ga_` name; the `ea_` copies are gone. Switch any dashboard or alert that still reads `ea_runs_total` and the like.
 
 ### New
 

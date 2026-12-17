@@ -866,9 +866,8 @@ names tenants and connections: keep its output out of logs that others can read.
 `/healthz` (process alive) and `/readyz` (database reachable, and not
 shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
-start): set the token, or block the path at the proxy. Until 1.0.48 at the earliest every metric
-is also served under its name before 1.0.45 (`ea_runs_total` for `ga_runs_total`...), so dashboards and
-alerts keep working while you switch them to the `ga_` names. Useful alerts:
+start): set the token, or block the path at the proxy. Every metric is named `ga_*` (the names
+before 1.0.45 are no longer served). Useful alerts:
 
 | Signal | Metric |
 | --- | --- |
