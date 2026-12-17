@@ -1,5 +1,7 @@
-// The new console's Overview on a wide screen: from 1600 px the greeting and the getting-started steps sit side by side,
-// as tall as each other, instead of two screen-wide cards of short lines; below it, one above the other.
+// The new console's Overview: the greeting is the page's own words, not a card, above Getting started and the
+// figures (Shopify's admin home, Stripe's dashboard); Getting started's card is not mostly empty (on a wide page its
+// steps sit side by side in even rows); and one gutter separates the page's blocks, as its tiles. Both with steps to
+// do and with every step done (the card is then left out).
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -32,39 +34,85 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-/** The greeting's and the getting-started card's boxes. */
-const boxes = (page) =>
+/** Every step done: a real model and a live website, as a set-up installation (the other steps are done in the seed). */
+async function allDone(page) {
+  await page.route("**/v1/admin/models", async (route) => {
+    const response = await route.fetch();
+    const aliases = await response.json();
+    const first = aliases.find((a) => a.deployments?.length);
+    if (first) first.deployments[0] = { ...first.deployments[0], available: true, model: "gpt-test" };
+    await route.fulfill({ response, json: aliases });
+  });
+  await page.route("**/v1/admin/widgets", async (route) => {
+    const response = await route.fetch();
+    const widgets = await response.json();
+    await route.fulfill({ response, json: widgets.map((w) => ({ ...w, allowedOrigins: [...(w.allowedOrigins ?? []), "https://www.comune.example.it"] })) });
+  });
+}
+
+/** What is wrong with the page's blocks: the greeting in a card, a card mostly empty, gutters that differ. */
+const layout = (page) =>
   page.evaluate(() => {
-    const box = (el) => {
-      const r = el?.getBoundingClientRect();
-      return r ? { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) } : null;
-    };
-    const greeting = document.querySelector("main [data-slot=card]:has(h2)");
-    const steps = [...document.querySelectorAll("main [data-slot=card-title][role=heading]")].find((h) => /Getting started|Primi passi/.test(h.textContent))?.closest("[data-slot=card]");
-    return { greeting: box(greeting), steps: box(steps) };
+    const wrong = [];
+    const greeting = document.querySelector("main h2");
+    if (greeting.closest("[data-slot=card]")) wrong.push("the greeting is a card");
+    // The page's blocks: the greeting's own block and the ones beside it.
+    const blocks = [...greeting.parentElement.parentElement.parentElement.children].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height);
+    // How much of a card's inside its words, badges and buttons leave empty.
+    for (const card of blocks.filter((el) => el.matches("[data-slot=card]"))) {
+      const box = card.getBoundingClientRect();
+      const cs = getComputedStyle(card);
+      const inner = {
+        left: box.left + parseFloat(cs.paddingLeft),
+        right: box.right - parseFloat(cs.paddingRight),
+        top: box.top + parseFloat(cs.paddingTop),
+        bottom: box.bottom - parseFloat(cs.paddingBottom),
+      };
+      const parts = [];
+      const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.data.trim()) continue;
+        const r = document.createRange();
+        r.selectNodeContents(n);
+        parts.push(...[...r.getClientRects()].filter((x) => x.width));
+      }
+      for (const el of card.querySelectorAll("button, a, [data-slot=badge]")) parts.push(el.getBoundingClientRect());
+      const used =
+        (Math.max(...parts.map((x) => x.right)) - Math.min(...parts.map((x) => x.left))) *
+        (Math.max(...parts.map((x) => x.bottom)) - Math.min(...parts.map((x) => x.top)));
+      const empty = 1 - used / ((inner.right - inner.left) * (inner.bottom - inner.top));
+      if (empty >= 0.4) wrong.push(`«${card.textContent.trim().slice(0, 30)}»: ${Math.round(empty * 100)} % empty`);
+    }
+    // The gutters: between the blocks, between the cards of a row, between the tiles.
+    const gutters = [];
+    for (let i = 1; i < blocks.length; i++) gutters.push(Math.round(blocks[i].getBoundingClientRect().top - blocks[i - 1].getBoundingClientRect().bottom));
+    for (const row of blocks.filter((el) => getComputedStyle(el).display === "grid")) {
+      const [a, b] = [...row.children].map((el) => el.getBoundingClientRect());
+      if (a && b && Math.abs(a.top - b.top) < 1) gutters.push(Math.round(b.left - a.right));
+    }
+    const tiles = document.querySelector("main .tile-grid");
+    if (tiles) gutters.push(Math.round(parseFloat(getComputedStyle(tiles).columnGap)));
+    if (Math.max(...gutters) - Math.min(...gutters) > 1) wrong.push(`gutters of ${[...new Set(gutters)].join(", ")} px`);
+    return wrong;
   });
 
-for (const [width, height, side] of [
-  [2576, 1354, true],
-  [1920, 1080, true],
-  [1366, 768, false],
+for (const [width, height] of [
+  [2576, 1354],
+  [1920, 1080],
+  [1366, 768],
 ]) {
-  test(`${width} px: the greeting and the getting-started steps ${side ? "side by side" : "one above the other"}`, async ({ page }) => {
-    test.setTimeout(120_000);
-    await page.setViewportSize({ width, height });
-    await signIn(page);
-    await openFromMenu(page, "overview");
-    await expect(page.getByRole("heading", { name: /Getting started|Primi passi/ })).toBeVisible();
-    const { greeting, steps } = await boxes(page);
-    expect(greeting).not.toBeNull();
-    expect(steps).not.toBeNull();
-    if (side) {
-      expect(steps.top, "level with the greeting").toBe(greeting.top);
-      expect(steps.left, "beside the greeting").toBeGreaterThan(greeting.left + greeting.width);
-      expect(Math.abs(steps.height - greeting.height), "as tall as the greeting").toBeLessThanOrEqual(1);
-    } else {
-      expect(steps.top, "under the greeting").toBeGreaterThanOrEqual(greeting.top + greeting.height);
-      expect(steps.width).toBe(greeting.width);
-    }
-  });
+  for (const done of [false, true]) {
+    test(`${width} px, ${done ? "every step done" : "steps to do"}: the greeting is page text, no card mostly empty, one gutter`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width, height });
+      if (done) await allDone(page);
+      await signIn(page);
+      await openFromMenu(page, "overview");
+      const steps = page.getByRole("heading", { name: /Getting started|Primi passi/ });
+      if (done) await expect(steps).toHaveCount(0);
+      else await expect(steps).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await layout(page)).toEqual([]);
+    });
+  }
 }

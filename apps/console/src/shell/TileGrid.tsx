@@ -25,12 +25,12 @@ export function tilesThatFit(width: number, tile: number, gap: number, least = 1
   return Math.max(1, least, Math.min(MOST, Math.floor((width + gap) / (tile + gap))));
 }
 
-/** Sets each tile's columns (--cols, app.css) from the grid's width. */
-function layOut(grid: HTMLElement, least: number): void {
+/** Sets each tile's columns (--cols, app.css) from the grid's width, for tiles at least `tile` rem wide. */
+function layOut(grid: HTMLElement, least: number, tile: number): void {
   const tiles = [...grid.children] as HTMLElement[];
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
-  const plan = tilePlan(tiles.length, tilesThatFit(grid.clientWidth, TILE * rem, gap, least));
+  const plan = tilePlan(tiles.length, tilesThatFit(grid.clientWidth, tile * rem, gap, least));
   tiles.forEach((t, i) => t.style.setProperty("--cols", String(plan[i] ?? 1)));
 }
 
@@ -76,13 +76,17 @@ export function evenTiles(grid: HTMLElement): void {
   }
 }
 
-function useTiles(ref: React.RefObject<HTMLElement | null>, least: number) {
+/**
+ * Keeps the rows of the element's children even (--cols on each, as TileGrid's tiles) while its width or content
+ * changes; `tile`: the narrowest a child is, in rem (Getting started's steps are wider than figures).
+ */
+export function useTiles(ref: React.RefObject<HTMLElement | null>, least = 1, tile = TILE) {
   React.useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
     let width = -1;
     const run = () => {
-      layOut(grid, least);
+      layOut(grid, least, tile);
       evenTiles(grid);
     };
     if (typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return run();
@@ -101,7 +105,7 @@ function useTiles(ref: React.RefObject<HTMLElement | null>, least: number) {
       sized.disconnect();
       changed.disconnect();
     };
-  }, [ref, least]);
+  }, [ref, least, tile]);
 }
 
 export function TileGrid({

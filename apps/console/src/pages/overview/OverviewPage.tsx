@@ -161,22 +161,13 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
     f,
     { attention: ov.attention, notReady, toApprove, alerts, can, days },
   );
+  // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
-    <>
-      {/* From 1600 px the greeting and the getting-started steps side by side, as tall as each other, so neither is a
-          screen-wide card of short lines; the greeting alone once the steps are done. */}
-      <div className="flex flex-col gap-8 wide-page:flex-row">
-        <div className="min-w-0 flex-1">
-          <Welcome overview={ov} lines={lines} days={days} f={f} />
-        </div>
-        {can("config:read") ? (
-          <div className="min-w-0 flex-1 empty:hidden">
-            <SetupCard />
-          </div>
-        ) : null}
-      </div>
+    <div className="flex flex-col gap-4">
+      <Welcome overview={ov} lines={lines} days={days} f={f} />
+      {can("config:read") ? <SetupCard /> : null}
       <Figures overview={ov} days={days} f={f} />
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <div className="xl:col-span-3">
           <Trend daily={ov.daily} f={f} />
         </div>
@@ -184,11 +175,14 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
           <Attention lines={lines} />
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
-/** The greeting, the period in one sentence, what needs a person now, and the way to it. */
+/**
+ * The greeting, the period in one sentence, what needs a person now, and the way to it: the page's own words, not a
+ * card (Shopify's admin home, Stripe's dashboard), so they take no more room than they need at any width.
+ */
 function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: AttentionLine[]; days: Period; f: Formats }) {
   const { t, lang } = useI18n();
   const { state, can } = useSession();
@@ -226,19 +220,17 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
       : t("Nothing needs a person right now.");
   return (
-    <Card className="h-full">
-      <CardHeader>
+    <div className="flex flex-col items-start gap-3">
+      <div className="flex flex-col gap-1.5">
         <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
-      </CardHeader>
+      </div>
       {waiting ? (
-        <CardFooter>
-          <Button asChild>
-            <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
-          </Button>
-        </CardFooter>
+        <Button asChild>
+          <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
+        </Button>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
