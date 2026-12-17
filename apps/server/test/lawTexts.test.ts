@@ -442,6 +442,22 @@ describe("the check of an answer that relies on law texts", () => {
     expect(check(text)).toEqual({ text, dropped: [] });
   });
 
+  it("never takes a comma's number, a reference inside the article or «una» for a number the article states", () => {
+    const art = {
+      ...law(2, "legge:241:1990", "10-bis", ["1", "2-bis"], "1. Il responsabile comunica i motivi che ostano all'accoglimento di una domanda.\n2-bis. Le osservazioni sono presentate ai sensi dell'articolo 7, comma 3, salvo quanto previsto dal decreto legislativo 30 giugno 2003, n. 196.\n(Note, not the rule: comma modificato dall'art. 12 della legge 120/2020, entro 45 giorni.)"),
+      title: "LEGGE 7 agosto 1990, n. 241 (GU n.192 del 18-8-1990), art. 10-bis (Preavviso entro il termine di 90 giorni)",
+    };
+    for (const wrong of ["hai 1 giorno per rispondere", "hai 2 giorni per rispondere", "hai 7 giorni per rispondere", "hai 45 giorni per rispondere", "hai 12 giorni per rispondere", "hai 30 giorni per rispondere", "hai 18 giorni per rispondere"])
+      expect(check(`Secondo l'art. 10-bis della legge 241/1990 ${wrong} [2].`, [OWN_OFFICE, art]).dropped, wrong).toHaveLength(1);
+    // What the article does state still backs the sentence.
+    const text = "Secondo l'art. 10-bis della legge 241/1990 il responsabile comunica i motivi del rifiuto [2].";
+    expect(check(text, [OWN_OFFICE, art])).toEqual({ text, dropped: [] });
+    // The article's heading is part of it.
+    const heading = "Secondo l'art. 10-bis della legge 241/1990 il preavviso ha un termine di 90 giorni [2].";
+    expect(check(heading, [OWN_OFFICE, art])).toEqual({ text: heading, dropped: [] });
+    expect(check("Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].").dropped).toEqual([]);
+  });
+
   it("keeps the date the article is in force since, as the answer states it; not another date, nor the day it was read for", () => {
     const url = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:1992-04-30;285~art202!vig=2026-12-17";
     const sources = [OWN_OFFICE, { ...law(5, "decreto.legislativo:285:1992", "202", ["1"], "1. Il trasgressore è ammesso a pagare una somma pari al minimo fissato dalle singole norme.", url), modified: "2016-04-15" }];

@@ -91,25 +91,59 @@ export function numbersIn(text: string): Set<string> {
   return out;
 }
 
-/** Spans of a unit that are not claims of numbers: citation marks, addresses, link targets, list numbers, references. */
-function claimedNumbers(unit: string, refs: LawReference[]): string[] {
+/** A unit with what is not a claim of a number blanked out: references, citation marks, addresses, link targets, a list
+ * item's number, and parts of references («comma 3», «lettera b)», «art. 5», «n. 241»). */
+function numberText(unit: string, refs: LawReference[]): string {
   let t = unit;
   const blank = (a: number, b: number) => (t = t.slice(0, a) + " ".repeat(b - a) + t.slice(b));
   for (const r of refs) blank(r.start, r.end);
-  t = t
+  return t
     .replace(/\]\([^)]*\)/g, (m) => " ".repeat(m.length))
     .replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length))
     .replace(/\[\d+\]/g, (m) => " ".repeat(m.length))
     .replace(/^\s*\d{1,2}[.)]\s/, (m) => " ".repeat(m.length))
-    // «comma 3», «lettera b)», «art. 5» without an act: parts of a reference, not claims.
     .replace(/\b(?:comm[ai]|co\.|art(?:icol[oi])?\.?|lettera|n\.)\s*\d+(?:[\s-]?(?:bis|ter|quater))?/gi, (m) => " ".repeat(m.length));
+}
+
+/** The numbers of a blanked text, in digits and in words; never words that are also others («sei», «un», «mezzo»). */
+function numbersOf(t: string): string[] {
   const digits = [...t.matchAll(/\d+(?:[.,]\d+)*°?/g)].map((m) => numberKey(m[0]));
-  // Deadlines in words too («entro trenta giorni»), not words that are also others («sei», «un», «mezzo»).
   const words = [...fold(t).matchAll(/\p{L}+/gu)].filter((m) => !AMBIGUOUS_WORDS.has(m[0])).flatMap((m) => {
     const n = NUMBER_WORDS.get(m[0]);
     return n === undefined ? [] : [String(n)];
   });
   return [...digits, ...words];
+}
+
+/** The numbers a sentence claims («entro trenta giorni», «16,79 euro»). */
+function claimedNumbers(unit: string, refs: LawReference[]): string[] {
+  return numbersOf(numberText(unit, refs));
+}
+
+/**
+ * The numbers and months a passage states, read as an answer's claims are read: not the numbers of its commi («1. …»),
+ * the references it makes, its update notes, nor «un»/«una»; of a law passage's title only the article's heading.
+ * Otherwise «1» would be stated by every article, «2» by any article with a comma 2-bis, «30» by any that cites a
+ * decree of 30 June.
+ */
+const statedCache = new WeakMap<SourcePassage, { numbers: Set<string>; months: Set<string> }>();
+function statedIn(s: SourcePassage, references: LawProvider["references"]): { numbers: Set<string>; months: Set<string> } {
+  const cached = statedCache.get(s);
+  if (cached) return cached;
+  const v = { numbers: new Set<string>(), months: new Set<string>() };
+  // A law passage's title is the act's (its date, number, Gazzetta) and the article's heading: only the heading states.
+  const heading = s.law ? (/\(([^()]*)\)\s*$/.exec(s.title)?.[1] ?? "") : s.title;
+  for (let line of `${heading}\n${s.content}`.split("\n")) {
+    if (s.law) {
+      if (/^\s*\(Note, not the rule:/.test(line)) continue;
+      line = line.replace(/^\s*\d{1,4}(?:[\s-]?[a-z]{2,15})?\.\s/i, (m) => " ".repeat(m.length));
+    }
+    const t = numberText(line, references(line));
+    for (const n of numbersOf(t)) v.numbers.add(n);
+    for (const m of t.matchAll(MONTH_NAMES)) v.months.add(m[1]!.toLowerCase());
+  }
+  statedCache.set(s, v);
+  return v;
 }
 
 interface Read {
@@ -154,7 +188,6 @@ function lawContext(o: CheckInput) {
   const read: Read[] = lawPassages.map((s) => ({ index: s.index, actKey: s.law!.actKey, article: key(s.law!.article), commi: new Set(s.law!.commi.map(key)), whole: s.law!.whole, link: s.url }));
   const lawIndexes = new Set(lawPassages.map((s) => s.index));
   const own = o.sources.filter((s) => !s.law && !s.official).map((s) => ({ s, refs: o.provider.references(`${s.title}\n${s.content}`) }));
-  const textOf = (s: SourcePassage) => `${s.title}\n${s.content}`;
   const sameArticle = (r: LawReference, x: { actKey: string | null; article: string | null }) =>
     (r.actKey ? x.actKey === r.actKey : true) && (r.article ? !!x.article && key(x.article) === key(r.article) : true);
 
@@ -178,14 +211,18 @@ function lawContext(o: CheckInput) {
     }
     // Its numbers and months must be in the passages it cites or names, not anywhere in the run's. A whole date equal to
     // the date in force of a law passage it cites or names («in vigore dal 15 aprile 2016») is that passage's own.
-    const said = [...backing].map(textOf).join("\n");
-    const stated = numbersIn(said);
+    const stated = new Set<string>();
+    const months = new Set<string>();
+    for (const b of backing) {
+      const v = statedIn(b, o.provider.references);
+      v.numbers.forEach((n) => stated.add(n));
+      v.months.forEach((m) => months.add(m));
+    }
     const inForce = new Set([...backing].filter((s) => s.law && s.modified).map((s) => s.modified!.slice(0, 10)));
     const undated = withoutDates(text, inForce);
     if (claimedNumbers(undated, refs).some((n) => !stated.has(n))) return "fails";
     let rest = undated;
     for (const r of refs) rest = rest.slice(0, r.start) + " ".repeat(r.end - r.start) + rest.slice(r.end);
-    const months = new Set([...said.matchAll(MONTH_NAMES)].map((m) => m[1]!.toLowerCase()));
     if ([...rest.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
     return "law";
   };
