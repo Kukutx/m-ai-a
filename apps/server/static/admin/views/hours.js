@@ -270,7 +270,7 @@ function draw(main, view, savedNotice = false) {
         date.addEventListener("input", () => (e.date = date.value));
         const yearly = h("input", { type: "checkbox", name: `hours.exceptions.${i}.yearly`, checked: e.yearly });
         yearly.addEventListener("change", () => (e.yearly = yearly.checked));
-        const note = h("input", { name: `hours.exceptions.${i}.note`, value: e.note, maxlength: 100, placeholder: tx("e.g. Christmas"), "aria-label": tx("Special day {0}: note for the team", i + 1), "data-label": tx("Special day {0}: note for the team", i + 1) });
+        const note = h("input", { name: `hours.exceptions.${i}.note`, value: e.note, maxlength: 100, placeholder: tx("e.g. Christmas"), "aria-label": tx("Special day {0}: note for the team (optional)", i + 1), "data-label": tx("Special day {0}: note for the team", i + 1) });
         note.addEventListener("input", () => (e.note = note.value));
         return h(
           "div",

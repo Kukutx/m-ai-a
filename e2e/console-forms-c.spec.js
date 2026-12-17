@@ -1,9 +1,11 @@
 // The #257 review's fixes in Operator hours, Knowledge, Channels, Quick setup and Conversations (1.0.55): real labels
 // instead of placeholders; times in the 24-hour clock whatever the browser's language, and the time zone picked from a
 // list; how many pages or items and how often in the same place for every kind of source; options short enough not to
-// be cut on a phone; one question per step; «(optional)» only in a label; no native ▸ disclosure; a list row's main
+// be cut on a phone; one question per step; «(optional)» only in a label, on every field that may be left empty (the
+// shared form audit, folded settings open); no native ▸ disclosure; a list row's main
 // action and «⋯» on a narrower screen; a channel's name in two lines at most. Operator hours are answered here
 // (page.route): nothing changes the server's schedule, which other specs use.
+import { audit } from "./form-audit.js";
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 // Each test makes its data, reads a page or two and resizes: more than the default 30 s on a busy machine.
@@ -91,6 +93,9 @@ test("Operator hours: a new schedule starts at 09:00–17:00, a new range asks f
   await expect(message).toBeVisible();
   await expect(message).toHaveAccessibleDescription("Empty: a built-in text in the visitor's language.");
   await expect(shownPage(page)).toContainText("end the day at 24:00");
+  // A special day's note may be left empty, and says so.
+  await shownPage(page).getByRole("button", { name: "Add a special day" }).click();
+  expect.soft(await audit(shownPage(page).locator("form").first(), { only: "fields" })).toEqual([]);
 });
 
 test("Knowledge: Test search has labels, and an optional field is said so in its label", async ({ page }) => {
@@ -127,10 +132,18 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
     };
     await shownPage(page).getByRole("button", { name: "Add knowledge" }).click();
     const add = page.locator("dialog[open]");
+    /** Every field that may be left empty says so, the folded ones too. */
+    const fields = async (dialog, what) => {
+      for (const fold of await dialog.locator("details.fm-more:visible:not([open]) > summary").all()) await fold.click();
+      expect.soft(await audit(dialog, { only: "fields" }), what).toEqual([]);
+    };
     for (const type of ["website", "sitemap", "url", "api", "suggestions"]) {
       await add.locator('select[name="type"]').selectOption(type);
       await firstRow(add, `Add knowledge, ${type}`);
+      await fields(add, `Add knowledge, ${type}`);
     }
+    await add.locator('select[name="type"]').selectOption("manual");
+    await fields(add, "Add knowledge, files");
     // An API's test after all it reads, the folded fields included.
     await add.locator('select[name="type"]').selectOption("api");
     const order = await add.locator("form").evaluate((form) => {
@@ -141,11 +154,10 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
     await closeDialog(page);
     for (const [name, what] of [[site, "a site"], [api, "an API source"]]) {
       const label = (await (await page.request.get(`/v1/admin/sources/${name}`, { headers: auth() })).json()).name;
-      await shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: "Edit", exact: true }).or(shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: /^More actions/ })).first().click();
-      const item = page.getByRole("menuitem", { name: "Edit", exact: true });
-      if (await item.isVisible().catch(() => false)) await item.click();
+      await shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: "Edit", exact: true }).click();
       const dialog = page.locator("dialog[open]");
       await firstRow(dialog, `Edit ${what}`);
+      await fields(dialog, `Edit ${what}`);
       await closeDialog(page);
     }
   } finally {
@@ -167,12 +179,12 @@ test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, a
       await page.setViewportSize({ width, height: 1024 });
       await openPage(page, "knowledge");
       const actions = shownPage(page).locator("tr", { hasText: name }).locator("td.row");
-      // Only the main action and «⋯» show; the wide set is not shown, so Tab does not reach it either.
+      // Only the main action (Edit, for one who may) and «⋯» show; the wide set is not shown, so Tab does not reach it.
       await expect(actions.locator(".btn:visible")).toHaveCount(2);
-      await expect(actions.locator(".btn:visible").first()).toHaveText("Documents");
+      await expect(actions.locator(".btn:visible").first()).toHaveText("Edit");
       expect(await actions.locator(".row-wide").evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== "none").length), `${width} px`).toBe(0);
       await actions.locator(".row-narrow").getByRole("button", { name: /^More actions/ }).click();
-      await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Upload files", "Delete"]);
+      await expect(page.getByRole("menuitem")).toHaveText(["Documents", "Upload files", "Delete"]);
       await page.keyboard.press("Escape");
       // One line.
       const tops = await actions.locator(".btn:visible").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
@@ -244,6 +256,10 @@ test("Channels: short options with what they are in the hint, and the test messa
     await send.click();
     await expect(send).toHaveAttribute("aria-expanded", "true");
     await expect(form.locator('input[name="testTo"]')).toBeFocused();
+    // Required settings carry no «*»: only those that may be left empty say so («(optional)»), as in every form.
+    expect((await form.locator(".fm-label").allTextContents()).filter((t) => /\*\s*$/.test(t.trim()))).toEqual([]);
+    await expect(form.getByLabel("Access token", { exact: true })).toHaveAttribute("aria-required", "true");
+    expect.soft(await audit(form, { only: "fields" })).toEqual([]);
   } finally {
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }
@@ -267,29 +283,32 @@ test("Quick setup: each step asks its question once, the optional one in its lab
   expect(repeats).toEqual([]);
   const hints = await dialog.locator(".hint").allTextContents();
   expect(hints.filter((t) => /^optional/i.test(t.trim()))).toEqual([]);
+  expect.soft(await audit(dialog, { only: "fields" })).toEqual([]);
 });
 
 test("Conversations: a long channel name takes two lines at most and shows whole on hover", async ({ page, request, baseURL }) => {
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
-  const long = `Sito istituzionale del Comune di Esempio, sportello unico per le attività produttive ${Date.now()}`;
-  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { name: long, assistantId: assistant.id, allowedOrigins: [baseURL] } })).json();
+  const origin = new URL(baseURL).origin;
+  const long = `Help desk of the example website, one-stop shop for business permits and certificates ${Date.now()}`;
+  const made = await request.post("/v1/admin/widgets", { headers: auth(), data: { name: long, assistantId: assistant.id, allowedOrigins: [origin] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { widget } = await made.json();
   try {
+    // A visitor's conversation on it, as the widget makes one.
+    const call = async (method, path, data, token) => {
+      const res = await request.fetch(path, { method, data, headers: { origin, ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+      expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
+      return res.json();
+    };
+    const { token } = await call("POST", "/v1/sessions", { widgetId: widget.id, anonymousId: `e2e-forms-c-${Date.now()}` });
+    const conv = await call("POST", "/v1/conversations", {}, token);
+    const { run } = await call("POST", `/v1/conversations/${conv.id}/runs`, { content: "Opening hours?" }, token);
+    await expect.poll(async () => (await call("GET", `/v1/runs/${run.id}`, undefined, token)).status, { timeout: 30_000 }).not.toMatch(/^(queued|running)$/);
     await signIn(page);
-    await page.evaluate(async (widgetId) => {
-      const post = (path, body, token) =>
-        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
-      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-forms-c-${Date.now()}` });
-      const conv = await post("/v1/conversations", {}, token);
-      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: "Orari dello sportello?" }, token);
-      for (let i = 0; i < 100; i++) {
-        const { status } = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
-        if (status !== "queued" && status !== "running") return;
-        await new Promise((ok) => setTimeout(ok, 100));
-      }
-    }, widget.id);
     await page.setViewportSize({ width: 768, height: 1024 });
     await openPage(page, "conversations");
-    const name = shownPage(page).locator("td span[title]", { hasText: "Sito istituzionale" }).first();
+    const name = shownPage(page).locator("td span[title]", { hasText: "Help desk of the example website" }).first();
+    await expect(name).toBeVisible({ timeout: 15_000 });
     // The whole name (the site's, then its assistant's) on hover.
     expect(await name.getAttribute("title")).toContain(long);
     const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
@@ -298,3 +317,4 @@ test("Conversations: a long channel name takes two lines at most and shows whole
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }
 });
+

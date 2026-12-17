@@ -226,6 +226,15 @@ const FIELD_TEXT = () => ({
   buttons: [tx("Buttons"), tx("Buttons one message can carry; 0 = options as a numbered list.")],
 });
 const fieldText = (f) => FIELD_TEXT()[f.name] ?? [f.label, f.help];
+/** The name of a setting that may be left empty, as its label shows it (the known adapters' in words of their own). */
+const OPTIONAL_TEXT = () => ({
+  appSecret: tx("App secret (optional)"),
+  verifyHeader: tx("Header with the verify token (optional)"),
+  apiVersion: tx("API version (optional)"),
+  replyWindowHours: tx("Reply window in hours (optional)"),
+  buttons: tx("Buttons (optional)"),
+});
+const optionalText = (f, label) => OPTIONAL_TEXT()[f.name] ?? `${label} (${tx("optional")})`;
 /** The options of the known adapters' choices in words (another adapter's show as they are). */
 const CHOICE_TEXT = () => ({
   // Short enough not to be cut on a phone: the field's hint says the rest (the signature's header, who uses which).
@@ -246,12 +255,14 @@ const originOf = (url) => {
 };
 
 /**
- * A channel setting's control with its name. A required one shows "*" after the name; error texts leave it out, since
- * they name the field by the control's data-label («Indirizzo del fornitore: …», not «Indirizzo del fornitore *: …»).
+ * A channel setting's control with its name. As everywhere in the console (GOV.UK) only a setting that may be left empty
+ * says so, «(optional)» in `shown`; a required one says it on its control (aria-required: a saved secret's empty box
+ * keeps it, so the browser does not ask for it). Error texts name the field by the control's data-label, the name alone.
  */
-export function settingField(label, input, hint, required) {
+export function settingField(label, input, hint, required, shown = label) {
   input.dataset.label = label;
-  return field(required ? `${label} *` : label, input, hint);
+  if (required) input.setAttribute("aria-required", "true");
+  return field(shown, input, hint);
 }
 
 /** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
@@ -592,7 +603,8 @@ export function settingRows(adapter, c, write) {
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
     // One flat list: a list inside it would be printed as text (a link as its address).
-    const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, f.required || c?.missing?.includes(f.name));
+    const needed = f.required || c?.missing?.includes(f.name);
+    const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
     return [shown, moved];
   };
@@ -643,7 +655,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   // Marks the form as saved (a switch-on saves it first and the form stays open when the provider refuses).
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore" });
+  // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
@@ -826,11 +839,11 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       { class: "box" },
       h("legend", { text: tx("Answers") }),
       field(tx("Assistant"), assistant),
-      field(tx("Privacy notice"), privacy, tx("Linked under the AI notice that opens every conversation.")),
+      field(tx("Privacy notice (optional)"), privacy, tx("Linked under the AI notice that opens every conversation.")),
       check(ack, tx("Ask to confirm the privacy notice before the first question"), tx("As on the website: questions wait until the person picks the confirmation.")),
       check(sources, tx("Show sources")),
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
-      narrow(field(tx("Daily token budget"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
+      narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,

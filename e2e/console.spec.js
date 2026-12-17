@@ -1118,8 +1118,8 @@ test("saves an API source's date order and shows it again when editing", async (
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Type").selectOption("api");
   await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("https://example.com/api/news");
-  await dialog.getByLabel("Title field (required)").fill("title");
-  await dialog.getByLabel("Content fields (required)").fill("body");
+  await dialog.getByLabel("Title field").fill("title");
+  await dialog.getByLabel("Content fields").fill("body");
   // The date order is among the API settings folded under Advanced settings.
   await dialog.locator("details.fm-more:visible > summary").click();
   await expect(dialog.getByLabel("Date order")).toHaveValue("dmy");

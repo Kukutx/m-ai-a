@@ -18,8 +18,9 @@ export async function knowledge(main) {
     if (!signal.aborted) sourceEdit(now);
   }, forms);
   // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
-  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (the documents, the answers, a feed's
-  // Edit) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack of buttons four high.
+  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (Edit; for those who only read, the
+  // documents or the answers) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack
+  // of buttons four high.
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = s.status === "queued" || s.status === "running";
@@ -40,7 +41,7 @@ export async function knowledge(main) {
     const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
     // Delete behind «⋯», asking first, as on Widgets and Conversations.
     const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
-    const button = (it, cls) => h("button", { class: `btn ${cls}`, type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
+    const button = (it, cls) => h("button", { class: `btn ${cls}`.trim(), type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
     // A menu item runs with its «⋯» as the button it was asked from.
     const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
     const menu = (items, cls) => {
@@ -48,12 +49,13 @@ export async function knowledge(main) {
       box?.classList.add(cls);
       return box;
     };
-    const first = main ?? editIt;
+    const first = editIt ?? main;
+    const rest = menu([first === main ? null : main, upload, syncIt, del], "row-narrow-menu");
     return [
       ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
       del ? menu([del], "row-wide") : null,
-      first ? button(first, "row-narrow") : null,
-      menu([first === editIt ? null : editIt, upload, syncIt, del], "row-narrow"),
+      // One box, so the two stay on one line in a narrow column.
+      first || rest ? h("span", { class: "row-narrow", style: "gap:6px;align-items:center" }, first ? button(first, "") : null, rest) : null,
     ];
   };
   const badge = (src) => {
@@ -617,7 +619,7 @@ function sourceForm(done) {
       }),
     ),
     url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
-    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200" }),
+    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200", required: true }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
     sync: syncSelect(24),
   };
@@ -647,7 +649,7 @@ function sourceForm(done) {
   const more = advanced(sizing, apiBox.more, feedBox.more);
   const access = accessChooser(["public"], tx("Who can read it"));
   const accessField = access.el;
-  const descriptionField = field(tx("Description"), f.description, DESCRIPTION_HINT());
+  const descriptionField = field(tx("Description (optional)"), f.description, DESCRIPTION_HINT());
   // What each type is, under the list (its name there is short).
   const PUSHED_HINTS = {
     website: tx("Reads the site's pages by following its links from the start page."),
@@ -758,8 +760,9 @@ function sourceEdit(s) {
   const f = {
     name: h("input", { name: "name", value: s.name, required: true, maxlength: 200 }),
     description: descriptionInput(s.description),
-    url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "" }),
-    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages) }),
+    // A site's or an API's address and size are needed (the field shows only for those).
+    url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "", required: true }),
+    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages), required: true }),
     sync: syncSelect(s.syncIntervalHours, s.type === "suggestions"),
   };
   // A feed's items are public suggestions: no access to choose.
@@ -792,7 +795,7 @@ function sourceEdit(s) {
     field(tx("Name"), f.name),
     crawled ? field(tx("URL"), f.url) : null,
     // A feed's items are public suggestions: no description for search, no access tags.
-    s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
+    s.type === "suggestions" ? null : field(tx("Description (optional)"), f.description, DESCRIPTION_HINT()),
     access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
     apiBox?.el,
     // How many pages or items and how often: the first row of «Advanced settings», for every type (as when adding);
@@ -994,9 +997,9 @@ function apiSettings(s, currentUrl) {
     { class: "box" },
     h("legend", { text: tx("API settings") }),
     h("p", { class: "muted small", style: "margin:0", text: tx("Only GET requests are supported. Put the authentication (API key, bearer token) in the headers.") }),
-    field(tx("Headers (JSON, stored encrypted)"), f.headers, headersHint(c, tx("For example an API key or bearer token. Never shown again after saving."))),
-    field(tx("Items path"), f.itemsPath, tx("Empty: the response is the list itself.")),
-    row(field(tx("Title field (required)"), f.title), field(tx("Content fields (required)"), f.body, tx("One or more, comma-separated, joined in this order."))),
+    field(tx("Headers (optional)"), f.headers, headersHint(c, tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."))),
+    field(tx("Items path (optional)"), f.itemsPath, tx("Empty: the response is the list itself.")),
+    row(field(tx("Title field"), f.title), field(tx("Content fields"), f.body, tx("One or more, comma-separated, joined in this order."))),
   );
   return {
     el,
@@ -1104,9 +1107,9 @@ function feedSettings(s, currentUrl) {
   const more = h(
     "div",
     { class: "ks-more", style: "display:contents" },
-    row(field(tx("Language field"), f.language), field(tx("Language of items without one"), f.fallback, tx("Empty: the installation's language."))),
-    row(field(tx("Rank field"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
-    row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response"), f.nextPath, tx("Empty: one request."))),
+    row(field(tx("Language field (optional)"), f.language), field(tx("Language of items without one (optional)"), f.fallback, tx("Empty: the installation's language."))),
+    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+    row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response (optional)"), f.nextPath, tx("Empty: one request."))),
   );
   const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
   const el = h(
@@ -1114,8 +1117,8 @@ function feedSettings(s, currentUrl) {
     { class: "box" },
     h("legend", { text: tx("Feed settings") }),
     h("p", { class: "muted small", style: "margin:0", text: tx("At most 100 items are read, by rank. An item shows only while the assistant's sources answer it. A feed that fails or answers an empty list keeps its last items for 7 days.") }),
-    field(tx("Headers (JSON, stored encrypted)"), f.headers, headersHint(c, tx("For example an access key. Never shown again after saving."))),
-    row(field(tx("Items path"), f.itemsPath, tx("Empty: the response is the list itself.")), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
+    field(tx("Headers (optional)"), f.headers, headersHint(c, tx("JSON, stored encrypted: for example an access key. Never shown again after saving."))),
+    row(field(tx("Items path (optional)"), f.itemsPath, tx("Empty: the response is the list itself.")), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
   );
   return {
     el,
