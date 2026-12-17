@@ -1,4 +1,4 @@
-// The Inbox on the screens people hold (1.0.53, after a review on devices): on a phone at 125 % text and on a tablet
+// The Inbox on the screens people hold (1.0.54, after a review on devices): on a phone at 125 % text and on a tablet
 // the list and an open request are no wider than the screen, a row's badges are cut with «…» rather than mid-word, a
 // short window held sideways keeps the messages their room, and a wide monitor keeps the conversation in a readable
 // column with its details beside it.

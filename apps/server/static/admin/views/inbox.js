@@ -62,7 +62,7 @@ function contactLine(k, channel = null) {
 }
 /**
  * Who asked: a person on a channel by name and number (to those who may reply), a signed-in person by their id, else
- * «Anonymous person» (1.0.53: no longer with a short code, which told an operator nothing; the full id is in its tip).
+ * «Anonymous person» (1.0.54: no longer with a short code, which told an operator nothing; the full id is in its tip).
  */
 const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind === "anonymous" ? tx("Anonymous person") : c.subjectId.slice(0, 40));
 
@@ -92,7 +92,7 @@ export const visitorName = () => me?.visitorName ?? "";
 
 /**
  * The name people see when this person answers (1.0.51), kept with the account: on My account, and in a dialog from a
- * conversation (1.0.53), so the operator stays where they were. Empty: the first name, never the whole name nor the
+ * conversation (1.0.54), so the operator stays where they were. Empty: the first name, never the whole name nor the
  * e-mail address. `onSaved` runs after a save.
  */
 export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
@@ -517,7 +517,7 @@ export async function inbox(main) {
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
     const ended = since ? null : endedText(c);
     const from = fromText(src, c);
-    // Where it came from, only where the list can hold more than one (1.0.53): with a channel or an assistant chosen,
+    // Where it came from, only where the list can hold more than one (1.0.54): with a channel or an assistant chosen,
     // or only one of them, the same name on every row is noise.
     const chanName = !site && widgets.length > 1 ? (src.siteName.get(c.widgetId) ?? "") : "";
     // A person on a channel (1.0.52): who writes is the row's name, as in a messaging app, with the channel's mark; the
@@ -619,7 +619,7 @@ export async function inbox(main) {
     saveName,
     h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
   );
-  // Closed until asked for (1.0.53), active filters or not: «Filters (1)» says one is on, and the channel chosen is
+  // Closed until asked for (1.0.54), active filters or not: «Filters (1)» says one is on, and the channel chosen is
   // marked in the column of views. Once opened it stays open while the page changes with what is chosen in it.
   const filters = h(
     "div",
@@ -900,7 +900,7 @@ function held(root) {
 
 /**
  * «The person sees you as Anna · Change»: the name of My account, which a dialog changes without leaving the
- * conversation (1.0.53; My account has it too). Drawn again in place once saved.
+ * conversation (1.0.54; My account has it too). Drawn again in place once saved.
  */
 function nameLine() {
   const change = h("button", {

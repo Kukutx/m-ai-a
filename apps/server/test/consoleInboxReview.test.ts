@@ -1,5 +1,5 @@
 /**
- * Console: the Inbox after the review of 1.0.53. Channels with requests waiting are never out of sight and none moves
+ * Console: the Inbox after the review of 1.0.54. Channels with requests waiting are never out of sight and none moves
  * while someone works (the order is set when the Inbox opens); a reason that only repeats the title gives way; what
  * changed in an open conversation is said for a website's chat and a messaging channel alike. The console modules run
  * on a small stand-in for the browser's DOM, in English.

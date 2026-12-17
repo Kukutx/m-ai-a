@@ -8,7 +8,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px);height:calc(100dvh - 44px)}
 @media (max-width:1100px){.page.ib-page{height:calc(100vh - 40px);height:calc(100dvh - 40px)}}
 .ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-/* 1.0.53: on a wide screen the views and the list grow a little, up to a width that still reads in one glance; the
+/* 1.0.54: on a wide screen the views and the list grow a little, up to a width that still reads in one glance; the
    conversation takes the rest, its messages and reply box in a column of readable width (see .ib-pane). */
 .ib{display:grid;grid-template-columns:clamp(208px,12vw,248px) clamp(340px,calc(20vw + 40px),440px) minmax(0,1fr);flex:1 1 auto;min-height:520px;
   border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
@@ -111,7 +111,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-time.late{color:var(--warn);font-weight:600}
 .ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Wraps rather than running past the column (1.0.53): the channel, its mark and name never apart, has a line of its
+/* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own; who handles it, how it ended and the wait follow below, each whole or cut with «…» (whole in its tip). */
 .ib-line3{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:0;font-size:.75rem;color:var(--muted)}
 .ib-line3>*{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -122,7 +122,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-empty{margin:auto;padding:40px 20px;max-width:30ch;text-align:center;color:var(--muted)}
 
 /* ------------------------------------------------------------ conversation */
-/* 1.0.53: the header, the messages and the reply box share one column of readable width, centred in the pane as in
+/* 1.0.54: the header, the messages and the reply box share one column of readable width, centred in the pane as in
    mature help desks: on a wide screen the person's messages and the answers stay close together, the scroll bar
    and the dividers still span the pane. --ib-pad is the side space; 100cqi is the width of the column it is used in
    (the pane, or the conversation beside Details). */
@@ -135,12 +135,12 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-back{display:none}
 /* On a phone: the other buttons and the name, under the row that stays in sight (views/inbox.js placeHead). */
 .ib-head-rest:empty{display:none}
-/* The title and the buttons share a row while the title keeps 12em (1.0.53): the buttons stand side by side when there
+/* The title and the buttons share a row while the title keeps 12em (1.0.54): the buttons stand side by side when there
    is room, one above the other when there is less, and go under the title only when even that does not fit (a large
    zoom), never over it. */
 .ib-head-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;min-width:0;margin-bottom:2px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
-/* Who asks, then where from (the channel's mark with its name), then the wait and the reason (1.0.53): a line each,
+/* Who asks, then where from (the channel's mark with its name), then the wait and the reason (1.0.54): a line each,
    where from cut before the person; «Show all», beside them, opens both whole. Whole, the «·» ends the person's part,
    so a line that wraps starts with the channel, never with it. */
 .ib-head-info{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:3px 10px;min-width:0}
@@ -185,7 +185,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-msg.visitor{align-self:flex-start}
 .ib-msg.person,.ib-msg.ai{align-self:flex-end;justify-items:end}
 /* Who wrote, when, and the buttons beside it wrap on a narrow pane (a phone with larger text) instead of pushing the
-   message past the edge (1.0.53). */
+   message past the edge (1.0.54). */
 .ib-msg-who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:.75rem;color:var(--muted)}
 .ib-msg.person .ib-msg-who,.ib-msg.ai .ib-msg-who{justify-content:flex-end}
 .ib-msg-who time{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -229,7 +229,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 @container (max-width:420px){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
 .ib-pane{container:ib-pane / inline-size}
 /* The conversation's column (its header, messages and reply box: --ib-pad and the reply box's width follow it), and
-   beside it, when the pane holds that column and about 320 px more (1.0.53), the request's details, as mature help
+   beside it, when the pane holds that column and about 320 px more (1.0.54), the request's details, as mature help
    desks show them: who asks, the channel, the assistant, the status, the reason whole, the contact left. The header
    then keeps the title, the buttons and the name; narrower, the details stay in the header. The details take the room
    the column leaves, up to 26rem, so less of a wide monitor stays empty beside the conversation. */
@@ -322,7 +322,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib.has-open .ib-rail,.ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
   .page.ib-page{display:block;height:auto}
-  /* A request open on a phone (1.0.53): one row stays under the console's bar while the conversation scrolls, as in
+  /* A request open on a phone (1.0.54): one row stays under the console's bar while the conversation scrolls, as in
      mature inboxes: the way back, the title on one line, the main action. The other buttons, the name, who asks and
      why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
   .ib-head{display:contents}
@@ -353,7 +353,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 @container ib-pane (max-width:36rem){.ib-back-text{display:none}.ib-back{padding:4px 6px}}
 /* A narrow reply box at a larger text size too (the box's width in rem): the actions as icons, Send on their row. */
 @container (max-width:26.25rem){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
-/* A short window (a phone or a tablet held sideways, 1.0.53): the messages keep their room. An open request's row
+/* A short window (a phone or a tablet held sideways, 1.0.54): the messages keep their room. An open request's row
    scrolls away with the rest, and the reply box is one line beside its actions, a few lines once written in. */
 @media (max-height:500px){
   .ib-head-top{position:static}

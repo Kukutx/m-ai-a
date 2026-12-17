@@ -1,4 +1,4 @@
-// The Inbox on a laptop and on wide external screens (1.0.53): the list column holds its rows without a sideways scroll
+// The Inbox on a laptop and on wide external screens (1.0.54): the list column holds its rows without a sideways scroll
 // and grows a little with the screen, the conversation reads in a column of bounded width, and the column of views lists
 // the channels with requests waiting first, eight in sight and the idle others behind «More channels», open from the
 // start when the channel chosen is among them. Then, after the review of the screens: a row's channel is one unit on a
@@ -415,7 +415,7 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
         scrolls: document.scrollingElement.scrollHeight > innerHeight,
       };
     });
-    // As before 1.0.53 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
+    // As before 1.0.54 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
     // depend on the fonts of the system: 194 and 233 px here on Windows against 195 and 234 before).
     expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible", scrolls: false });
     expect(m.rowSpare, `${px} px: the title's row ends with the title or the buttons`).toBeLessThanOrEqual(2);

@@ -16,7 +16,7 @@ const RECENT = 5 * 60_000;
 /** Requests counted at most (pages of 200); more shows as "1000+". */
 const MOST = 1000;
 const SETTINGS = "m-ai-a-admin-inbox-alerts";
-// Per organization and per person (1.0.53): in a browser shared by two people, one limited to some channels never gets
+// Per organization and per person (1.0.54): in a browser shared by two people, one limited to some channels never gets
 // the number of one who sees them all, in the menu or the tab's title.
 const sharedKey = () => `m-ai-a-admin-waiting:${me?.tenantId ?? ""}:${me?.id ?? me?.type ?? ""}`;
 

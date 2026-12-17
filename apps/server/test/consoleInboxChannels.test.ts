@@ -1,5 +1,5 @@
 /**
- * Console: where the Inbox's requests come from (1.0.53). A website's widget and a messaging channel are both a
+ * Console: where the Inbox's requests come from (1.0.54). A website's widget and a messaging channel are both a
  * «channel» in the Inbox: its column of views lists them with those waiting first, shows eight and counts the others
  * behind «More channels», open from the start when the channel chosen is among them. Its texts name no website. The
  * console modules run on a small stand-in for the browser's DOM, in English.
