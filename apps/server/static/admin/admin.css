@@ -981,9 +981,10 @@ tbody tr td{transition:background-color .1s}
    gutter, the same on both sides (centred only on a screen wider still), so a large monitor gives lists, tables and the
    overview's tiles more room instead of an empty band. A page of separate forms shows them side by side, each a form's
    width: the cards of Settings in two columns, three from 2200 px (look.css), those of My account in two (a card with a
-   list goes across both), the operator hours' week beside the special days and what happens outside the hours. A form alone in a
-   wide card stays a form's width, texts keep a readable line (about 85 characters), and the editors in categories give
-   their preview more room. Below 1600 px nothing changes. */
+   list goes across both), the operator hours' week beside the special days and what happens outside the hours (three
+   columns from 2200 px). Every card runs to the right gutter (1.0.55): a form in it puts its fields in columns of a
+   field's width instead of leaving the card's right half, or the page's, empty. Texts keep a readable line (about 85
+   characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
   .page{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
@@ -995,10 +996,20 @@ tbody tr td{transition:background-color .1s}
   .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
   .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
   .hours-schedule>fieldset:not([name]){grid-area:outside}
-  .page .card form:not(:has(.hours-schedule,table)){max-width:64rem}
+  /* A form in a card lays out its fields in columns of a form field's width (26rem at least), as many as the card holds,
+     read row by row; texts, groups of choices and the buttons go across. Settings and My account keep their own
+     columns of cards, each a form's width. */
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf)){grid-template-columns:repeat(auto-fill,minmax(min(100%,26rem),1fr));column-gap:var(--space-5);align-items:start}
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>:not(label,.two){grid-column:1/-1}
+  .page:is([data-route^="#/settings"],[data-route^="#/account"]) .card form:not(:has(table)){max-width:64rem}
   .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
   dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
+}
+/* From 2200 px the operator hours take three columns: the week (with the time zone over it), the special days, and what
+   happens outside the hours. */
+@media (min-width:2200px){
+  .hours-schedule{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"zone special outside" "week special outside"}
 }
 
 /* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);

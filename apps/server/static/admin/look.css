@@ -231,10 +231,12 @@ fieldset.box{min-width:0}
   .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
   /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
   td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
-  /* A card that holds only a form keeps the form's width instead of running across the page; Operator hours a little
-     wider, for the week beside the special days. Tables, lists and the overview keep the whole width. */
-  .page:not([data-route^="#/settings"],[data-route^="#/account"])>.content>.card:has(>form):not(:has(table,.sf,canvas,iframe,.hours-schedule)){max-width:calc(64rem + 2 * var(--space-6) + 2px)}
-  .page[data-route^="#/hours"]>.content>.card:has(.hours-schedule){max-width:80rem}
+  /* Every card runs to the right gutter (1.0.55): its form's fields go in columns (admin.css). Knowledge's test search
+     on one line: the assistant, the question (the longest), the groups, Search. */
+  .ks-form{flex-wrap:nowrap}
+  .ks-form>select{width:auto;flex:0 1 20rem}
+  .ks-form>input{width:auto}
+  .ks-form>input+input{flex:0 1 18rem}
 }
 @media (min-width:2200px){
   .page[data-route^="#/settings"]>.content{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto auto 1fr;
