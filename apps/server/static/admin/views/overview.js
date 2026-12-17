@@ -378,6 +378,21 @@ function alertText(a, days) {
         action: tx("Raise the daily budget, or let your colleagues know that for the rest of the day answers will be quotes only."),
         link: allowed("config:read") ? ["#/widgets", tx("Widgets")] : null,
       };
+    // The provider's ceiling for the whole organization (1.0.55): only the provider changes it, so no page to open.
+    case "ceiling_used_up":
+      return {
+        title: tx("Your organization used up today's token limit set by your service provider"),
+        meaning: tx("Until {0} every site answers with quotes from your knowledge, not written answers.", when(p.resetsAt)),
+        action: tx("The limit is set by your service provider: if this happens often, ask them to raise it."),
+        link: null,
+      };
+    case "ceiling_runs_out_today":
+      return {
+        title: tx("At this pace, your organization reaches today's token limit at about {0}", clock(p.runsOutAt)),
+        meaning: tx("{0} of {1} tokens used so far today by every site together. From then until {2}, answers are quotes only.", num(p.used), num(p.ceiling), when(p.resetsAt)),
+        action: tx("The limit is set by your service provider: ask them to raise it, or let your colleagues know that for the rest of the day answers will be quotes only."),
+        link: null,
+      };
     case "budget_average_high":
       return {
         title: tx("\"{0}\" uses on average {1}% of its daily token budget", p.widget, p.percent),

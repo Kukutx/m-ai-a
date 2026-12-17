@@ -15,6 +15,7 @@ import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ENDPOINT_FAMILIES } from "../src/models/endpointRegions.js";
 import { defaultRegion, regionOf } from "../src/models/region.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -356,7 +357,8 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
       // A deleted organisation takes the name of its person who saved them last with it.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = ${other} WHERE key = 'vendor'`;
       await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${other}`, { status: "suspended" });
-      expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${other}`)).status).toBe(204);
+      // Deleted as its scheduled deletion does (1.0.55: DELETE schedules it; platformLifecycle.test.ts).
+      expect(await deleteTenant(sql, other)).toBe("deleted");
       expect((await call(platformApp, PLATFORM, "GET", "/v1/platform/vendor")).body).toMatchObject({ updatedBy: null, vendor: { hostingProvider: "Operator cloud" } });
       // A person's name left without their organisation is not shown to a tenant; only the operator's is.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = NULL WHERE key = 'vendor'`;

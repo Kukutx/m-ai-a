@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { TransactionSql } from "postgres";
 import { ErrorCode } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
+import { tenantTokensToday } from "../platform/ceiling.js";
 import { ApiError } from "./errors.js";
 
 /**
@@ -118,19 +119,23 @@ export async function tokensUsedToday(sql: Sql, tenantId: string, widgetId: stri
 
 /**
  * The widget's daily token budget and what it used today, when it is used up (else null): its own budget, else the
- * tenant's, else `defaultBudget`; 0 or none = no limit. Reads only, so the public config can ask too.
+ * tenant's, else `defaultBudget`; 0 or none = no limit. Then the daily token ceiling the provider set for the whole
+ * organization (1.0.55, `ceiling: true`), counting every site together. Reads only, so the public config can ask too.
  */
 export async function budgetUsedUp(
   sql: Sql,
   defaultBudget: number | null | undefined,
   w: { tenantId: string; widgetId: string; budget: number | null },
-): Promise<{ used: number; budget: number } | null> {
-  let budget = w.budget;
-  if (budget === null) {
-    const t = await sql<{ daily_token_budget: number | null }[]>`SELECT daily_token_budget FROM tenants WHERE id = ${w.tenantId}`;
-    budget = t[0]?.daily_token_budget ?? defaultBudget ?? null;
+): Promise<{ used: number; budget: number; ceiling?: true } | null> {
+  const [t] = await sql<{ daily_token_budget: number | null; daily_token_ceiling: number | null }[]>`
+    SELECT daily_token_budget, daily_token_ceiling FROM tenants WHERE id = ${w.tenantId}`;
+  const budget = w.budget ?? t?.daily_token_budget ?? defaultBudget ?? null;
+  if (budget) {
+    const used = await tokensUsedToday(sql, w.tenantId, w.widgetId);
+    if (used >= budget) return { used, budget };
   }
-  if (!budget) return null;
-  const used = await tokensUsedToday(sql, w.tenantId, w.widgetId);
-  return used < budget ? null : { used, budget };
+  const ceiling = t?.daily_token_ceiling ?? null;
+  if (!ceiling) return null;
+  const used = await tenantTokensToday(sql, w.tenantId);
+  return used < ceiling ? null : { used, budget: ceiling, ceiling: true };
 }

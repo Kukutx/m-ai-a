@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
 import { because, isStorableText, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
 import { ChannelConnection, ChannelMark, WidgetKind } from "./channels.js";
+import { TenantLifecycleFields, TenantLifecyclePatch, TokenCeilingView } from "./lifecycle.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -3484,6 +3485,8 @@ export const CapacityAlertCode = z.enum([
   "budget_runs_out_today",
   "budget_average_high",
   "budget_trend",
+  "ceiling_used_up",
+  "ceiling_runs_out_today",
   "storage_high",
   "source_sync_failed",
   "source_sync_partial",
@@ -3610,6 +3613,8 @@ export const CapacityReport = z.object({
   /** Deployments that answered, failed over or served helper calls in `current`, most answers first. */
   deployments: z.array(CapacityDeployment),
   budgets: z.array(CapacityBudget),
+  /** The daily token ceiling the provider set for the whole organization (1.0.55); null or absent: none. */
+  ceiling: TokenCeilingView.nullable().optional(),
   storage: z.object({
     attachmentBytes: Count,
     /** UPLOAD_STORAGE_PER_TENANT; null when there is no cap. */
@@ -4376,6 +4381,7 @@ export const Tenant = z.object({
   suspendedAt: Timestamp.nullable(),
   /** Usage over the last 30 days: conversations stored; tokens of the last 30 UTC days from the usage ledger, deleted conversations included. */
   usage: z.object({ conversations: z.number().int(), inputTokens: z.number().int(), outputTokens: z.number().int() }),
+  ...TenantLifecycleFields,
 });
 export type Tenant = z.infer<typeof Tenant>;
 export const TenantList = z.object({ items: z.array(Tenant), nextCursor: z.string().nullable() });
@@ -4393,6 +4399,7 @@ export const TenantPatch = z.object({
   metadata: Metadata,
   /** Suspended tenants' widgets, admin API, console and MCP endpoint stop working; their data is kept. */
   status: TenantStatus,
+  ...TenantLifecyclePatch,
 }).partial();
 export const CreatedTenant = z.object({ tenant: Tenant, adminKey: z.string() });
 export const PlatformKeyInput = z.object({ name: z.string().trim().min(1).max(100).default("break-glass") });

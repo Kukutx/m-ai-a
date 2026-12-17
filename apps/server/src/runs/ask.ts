@@ -77,13 +77,14 @@ const budgetWarned = new Map<string, string>();
 async function budgetUsedUp(s: Services, tenantId: string, widgetId: string, widgetBudget: number | null): Promise<boolean> {
   const over = await usedUp(s.sql, s.cfg.DEFAULT_DAILY_TOKEN_BUDGET, { tenantId, widgetId, budget: widgetBudget });
   if (!over) return false;
-  const { used, budget } = over;
+  const { used, budget, ceiling } = over;
   metrics.budgetFallbacks.inc();
   const day = new Date().toISOString().slice(0, 10);
   if (budgetWarned.get(widgetId) !== day) {
     for (const [w, d] of budgetWarned) if (d !== day) budgetWarned.delete(w);
     budgetWarned.set(widgetId, day);
-    s.log.warn({ tenantId, widgetId, used, budget }, "daily token budget used up; answering in extractive mode until the next UTC day");
+    if (ceiling) s.log.warn({ tenantId, widgetId, used, ceiling: budget }, "the organization's daily token ceiling is reached; answering in extractive mode until the next UTC day");
+    else s.log.warn({ tenantId, widgetId, used, budget }, "daily token budget used up; answering in extractive mode until the next UTC day");
   }
   return true;
 }

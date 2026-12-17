@@ -20,6 +20,7 @@ import { inboxRoutes } from "./routes/inbox.js";
 import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
 import { platformAuth, platformRoutes } from "./routes/platform.js";
+import { platformLifecycleRoutes } from "./routes/platformLifecycle.js";
 import { adminAgentRoutes } from "./routes/adminAgent.js";
 import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
@@ -67,6 +68,8 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   evalRoutes(app, s);
   readinessRoutes(app, s);
   playbookRoutes(app, s);
+  // Before platformRoutes: its DELETE of a tenant is this file's (scheduled, 1.0.55).
+  platformLifecycleRoutes(app, s);
   platformRoutes(app, s);
   mcpRoutes(app, s);
 }

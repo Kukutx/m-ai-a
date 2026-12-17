@@ -155,6 +155,13 @@ const EnvSchema = z.object({
   RATE_LIMIT_SESSIONS_PER_HOUR_IP: z.coerce.number().int().min(1).default(1500),
   /** Default daily model-token budget per widget (0 = unlimited). */
   DEFAULT_DAILY_TOKEN_BUDGET: z.coerce.number().int().min(0).default(2_000_000),
+  /**
+   * Platform API (1.0.55): days between scheduling an organization's deletion and carrying it out, cancellable until
+   * then; and hours between starting a recovery of access (or a second operator approving one for a new address) and
+   * sending its link. Each may only be made longer than its default.
+   */
+  TENANT_DELETION_DAYS: z.coerce.number().int().min(7).max(365).default(7),
+  TENANT_RECOVERY_WAIT_HOURS: z.coerce.number().int().min(24).max(720).default(24),
   /** Answers generated at once in this process; more wait in a queue of RUN_QUEUE_MAX, then get 429. */
   MAX_CONCURRENT_RUNS: z.coerce.number().int().min(1).max(10_000).default(100),
   RUN_QUEUE_MAX: z.coerce.number().int().min(0).max(100_000).default(100),

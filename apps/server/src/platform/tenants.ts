@@ -1,10 +1,13 @@
 /** Tenant lifecycle for operators of a multi-tenant installation. */
-import type { Tenant } from "@m-ai-a/protocol";
+import type { SuspensionReason, Tenant } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../auth/adminKey.js";
 import type { Sql } from "../db/pool.js";
 import { insertAdminKey } from "../db/store.js";
+import { badRequest, conflictBecause } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
+
+type Tx = import("postgres").TransactionSql<{}>;
 
 export interface TenantRow {
   id: string;
@@ -15,6 +18,13 @@ export interface TenantRow {
   created_at: Date;
   updated_at: Date;
   suspended_at: Date | null;
+  /** 1.0.55 (migration 070). */
+  suspension_reason: SuspensionReason | null;
+  deletion_scheduled_for: Date | null;
+  deletion_requested_at: Date | null;
+  deletion_requested_by: string | null;
+  deletion_reason: string | null;
+  daily_token_ceiling: number | null;
   conversations?: string | null;
   input_tokens?: string | null;
   output_tokens?: string | null;
@@ -30,6 +40,11 @@ export const toTenant = (r: TenantRow): Tenant => ({
   updatedAt: iso(r.updated_at),
   suspendedAt: isoOrNull(r.suspended_at),
   usage: { conversations: Number(r.conversations ?? 0), inputTokens: Number(r.input_tokens ?? 0), outputTokens: Number(r.output_tokens ?? 0) },
+  suspensionReason: r.status === "suspended" && r.suspension_reason ? { category: r.suspension_reason.category, text: r.suspension_reason.text ?? "" } : null,
+  deletion: r.deletion_scheduled_for
+    ? { scheduledFor: iso(r.deletion_scheduled_for), requestedAt: iso(r.deletion_requested_at ?? r.deletion_scheduled_for), requestedBy: r.deletion_requested_by ?? "", reason: r.deletion_reason ?? "" }
+    : null,
+  dailyTokenCeiling: r.daily_token_ceiling ?? null,
 });
 
 /** Tenant columns plus 30-day usage: conversations still stored; tokens of the last 30 UTC days from the usage ledger (deleted conversations included). */
@@ -77,51 +92,147 @@ export async function createTenantWithKey(
   }) as Promise<{ tenant: TenantRow; key: string }>;
 }
 
-export async function updateTenant(
+export interface TenantChange {
+  name?: string | undefined;
+  externalId?: string | null | undefined;
+  metadata?: Record<string, string> | undefined;
+  status?: "active" | "suspended" | undefined;
+  /** With the suspension (1.0.55); kept while suspended, cleared on reactivation. */
+  suspensionReason?: SuspensionReason | undefined;
+  /** `null` removes the ceiling. */
+  dailyTokenCeiling?: number | null | undefined;
+}
+
+/**
+ * Rename, relabel, suspend (with a reason), reactivate, or set the daily token ceiling. Under the row's lock: a
+ * reactivation is refused while a deletion is scheduled (409 `deletion_scheduled`: cancel it first), and a suspension
+ * reason is refused for an organization that stays active (400 `not_suspended`).
+ */
+export async function updateTenant(sql: Sql, id: string, p: TenantChange): Promise<TenantRow | null> {
+  const found = await sql.begin(async (tx) => {
+    const [t] = await tx<{ status: string; deletion_scheduled_for: Date | null }[]>`
+      SELECT status, deletion_scheduled_for FROM tenants WHERE id = ${id} FOR UPDATE`;
+    if (!t) return false;
+    const status = p.status ?? t.status;
+    if (status === "active" && t.deletion_scheduled_for) {
+      throw conflictBecause("this organization's deletion is scheduled: cancel the deletion before reactivating it", "deletion_scheduled", {
+        scheduledFor: t.deletion_scheduled_for.toISOString(),
+      });
+    }
+    if (p.suspensionReason && status !== "suspended") {
+      throw badRequest("a suspension reason goes with the suspension (status: suspended)", { reason: "not_suspended" });
+    }
+    const reason = p.suspensionReason ? tx.json({ category: p.suspensionReason.category, text: p.suspensionReason.text } as never) : null;
+    await tx`
+      UPDATE tenants SET
+        name = coalesce(${p.name ?? null}, name),
+        external_id = ${p.externalId === undefined ? tx`external_id` : p.externalId},
+        metadata = ${p.metadata === undefined ? tx`metadata` : tx.json(p.metadata)},
+        status = coalesce(${p.status ?? null}, status),
+        suspended_at = CASE WHEN ${p.status ?? null}::text = 'suspended' AND status <> 'suspended' THEN now()
+                            WHEN ${p.status ?? null}::text = 'active' THEN NULL ELSE suspended_at END,
+        suspension_reason = ${status === "active" ? null : reason ?? tx`suspension_reason`},
+        daily_token_ceiling = ${p.dailyTokenCeiling === undefined ? tx`daily_token_ceiling` : p.dailyTokenCeiling},
+        updated_at = now()
+      WHERE id = ${id}`;
+    return true;
+  });
+  return found ? getTenant(sql, id) : null;
+}
+
+/** Why a deletion cannot be scheduled. */
+export type ScheduleRefusal = "not_found" | "active" | "name_mismatch" | "already_scheduled";
+
+/**
+ * Schedules the deletion of a suspended organization `days` ahead (TENANT_DELETION_DAYS), with the name typed again
+ * exactly and the reason; `onScheduled` runs in the same transaction (the logs). Cancellable until then.
+ */
+export async function scheduleDeletion(
   sql: Sql,
   id: string,
-  p: { name?: string | undefined; externalId?: string | null | undefined; metadata?: Record<string, string> | undefined; status?: "active" | "suspended" | undefined },
-): Promise<TenantRow | null> {
-  const [row] = await sql<TenantRow[]>`
-    UPDATE tenants SET
-      name = coalesce(${p.name ?? null}, name),
-      external_id = ${p.externalId === undefined ? sql`external_id` : p.externalId},
-      metadata = ${p.metadata === undefined ? sql`metadata` : sql.json(p.metadata)},
-      status = coalesce(${p.status ?? null}, status),
-      suspended_at = CASE WHEN ${p.status ?? null}::text = 'suspended' AND status <> 'suspended' THEN now()
-                          WHEN ${p.status ?? null}::text = 'active' THEN NULL ELSE suspended_at END,
-      updated_at = now()
-    WHERE id = ${id} RETURNING id`;
-  return row ? getTenant(sql, id) : null;
+  p: { confirmName: string; reason: string; requestedBy: string; days: number },
+  onScheduled?: (tx: Tx, t: TenantRow) => Promise<void>,
+): Promise<TenantRow | ScheduleRefusal> {
+  const r = await sql.begin(async (tx) => {
+    const [t] = await tx<{ name: string; status: string; deletion_scheduled_for: Date | null }[]>`
+      SELECT name, status, deletion_scheduled_for FROM tenants WHERE id = ${id} FOR UPDATE`;
+    if (!t) return "not_found" as const;
+    if (t.status !== "suspended") return "active" as const;
+    // Exactly the name, as Chatwoot, Intercom and Supabase ask: no trimming, no case folding.
+    if (p.confirmName !== t.name) return "name_mismatch" as const;
+    if (t.deletion_scheduled_for) return "already_scheduled" as const;
+    await tx`
+      UPDATE tenants SET deletion_scheduled_for = now() + make_interval(days => ${p.days}), deletion_requested_at = now(),
+        deletion_requested_by = ${p.requestedBy.slice(0, 200)}, deletion_reason = ${p.reason}, updated_at = now()
+      WHERE id = ${id}`;
+    const row = (await getTenant(tx as unknown as Sql, id))!;
+    await onScheduled?.(tx, row);
+    return row;
+  });
+  return r as TenantRow | ScheduleRefusal;
+}
+
+/** Cancels a scheduled deletion; the organization stays suspended. Null when there is none to cancel. */
+export async function cancelDeletion(sql: Sql, id: string, onCancelled?: (tx: Tx, t: TenantRow, was: Date) => Promise<void>): Promise<TenantRow | "not_found" | null> {
+  const r = await sql.begin(async (tx) => {
+    const [t] = await tx<{ deletion_scheduled_for: Date | null }[]>`SELECT deletion_scheduled_for FROM tenants WHERE id = ${id} FOR UPDATE`;
+    if (!t) return "not_found" as const;
+    if (!t.deletion_scheduled_for) return null;
+    await tx`
+      UPDATE tenants SET deletion_scheduled_for = NULL, deletion_requested_at = NULL, deletion_requested_by = NULL,
+        deletion_reason = NULL, updated_at = now()
+      WHERE id = ${id}`;
+    const row = (await getTenant(tx as unknown as Sql, id))!;
+    await onCancelled?.(tx, row, t.deletion_scheduled_for);
+    return row;
+  });
+  return r as TenantRow | "not_found" | null;
+}
+
+/** Organizations whose deletion time has passed and that are still suspended, oldest first. */
+export async function dueDeletions(sql: Sql, limit = 20): Promise<{ id: string; name: string }[]> {
+  return sql<{ id: string; name: string }[]>`
+    SELECT id, name FROM tenants
+    WHERE deletion_scheduled_for IS NOT NULL AND deletion_scheduled_for <= now() AND status = 'suspended'
+    ORDER BY deletion_scheduled_for, id LIMIT ${limit}`;
 }
 
 /** Tables keyed by tenant without a cascading foreign key to tenants. */
 const LOOSE_TABLES = ["jobs", "job_turns"] as const;
 
-/** Delete a tenant and everything it owns. The tenant must be suspended first. */
-export async function deleteTenant(sql: Sql, id: string): Promise<"deleted" | "not_found" | "active"> {
+export type DeleteResult = "deleted" | "not_found" | "active" | "not_due";
+
+/**
+ * Delete a tenant and everything it owns. The tenant must be suspended first. With `due`, only once its scheduled
+ * deletion time has passed (`not_due` otherwise: none scheduled, cancelled meanwhile, or not yet), and `beforeDelete`
+ * runs in the same transaction first (the platform log's entry, which outlives the tenant).
+ */
+export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<void> } = {}): Promise<DeleteResult> {
   try {
-    return await deleteTenantOnce(sql, id);
+    return await deleteTenantOnce(sql, id, o);
   } catch (err) {
     // One of its runs storing its tokens at that moment (the usage ledger's trigger) can deadlock with the cascade:
     // Postgres stops one side, and this is tried once more.
-    if ((err as { code?: string }).code === "40P01") return deleteTenantOnce(sql, id);
+    if ((err as { code?: string }).code === "40P01") return deleteTenantOnce(sql, id, o);
     throw err;
   }
 }
 
-function deleteTenantOnce(sql: Sql, id: string): Promise<"deleted" | "not_found" | "active"> {
+function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<void> }): Promise<DeleteResult> {
   return sql.begin(async (tx) => {
-    const [t] = await tx<{ status: string }[]>`SELECT status FROM tenants WHERE id = ${id} FOR UPDATE`;
+    const [t] = await tx<{ name: string; status: string; due: boolean }[]>`
+      SELECT name, status, coalesce(deletion_scheduled_for <= now(), false) AS due FROM tenants WHERE id = ${id} FOR UPDATE`;
     if (!t) return "not_found";
     if (t.status !== "suspended") return "active";
+    if (o.due && !t.due) return "not_due";
+    await o.beforeDelete?.(tx, { id, name: t.name });
     for (const table of LOOSE_TABLES) await tx`DELETE FROM ${tx(table)} WHERE tenant_id = ${id}`;
     // The installation's settings stay; the name of this tenant's person who last saved them goes.
     await tx`UPDATE instance_settings SET updated_by = NULL, updated_by_tenant = NULL WHERE updated_by_tenant = ${id}`;
     // Conversations cascade to messages, runs and events; sources to documents and chunks.
     await tx`DELETE FROM tenants WHERE id = ${id}`;
     return "deleted";
-  }) as Promise<"deleted" | "not_found" | "active">;
+  }) as Promise<DeleteResult>;
 }
 
 export async function issueAdminKey(sql: Sql, tenantId: string, name: string): Promise<{ id: string; key: string; prefix: string }> {
