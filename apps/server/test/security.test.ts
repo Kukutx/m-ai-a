@@ -52,6 +52,9 @@ describe("security.txt", () => {
     expect(contactUri("sicurezza@comune.città.it")).toBe("mailto:sicurezza@comune.xn--citt-3na.it");
     expect(contactUri("https://bücher.example/sicurezza")).toBe("https://xn--bcher-kva.example/sicurezza");
     expect(contactUri('https://example.com/a"b<c>')).toBe("https://example.com/a%22b%3Cc%3E");
+    // A comma would make two addresses of one (RFC 6068); | is outside RFC 3986.
+    expect(contactUri("a,b@example.com")).toBe("mailto:a%2Cb@example.com");
+    expect(contactUri("https://example.com/a|b")).toBe("https://example.com/a%7Cb");
   });
 
   it("takes as a contact only visible text: no control or text-direction characters, so no hidden line or reversed address", () => {

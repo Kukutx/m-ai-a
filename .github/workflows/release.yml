@@ -132,7 +132,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A failed cache export after the push must not fail the job: the image could not be pushed again.
+          cache-to: type=gha,mode=max,ignore-error=true
     outputs:
       digest: ${{ steps.build.outputs.digest }}
 

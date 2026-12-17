@@ -15,13 +15,15 @@ export const SECURITY_PAGE_PATH = "/security";
 /**
  * The contact as a URI (RFC 9116 §2.5.3 asks for one, RFC 3986): an https:// page as the URL parser writes it (the host
  * in punycode, the rest percent-encoded); an e-mail address as `mailto:` (RFC 6068 §2): in the part before the @,
- * what a URI cannot hold and `%`, `&`, `;`, `=` percent-encoded; the domain in punycode.
+ * what a URI cannot hold and `%`, `&`, `;`, `=` and `,` (which separates addresses) percent-encoded; the domain in
+ * punycode.
  */
 export function contactUri(contact: string): string {
-  if (/^https:\/\//i.test(contact)) return new URL(contact).href;
+  // The URL parser leaves a few characters RFC 3986 does not allow (such as |): those are percent-encoded too.
+  if (/^https:\/\//i.test(contact)) return new URL(contact).href.replace(/[^A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/g, (ch) => encodeURIComponent(ch));
   const address = contact.replace(/^mailto:/i, "");
   const at = address.lastIndexOf("@");
-  const local = address.slice(0, at).replace(/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~!$'()*+,%]/gu, (ch) => encodeURIComponent(ch));
+  const local = address.slice(0, at).replace(/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~!$'()*+%]/gu, (ch) => encodeURIComponent(ch));
   const domain = address.slice(at + 1);
   return `mailto:${local}@${domainToASCII(domain) || encodeURIComponent(domain)}`;
 }
