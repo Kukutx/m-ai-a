@@ -158,9 +158,11 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
               )}
             </FormField>
             {/* A short label, the explanation in the hint (GOV.UK): on a phone at large text a longer label took two
-                lines and pushed the hint under the footer. Optional, said in the label as the console's other ones. */}
+                lines and pushed the hint under the footer. Optional, said in the label as the console's other ones. On
+                a phone, where a longer question already takes the height, the field starts one line high and grows
+                with each phrase, as the textarea does everywhere. */}
             <FormField id={`${id}-must`} label={t("In the answer (optional)")} hint={t("Expected phrases, one per line.")}>
-              {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} />}
+              {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} className="max-sm:min-h-0" />}
             </FormField>
             {/* The server names a case's fields under cases.0. */}
             <div aria-live="polite" className="empty:hidden">
