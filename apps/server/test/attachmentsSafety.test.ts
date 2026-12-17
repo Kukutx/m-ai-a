@@ -265,6 +265,8 @@ describe("Word files with active content (unit)", () => {
     expect(plain.ok && plain.text).toContain(TEXT);
     // Stored entries (no compression) are read the same.
     expect(await read(docx({ zip: { store: true } }))).toMatchObject({ ok: true });
+    // An embedded font: Word scrambles its first bytes, so they say nothing (here they read as a program's).
+    expect(await read(docx({ parts: [["word/fonts/font1.odttf", EXE]] }))).toMatchObject({ ok: true });
   });
 
   it("refuses macros: the VBA project, its data, a macro-enabled main part, under any spelling of the name", async () => {
@@ -295,8 +297,9 @@ describe("Word files with active content (unit)", () => {
     // One stored as a picture, found by its bytes and by its relationship.
     await refusedFor(docx({ parts: [["word/media/image2.png", CFB]] }), "embedded_object");
     await refusedFor(docx({ docRels: [rel("rId9", `${R}oleObject`, "media/image1.png")] }), "embedded_object");
-    // An embedded document of the older formats, which may carry macros of its own.
+    // An embedded document of the older formats, which may carry macros of its own; any file embedded but a document.
     await refusedFor(docx({ parts: [["word/embeddings/Microsoft_Word_97_-_2003_Document1.doc", CFB]] }), "embedded_object");
+    await refusedFor(docx({ parts: [["word/embeddings/allegato.pdf", "%PDF-1.4\n%%EOF"]] }), "embedded_object");
     // ActiveX.
     await refusedFor(
       docx({
@@ -309,11 +312,19 @@ describe("Word files with active content (unit)", () => {
       }),
       "activex",
     );
+    // A control's part alone, or a control's relationship to a part of another name.
+    await refusedFor(docx({ parts: [["word/activeX/activeX1.xml", `${XML}<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX"/>`]] }), "activex");
+    await refusedFor(docx({ docRels: [rel("rId9", `${R}control`, "media/image1.png")] }), "activex");
+    // A macro-enabled workbook embedded, whatever it holds.
+    await refusedFor(docx({ parts: [["word/embeddings/Microsoft_Excel_Macro-Enabled_Worksheet.xlsm", workbook()]] }), "macros");
     // Macros inside the chart's workbook.
     await refusedFor(docx({ parts: [["word/embeddings/Microsoft_Excel_Worksheet.xlsx", workbook([["xl/vbaProject.bin", CFB]])]] }), "macros");
     // A workbook inside a workbook inside the document, with a program at the bottom.
     const deep = workbook([["xl/embeddings/inner.xlsx", workbook([["xl/media/tool.exe", EXE]])]]);
     await refusedFor(docx({ parts: [["word/embeddings/Microsoft_Excel_Worksheet.xlsx", deep]] }), "program");
+    // Deeper than three documents: not checked, so refused.
+    const deeper = workbook([["xl/embeddings/a.xlsx", workbook([["xl/embeddings/b.xlsx", workbook()]])]]);
+    await refusedFor(docx({ parts: [["word/embeddings/Microsoft_Excel_Worksheet.xlsx", deeper]] }), "embedded_object");
   });
 
   it("refuses what a Word file loads from elsewhere when it opens: a template or an object on another machine", async () => {
@@ -324,6 +335,8 @@ describe("Word files with active content (unit)", () => {
     await refusedFor(docx({ docRels: [rel("rId9", `${R}oleObject`, "https://example.org/pagina.html!", true)] }), "remote_content");
     await refusedFor(docx({ docRels: [rel("rId9", `${R}oleObject`, "mhtml:https://example.org/x!x-usc:https://example.org/y", true)] }), "remote_content");
     await refusedFor(docx({ docRels: [rel("rId9", `${R}frame`, "https://example.org/f.docx", true)] }), "remote_content");
+    // A linked object runs what it links to, also on the reader's own disk.
+    await refusedFor(docx({ docRels: [rel("rId9", `${R}oleObject`, "file:///C:/Windows/System32/cmd.exe", true)] }), "remote_content");
     // Written otherwise, the same: an entity in the type, single quotes, a prefix, UTF-16.
     await refusedFor(docx({ docRels: [`<Relationship Id='rId9' TargetMode='External' Target='https://example.org/p.html!' Type='${R}ole&#x4F;bject'/>`] }), "remote_content");
     const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(rels(rel("rId1", `${R}attachedTemplate`, "https://example.org/m.dotm", true)).replace("UTF-8", "UTF-16"), "utf16le")]);
@@ -343,6 +356,10 @@ describe("Word files with active content (unit)", () => {
       for (const textOptional of [false, true]) expect(await read(data, textOptional)).toMatchObject({ ok: false, code: "file_unreadable" });
     }
     expect(await read(Uint8Array.from(Buffer.from("PK\x03\x04 not a zip", "latin1")))).toMatchObject({ ok: false });
+    // Relationships this reader cannot follow the way Word does: a value without quotes, an entity of a declared type.
+    const unquoted = docx({ docRels: [`<Relationship Id=rId9 Type="${R}oleObject" Target="https://example.org/x" TargetMode="External"/>`] });
+    const doctype = docx({ settingsRels: [], parts: [["word/_rels/settings.xml.rels", `${XML}<!DOCTYPE r [<!ENTITY t "attachedTemplate">]><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", `${R}&t;`, "https://example.org/m.dotm", true)}</Relationships>`]] });
+    for (const data of [unquoted, doctype]) expect(await read(data)).toMatchObject({ ok: false, code: "file_unreadable" });
     // A ZIP that holds no Word document.
     expect(await read(Uint8Array.from(zipFile([["payload.txt", "x"]])))).toMatchObject({ ok: false, code: "file_type" });
   });
