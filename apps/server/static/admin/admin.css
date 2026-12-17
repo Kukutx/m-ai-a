@@ -896,9 +896,11 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .btn.icon-btn{padding:6px;line-height:0}
 /* A row's «⋯» menu (rowMenu in lib/ui.js), placed by its button in the top layer. */
 .row-more .icon{stroke-width:3}
-/* A text line of no width, so «⋯» is as tall as the text buttons beside it; centred on their line, as they are (an
-   icon gives a button no text baseline to sit on). */
-.btn.row-more{gap:0;line-height:1.35;vertical-align:middle}
+/* A text line of no width, so «⋯» is as tall as the text buttons beside it; its box and it centred on their line, as
+   they are (an icon gives a button no text baseline to sit on), with a row button's padding. */
+.btn.row-more{gap:0;line-height:1.35}
+.menu-box{display:inline-flex;vertical-align:middle}
+td.row .btn.row-more{padding:4px 6px}
 .row-more::after{content:"\200b"}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:12rem;max-width:min(20rem,calc(100vw - 16px));padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
