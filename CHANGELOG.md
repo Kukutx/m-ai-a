@@ -2,6 +2,20 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Before you upgrade
+
+- **Quality tests score two kinds of case differently.**
+  - A case with no checks (a plain question, imported one per line) passes only when the assistant answered it. It no longer passes with any text. A refusal or a handoff does not count. Nor does an answer of an assistant with knowledge sources whose search found nothing and that cites nothing (a question without an answer, as Insights count it).
+  - An expected answer too short to have key terms («No.», «?») is compared by all its words when no judge model scores it; before, it matched any answer.
+  - Suites whose cases have checks, and answers that are answers, keep their grades: run a suite once after the update to see where these two cases stand.
+
+### Fixes
+
+- **Quality tests: the judge's score is read from its final score line.** A line that starts with the score counts, in the forms read before (`SCORE: 4`, `**Score:** 4`, `Score: 4/5`). The last such line counts; in a reply without one, the last score it names. So a score the judge quotes from the texts, or one it corrects, does not count. The reason shown is the one after that line.
+- **Quality tests: the texts the judge reads stay in their places.** The question, the expected answer and the answer under test are given to the judge between tags of their own. The same tags written inside a text are given as plain text, so a text cannot end its part of the prompt or start another. A text without them is given exactly as before.
+
 ## 1.0.53
 
 ### Changed

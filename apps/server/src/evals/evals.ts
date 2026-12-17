@@ -13,7 +13,7 @@ import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { getAssistant, inTransaction } from "../db/store.js";
 import { held, type JobRow } from "../knowledge/jobs.js";
-import { queryTokens } from "../knowledge/tokenize.js";
+import { queryTokens, searchTokens } from "../knowledge/tokenize.js";
 import { badRequest } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
@@ -346,12 +346,33 @@ function sourceMatches(entry: string, c: { documentId: string; title: string; ur
   return norm(c.title).includes(e);
 }
 
-/** Share of the reference answer's key terms found in the answer (used without a judge model). */
+/**
+ * Share of the reference answer's key terms found in the answer (used without a judge model). A reference without key
+ * terms ("Sì.", "No") is compared by all its words; one with no word at all matches nothing.
+ */
 export function lexicalRecall(answer: string, reference: string): number {
   const want = [...new Set(queryTokens(reference))];
-  if (!want.length) return 1;
-  const have = new Set(queryTokens(answer));
-  return want.filter((t) => have.has(t)).length / want.length;
+  if (want.length) {
+    const have = new Set(queryTokens(answer));
+    return want.filter((t) => have.has(t)).length / want.length;
+  }
+  const words = [...new Set(searchTokens(reference))];
+  if (!words.length) return 0;
+  const have = new Set(searchTokens(answer));
+  return words.filter((t) => have.has(t)).length / words.length;
+}
+
+/**
+ * Whether the assistant answered: not refused, not handed over and, for an assistant with knowledge to search
+ * (`knowledge`), not a question without an answer as Insights count one (its search found nothing and it cites
+ * nothing). What a case with no checks is scored by.
+ */
+export function answered(
+  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited">>,
+  knowledge: boolean,
+): boolean {
+  if (!r.answer.trim() || outcomeOf(r) !== "answer") return false;
+  return !knowledge || r.sources.length > 0 || (r.cited ?? r.citations).length > 0;
 }
 
 export function deterministicChecks(c: CaseRow, r: Pick<AnswerResult, "answer" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited">>): Check[] {
@@ -423,9 +444,32 @@ export function judgeAlias(models: ModelRegistry, alias: string): string {
   return models.hasAlias("judge") && models.atLeastAsPrivate("judge", alias) ? "judge" : auxAlias(models, alias);
 }
 
-/** The score line, also in Markdown or out of 5: `SCORE: 4`, `**Score:** 4`, `Score = 4/5`. */
-const SCORE = /\bscore[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/i;
+/** A score, also in Markdown or out of 5: `SCORE: 4`, `**Score:** 4`, `Score = 4/5`. */
+const SCORE = /\bscore[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/gi;
+/** A score line: one that starts with the score, after Markdown's marks (`**`, `#`, `-`, `>`). */
+const SCORE_LINE = /^[\s>*_#-]*score[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/i;
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
+
+/**
+ * The judge's score, from its final score line; in a reply without one, the last score it names. `end`: where the score
+ * line (or the score) ends, for the reason after it. Null when the reply names no score.
+ */
+export function judgeScore(reply: string): { score: number; end: number } | null {
+  let found: { score: number; end: number } | null = null;
+  let at = 0;
+  for (const line of reply.split("\n")) {
+    const m = SCORE_LINE.exec(line);
+    if (m) found = { score: Number(m[1]), end: at + m[0].length };
+    at += line.length + 1;
+  }
+  if (found) return found;
+  for (const m of reply.matchAll(SCORE)) found = { score: Number(m[1]), end: m.index + m[0].length };
+  return found;
+}
+
+/** The judge prompt's own tags written inside a text it quotes become plain text (`</answer>` as `&lt;/answer>`). */
+const PROMPT_TAG = /<(?=\s*\/?\s*(?:question|reference|answer)\b)/gi;
+export const quotedForJudge = (text: string): string => text.replace(PROMPT_TAG, "&lt;");
 
 /** Why a judge model gave no score: its call failed or ran out of time, or its reply had none. */
 export type JudgeMiss = "failed" | "timeout" | "no_score";
@@ -436,22 +480,26 @@ export async function judgeAnswer(
 ): Promise<Check> {
   const out = await models.completeWithReason(p.alias, {
     system: JUDGE_SYSTEM,
-    prompt: `<question>\n${p.question}\n</question>\n\n<reference>\n${p.reference}\n</reference>\n\n<answer>\n${p.answer.slice(0, 8000)}\n</answer>\n\n${JUDGE_REMINDER}`,
+    // The texts cannot open or close the prompt's tags; one without them is quoted as it is.
+    prompt:
+      `<question>\n${quotedForJudge(p.question)}\n</question>\n\n<reference>\n${quotedForJudge(p.reference)}\n</reference>\n\n` +
+      `<answer>\n${quotedForJudge(p.answer.slice(0, 8000))}\n</answer>\n\n${JUDGE_REMINDER}`,
     maxOutputTokens: 120,
     timeoutMs: 20_000,
     ...(p.signal ? { signal: p.signal } : {}),
   });
-  const m = out.text ? SCORE.exec(out.text) : null;
+  const m = out.text ? judgeScore(out.text) : null;
   if (m) {
-    const score = (Number(m[1]) - 1) / 4;
-    const reason = REASON.exec(out.text!)?.[1]?.replace(/[\s*_]+$/, "").trim() || null;
+    const score = (m.score - 1) / 4;
+    // The reason after the score line, else the first one.
+    const reason = (REASON.exec(out.text!.slice(m.end)) ?? REASON.exec(out.text!))?.[1]?.replace(/[\s*_]+$/, "").trim() || null;
     return {
       name: "judge",
       passed: score >= JUDGE_PASS,
       score,
-      detail: reason ? reason.slice(0, 300) : `score ${m[1]}/5`,
+      detail: reason ? reason.slice(0, 300) : `score ${m.score}/5`,
       code: "judge_score",
-      params: { score: Number(m[1]), ...(reason ? { reason: reason.slice(0, 300) } : {}) },
+      params: { score: m.score, ...(reason ? { reason: reason.slice(0, 300) } : {}) },
     };
   }
   if (out.text === null && out.reason === "no_model") return lexicalCheck(p.answer, p.reference, " (no judge model)");
@@ -478,9 +526,10 @@ export function lexicalCheck(answer: string, reference: string, note = "", judge
   };
 }
 
-export function summarize(checks: Check[], error: string | null, answer: string): { passed: boolean; score: number } {
+/** A case's result. `answeredIt` (answered()) scores a case with no checks. */
+export function summarize(checks: Check[], error: string | null, answeredIt: boolean): { passed: boolean; score: number } {
   if (error) return { passed: false, score: 0 };
-  if (!checks.length) return { passed: answer.trim().length > 0, score: answer.trim() ? 1 : 0 };
+  if (!checks.length) return { passed: answeredIt, score: answeredIt ? 1 : 0 };
   return { passed: checks.every((c) => c.passed), score: checks.reduce((n, c) => n + c.score, 0) / checks.length };
 }
 
@@ -596,7 +645,7 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
               : lexicalCheck(r.answer, c.expected_answer),
           );
         }
-        const { passed, score } = summarize(checks, error, r?.answer ?? "");
+        const { passed, score } = summarize(checks, error, r ? answered(r, assistant.source_ids.length > 0) : false);
         metrics.evals.inc({ result: error ? "error" : passed ? "passed" : "failed" });
         const citations = (r?.citations ?? []).map((x) => ({ index: x.index, title: x.title, url: x.url, documentId: x.documentId }));
         await sql`
