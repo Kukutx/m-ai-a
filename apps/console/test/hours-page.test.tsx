@@ -16,6 +16,8 @@ const session = vi.hoisted(() => ({ write: true }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ can: (p: string) => p !== "config:write" || session.write }),
+  // The page heading names the console in the tab only when it finds a session.
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { HoursPage } = await import("../src/pages/hours/HoursPage");
