@@ -222,7 +222,7 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 /* The hint of a checkbox, under its text. */
 .check-hint{margin:2px 0 0 24px}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
-.link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,.9fr) auto;gap:8px;align-items:center}
+.link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(9rem,.9fr) auto;gap:8px;align-items:center}
 /* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as
    the remove button). */
 .link-head{align-items:end;font-size:.8125rem;font-weight:600;color:var(--fg)}

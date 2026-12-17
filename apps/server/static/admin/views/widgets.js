@@ -462,7 +462,7 @@ const PRESETS = () => [
 
 /** Icons of a start-screen link (LinkIcon); "" = none chosen, the widget shows the generic link icon. */
 const LINK_ICONS = () => [
-  ["", tx("Default (link)")],
+  ["", tx("Default")],
   ["link", tx("Link")],
   ["doc", tx("Document")],
   ["calendar", tx("Calendar")],

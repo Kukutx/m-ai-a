@@ -553,6 +553,7 @@ test("the Resume confirmation counts only notices, cuts a notice only past 80 ch
     const resume = async (key) => {
       // In a narrow card (the phone below) Resume is in the row's «⋯».
       const row = widgetRow(page, W[key][0]);
+      await expect(row).toBeVisible();
       const inline = row.getByRole("button", { name: "Resume", exact: true });
       if (await inline.isVisible()) await inline.click();
       else {
