@@ -25,14 +25,24 @@ const SITE = "https://www.example.org";
 const BEFORE = JSON.parse(readFileSync(new URL("./fixtures/launcher-before.json", import.meta.url), "utf8")) as Record<string, string>;
 /**
  * The public config as before the button settings: byte for byte, except that a button with text and a hint is marked
- * for the styles' file (1.0.50: the hint takes the text's place), which adds that one field.
+ * for the styles' file (1.0.50: the hint takes the text's place), which adds that one field, and that the institutional
+ * style offers the reading aids (1.0.55: on until the widget saves them off), which adds their two features.
  */
 function asBefore(text: string, name: string): boolean {
   const theme = (LAUNCHER_CASES[name]!.theme ?? {}) as Record<string, unknown>;
-  if (!(theme.launcherLabel && theme.teaser)) return text === BEFORE[name];
-  const now = JSON.parse(text) as Record<string, unknown>;
-  if (now.launcherLook !== true) return false;
-  delete now.launcherLook;
+  const marked = !!(theme.launcherLabel && theme.teaser);
+  const aids = theme.preset === "institutional";
+  if (!marked && !aids) return text === BEFORE[name];
+  const now = JSON.parse(text) as Record<string, unknown> & { features: Record<string, unknown> };
+  if (marked) {
+    if (now.launcherLook !== true) return false;
+    delete now.launcherLook;
+  }
+  if (aids) {
+    if (now.features.largerText !== true || now.features.readAloud !== true) return false;
+    delete now.features.largerText;
+    delete now.features.readAloud;
+  }
   return JSON.stringify(now) === JSON.stringify(JSON.parse(BEFORE[name]!));
 }
 const NEW = ["launcherStyle", "launcherSize", "teaserMode", "teaserOnHover", "iconUrlAnimated"];

@@ -139,7 +139,7 @@ test("institutional style: an answer is read aloud by the device's voice in Ital
     const panel = await open(page, w.widget.id);
     await panel.locator(".ga-welcome .ga-suggestion").first().click();
     const answer = panel.locator(".ga-msg-assistant").last();
-    await expect(answer.locator(".ga-actions")).toBeVisible();
+    await expect(panel.locator(".ga-msg-assistant > .ga-actions").last()).toBeVisible();
     const speak = answer.getByRole("button", { name: "Leggi ad alta voce" });
     await expect(speak).toBeVisible();
     // Beside Copy, in the same row.
@@ -153,9 +153,10 @@ test("institutional style: an answer is read aloud by the device's voice in Ital
     const spoken = await page.evaluate(() => window.__spoken);
     expect(spoken.length).toBeGreaterThan(0);
     expect(spoken.every((s) => s.lang === "it-IT" && s.voice === "Voce del dispositivo")).toBe(true);
-    // The answer's words, without the source numbers.
+    // The answer's words, without the source numbers (the source's title ends with one on screen).
     expect(spoken.map((s) => s.text).join(" ")).toContain("fototessera");
-    expect(spoken.map((s) => s.text).join(" ")).not.toMatch(/\[\d\]/);
+    expect(spoken.map((s) => s.text)).toContain("Come si rinnova la carta d'identità");
+    expect(spoken.filter((s) => /\d$/.test(s.text))).toEqual([]);
     await expectAccessible(page);
 
     await stop.click();
