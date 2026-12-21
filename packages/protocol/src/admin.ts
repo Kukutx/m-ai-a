@@ -2439,11 +2439,13 @@ export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
  *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
  *   never lands on a server it was not given for.
  * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
- *   `details: { reason: "key_changed" }`. A change that gives the approval (`trustedPrivate: true` where the
- *   connection would not keep it otherwise) must send it: without it, a 400 with `reason: "key_version_required"`.
+ *   `details: { reason: "key_changed" }`.
  * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
  *   Another one gives `details: { reason: "approval_changed" }`; so an approval taken back meanwhile is not given again
  *   by someone who did not see that.
+ * A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send
+ * `expectedApiKeyVersion` and `expectedTrustedPrivate`: without them, a 400 with `reason: "key_version_required"` or
+ * `"approval_read_required"` at the missing field.
  */
 const AsRead = {
   expectedProvider: ModelProvider.optional(),

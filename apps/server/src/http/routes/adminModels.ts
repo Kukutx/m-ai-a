@@ -126,7 +126,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "otherwise a 409 with `details.reason: \"destination_changed\"` and the current `provider` and `baseUrl`, and nothing is saved (1.0.55). Send them with a new `apiKey`: it then goes only where it was given for. " +
         "`expectedApiKeyVersion` (`apiKeyVersion` as read) holds it to the key it was read with: 409 `key_changed` once another key, or none, is stored. " +
         "`expectedTrustedPrivate` (`trustedPrivate` as read), with `trustedPrivate: true`: 409 `approval_changed` when the approval stored is another (1.0.55). " +
-        "A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send `expectedApiKeyVersion`: without it, a 400 with `details[].reason: \"key_version_required\"` (1.0.55).",
+        "A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send `expectedApiKeyVersion` and `expectedTrustedPrivate`, as read: without them, a 400 with `details[].reason: \"key_version_required\"` or `\"approval_read_required\"` at the missing field; until 1.0.54 such a change saved (1.0.55).",
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
     async (c, { body }) => {

@@ -221,17 +221,25 @@ export function assertDestinationAsRead(saved: Pick<ModelConnectionRow, "provide
  * one, or none, is stored. One that approves (`trustedPrivate: true`) sent with the approval it was read with
  * (`expectedTrustedPrivate`): 409 `approval_changed` once that differs, so an approval taken back meanwhile is not given
  * again by someone who did not see it go. Nothing to check for what was not sent, but for a change that `gives` the
- * approval (one the connection would not keep without it): it says which key it gives it for, or it is a 400.
+ * approval (one the connection would not keep without it): it says which key and which approval it read, or it is a
+ * 400 (an approval it did not read is not its to give).
  */
 export function assertKeyAsRead(
   saved: Pick<ModelConnectionRow, "api_key_enc" | "trusted_private">,
   patch: Pick<ModelConnectionPatch, "expectedApiKeyVersion" | "expectedTrustedPrivate" | "trustedPrivate">,
   gives: boolean,
 ): void {
-  if (gives && patch.expectedApiKeyVersion === undefined)
-    throw badRequest("an approval for confidential data is given for the key read: send its apiKeyVersion as expectedApiKeyVersion", [
-      { path: "expectedApiKeyVersion", message: "send the apiKeyVersion read with GET", code: "custom", reason: "key_version_required" },
-    ]);
+  const unread = gives
+    ? [
+        ...(patch.expectedApiKeyVersion === undefined
+          ? [{ path: "expectedApiKeyVersion", message: "send the apiKeyVersion read with GET", code: "custom", reason: "key_version_required" }]
+          : []),
+        ...(patch.expectedTrustedPrivate === undefined
+          ? [{ path: "expectedTrustedPrivate", message: "send the trustedPrivate read with GET", code: "custom", reason: "approval_read_required" }]
+          : []),
+      ]
+    : [];
+  if (unread.length) throw badRequest("an approval for confidential data is given for the key and the approval read: send them as read with GET", unread);
   if (patch.expectedApiKeyVersion !== undefined && patch.expectedApiKeyVersion !== keyVersion(saved.api_key_enc))
     throw conflictBecause("the model connection's API key was changed or removed since it was read: read it again", "key_changed");
   if (patch.trustedPrivate === true && patch.expectedTrustedPrivate !== undefined && patch.expectedTrustedPrivate !== saved.trusted_private)
