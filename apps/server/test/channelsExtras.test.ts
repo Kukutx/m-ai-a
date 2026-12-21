@@ -180,8 +180,12 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     await play(w, [msg("+391010", "delete my data")]);
     await waitFor(() => sentTo(w, "+391010").length === before + 3, 10_000, "confirmation again");
-    await pickOption(w, "+391010", T.more.eraseYes);
+    // Yes, with another message in the same call: nothing is read or queued after the erasure.
+    const yes = optionsOf(w, "+391010").find((c) => c.label === T.more.eraseYes)!;
+    await play(w, [msg("+391010", yes.id, { kind: "choice" }), msg("+391010", "One more question")]);
     await waitFor(() => sentTo(w, "+391010").at(-1) === T.more.erased, 10_000, "erased line");
+    await sleep(600);
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.erased);
     await waitFor(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id}`).length === 0, 10_000, "thread gone");
     expect(await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${t.id}`}`).toHaveLength(0);
     expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id}`).toHaveLength(0);

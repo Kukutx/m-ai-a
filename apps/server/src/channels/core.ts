@@ -719,6 +719,8 @@ export class ChannelService {
             continue;
           }
           await this.act(ctx, r, picked);
+          // Erased: the thread and what came with it are gone; nothing more is read or queued.
+          if (ctx.erased) return;
           continue;
         }
         const words = (picked?.label ?? r.text ?? "").trim();
