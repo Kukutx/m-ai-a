@@ -77,6 +77,7 @@ export default {
       stopped: "You will not receive more messages here. Write again whenever you need.",
       stopWords: ["stop", "unsubscribe"],
       chooseNumber: "Reply with the number of your choice.",
+      teamGone: "The option you chose is no longer available.",
       sources: "Sources",
       ackRequired: "Before your first question, please confirm that you have read the privacy notice.",
       ackButton: "I have read",

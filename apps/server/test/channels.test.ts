@@ -589,6 +589,47 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("a card with groups is numbered lines also where buttons are; the number picks; a closed group's contacts and leaving go to that group (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Offices",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: "https://example.com/contact", label: null, phone: "+1 555 0100", email: "office@example.com" },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    // Three buttons (the simulator's default): the card's three options would fit, and are numbered lines all the same.
+    const w = await channelWidget("Offices desk", {}, a.id, { features: { contactForm: true } });
+    const day = [{ from: "00:00", to: "24:00" }];
+    const always = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: always, outsideHours: "contact" } }, 200);
+    const closed = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] };
+    const tax = await admin("POST", "/teams", { name: "Tax", description: "", hours: closed, contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    try {
+      await play([msg("+390075", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo("+390075", w.id).length === 1 && sentTo("+390075", w.id), 10_000, "card");
+      expect(card).toContain(`1. Tax (${EN.teamCard.unavailable})\n2. ${EN.teamCard.any}\n3. ${EN.handoffCard.stay}\n\n${T.chooseNumber}`);
+      expect(optionsOf("+390075", w.id)).toEqual([]);
+      // Its number picks it: closed, nothing recorded, the group's page and phone, the office's e-mail where it has none.
+      await play([msg("+390075", "1")], { widget: w.id, secret: w.secret });
+      const sent = await waitFor(() => sentTo("+390075", w.id).length === 2 && sentTo("+390075", w.id), 10_000, "closed group");
+      expect(sent[1]).toContain("Contact page: https://example.com/tax\nPhone: +1 555 0199\nE-mail: office@example.com");
+      const conv = (await threadOf("+390075", w.id))!.conversation_id!;
+      expect((await sql`SELECT handoff_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_at).toBeNull();
+      // Left: the request is in that group, never the general queue.
+      await pickOption("+390075", T.leaveRequest, w);
+      await waitFor(() => sentTo("+390075", w.id).length === 3, 10_000, "left");
+      expect((await sql`SELECT team_id FROM conversations WHERE id = ${conv}`)[0]!.team_id).toBe(tax.id);
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+    }
+  });
+
   it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.54)", async () => {
     const a = await admin(
       "POST",

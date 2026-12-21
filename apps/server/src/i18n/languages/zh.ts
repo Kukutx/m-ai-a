@@ -75,6 +75,7 @@ export default {
       stopped: "之后不会再在这里给您发消息。需要时随时可以再发消息。",
       stopWords: ["stop", "退订"],
       chooseNumber: "请回复您选择的编号。",
+      teamGone: "你选择的选项已不可用。",
       sources: "来源",
       ackRequired: "提问前，请确认您已阅读隐私声明。",
       ackButton: "我已阅读",

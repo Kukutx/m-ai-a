@@ -137,6 +137,8 @@ export interface ChannelMessages {
   stopWords: string[];
   /** Under options numbered on a channel without buttons. */
   chooseNumber: string;
+  /** A group chosen on the card that is no longer offered (1.0.55): the card follows again. */
+  teamGone: string;
   /** Before the list of cited pages (the widget's «Fonti»). */
   sources: string;
   /** Before the privacy notice to acknowledge, and the option that acknowledges it (the widget's texts). */

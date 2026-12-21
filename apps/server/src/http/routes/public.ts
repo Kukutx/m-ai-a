@@ -127,7 +127,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const status = team?.status ?? null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
       const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
-      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now) : null;
+      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [

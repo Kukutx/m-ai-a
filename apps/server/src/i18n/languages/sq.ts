@@ -77,6 +77,7 @@ export default {
       stopped: "Nuk do të merrni më mesazhe këtu. Shkruani përsëri sa herë t'ju nevojitet.",
       stopWords: ["stop", "çregjistrohu"],
       chooseNumber: "Përgjigjuni me numrin e zgjedhjes suaj.",
+      teamGone: "Opsioni i zgjedhur nuk është më i disponueshëm.",
       sources: "Burimet",
       ackRequired: "Para pyetjes së parë, konfirmoni që keni lexuar njoftimin e privatësisë.",
       ackButton: "E lexova",

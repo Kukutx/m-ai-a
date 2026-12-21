@@ -105,6 +105,16 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     return { events, of: (type: string) => events.find((e) => e.type === type) };
   };
   const handoff = (token: string, conv: string, body: Record<string, unknown> = {}, status = 200) => json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body }), status);
+  const contact = (token: string, conv: string, body: Record<string, unknown>, status = 200) => json(req("POST", `/v1/conversations/${conv}/handoff/contact`, { token, body }), status);
+  const contactForm = (site: string, on: boolean) => admin("PATCH", `/widgets/${sites[site]!}`, { features: { feedback: true, sources: true, history: true, contactForm: on } }, 200);
+  const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+  const openAllWeek = () =>
+    admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, outsideHours: "contact" } }, 200);
+  /** A group closed all this week (one range in three days' time). */
+  const closedHours = () => ({ timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] });
+  const row = async (conv: string) =>
+    (await sql<{ id: string; tenant_id: string; widget_id: string; mode: string; assignee_id: string | null; team_id: string | null }[]>`
+      SELECT id, tenant_id, widget_id, mode, assignee_id, team_id FROM conversations WHERE id = ${conv}`)[0]!;
   const visitorConv = (token: string, conv: string) => json(req("GET", `/v1/conversations/${conv}`, { token }), 200);
   const config = (site: string) => json(req("GET", `/v1/widgets/${sites[site]!}/config`), 200);
   const team = (name: string, extra: Record<string, unknown> = {}) => admin("POST", "/teams", { name, description: "", hours: null, contacts: null, memberIds: [], ...extra }, 201);
@@ -425,12 +435,104 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("a contact left after a closed group's card goes to that group, reaches its people and shows its contacts; nothing is guessed", async () => {
+    const own = { url: "https://www.example.org/tributi", phone: "+39 06 1111 2222", email: "tributi@example.org" };
+    const shut = await team("Tributi", { hours: closedHours(), contacts: own, memberIds: [people.tributi.id] });
+    const other = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    try {
+      const token = await session("main");
+      const conv = await conversation(token);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+      // An earlier request in another group, done: its choice is in the log, minutes ago.
+      await handoff(token, conv, { teamId: other.id });
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${conv}`;
+      // The closed group chosen: nothing recorded, its contacts.
+      const closed = await handoff(token, conv, { teamId: shut.id });
+      expect(closed).toMatchObject({ recorded: false, available: false, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      // The contact under its card names it: the request is in that group, for its people, with its contacts.
+      const left = await contact(token, conv, { email: "visitatore@example.org", teamId: shut.id });
+      expect(left).toMatchObject({ recorded: true, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: shut.id, name: "Tributi" });
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.tributi.id]);
+      const events = await sql<{ kind: string; team_id: string | null }[]>`SELECT kind, team_id FROM team_events WHERE conversation_id = ${conv} ORDER BY created_at, id`;
+      expect(events.at(-1)).toEqual({ kind: "chosen", team_id: shut.id });
+
+      // A contact with no group named (an older page, the general card): the general queue, never the last choice.
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${conv}`;
+      await contact(token, conv, { email: "visitatore@example.org" });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toBeNull();
+    } finally {
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("takes only a group the assistant offers: another, or one gone, is 409 team_not_offered and records nothing", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    await contactForm("direct", true);
+    try {
+      // An assistant that does not ask first offers no groups: an id sent anyway is refused, by both routes.
+      const token = await session("direct");
+      const conv = await conversation(token);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+      expect(JSON.stringify(await handoff(token, conv, { teamId: tributi.id }, 409))).toContain("team_not_offered");
+      await contact(token, conv, { email: "visitatore@example.org", teamId: tributi.id }, 409);
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).handoff).toBeFalsy();
+      // A group deleted after the card showed it: refused, and the card can ask again.
+      const main = await waiting("main");
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${main.conv}`;
+      await handoff(main.token, main.conv, { teamId: newId("team") }, 409);
+      expect(await sql`SELECT 1 FROM team_events WHERE conversation_id = ${main.conv}`).toHaveLength(0);
+    } finally {
+      await contactForm("direct", false);
+      await removeTeams();
+    }
+  });
+
+  it("counts only people who may answer on the request's site: presence, alerts and the office e-mail share the rule", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    await openAllWeek();
+    // Tina may answer only on the other site, and is online; Aldo, who may answer here, is not.
+    await sql`UPDATE console_users SET widget_scope = ${[sites.direct!]} WHERE id = ${people.tributi.id}`;
+    await online(people.tributi.id, true);
+    await online(people.anagrafe.id, false);
+    try {
+      const cfg = await config("main");
+      expect(cfg.handoff.teams.map((t: { name: string; open: boolean }) => [t.name, t.open])).toEqual([["Tributi", false]]);
+      // Her request on this site: nobody of the group may answer it, so it is everyone's who may (Aldo), with the
+      // group's contacts as nobody can answer now.
+      const { conv, result } = await waiting("main", tributi.id);
+      expect(result.available).toBe(false);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.anagrafe.id]);
+      // In the console's list (no site), she counts.
+      const listed = (await admin("GET", "/teams", undefined, 200)).teams;
+      expect(listed.map((t: { status: { open: boolean; online: number } }) => [t.status.open, t.status.online])).toEqual([[true, 1]]);
+      // Disabled, she counts nowhere.
+      await sql`UPDATE console_users SET widget_scope = NULL, disabled = true WHERE id = ${people.tributi.id}`;
+      expect((await admin("GET", "/teams", undefined, 200)).teams[0].status.online).toBe(0);
+    } finally {
+      await sql`UPDATE console_users SET widget_scope = NULL, disabled = false WHERE id = ${people.tributi.id}`;
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
   it("keeps organizations apart: another organization's group or person is never reached", async () => {
     const mine = await team("Tributi");
     const theirs = await admin("POST", "/teams", { name: "Tributi", memberIds: [otherUserId] }, 201, otherKey);
     try {
-      // A visitor naming another organization's group: the general queue.
-      const { conv } = await waiting("main", theirs.id);
+      // A visitor naming another organization's group: not offered here (409), and nothing is recorded.
+      const t = await session("main");
+      const c = await conversation(t);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: c, role: "user", content: "Buongiorno", status: "complete" })}`;
+      expect(JSON.stringify(await handoff(t, c, { teamId: theirs.id }, 409))).toContain("team_not_offered");
+      const { conv } = await waiting("main", null);
       expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toBeNull();
       // Moving to it: not there.
       await admin("POST", `/conversations/${conv}/transfer`, { teamId: theirs.id }, 404);

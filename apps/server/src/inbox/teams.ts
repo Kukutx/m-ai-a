@@ -10,7 +10,8 @@
 import type { OperatorHours, Team, TeamContacts, TeamEvent, TeamHours, TeamLabel } from "@m-ai-a/protocol";
 import { TeamContacts as TeamContactsSchema, TeamHours as TeamHoursSchema } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { ONLINE_WITHIN, operatorOnline, REPLY_ROLES, tenantOperatorHours } from "../db/store.js";
+import { ONLINE_WITHIN, operatorOnline, tenantOperatorHours } from "../db/store.js";
+import { eligible } from "./eligible.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { hoursStatus, withPresence, type HoursState } from "../runs/hours.js";
@@ -100,21 +101,27 @@ export function hoursForTeam(team: Pick<TeamRow, "hours"> | null, general: Opera
   return { ...own, exceptions, outsideHours: general?.outsideHours ?? "contact", message: general?.message ?? null, ...(general?.messages ? { messages: general.messages } : {}) };
 }
 
-/** How many members of each group have the console open now (the same presence as the widget's dot). */
-export async function onlineByTeam(sql: Tx, tenantId: string): Promise<Map<string, number>> {
-  const rows = await sql<{ team_id: string; n: string }[]>`
-    SELECT m.team_id, count(DISTINCT u.id) AS n
-    FROM team_members m JOIN console_users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id JOIN tenants t ON t.id = u.tenant_id
-    JOIN console_sessions s ON s.user_id = u.id
-    WHERE m.tenant_id = ${tenantId} AND NOT u.disabled AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval
-      AND (s.method = 'sso' OR t.local_passwords)
+/**
+ * Per group, its members who may answer a request on `widgetId` (eligible.ts; null: any site) and how many of them have
+ * the console open now (the same presence as the widget's dot).
+ */
+export async function presenceByTeam(sql: Tx, tenantId: string, widgetId: string | null): Promise<Map<string, { members: number; online: number }>> {
+  const rows = await sql<{ team_id: string; members: number; online: number }[]>`
+    SELECT m.team_id, count(*)::int AS members,
+      (count(*) FILTER (WHERE EXISTS (
+        SELECT 1 FROM console_sessions s JOIN tenants t ON t.id = u.tenant_id
+        WHERE s.user_id = u.id AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)
+      )))::int AS online
+    FROM team_members m JOIN console_users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
+    WHERE m.tenant_id = ${tenantId} AND ${eligible(sql, "u", widgetId)}
     GROUP BY m.team_id`;
-  return new Map(rows.map((r) => [r.team_id, Number(r.n)]));
+  return new Map(rows.map((r) => [r.team_id, { members: r.members, online: r.online }]));
 }
 
 /**
  * Whether someone of a group can answer at `now`: its hours (or the organization's), and while they are open, one of
- * its members online (a group with no member: anyone of the team). `scheduled` is the hours' own state.
+ * its members who may answer online (a group with none who may: anyone of the team who may). `scheduled` is the hours'
+ * own state.
  */
 export function teamState(hours: OperatorHours | null, members: number, online: number, anyoneOnline: boolean, now: Date): { scheduled: HoursState; status: HoursState } | null {
   if (!hours) return null;
@@ -123,15 +130,18 @@ export function teamState(hours: OperatorHours | null, members: number, online: 
   return { scheduled, status: scheduled.open ? withPresence(scheduled, present) : scheduled };
 }
 
-/** Each group's state now, for the console and the widget's choices (one read of hours and presence for all). */
-export async function teamsNow(sql: Tx, tenantId: string, rows: TeamRow[], now = new Date()): Promise<Map<string, Team["status"]>> {
+/**
+ * Each group's state now, for the console and the widget's choices (one read of hours and presence for all). `widgetId`:
+ * the site the request would come from, whose people count (null, the console's list: any site).
+ */
+export async function teamsNow(sql: Tx, tenantId: string, rows: TeamRow[], now = new Date(), widgetId: string | null = null): Promise<Map<string, Team["status"]>> {
   const out = new Map<string, Team["status"]>();
   if (!rows.length) return out;
-  const [general, online, anyone] = await Promise.all([tenantOperatorHours(sql, tenantId), onlineByTeam(sql, tenantId), operatorOnline(sql, tenantId)]);
+  const [general, presence, anyone] = await Promise.all([tenantOperatorHours(sql, tenantId), presenceByTeam(sql, tenantId, widgetId), operatorOnline(sql, tenantId, widgetId)]);
   for (const r of rows) {
-    const n = online.get(r.id) ?? 0;
-    const s = teamState(hoursForTeam(r, general), r.member_ids.length, n, anyone, now);
-    out.set(r.id, { open: s ? s.status.open : true, opensAt: s?.status.opensAt?.toISOString() ?? null, online: n });
+    const p = presence.get(r.id) ?? { members: 0, online: 0 };
+    const s = teamState(hoursForTeam(r, general), p.members, p.online, anyone, now);
+    out.set(r.id, { open: s ? s.status.open : true, opensAt: s?.status.opensAt?.toISOString() ?? null, online: p.online });
   }
   return out;
 }
@@ -246,19 +256,6 @@ export async function proposedOn(sql: Tx, tenantId: string, messageId: string): 
 }
 
 // ---------------------------------------------------------------- who is told
-
-/**
- * The console users told of a request (1.0.55): the members of its group who may reply, enabled; null when the request
- * has no group or its group has nobody who may reply: then whoever the alerts reach without groups.
- */
-export async function teamRecipients(sql: Tx, tenantId: string, teamId: string | null): Promise<string[] | null> {
-  if (!teamId) return null;
-  const rows = await sql<{ id: string }[]>`
-    SELECT u.id FROM team_members m JOIN console_users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
-    WHERE m.tenant_id = ${tenantId} AND m.team_id = ${teamId} AND NOT u.disabled AND u.role = ANY(${REPLY_ROLES})
-    ORDER BY u.id`;
-  return rows.length ? rows.map((r) => r.id) : null;
-}
 
 /** The groups a console user belongs to. */
 export async function teamsOf(sql: Tx, tenantId: string, userId: string): Promise<string[]> {
