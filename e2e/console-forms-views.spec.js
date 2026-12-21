@@ -347,3 +347,24 @@ for (const width of [1024, 768])
       }
     }
   });
+
+// Sentences a visitor reads (the disclaimer, the refusal) are typed on two lines, so a new assistant's default text is
+// read whole, not cut at the end of a one-line field; on a phone with larger text as well.
+for (const [width, height, text] of [[1366, 768, 1], [390, 844, 1.25]]) {
+  test(`a new assistant's disclaimer and refusal are read whole at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("section.page:not(.pending) .content .btn.primary").first().click();
+    const dialog = page.getByRole("dialog", { name: "New assistant" });
+    const tab = (name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+    for (const [category, label] of [["Texts for visitors", "Disclaimer"], ["Guardrails", "Refusal message"]]) {
+      await tab(category);
+      const box = dialog.getByLabel(label, { exact: true }).first();
+      await expect(box).toBeVisible();
+      const m = await box.evaluate((el) => ({ tag: el.tagName, filled: el.value.length > 0, cut: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 }));
+      expect(m, `${label}`).toEqual({ tag: "TEXTAREA", filled: true, cut: false });
+    }
+  });
+}

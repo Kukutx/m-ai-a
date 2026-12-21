@@ -129,6 +129,8 @@ export async function assistants(main) {
   }
 }
 
+/** Visitor texts that are sentences: on two lines in the editor, the main one and each language's. */
+const SENTENCES = new Set(["disclaimer", "refusalMessage"]);
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 /** The lists of items an assistant uses, by their names in the API's body. */
@@ -153,7 +155,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     suggestions: h("textarea", { value: (a?.suggestions ?? []).join("\n"), rows: 3, dir: "auto" }),
     placeholder: h("input", { value: a?.placeholder ?? "", maxlength: 120, dir: "auto" }),
     // New assistants say that visitors talk to an AI assistant (AI Act art. 50), in words the readiness check knows; editable.
-    disclaimer: h("input", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, dir: "auto" }),
+    // Sentences a visitor reads get two lines, so the person reads them whole (the refusal too).
+    disclaimer: h("textarea", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, rows: 2, class: "sentence", dir: "auto" }),
     // The language of the main texts; a new assistant's are in the installation's.
     mainLanguage: choice([["", tx("Each widget's language")], ...interfaceLanguages()], a ? (a.mainLanguage ?? "") : (installationLanguage() ?? "")),
     groundedOnly: h("input", { type: "checkbox", checked: a ? a.groundedOnly : true }),
@@ -180,7 +183,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     moderation: h("input", { type: "checkbox", checked: a?.guardrails?.moderation ?? false }),
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
-    refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
+    refusalMessage: h("textarea", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, rows: 2, class: "sentence", dir: "auto" }),
     changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
@@ -344,7 +347,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   const version = (code) => {
     const s = a?.texts?.[code] ?? {};
     const line = (key, label, max, main, opts = {}) => {
-      const control = h("input", { value: s[key] ?? "", maxlength: max });
+      // The sentences of the main texts on two lines (the disclaimer, the refusal), as there.
+      const control = SENTENCES.has(key) ? h("textarea", { value: s[key] ?? "", maxlength: max, rows: 2, class: "sentence" }) : h("input", { value: s[key] ?? "", maxlength: max });
       return versionField(code, { label, control, path: `texts.${code}.${key}`, value: () => control.value.trim() || undefined, main, ...opts });
     };
     const typed = (input) => () => input.value.trim();
