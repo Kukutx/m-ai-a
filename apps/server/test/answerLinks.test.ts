@@ -289,4 +289,23 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     expect(await count()).toBe(0);
     expect(await answeredGaps(sql, otherTenant, [{ question: "Who is the mayor?", lastAskedAt: before, assistantIds: [ids.one] }])).toEqual([undefined]);
   });
+
+  it("answers 200 with the link when checking the corrected reply afterwards fails: the answer and its link are stored", async () => {
+    const conv = await ask("Who cleans the zqvx square?");
+    const reply = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).items.find((m: { role: string }) => m.role === "assistant");
+    const body = { question: "Who cleans the square?", answer: "The city crew, at dawn.", origin: { messageId: reply.id } };
+    // Only the check after the link reads the conversations (away for a moment): the save and its link do not.
+    await sql`ALTER TABLE conversations RENAME TO conversations_away`;
+    let res: Response;
+    try {
+      res = await req("PUT", `/v1/admin/sources/${ids.a}/answers`, { token: adminKey, body });
+    } finally {
+      await sql`ALTER TABLE conversations_away RENAME TO conversations`;
+    }
+    const saved = await json(res, 200);
+    // Linked, and nothing said of the reply: the console reads it again.
+    expect(saved.origin).toEqual({ linked: true });
+    expect(await sql`SELECT message_id FROM verified_answer_links WHERE answer_id = ${saved.id}`).toEqual([{ message_id: reply.id }]);
+    expect((await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).corrections).toEqual([expect.objectContaining({ messageId: reply.id, answerId: saved.id })]);
+  });
 });
