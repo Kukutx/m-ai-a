@@ -428,3 +428,20 @@ test("«Segna come risolta» and «Restituisci all'assistente» on one request l
     await drop(ids);
   }
 });
+
+test("a long conversation still shows a new message once 200 are on the page", async ({ page }) => {
+  const w = made.widgets[5];
+  const texts = Array.from({ length: 200 }, (_, i) => `Messaggio numero ${i + 1}`);
+  const cid = await request(w, 30 * MIN, "Conversazione lunga", texts);
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+    const newest = shown.locator(".ib-thread .ib-msg").last();
+    await expect(newest).toContainText("Messaggio numero 200");
+    // The 201st: the page of the latest 200 keeps its length.
+    await withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "user", content: "Il duecentunesimo", status: "complete", created_at: new Date() })}`);
+    await expect(newest).toContainText("Il duecentunesimo", { timeout: 20_000 });
+  } finally {
+    await drop([cid]);
+  }
+});

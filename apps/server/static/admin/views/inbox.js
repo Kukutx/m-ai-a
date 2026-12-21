@@ -1092,7 +1092,8 @@ function nameLine() {
 async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
   const state = conv;
-  let lastCount = -1;
+  /** The messages drawn: how many, and the newest (the page holds the latest 200, so a new one may keep the count). */
+  let drawnKey = null;
   // The reads of the messages, one at a time (set with the live updates, at the end).
   let refresh = () => draw();
   // A channel conversation (1.0.52): the provider's reply window (WhatsApp: 24 hours after the person's last message)
@@ -1335,11 +1336,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
   const draw = async () => {
     const [msgs] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), loadMarkdown()]);
-    const changed = msgs.items.length !== lastCount;
-    const first = lastCount === -1;
+    const key = `${msgs.items.length}:${msgs.items.at(-1)?.id ?? ""}`;
+    const changed = key !== drawnKey;
+    const first = drawnKey === null;
     let giveBack = null;
     if (changed) {
-      lastCount = msgs.items.length;
+      drawnKey = key;
       giveBack = keepThread();
       const traces = await runTraces(id);
       slots.clear();
