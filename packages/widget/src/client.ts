@@ -4,6 +4,7 @@ import type {
   HelpCollectionList,
   Attachment,
   ClientToolDef,
+  ClosedIdentity,
   Conversation,
   HandoffResult,
   ConversationEvent,
@@ -40,6 +41,15 @@ const STREAM_SILENCE_MS = 45_000;
 
 /** The browser says it has no network. */
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
+/**
+ * An error in reading what an opened stream sent, not the network's (a lost or stopped connection is a TypeError or an
+ * AbortError; a refusal an ApiError): opening the stream again cannot mend it.
+ */
+const readFault = (err: unknown) => !(err instanceof ApiError) && !(err instanceof TypeError) && !(err instanceof DOMException);
+/** Read faults in a row after which a stream is given up, as an error the visitor sees. */
+const READ_FAULTS = 3;
+const unreadable = () => new ApiError(500, "stream_unreadable", "the stream could not be read");
 
 /** Waits until the browser is back online (or `signal` aborts); at most 30 s, in case it never says so. */
 function backOnline(signal: AbortSignal): Promise<void> {
@@ -117,9 +127,12 @@ function randomId(): string {
 
 /**
  * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
- * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed).
+ * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed); "asked": the
+ * conversations asked about keeping at a close (see Client.keepAsk); "previous": in this tab only (see Client.previous).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked", "previous"];
+/** Kept in this tab only, whatever the storage setting. */
+const TAB_ONLY = ["previous"];
 
 const DAY = 86_400_000;
 /** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
@@ -146,7 +159,13 @@ interface Kept {
   w: string;
   t: number;
   u: number;
+  /** 2: the server closed the anonymous id to conversation `c` when it was kept (close-identity, 1.0.55). */
+  v?: number;
 }
+
+/** Why the server refused, where it says (`details.reason`). */
+const reasonOf = (err: unknown): string | null =>
+  err instanceof ApiError && typeof (err.details as { reason?: unknown } | null)?.reason === "string" ? (err.details as { reason: string }).reason : null;
 
 /** A short, stable tag for an id (the id itself is not kept). */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(36);
@@ -208,6 +227,8 @@ export class Client {
   private store = storage("local");
   /** The widget is for signed-in users only (from the config): no anonymous session is ever asked for. */
   private signedInOnly = false;
+  /** The anonymous id a request for a person was followed under in this page (ownPerConversation). */
+  private helpedId: string | null = null;
   /** Resolves when identify() comes, or after IDENTIFY_GRACE_MS (see startSession). */
   private grace: Promise<void> | null = null;
   private identified = () => {};
@@ -223,6 +244,12 @@ export class Client {
   private skew = 0;
   /** Days a conversation may be kept on this device (features.keep, with session storage); 0: not offered. */
   private keepFor = 0;
+  /** Asked at the first close whether to keep the conversation (features.keepAsk, 1.0.55). */
+  private askKeep = false;
+  private readonly askedHere = new Set<string>();
+  private readonly sole = new Set<string>();
+  /** Gone from this device in this page (forget), also where the browser did not take the record of it. */
+  private readonly hiddenHere = new Set<string>();
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -290,6 +317,7 @@ export class Client {
   }
   /** `where`: that storage, whatever the widget's setting ("session": this tab only). */
   get(name: string, where?: StorageKind): string | null {
+    where ??= TAB_ONLY.includes(name) ? "session" : undefined;
     try {
       return (where ? storage(where) : this.store)?.getItem(this.key(name)) ?? null;
     } catch {
@@ -299,6 +327,7 @@ export class Client {
   set(name: string, value: string | null, where?: StorageKind): void {
     // Someone else uses this browser now (signed out or in from another tab): nothing more is kept for this page.
     if (value !== null && this.me && OWN.includes(name) && this.get("who") !== this.me) return;
+    where ??= TAB_ONLY.includes(name) ? "session" : undefined;
     const s = where ? storage(where) : this.store;
     try {
       if (value === null) s?.removeItem(this.key(name));
@@ -306,6 +335,10 @@ export class Client {
     } catch {
       /* storage full or blocked: degrade to in-memory */
     }
+    // A conversation in use here: the one an open left is offered no more (see previous).
+    if (name === "conversation" && value) this.set("previous", null);
+    // A request for a person followed under this id: the id stays for the next conversation (ownPerConversation).
+    if (name === "handoff" && value) this.helpedId = this.get("anon");
     // A tab that took up a kept conversation lists the ones used in it too (see listed).
     const shown = name === "conversation" && value ? this.shown() : null;
     if (shown && !shown.includes(value!)) this.set("shown", JSON.stringify([...shown, value]));
@@ -318,19 +351,130 @@ export class Client {
     return this.keepFor && !this.tokenProvider && !this.signedInOnly && (this.get("who") ?? "a")[0] === "a" && storage("local") ? this.keepFor : 0;
   }
 
+  /**
+   * Whether to ask about keeping conversation `id` at a close or New conversation (1.0.55): only where keeping is
+   * offered (so never a signed-in user, whose conversations follow the account), not kept yet, and once per
+   * conversation in this storage. True also marks it asked.
+   */
+  keepAsk(id: string): boolean {
+    if (!this.mayAskKeep(id)) return false;
+    this.asked(id);
+    return true;
+  }
+
+  /** Whether conversation `id` may still be asked about keeping (as keepAsk, without marking it asked). */
+  mayAskKeep(id: string): boolean {
+    return this.asksKeep && this.keptUntil(id) === null && !this.askedHere.has(id) && !this.askedIds().includes(id);
+  }
+
+  /** The close question is on where keeping is offered (features.keepAsk, 1.0.55): each conversation is kept on its own. */
+  get asksKeep(): boolean {
+    return this.askKeep && this.keepDays > 0;
+  }
+
+  /**
+   * Each conversation is kept on its own (1.0.55): the close question is on where the settings keep conversations, and
+   * this tab's visitor is anonymous, whatever a page's sign-in provider gave (none, null, or an error).
+   */
+  get isolated(): boolean {
+    return this.askKeep && this.keepFor > 0 && !this.signedInOnly && (this.get("who") ?? "a")[0] === "a";
+  }
+
+  /**
+   * With the close question on, a conversation is kept only while this tab's id owns it alone, as the server counts
+   * (1.0.55): what the device keeps then reaches that conversation and no other. False also when the server cannot
+   * tell now. Remembered for the menu (isSole).
+   */
+  async soleConversation(id: string): Promise<boolean> {
+    let one = false;
+    try {
+      const page = await this.request<ConversationList>("GET", "/v1/conversations?limit=2");
+      one = page.items.length === 1 && page.items[0]!.id === id && !page.nextCursor;
+    } catch {
+      /* unknown: not kept */
+    }
+    if (one) this.sole.add(id);
+    else this.sole.delete(id);
+    return one;
+  }
+
+  /** The server last said this tab's id owns conversation `id` alone (soleConversation). */
+  isSole(id: string): boolean {
+    return this.sole.has(id);
+  }
+
+  /** Keeping conversation `id` replaces another kept on this device (one at a time with the close question on). */
+  replacesKept(id: string): boolean {
+    return this.asksKeep && this.kept().some((k) => k.c !== id);
+  }
+
+  /**
+   * Conversation `id` is asked about keeping no more (keepAsk; nothing written while the question is off): the last
+   * KEPT_MAX conversations, each once, and in memory too, where the storage is full or blocked.
+   */
+  asked(id: string) {
+    if (!this.askKeep) return;
+    this.askedHere.add(id);
+    this.set("asked", JSON.stringify([...this.askedIds().filter((c) => c !== id), id].slice(-KEPT_MAX)));
+  }
+
+  /** The conversations the stored record says were asked about. */
+  private askedIds(): string[] {
+    let asked: unknown;
+    try {
+      asked = JSON.parse(this.get("asked") ?? "[]");
+    } catch {
+      /* a damaged record: asked afresh */
+    }
+    return Array.isArray(asked) ? asked.filter((c): c is string => typeof c === "string") : [];
+  }
+
+  /**
+   * The conversation an open left for a new one (theme.resumeConversation `new`), which the start screen leads back to:
+   * in this tab, also on its next pages (1.0.55), until a conversation is in use here or the visitor starts a new one.
+   */
+  get previous(): string | null {
+    // Kept with the visitor it was left by, where known: someone else using the widget in this browser now (signed in
+    // or out in another tab) has no way back to it.
+    const [who, id] = (this.get("previous") ?? "").split(" ");
+    return id && (!who || who === this.get("who")) ? id : null;
+  }
+  set previous(id: string | null) {
+    this.set("previous", id && `${this.get("who") ?? ""} ${id}`);
+  }
+
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */
   keptUntil(id: string): number | null {
     const k = this.kept().find((k) => k.c === id);
     return k ? this.until(k) : null;
   }
 
-  /** Keeps conversation `id` on this device, for the widget's days from now; until when, or null where it cannot. */
-  keep(id: string): number | null {
+  /**
+   * Keeps conversation `id` on this device, for the widget's days from now; until when, or null where it cannot. With
+   * the close question on, only after the server closed this tab's visitor id to it (close-identity): the id then starts
+   * and reads no other conversation, also a copy of it, so what the device keeps reaches that one alone; one kept at a
+   * time. `current`: whether the visitor's choice still stands when the server answers (not No, Delete, a close, another
+   * conversation meanwhile); nothing is written otherwise, nor when this tab's identity changed meanwhile.
+   */
+  async keep(id: string, current: () => boolean = () => true): Promise<number | null> {
     const a = this.get("anon");
     const w = this.get("who");
+    const gen = this.gen;
     if (!this.keepDays || !a || !w) return null;
+    let end = Infinity;
+    if (this.isolated) {
+      try {
+        const r = await this.request<ClosedIdentity>("POST", `/v1/conversations/${encodeURIComponent(id)}/close-identity`);
+        if (r.conversationId !== id) return null;
+        end = Date.parse(r.until);
+      } catch {
+        return null; // owned with another conversation, or unknown now: not kept
+      }
+      if (!current() || gen !== this.gen || this.get("anon") !== a || this.get("who") !== w) return null;
+    }
     const t = Date.now();
-    this.saveKept([...this.kept().filter((k) => k.c !== id), { c: id, a, w, t, u: addDays(t, this.keepFor) }]);
+    const others = this.isolated ? [] : this.kept().filter((k) => k.c !== id);
+    this.saveKept([...others, { c: id, a, w, t, u: Math.min(end, addDays(t, this.keepFor)), ...(this.isolated ? { v: 2 } : {}) }]);
     return this.keptUntil(id);
   }
 
@@ -360,11 +504,64 @@ export class Client {
   }
 
   /**
+   * Conversation `id` goes from this device (Delete conversation, No at the close question): kept no more and not listed
+   * in History here, from now on in this page. When the browser does not take those records (storage full or blocked),
+   * no record keeps it and the visitor id that reaches it goes (the next conversation starts under a new one), so no
+   * later page lists it either. False only when even that could not be checked.
+   */
+  forget(id: string): boolean {
+    this.hiddenHere.add(id);
+    const kept = this.keptIds().includes(id);
+    // Kept with an id closed to it: that id gets no session any more (sent with this tab's session, before it goes).
+    if (kept && this.isolated) void this.request("POST", `/v1/conversations/${encodeURIComponent(id)}/revoke-identity`).catch(() => {});
+    this.unkeep(id);
+    // With the close question on, the conversation's id goes at once, with its session: nothing here reaches it.
+    if (!this.isolated) this.hide(id);
+    if (!this.isolated && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return true;
+    if (this.keptIds().includes(id)) this.set("kept", null, "local");
+    this.newVisitor();
+    return !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
+  }
+
+  /** This tab's anonymous id is the one of a conversation kept on this device. */
+  holdsKept(): boolean {
+    const a = this.get("anon");
+    return !!a && this.kept().some((k) => k.a === a);
+  }
+
+  /** Another tab took this tab's identity away (its kept conversation deleted there): this tab starts afresh. */
+  dropIdentity() {
+    this.newVisitor();
+  }
+
+  /** The kept records of anonymous id `a` go. */
+  private dropKeptOf(a: string | null) {
+    const all = this.kept();
+    if (a && all.some((k) => k.a === a)) this.saveKept(all.filter((k) => k.a !== a));
+  }
+
+  /** The conversations of the kept record, whatever their days. */
+  private keptIds(): string[] {
+    try {
+      const v: unknown = JSON.parse(this.get("kept", "local") ?? "[]");
+      return Array.isArray(v) ? v.map((k: { c?: unknown } | null) => k?.c).filter((c): c is string => typeof c === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Conversation `id` is gone on the server (deleted in History, or past its retention): nothing here leads to it. */
+  gone(id: string) {
+    this.unkeep(id);
+    if (this.get("previous")?.split(" ")[1] === id) this.set("previous", null);
+  }
+
+  /**
    * History lists conversation `id` here. A tab that took up a kept conversation shares its anonymous id with the
    * tab that kept it: of that visitor's conversations, it lists only the kept ones and those used in it.
    */
   listed(id: string): boolean {
-    if (this.hiddenIds().includes(id)) return false;
+    if (this.hiddenHere.has(id) || this.hiddenIds().includes(id)) return false;
     const shown = this.shown();
     return !shown || shown.includes(id) || this.keptUntil(id) !== null;
   }
@@ -410,7 +607,8 @@ export class Client {
    * the session reads it again, and the conversations History lists here (see listed).
    */
   private restoreKept() {
-    const all = this.kept();
+    // With the close question on, only records whose id the server closed to their conversation (see keep).
+    const all = this.kept().filter((k) => !this.askKeep || k.v === 2);
     this.saveKept(all);
     if (!all.length || this.tokenProvider || this.signedInOnly || this.get("who") || this.get("anon")) return;
     const last = all.reduce((a, b) => (b.t > a.t ? b : a));
@@ -431,6 +629,31 @@ export class Client {
       } catch {
         /* storage blocked */
       }
+  }
+
+  /**
+   * With the close question on (features.keepAsk, 1.0.55), each conversation is kept on its own: a new one starts under
+   * a new anonymous id and session, so what this device keeps of one conversation reaches no other. The tab's own
+   * records stay (the id is new, the visitor is not).
+   */
+  private ownPerConversation() {
+    // A request for a person followed in this tab under this id, also one the new conversation stopped following: its
+    // conversation stays reachable, so the id stays (it then owns two conversations, and neither is kept: see
+    // soleConversation).
+    const helped = this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"));
+    if (this.isolated && !helped) this.newVisitor();
+  }
+
+  /**
+   * A new anonymous visitor id from the next session on, without reporting a new visitor (onIdentity). The visitor's own
+   * choices (language, privacy acknowledgement) stay; what belonged to the earlier id's conversations goes.
+   */
+  private newVisitor() {
+    this.gen++;
+    this.session = null;
+    this.sessionPromise = null;
+    this.me = null;
+    for (const k of [...OWN.filter((k) => k !== "lang" && k !== "privacyAck"), "anon", "session", "who"]) this.set(k, null);
   }
 
   private anonymousId(): string {
@@ -506,6 +729,7 @@ export class Client {
     // Keeping a conversation on this device: only where the rest is forgotten with the tab.
     const days = cfg.features?.keep === true && this.kind === "session" ? Math.floor(cfg.features.keepDays ?? KEEP_DAYS) : 0;
     this.keepFor = days > 0 ? Math.min(days, KEEP_DAYS_MAX) : 0;
+    this.askKeep = cfg.features?.keepAsk === true;
     this.restoreKept();
     return cfg;
   }
@@ -590,6 +814,12 @@ export class Client {
       s = await start(userToken);
     } catch (err) {
       if (stale()) return this.ensureSession();
+      // A kept id past its days, or deleted from the device: it goes with its record, and the visitor starts afresh.
+      if (!userToken && reasonOf(err) === "identity_ended") {
+        this.dropKeptOf(this.get("anon"));
+        this.newVisitor();
+        return this.ensureSession();
+      }
       // A user token the server refused (expired, wrong secret, lifetime too long): 403 sign_in_required on
       // widgets for signed-in users, 401 on open widgets (and on servers before 1.0.42 for both).
       if (!userToken || !(err instanceof ApiError) || (err.status !== 401 && !needsSignIn(err))) throw err;
@@ -605,6 +835,14 @@ export class Client {
       s = await start(undefined);
     }
     if (stale()) return this.ensureSession();
+    // With the close question on, a kept id must be closed to its conversation on the server, else it is not kept.
+    const a = this.get("anon");
+    const mine = this.askKeep && s.subject.kind === "anonymous" ? this.kept().find((k) => k.a === a) : undefined;
+    if (mine && s.closedTo !== mine.c) {
+      this.dropKeptOf(a);
+      this.newVisitor();
+      return this.ensureSession();
+    }
     this.own(s, refused);
     this.session = s;
     this.set("session", s.subject.kind === "anonymous" ? JSON.stringify({ ...s, locale: locale ?? null }) : null);
@@ -631,7 +869,8 @@ export class Client {
       res =
         o?.onProgress && typeof XMLHttpRequest !== "undefined"
           ? await withProgress(this.base + path, method, headers, payload, o.onProgress, o.signal)
-          : await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache, signal: o?.signal });
+          : // A visitor's own conversations, files included, are never kept in the browser's cache.
+            await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache: cache ?? (auth ? "no-store" : undefined), signal: o?.signal });
     } catch {
       throw new ApiError(0, "network", "network error");
     }
@@ -677,8 +916,17 @@ export class Client {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/privacy-ack`, { version });
   }
   /** `ack`: the version of the privacy notice the visitor acknowledged, recorded on the new conversation (and needed where the widget asks for it first). */
-  createConversation(ack?: string | null): Promise<Conversation> {
-    return this.request("POST", "/v1/conversations", ack ? { privacyAckVersion: ack } : {});
+  async createConversation(ack?: string | null): Promise<Conversation> {
+    this.ownPerConversation();
+    const body = ack ? { privacyAckVersion: ack } : {};
+    try {
+      return await this.request<Conversation>("POST", "/v1/conversations", body);
+    } catch (err) {
+      // This visitor id is closed to the conversation kept with it (close-identity): the new one under a new id.
+      if (reasonOf(err) !== "identity_closed") throw err;
+      this.newVisitor();
+      return this.request<Conversation>("POST", "/v1/conversations", body);
+    }
   }
   listConversations(cursor?: string): Promise<ConversationList> {
     return this.request("GET", `/v1/conversations?limit=30${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
@@ -792,6 +1040,9 @@ export class Client {
   async streamRun(runId: string, onEvent: (e: RunEvent) => void, signal: AbortSignal, onConnection?: (lost: boolean) => void): Promise<void> {
     let lastSeq = 0;
     let attempt = 0;
+    // Not reset as the stream opens, only by an event read: a stream that opens and fails as it is read every time
+    // would otherwise be asked for again forever (1.0.55).
+    let faults = 0;
     let lost = false;
     const setLost = (v: boolean) => {
       if (v !== lost) onConnection?.((lost = v));
@@ -829,6 +1080,7 @@ export class Client {
         for await (const e of parseSse(res.body, alive)) {
           if (!e.data) continue;
           const event = JSON.parse(e.data) as RunEvent;
+          faults = 0;
           if (event.seq <= lastSeq) continue;
           lastSeq = event.seq;
           onEvent(event);
@@ -838,6 +1090,7 @@ export class Client {
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 429) throw err;
+        if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         if (offline()) {
           // Offline: attempts do not count; the stream resumes when the browser is back online.
           setLost(true);
@@ -870,6 +1123,8 @@ export class Client {
   ): Promise<void> {
     let lastId: string | null = from && /^\d+$/.test(from) ? from : null;
     let attempt = 0;
+    // As in streamRun: reset only by an event read, so a stream that cannot be read ends as an error (1.0.55).
+    let faults = 0;
     while (!signal.aborted) {
       try {
         const session = await this.ensureSession();
@@ -889,6 +1144,7 @@ export class Client {
         for await (const e of parseSse(res.body)) {
           if (e.id) lastId = e.id;
           if (e.data) onEvent(JSON.parse(e.data) as ConversationEvent);
+          faults = 0;
           // Also the position the stream starts from (its session is this visitor's).
           if (e.id) onPosition?.(e.id);
         }
@@ -897,6 +1153,7 @@ export class Client {
         // Retrying cannot help: the caller shows the sign-in screen.
         if (needsSignIn(err)) throw err;
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) throw err;
+        if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         attempt++;
       }
       // The server ends streams after a few minutes; reconnect (with backoff after errors).
@@ -907,7 +1164,9 @@ export class Client {
 
 /** Minimal SSE parser over a fetch body (works where EventSource cannot send headers); `onRead` hears every chunk, keepalives too. */
 export async function* parseSse(body: ReadableStream<Uint8Array>, onRead?: () => void): AsyncGenerator<{ event: string; data: string; id: string | null }> {
-  const reader = body.pipeThrough(new TextDecoderStream() as unknown as TransformStream<Uint8Array, string>).getReader();
+  // TextDecoder over the bytes, not TextDecoderStream: Firefox has that only from 105, and the widget supports 90.
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
   let buf = "";
   let event = "message";
   let data: string[] = [];
@@ -917,7 +1176,7 @@ export async function* parseSse(body: ReadableStream<Uint8Array>, onRead?: () =>
       const { value, done } = await reader.read();
       if (done) break;
       onRead?.();
-      buf += value;
+      buf += decoder.decode(value, { stream: true });
       let nl: number;
       while ((nl = buf.search(/\r?\n/)) >= 0) {
         const line = buf.slice(0, nl);

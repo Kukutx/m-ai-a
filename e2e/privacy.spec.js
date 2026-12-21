@@ -43,12 +43,12 @@ test("asks the visitor to acknowledge the privacy notice before the first questi
     await expect(button).toBeFocused();
     await expect(page.locator(".ga-msg-user")).toHaveCount(0);
 
-    // With the keyboard.
+    // With the keyboard; acknowledged, the question that waited goes (1.0.55).
     await page.keyboard.press("Enter");
     await expect(block).toBeHidden();
     await expect(input).toBeFocused();
-    await expect(input).toHaveValue("How do I add the assistant to my website?");
-    await input.press("Enter");
+    await expect(page.locator(".ga-msg-user")).toHaveText(["How do I add the assistant to my website?"]);
+    await expect(input).toHaveValue("");
     await expect(page.locator(".ga-msg-assistant").last()).toContainText(/script/i, { timeout: 15_000 });
 
     // Recorded on the conversation, with its time.

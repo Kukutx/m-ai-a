@@ -119,6 +119,8 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
           name: widgetName(site),
           allowedOrigins: o.allowedOrigins,
           theme: {
+            // The template's design preset where it has one (public services: institutional, 1.0.55).
+            ...(tpl.widget.preset ? { preset: tpl.widget.preset } : {}),
             accentColor: site.accent,
             mode: "auto",
             position: "bottom-right",

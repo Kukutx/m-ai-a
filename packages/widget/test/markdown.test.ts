@@ -363,6 +363,53 @@ describe("tables and code", () => {
     const pre = d.querySelector("pre")!;
     expect([pre.getAttribute("role"), pre.getAttribute("tabindex"), pre.getAttribute("aria-label")]).toEqual(["region", "0", "Codice"]);
   });
+
+  it("each cell carries its column's heading for the cards of a narrow panel, and short cells are marked to stay on one line (1.0.55)", () => {
+    const d = html(
+      "| Ufficio | Lunedì – Venerdì | **Contatti** |\n|---|---|---|\n| Anagrafe e stato civile | 9:00 – 12:30 | anagrafe@comune.example.it |\n| Tributi | | +39 035 123 4567 | extra |",
+    );
+    const rows = [...d.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => [c.dataset.label ?? null, c.classList.contains("ga-short")]));
+    expect(rows).toEqual([
+      [["Ufficio", false], ["Lunedì – Venerdì", true], ["Contatti", false]],
+      // An empty cell is not short (the card hides it); a cell past the last heading has no label.
+      [["Ufficio", true], ["Lunedì – Venerdì", false], ["Contatti", true], [null, true]],
+    ]);
+    expect([...d.querySelectorAll("th")].map((c) => c.classList.contains("ga-short"))).toEqual([true, true, true]);
+    // The heading's words, not its Markdown.
+    expect(d.querySelector("td:nth-child(3)")!.dataset.label).toBe("Contatti");
+    // Nothing in an empty cell, so :empty hides it in a card.
+    expect(d.querySelectorAll("tbody tr")[1]!.querySelectorAll("td")[1]!.childNodes).toHaveLength(0);
+  });
+
+  it("says each element's table role again, so a table shown as cards stays a table for screen readers", () => {
+    const d = html("| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 – 12:30 |\n| Tributi | 9:00 – 12:00 |");
+    const roles = (sel: string) => [...d.querySelectorAll(sel)].map((e) => e.getAttribute("role"));
+    expect(roles("table")).toEqual(["table"]);
+    expect(roles("thead, tbody")).toEqual(["rowgroup", "rowgroup"]);
+    expect(roles("tr")).toEqual(["row", "row", "row"]);
+    expect(roles("th")).toEqual(["columnheader", "columnheader"]);
+    expect(roles("td")).toEqual(["cell", "cell", "cell", "cell"]);
+    // Plain headings: cards in a narrow panel.
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
+
+  it("with cellLabels, a cell with something in it starts with its heading for a card, hidden from screen readers", () => {
+    const md = "| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 |\n| Tributi | |";
+    const div = document.createElement("div");
+    div.appendChild(renderMarkdown(md, { cellLabels: true }));
+    const cells = [...div.querySelectorAll("td")].map((c) => [c.querySelector(".ga-cell-label")?.textContent ?? null, c.querySelector(".ga-cell-label")?.getAttribute("aria-hidden") ?? null]);
+    expect(cells).toEqual([["Ufficio: ", "true"], ["Orari: ", "true"], ["Ufficio: ", "true"], [null, null]]);
+    // Without it (the console's tables have no cards): nothing added.
+    expect(html(md).querySelector(".ga-cell-label")).toBeNull();
+  });
+
+  it("keeps a table whose headings hold a link as a grid: cards hide the headings, and a hidden link would still take focus", () => {
+    const d = html("| Ufficio | [Prenotazioni](https://example.org/book) |\n|---|---|\n| Anagrafe | Obbligatoria |");
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(true);
+    // A link in a cell is seen with its card: still cards.
+    const cell = html("| Ufficio | Prenotazioni |\n|---|---|\n| Anagrafe | [Prenota](https://example.org/book) |");
+    expect(cell.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
 });
 
 describe("citationNumbers", () => {

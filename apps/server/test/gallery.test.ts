@@ -3,7 +3,7 @@
  * language, every demo site's knowledge answers its own evaluation questions, and
  * installing the gallery twice changes nothing.
  */
-import { AssistantInput } from "@m-ai-a/protocol";
+import { AssistantInput, WidgetInput } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -56,8 +56,39 @@ describe("assistant templates", () => {
     expect(pa.assistant.handoff.enabled).toBe(true);
     // AI Act art. 50: the disclaimer says the assistant uses AI.
     expect(pa.assistant.disclaimer).toMatch(/intelligenza artificiale/);
-    expect(pa.assistant.instructions).toMatch(/dai del tu/);
     expect(listTemplates("en").find((t) => t.id === "public-services")!.widget.defaultLocale).toBeUndefined();
+  });
+
+  it("a public body's template addresses visitors formally (Lei) in its setting and its instructions; the others keep each language's usual form (1.0.55)", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.assistant.style.address, t.id).toBeUndefined();
+          continue;
+        }
+        expect(t.assistant.style.address, locale).toBe("formal");
+        // A value the assistant API takes as it is.
+        expect(AssistantInput.parse({ name: t.name, ...t.assistant }).style.address).toBe("formal");
+      }
+    const words = listTemplates("it").find((t) => t.id === "public-services")!.assistant.instructions;
+    expect(words).toMatch(/dai del Lei\./);
+    expect(words).not.toMatch(/dai del tu/);
+  });
+
+  it("the public services template keeps conversations in the open tab only, for public computers; the other templates keep the general defaults", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.widget.features, t.id).toBeUndefined();
+          expect(t.widget.theme, t.id).toBeUndefined();
+          continue;
+        }
+        // Tab storage, no keeping on the device (as the console recommends on public computers); a reopened chat starts a new one.
+        expect(t.widget.features).toEqual({ storage: "session" });
+        expect(t.widget.theme).toEqual({ resumeConversation: "new" });
+        // Values the widget API takes as they are.
+        expect(() => WidgetInput.parse({ assistantId: "ast_1", name: "Sito", allowedOrigins: [], theme: { ...t.widget.theme }, features: { ...t.widget.features } })).not.toThrow();
+      }
   });
 
   it("has one demo site per template, with knowledge behind every evaluation question", () => {
@@ -157,6 +188,11 @@ describe.skipIf(!DB)("demo gallery", () => {
     const def = TEMPLATES.find((t) => t.id === DEMO_SITES[1]!.template)!;
     expect(widget!.features).toMatchObject(def.widget);
     expect(new Set(TEMPLATES.map((t) => t.widget.helpCenter))).toEqual(new Set([true, false]));
+    // And its design preset where it has one: public services in the institutional look (1.0.55).
+    const pa = DEMO_SITES.findIndex((x) => x.template === "public-services");
+    const [paWidget] = await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[pa]!.widgetId}`;
+    expect(paWidget!.theme.preset).toBe("institutional");
+    expect((await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[1]!.widgetId}`)[0]!.theme.preset).toBe("default");
 
     // An operator's assistant with the same name and source is never taken over.
     await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${first[2]!.assistantId}`;

@@ -215,6 +215,30 @@ describe("client streams", () => {
     await streaming;
     expect(Date.now() - started).toBeLessThan(500);
   });
+
+  it("a stream that opens but cannot be read ends as an error after a few tries, not asked for again forever (1.0.55)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Every attempt opens (200) and then fails as it is read: what a missing TextDecoderStream did before 1.0.55.
+      const fetchMock = vi.fn(async (url: string) =>
+        new URL(url).pathname === "/v1/sessions"
+          ? new Response(JSON.stringify(session), { status: 200 })
+          : new Response("event: message.delta\ndata: {not json\n\n", { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      for (const follow of [false, true]) {
+        const c = new Client("https://a.example", "wgt_1", "it");
+        const signal = new AbortController().signal;
+        const stream = follow ? c.followConversation("conv_1", () => {}, signal) : c.streamRun("run_1", () => {}, signal);
+        const ended = expect(stream).rejects.toMatchObject({ code: "stream_unreadable" });
+        await vi.advanceTimersByTimeAsync(60_000);
+        await ended;
+      }
+      expect(calls(fetchMock, "/events")).toBe(6); // three each
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("a user token the server refuses", () => {

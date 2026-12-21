@@ -367,7 +367,7 @@ describe("the check of an answer that relies on law texts", () => {
     expect(r.dropped).toEqual(["Secondo l'art. 22 della legge 241/1990 puoi chiedere gli atti entro 30 giorni."]);
     expect(r.text).toContain("Non ho trovato il testo in vigore della norma");
     // No link: the article it named was not read.
-    expect(r.text).not.toContain("Puoi leggere l'articolo qui");
+    expect(r.text).not.toContain("L'articolo è disponibile qui");
     // A sentence on a read article that goes (a number it does not state) brings that article's link.
     expect(check("Secondo l'art. 10-bis della legge 241/1990 hai 15 giorni [2].").text).toContain(`[normattiva.it](${READ_10BIS.url})`);
     // In the assistant's form of address.

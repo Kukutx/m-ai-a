@@ -19,6 +19,51 @@ export const ACROSS = /* css */ `
   .ga-notes-btn{display:grid}
   .ga-disclaimer:not(.ga-notes-open){display:none}
 }
+/* Room for the conversation (1.0.55): on a window under 600px high, and in the full-screen panel while the visitor writes
+   (a phone's keyboard is open), the AI notice folds behind the same button. The full-screen panel is as high as the
+   visible part of the page: 100dvh, and with a keyboard open the visual viewport (viewport-fit.ts), so the message
+   box stays above the keyboard. Full screen, the height does not animate (a conversation kept at its end would slip
+   while it did), and the message box grows at most to what leaves the header, the send button and a little of the
+   conversation in view (a landscape phone with its keyboard open has 160-240px). When even then the footer has more
+   than fits (files waiting to be sent, a hint, an error), it scrolls in its own box and the message box with the send
+   button stays at its bottom: the footer is never shorter than that row (--ga-footer-min), and what gets the focus
+   scrolls above it (--ga-row; composer.ts measures both). A footer with no room above that row (.ga-footer-tight)
+   lets the row scroll away while another of its controls has the focus, so that one is in view.
+   Keep the full-screen query in sync with FULLSCREEN in app.ts. */
+@media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
+@media (max-width:640px),(max-height:500px){
+  .ga-panel:not(.ga-inline){height:100dvh;transition-property:opacity,transform}
+  .ga-panel:not(.ga-inline) .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
+  .ga-panel:not(.ga-inline) .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
+  .ga-panel:not(.ga-inline) .ga-composer{position:sticky;bottom:0;z-index:1}
+  .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
+  /* Short of room: one line of what is being written at least, at any text size. */
+  .ga-panel.ga-short:not(.ga-inline) .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,100vh) - 180px))}
+  @supports selector(:has(a)){.ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
+    .ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
+    .ga-panel:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
+    .ga-panel:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
+}
+/* Short of room (.ga-short, viewport-fit.ts): a full-screen panel under 320px, and any panel not part of the page,
+   floating too, whose header, lines above the message box and footer would leave the conversation less than two lines
+   (large text, a long waiting text, an error). The line of a request waiting for a person and an error take one line
+   each, the cancel button kept beside the first; the footer gives its room first, down to the message box's row (it
+   scrolls, the row at its bottom, as full screen), then they give theirs (the error before the waiting line), and
+   take it back while one of their buttons has the focus. */
+.ga-panel.ga-short:not(.ga-inline) .ga-body{padding-block:2px}
+.ga-panel.ga-short:not(.ga-inline) .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px);
+  padding-top:2px;padding-bottom:calc(4px + env(safe-area-inset-bottom,0px))}
+.ga-panel.ga-short:not(.ga-inline) .ga-composer{position:sticky;bottom:0;z-index:1}
+.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait,.ga-banner-slot){flex-shrink:.01;min-height:0;overflow:hidden}
+.ga-panel.ga-short:not(.ga-inline) .ga-banner-slot{flex-shrink:.02}
+.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait,.ga-banner-slot):focus-within{flex-shrink:0}
+.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait,.ga-banner){margin-top:2px;padding-block:2px}
+.ga-panel.ga-short:not(.ga-inline) .ga-wait{flex-wrap:nowrap}
+.ga-panel.ga-short:not(.ga-inline) .ga-wait-more{display:none}
+.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait-text,.ga-banner-text){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ga-panel.ga-short:not(.ga-inline) .ga-wait .ga-link-btn{min-height:28px}
+@supports selector(:has(a)){.ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
+  .ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
 @media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}
   .ga-tab[aria-current=page],.ga-actions [aria-pressed=true],.ga-rate-btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:1px}

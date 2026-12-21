@@ -6,6 +6,8 @@
  * Tolerates incomplete input while an answer is still streaming.
  */
 
+import { last } from "./compat.js";
+
 export interface RenderOptions {
   /** Build the element for a citation marker [n]; return null to render it as text. */
   citation?: (n: number) => Node | null;
@@ -15,6 +17,9 @@ export interface RenderOptions {
   labels?: { table?: string; code?: string };
   /** Heading level of the answer's top heading (default 3: under the panel's h2). */
   headingLevel?: number;
+  /** Each table cell with its column's heading before it, hidden from screen readers (.ga-cell-label), for a table
+   *  shown as cards; the widget's styles show it only there. Off: the console's tables have no cards. */
+  cellLabels?: boolean;
 }
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -165,8 +170,8 @@ export function shortUrl(href: string): string {
   const path = parts.join("/");
   if (!path) return host;
   if (path.length <= SHORT_PATH) return `${host}/${path}`;
-  const last = parts.at(-1)!;
-  return `${host}/…/${last.length > SHORT_PATH ? `${last.slice(0, SHORT_PATH - 1)}…` : last}`;
+  const tail = last(parts)!;
+  return `${host}/…/${tail.length > SHORT_PATH ? `${tail.slice(0, SHORT_PATH - 1)}…` : tail}`;
 }
 
 function finishLink(a: HTMLAnchorElement, opts: RenderOptions): void {
@@ -281,6 +286,18 @@ const splitRow = (l: string) =>
     .map((c) => c.trim());
 const headingMarks = (l: string) => /^\s*(#+)/.exec(l)![1]!.length;
 
+/** A table cell's text; up to 20 characters ("Lunedì – Venerdì", "9:00 – 12:30", "+39 035 123 4567") marks it short. */
+function role<T extends HTMLElement>(e: T, name: string): T {
+  e.setAttribute("role", name);
+  return e;
+}
+
+function shortCell(c: HTMLElement): string {
+  const text = (c.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (text && text.length <= 20) c.classList.add("ga-short");
+  return text;
+}
+
 /** A focusable, named region that can scroll sideways (tables, code). */
 function region<T extends HTMLElement>(e: T, label: string): T {
   e.tabIndex = 0;
@@ -348,31 +365,50 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       continue;
     }
     if (line.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1]!)) {
-      const table = el("table");
-      const head = el("thead");
-      const tr = el("tr");
+      // Each cell carries its column's heading (data-label): in a narrow panel a row shows as a card of "heading: value"
+      // lines (styles/messages.ts). A short cell (a time, a day, a number) is kept on one line (ga-short). The roles are
+      // the elements' own, said again: a table shown as blocks keeps them (Safari drops a display:block table's otherwise).
+      const table = role(el("table"), "table");
+      const head = role(el("thead"), "rowgroup");
+      const tr = role(el("tr"), "row");
+      const labels: string[] = [];
       for (const cell of splitRow(line)) {
-        const th = el("th");
+        const th = role(el("th"), "columnheader");
         th.scope = "col";
         renderInline(cell, th, opts);
+        labels.push(shortCell(th));
         tr.appendChild(th);
       }
       head.appendChild(tr);
       table.appendChild(head);
-      const tbody = el("tbody");
+      const tbody = role(el("tbody"), "rowgroup");
       i += 2;
       while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) {
-        const row = el("tr");
-        for (const cell of splitRow(lines[i]!)) {
-          const td = el("td");
+        const row = role(el("tr"), "row");
+        splitRow(lines[i]!).forEach((cell, k) => {
+          const td = role(el("td"), "cell");
           renderInline(cell, td, opts);
+          shortCell(td);
+          if (labels[k]) {
+            td.dataset.label = labels[k];
+            // The heading seen before the value in a card (styles/messages.ts); screen readers have the column's own.
+            // None in an empty cell: it shows nothing.
+            if (opts.cellLabels && td.firstChild) {
+              const seen = el("span", "ga-cell-label");
+              seen.setAttribute("aria-hidden", "true");
+              seen.textContent = `${labels[k]}: `;
+              td.prepend(seen);
+            }
+          }
           row.appendChild(td);
-        }
+        });
         tbody.appendChild(row);
         i++;
       }
       table.appendChild(tbody);
       const wrap = region(el("div", "ga-table"), opts.labels?.table ?? "Table");
+      // A heading with a link or a button stays a grid: the cards hide the headings, and a hidden link would still take focus.
+      if (head.querySelector("a,button")) wrap.classList.add("ga-table-grid");
       wrap.appendChild(table);
       frag.appendChild(wrap);
       continue;
@@ -503,9 +539,9 @@ export function collapseCitations(md: string): string {
   const blocks: string[][] = [[]];
   for (const line of md.split("\n")) {
     const fence = isFence(line);
-    if (!fenced && !fence && !line.trim() && blocks.at(-1)!.length) blocks.push([]);
+    if (!fenced && !fence && !line.trim() && last(blocks)!.length) blocks.push([]);
     if (fence) fenced = !fenced;
-    blocks.at(-1)!.push(line);
+    last(blocks)!.push(line);
   }
   return blocks
     .map((lines) => {

@@ -11,15 +11,15 @@ import {
   Session,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { answerLanguagesOf, getAssistant, handoffOf, identityClosure, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
-import { publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
-import { ApiError, notFound, signInRequired } from "../../lib/errors.js";
+import { ApiError, conflictBecause, notFound, signInRequired } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
@@ -73,7 +73,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
     // not set it serves the config it served before.
     const { welcomeStyle, ...saved } = themeOf(widget);
-    const t = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    const shown = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    const t = shown.teaser ? { ...shown, teaser: currentWording(shown.teaser) } : shown;
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
     return { ...t, icon: BRAND_ICON_FALLBACK, iconUrl: logo ? widgetLogoUrl(s.cfg.PUBLIC_BASE_URL, widget.id, logo) : null };
@@ -131,7 +132,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
             ]),
           )
         : local.languages;
-      const { keep, keepDays, ...features } = widget.features;
+      const { keep, keepDays, keepAsk, ...features } = widget.features;
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -160,8 +161,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(widget.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
-          // local storage (where it is stored but not offered, as the console shows it).
-          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
+          // local storage (where it is stored but not offered, as the console shows it); with it, the question at the
+          // first close (keepAsk, 1.0.55), absent while off.
+          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT, ...(keepAsk === true ? { keepAsk } : {}) } : {}),
           // The leave-a-contact form (1.0.49): only when on, with handoff on (else the config is as before, byte for byte).
           ...(widget.features.contactForm === true && handoff.enabled ? { contactForm: true } : {}),
         },
@@ -226,7 +228,10 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       description:
         "Exchanges an optional host-signed user token (HS256 JWT signed with the widget identity secret) for a " +
         "short-lived session token. Without a user token the visitor is anonymous and can only read `public` knowledge; " +
-        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`.",
+        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`. An anonymous " +
+        "visitor id closed to one conversation (POST /v1/conversations/{id}/close-identity, 1.0.55) says so in `closedTo`; " +
+        "past its days, or once the visitor deleted that conversation from their device, it gets no session (409 " +
+        "`conflict`, `details.reason` `identity_ended`): start with a new id.",
       auth: "none",
       body: CreateSessionRequest,
       response: { status: 201, schema: Session },
@@ -276,6 +281,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         subjectKind = "anonymous";
         access = [ACCESS_PUBLIC];
       }
+      // An id closed to one conversation: only within its days, and never once the visitor deleted it from the device.
+      const closure = subjectKind === "anonymous" && body.anonymousId ? await identityClosure(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }) : null;
+      if (closure?.ended) throw conflictBecause("this visitor id has ended: start with a new one", "identity_ended");
 
       const { token, expiresAt } = await s.sessions.sign(
         {
@@ -295,6 +303,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         token,
         expiresAt: expiresAt.toISOString(),
         subject: { id: subjectId, kind: subjectKind, name: subjectName },
+        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId ?? null } : {}),
       };
       c.header("Cache-Control", "no-store");
       return c.json(res, 201);

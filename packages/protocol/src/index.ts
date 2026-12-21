@@ -160,6 +160,11 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    keepAskQuestion: z.string(),
+    keepAskText: z.string(),
+    keepAskYes: z.string(),
+    keepAskNo: z.string(),
+    keepAskReplaces: z.string(),
   })
   .partial();
 export type PublicTextVersion = z.infer<typeof PublicTextVersion>;
@@ -271,7 +276,12 @@ export const PublicWidgetConfig = z.object({
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),
     /**
-     * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
+     * With `keep` (1.0.55): ask once, at the first close of the panel or New conversation after a question and its
+     * answer, whether to keep the conversation on this device. Absent while off.
+     */
+    keepAsk: z.boolean().optional(),
+    /**
+     * The leave-a-contact form (1.0.49), with handoff on: offered with the contacts after the wait limit and
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
     contactForm: z.boolean().optional(),
@@ -391,8 +401,23 @@ export const Session = z.object({
   token: z.string().describe("Bearer token for the /v1 chat endpoints"),
   expiresAt: Timestamp,
   subject: Subject,
+  /**
+   * The one conversation this anonymous visitor id is closed to (1.0.55, POST /v1/conversations/{id}/close-identity),
+   * else null. Absent from servers before 1.0.55.
+   */
+  closedTo: z.string().nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
+
+/**
+ * An anonymous visitor id closed to one conversation (1.0.55): it starts no other (409 `conflict`, `details.reason`
+ * `identity_closed`) and reads no other, until `until` (the widget's days kept on the device, as the server reads them).
+ */
+export const ClosedIdentity = z.object({
+  conversationId: Id,
+  until: Timestamp,
+});
+export type ClosedIdentity = z.infer<typeof ClosedIdentity>;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages

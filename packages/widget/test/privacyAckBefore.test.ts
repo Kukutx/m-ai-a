@@ -166,8 +166,8 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     expect(w.root.querySelectorAll(".ga-tray-item")).toHaveLength(1);
     expect(w.$(".ga-tray-error")).toBeNull();
 
+    // Acknowledged: the question waiting with its file goes by itself (1.0.55).
     w.$<HTMLButtonElement>(".ga-ack-btn")!.click();
-    w.$<HTMLButtonElement>(".ga-send")!.click();
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     // The conversation starts with the acknowledgement: no separate call for it, and the file goes after it.
     expect(sentTo(s, "/v1/conversations").map((r) => r.body)).toEqual([{ privacyAckVersion: "v1" }]);
@@ -332,7 +332,10 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     button.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
     button.click();
     expect(w.root.activeElement).toBe(input);
-    expect(input.value).toBe("Orari dell'anagrafe?");
+    // Then the question that waited goes (1.0.55).
+    await until(() => w.$(".ga-msg-user"));
+    expect(w.$(".ga-msg-user")!.textContent).toContain("Orari dell'anagrafe?");
+    expect(input.value).toBe("");
   });
 
   it("a notice changed after the settings were read: given in the Help tab, the search goes on with the new version", async () => {

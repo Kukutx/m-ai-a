@@ -1,4 +1,4 @@
-import { allowConsoleError, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, answeringAssistant, expect, seed, test } from "./helpers.js";
 
 // The demo page is served on the console's origin with a Content-Security-Policy of its own (1.0.46): the page and the
 // widget it embeds work under it without a violation (the fixture fails on any console error, a refused script or
@@ -28,6 +28,27 @@ test("the demo page and its widget work under the page's own policy", async ({ p
   await page.getByRole("button", { name: /Ask “How do I embed the assistant\?”/ }).click();
   await expect(page.locator(".ga-msg-user").last()).toContainText("How do I embed the assistant?");
   expect(await page.evaluate(() => window.violations)).toEqual([]);
+});
+
+test("one widget's page speaks the widget's language and offers the questions it suggests, none when it has none (1.0.55)", async ({ page, request }) => {
+  const town = await answeringAssistant(request);
+  try {
+    // An English widget: its own questions, not the page's.
+    const en = await town.widget(request, {});
+    await page.goto(`/demo?widget=${en.id}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+    await expect(page.locator("#ask button")).toHaveText(["Ask “How do I renew my identity card?”", "Ask “When is the registry office open?”"]);
+    // An Italian widget whose assistant suggests questions in English only: the page in Italian, no questions.
+    const it = await town.widget(request, {}, { defaultLocale: "it" });
+    await page.goto(`/demo?widget=${it.id}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "it");
+    await expect(page.locator("#headline")).toHaveText("Una pagina di prova con l’assistente inserito");
+    await expect(page.getByRole("button", { name: "Assistente virtuale" })).toBeVisible();
+    await expect(page.locator("#ask button")).toHaveCount(0);
+  } finally {
+    await town.remove(request);
+  }
 });
 
 test("no page can frame the demo page", async ({ page, baseURL }) => {
