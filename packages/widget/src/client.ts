@@ -253,6 +253,8 @@ export class Client {
   private readonly sole = new Set<string>();
   /** Gone from this device in this page (forget), also where the browser did not take the record of it. */
   private readonly hiddenHere = new Set<string>();
+  /** The session of the id this tab last moved on from (newVisitor): the next id's start names it (previousSession). */
+  private rotatedFrom: Session | null = null;
   /** Sessions of the other ids this tab reaches conversations under (held), apart from its own, by id. */
   private readonly heldSessions = new Map<string, Session>();
 
@@ -669,6 +671,7 @@ export class Client {
     const [a, w, c] = [this.get("anon"), this.get("who"), this.get("conversation")];
     const aside = this.aside().filter((x) => x.c !== id && x.c !== c);
     if (a && w && c && !this.hiddenHere.has(c)) aside.unshift({ a, w, c });
+    this.rotatedFrom = null;
     this.gen++;
     this.session = null;
     this.sessionPromise = null;
@@ -819,6 +822,7 @@ export class Client {
    * choices (language, privacy acknowledgement) stay; what belonged to the earlier id's conversations goes.
    */
   private newVisitor() {
+    if (this.fresh(this.session)) this.rotatedFrom = this.session;
     this.gen++;
     this.session = null;
     this.sessionPromise = null;
@@ -847,6 +851,7 @@ export class Client {
     const changed = p ? !this.tokenProvider && !!this.session : !!this.tokenProvider || this.signedOrRefused();
     if (changed) for (const k of p ? ["session"] : [...OWN, "anon", "session"]) this.set(k, null);
     if (changed && !p) this.set("who", "x");
+    if (changed) this.rotatedFrom = null;
     this.gen++;
     this.identified();
     this.tokenProvider = p;
@@ -975,7 +980,8 @@ export class Client {
       this.request<Session>(
         "POST",
         "/v1/sessions",
-        { widgetId: this.widgetId, ...(token ? { userToken: token } : { anonymousId: this.anonymousId() }), ...(locale ? { locale } : {}) },
+        // A new id of the same tab names the one before it, so the server counts the visitor once (while that one holds).
+        { widgetId: this.widgetId, ...(token ? { userToken: token } : { anonymousId: this.anonymousId(), previousSession: this.fresh(this.rotatedFrom) ? this.rotatedFrom.token : undefined }), ...(locale ? { locale } : {}) },
         false,
       );
     let s: Session;
@@ -1015,6 +1021,7 @@ export class Client {
       return this.ensureSession();
     }
     this.own(s, refused);
+    this.rotatedFrom = null;
     this.session = s;
     this.set("session", s.subject.kind === "anonymous" ? JSON.stringify({ ...s, locale: locale ?? null }) : null);
     return s;

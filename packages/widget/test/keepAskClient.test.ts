@@ -10,6 +10,8 @@ const ASK = { storage: "session", keep: true, keepDays: 7, keepAsk: true };
 const OLD = "2025-11-20T10:39:00.000Z";
 
 let anonIds: (string | undefined)[] = [];
+/** The session each anonymous start named as the one before it (previousSession). */
+let prevs: (string | undefined)[] = [];
 let n = 0;
 /** The anonymous ids the server closed to a conversation (close-identity); close-identity waits for closeGate. */
 let closed: Record<string, string> = {};
@@ -31,7 +33,7 @@ function stub(features: object) {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
-      const body = init?.body ? (JSON.parse(String(init.body)) as { anonymousId?: string; userToken?: string }) : {};
+      const body = init?.body ? (JSON.parse(String(init.body)) as { anonymousId?: string; userToken?: string; previousSession?: string }) : {};
       const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
       const anon = String((init?.headers as Record<string, string> | undefined)?.authorization ?? "").replace("Bearer tok_", "");
       if (path.endsWith("/config")) return json({ widgetId: "wgt_1", theme: {}, features });
@@ -39,6 +41,7 @@ function stub(features: object) {
         if (body.userToken && refuseUser) return json({ error: { code: "unauthorized", message: "refused" } }, 401);
         if (body.userToken) return json({ token: "tok_user", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "user:42", kind: "user", name: null } });
         anonIds.push(body.anonymousId);
+        prevs.push(body.previousSession);
         return json({ token: `tok_${body.anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${body.anonymousId}`, kind: "anonymous", name: null }, closedTo: closed[body.anonymousId!] ?? null });
       }
       const close = /^\/v1\/conversations\/([^/]+)\/close-identity$/.exec(path);
@@ -81,6 +84,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   anonIds = [];
+  prevs = [];
   n = 0;
   closed = {};
   closeGate = null;
@@ -323,6 +327,36 @@ describe("a kept conversation in which a person was asked for, then New conversa
     await c.keep(a.id);
     expect(await c.heldConversations()).toEqual([]);
     expect(c.isHeld(a.id)).toBe(false);
+  });
+});
+
+describe("the visitor counted once across the tab's ids (1.0.55)", () => {
+  it("a new id of the same tab names the session of the one before it; the first names none", async () => {
+    const c = await client();
+    await c.createConversation();
+    await c.createConversation();
+    await c.createConversation();
+    expect(anonIds).toHaveLength(3);
+    expect(prevs).toEqual([undefined, `tok_${anonIds[0]}`, `tok_${anonIds[1]}`]);
+  });
+
+  it("not after a sign-in or sign-out (someone else), nor for a conversation reached under its own id (History)", async () => {
+    const c = await client();
+    const a = await c.createConversation();
+    await c.keep(a.id);
+    c.set("handoff", JSON.stringify({ c: a.id, t: Date.now() }));
+    const b = await c.createConversation();
+    // Deleted from the device: its id goes, the next start would name it; History opens the kept one instead.
+    c.forget(b.id);
+    expect(c.takeUp(a.id)).toBe(true);
+    await c.canStart();
+    expect(anonIds[anonIds.length - 1]).toBe(anonIds[0]);
+    expect(prevs[prevs.length - 1]).toBeUndefined();
+    c.setTokenProvider(async () => "user-token");
+    await c.canStart();
+    c.setTokenProvider(null);
+    await c.createConversation();
+    expect(prevs[prevs.length - 1]).toBeUndefined();
   });
 });
 
