@@ -366,7 +366,7 @@ function inviteDialog(opts) {
 }
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
-  const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });
+  const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("e.g. {0}", tx("name@company.com")) });
   const name = h("input", { name: "name", maxlength: 100 });
   // No Owner account yet (a new organization): the first person invited is usually its Owner.
   const role = roleSelect(firstOwner ? "owner" : "editor", { short: true });
@@ -420,7 +420,7 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: "https://login.microsoftonline.com/<tenant-id>/v2.0" });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
   // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
   const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
@@ -435,7 +435,7 @@ function ssoCard(sso, { passwords }) {
         ? storedHint()
         : null,
   );
-  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
+  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("e.g. {0}", tx("company.com, subsidiary.com")) });
   const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only (recommended)") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {
