@@ -224,7 +224,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return fail("the sign-in expired; try again");
     }
     if (c.req.query("state") !== pending.state) return fail("the sign-in could not be verified (state mismatch); try again");
-    // A sign-in started before the settings it ran with were kept in its state (1.0.55) starts over once.
+    // A sign-in started before the settings it ran with were kept in its state (1.0.56) starts over once.
     if (typeof pending.issuer !== "string" || typeof pending.issParameter !== "boolean" || typeof pending.revision !== "string") return fail("the sign-in expired; try again");
     try {
       checkResponseIssuer(pending, c.req.queries("iss"));

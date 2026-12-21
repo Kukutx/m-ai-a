@@ -200,7 +200,7 @@ export interface SsoRow {
   passwords_off_at: Date | null;
   /**
    * The provider never says whether an e-mail address is verified (no `email_verified`): its addresses count as
-   * verified when it says nothing. One it says is not verified never does. Off by default (1.0.55).
+   * verified when it says nothing. One it says is not verified never does. Off by default (1.0.56).
    */
   provider_omits_email_verified: boolean;
 }

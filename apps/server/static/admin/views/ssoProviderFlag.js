@@ -8,7 +8,7 @@ import { h, helpLine } from "../lib/ui.js";
 const NAME = "providerOmitsEmailVerified";
 const HINT_ID = "sso-email-verified-hint";
 
-/** The switch with its hint; `sso` as GET /v1/admin/sso gives it (a server before 1.0.55 sends no value: off). */
+/** The switch with its hint; `sso` as GET /v1/admin/sso gives it (a server before 1.0.56 sends no value: off). */
 export function providerFlagField(sso) {
   const box = h("input", { type: "checkbox", name: NAME, checked: sso?.providerOmitsEmailVerified === true, "aria-describedby": HINT_ID });
   return h(

@@ -557,7 +557,7 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
   it("starts over a sign-in begun before its state held the provider and the settings", async () => {
     const start = await app.request("/auth/oidc/start");
     const loc = new URL(start.headers.get("location")!);
-    // The state as a server before 1.0.55 signed it: the organization alone.
+    // The state as a server before 1.0.56 signed it: the organization alone.
     const before = { state: loc.searchParams.get("state")!, nonce: loc.searchParams.get("nonce")!, verifier: "v".repeat(64), tenantId };
     const jwt = await new SignJWT(before).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(new Uint8Array(deriveKey(s.cfg.SECRET_KEY, "oidc-state")));
     codes.set("before-upgrade", { nonce: before.nonce, challenge: loc.searchParams.get("code_challenge")!, claims: { sub: "m1", email: "mid@acme.test", email_verified: true } });
