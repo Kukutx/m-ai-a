@@ -151,7 +151,7 @@ Esempi per Node.js, Python, Go, Java, C#, Ruby e Rust si trovano in [identity](.
 Che cosa vedono i visitatori con **Solo chi ha effettuato l'accesso**:
 
 - se hanno effettuato l'accesso: la chat come sempre;
-- se non l'hanno effettuato: il pulsante compare comunque; aprendolo leggono «Per usare l'assistente accedi al sito.» (o il vostro messaggio) e, se l'amministratore ha indicato la pagina di accesso, un pulsante **Accedi** che la apre nella stessa scheda. Non c'è un campo in cui scrivere.
+- se non l'hanno effettuato: il pulsante compare comunque; aprendolo leggono «Per usare l'assistente occorre accedere al sito.» (o il vostro messaggio) e, se l'amministratore ha indicato la pagina di accesso, un pulsante **Accedi** che la apre nella stessa scheda. Non c'è un campo in cui scrivere.
 
 ## Content Security Policy
 
@@ -209,6 +209,6 @@ Le conversazioni salvate nei browser dei visitatori passano da sole ai nomi nuov
 
 ## Rimozione
 
-Per fermare la chat per un periodo senza toccare il sito (un incidente, una fonte che dà risposte sbagliate), l'amministratore della console può sospendere il widget (**Widget → Sospendi**). Con **Nascondi la chat** il pulsante non compare più nelle pagine caricate da quel momento, entro un minuto (chi aspetta ancora la risposta di una persona lo conserva), e la console del browser (F12) non mostra errori: se il pulsante manca e in F12 non c'è nulla, chiedi se il widget è sospeso. Un vostro pulsante che chiama `MAiA.open()` apre la chat sul messaggio di sospensione. Con **Mostra un avviso** la chat dice «L'assistente è sospeso per il momento. Riprova più tardi.» Lascia il codice nel sito: **Riprendi** riporta la chat entro un minuto ([Sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
+Per fermare la chat per un periodo senza toccare il sito (un incidente, una fonte che dà risposte sbagliate), l'amministratore della console può sospendere il widget (**Widget → Sospendi**). Con **Nascondi la chat** il pulsante non compare più nelle pagine caricate da quel momento, entro un minuto (chi aspetta ancora la risposta di una persona lo conserva), e la console del browser (F12) non mostra errori: se il pulsante manca e in F12 non c'è nulla, chiedi se il widget è sospeso. Un vostro pulsante che chiama `MAiA.open()` apre la chat sul messaggio di sospensione. Con **Mostra un avviso** la chat dice «L'assistente è sospeso per il momento. Riprovare più tardi.» Lascia il codice nel sito: **Riprendi** riporta la chat entro un minuto ([Sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
 
 Per toglierla del tutto, elimina il tag `script` (o la chiamata `ga_widget(...)`). La chat sparisce al successivo caricamento della pagina. Le conversazioni restano nella console finché non scade il periodo di conservazione.

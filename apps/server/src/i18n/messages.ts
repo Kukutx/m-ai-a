@@ -46,6 +46,7 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
     "Ho passato la conversazione al nostro team. Ti risponderemo il prima possibile.",
     "Ho passato questa conversazione al nostro team. Qualcuno ti risponderà il prima possibile.",
     "Ho passato questa conversazione al nostro team.",
+    "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
     "Ho inoltrato la tua richiesta a un operatore.",
     "已将对话转给我们的团队，我们会尽快回复你。",
     "已将你的请求转给工作人员，我们会尽快回复你。",
@@ -60,7 +61,11 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
   guardrailRefusal: [
     "Mi dispiace, non posso aiutarti con questo. Posso aiutarti in altro modo?",
     "Mi dispiace, su questo non posso aiutarti. Posso esserti utile in altro modo?",
+    "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     "抱歉，这个我帮不上忙。还有其他可以帮你的吗？",
+  ],
+  guardrailSupport: [
+    "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
   ],
 };
 

@@ -108,7 +108,7 @@ const DISCLAIMER: Record<Locale, string> = {
 
 const HANDOFF: Record<Locale, string> = {
   en: DEFAULT_HANDOFF_MESSAGE,
-  it: "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
+  it: "Ho inoltrato la richiesta a un operatore: la risposta arriverà il prima possibile.",
   zh: "已将你的请求转给工作人员，我们会尽快回复你。",
 };
 

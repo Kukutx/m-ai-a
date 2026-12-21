@@ -5,7 +5,7 @@ import { handoffWidget } from "./handoff-widget.js";
 // Italian): outside the hours the start screen says when the team is back; a request then gets the office's contacts
 // and, only with the widget's form on, the form, which reaches the Inbox.
 
-const YES = "Sì, parla con un operatore";
+const YES = "Sì, parlare con un operatore";
 const CLOSED = /^Al momento non c'è nessuno del team disponibile\. Il team torna .+\.$/;
 
 /** Closed now (UTC): open only from 09:00 to 10:00 in three days; contact mode. Tenant-wide: put back in `finally`. */
@@ -59,14 +59,14 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { ...current.features, contactForm: true }, theme: { ...current.theme, privacyUrl: "https://www.comune.example.it/privacy" } });
     await w.admin("PUT", "/operator-hours", { hours: closedNow() });
     const { panel } = await askOutside(page, w.widget.id);
-    const form = panel.getByRole("form", { name: "Lascia un recapito" });
+    const form = panel.getByRole("form", { name: "Recapito per essere ricontattati" });
     await expect(form).toBeVisible();
-    await expect(form.getByText("Useremo questi dati solo per rispondere alla tua richiesta.")).toBeVisible();
+    await expect(form.getByText("Questi dati servono solo per rispondere alla richiesta.")).toBeVisible();
     await expect(form.getByRole("link", { name: /Informativa/ })).toHaveAttribute("href", "https://www.comune.example.it/privacy");
     await expectAccessible(page);
     // Sent empty: the error is said and the focus goes to the e-mail field.
     await form.getByRole("button", { name: "Invia" }).click();
-    await expect(form.getByRole("alert")).toHaveText("Inserisci un indirizzo e-mail o un numero di telefono.");
+    await expect(form.getByRole("alert")).toHaveText("Inserire un indirizzo e-mail o un numero di telefono.");
     const email = form.getByRole("textbox", { name: "E-mail" });
     await expect(email).toBeFocused();
     await expect(email).toHaveAttribute("aria-invalid", "true");
@@ -79,7 +79,7 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await page.keyboard.type("Vorrei sapere lo stato della mia pratica.");
     await email.focus();
     await page.keyboard.press("Enter");
-    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore ti ricontatterà il prima possibile.");
+    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore risponderà al recapito indicato il prima possibile.");
     await expect(panel.locator(".ga-contact-sent")).toBeFocused();
     await expect(form).toHaveCount(0);
     // The request it made waits, as one passed on outside hours.

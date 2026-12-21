@@ -160,7 +160,7 @@ Servono a fornire il servizio richiesto dal visitatore (ritrovare la propria con
 
 Le persone devono sapere che stanno interagendo con un sistema di intelligenza artificiale: il Regolamento (UE) 2024/1689 sull'intelligenza artificiale (AI Act), art. 50, lo prevede per i sistemi che interagiscono con le persone, salvo che sia evidente.
 
-- Ogni assistente ha un'**Avvertenza**, mostrata in fondo alla chat. Se il campo resta vuoto, la chat mostra un avviso predefinito nella lingua del visitatore (in italiano: «Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verifica le informazioni importanti.»); se la vostra informativa chiede di più, scrivete un testo vostro.
+- Ogni assistente ha un'**Avvertenza**, mostrata in fondo alla chat. Se il campo resta vuoto, la chat mostra un avviso predefinito nella lingua del visitatore (in italiano: «Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verificare le informazioni importanti.»); se la vostra informativa chiede di più, scrivete un testo vostro.
 - La chat mostra sempre la dicitura **IA** nella lingua del visitatore (AI, KI…) sotto ogni risposta dell'assistente («Assistente virtuale · IA · 11:39»); i lettori di schermo leggono «Assistente con intelligenza artificiale», anche all'apertura della chat. L'intestazione non ha la dicitura, perché a rispondere può essere un operatore. Non si può disattivare. I messaggi scritti dagli operatori riportano il loro nome, senza la dicitura.
 - Il titolo della chat è il nome dell'assistente: un nome come «Assistente virtuale» aiuta.
 - **Informativa privacy** (**Widget → Modifica**) aggiunge in fondo alla chat il collegamento alla vostra informativa.

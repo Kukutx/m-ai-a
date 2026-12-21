@@ -13,12 +13,12 @@ type Json = Record<string, unknown>;
 
 /** The server's texts of a request for a person, in Italian (languages.it.handoff). */
 const HO = {
-  question: "Vuoi parlare con un operatore?",
+  question: "Parlare con un operatore?",
   line: "La richiesta arriva al personale dell'ufficio.",
-  yes: "Sì, parla con un operatore",
-  no: "No, continua con l'assistente",
+  yes: "Sì, parlare con un operatore",
+  no: "No, continuare con l'assistente",
   cancel: "Annulla la richiesta",
-  busy: "In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.",
+  busy: "In questo momento gli operatori sono tutti occupati. È possibile continuare a scrivere qui all'assistente.",
 };
 const BACK = "Gli operatori sono disponibili da lunedì alle 9:00.";
 const PAGE = "https://www.comune.example.com/contatti";
@@ -1355,7 +1355,7 @@ describe("operator hours (1.0.49)", () => {
   const NOTE = "m-ai-a:wgt_1:handoff";
   const OPEN = "Una persona del team è disponibile fino alle 17:30.";
   const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
-  const RECORDED = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da domani alle 9:00.";
+  const RECORDED = "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile: la risposta arriverà qui a partire da domani alle 9:00.";
   const closed = (opensIn = 3600_000) => config({ availability: { open: false, opensAt: iso(opensIn) } }, { availability: BACK });
   /** POST …/handoff outside hours: not passed on (contact mode) or passed on for when the team is back (message mode). */
   const outside =

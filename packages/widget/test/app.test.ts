@@ -609,7 +609,7 @@ describe("views", () => {
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     await until(() => input.placeholder === "Scrivi un messaggio…");
     expect(input.getAttribute("aria-label")).toBe("Scrivi un messaggio…");
-    expect(w.$(".ga-subtitle")!.textContent).toBe("Ti risponde Ufficio Relazioni con il Pubblico");
+    expect(w.$(".ga-subtitle")!.textContent).toBe("Risponde Ufficio Relazioni con il Pubblico");
   });
 
   it("Help tab: an older load that fails late shows no error in the newer view", async () => {
@@ -691,7 +691,7 @@ describe("signed-in users only", () => {
     const w = mount(undefined, {}, signedIn());
     w.handle.open();
     await until(() => w.$(".ga-signin"));
-    expect(w.$(".ga-signin-text")!.textContent).toBe("Per usare l'assistente accedi al sito.");
+    expect(w.$(".ga-signin-text")!.textContent).toBe("Per usare l'assistente occorre accedere al sito.");
     const button = w.$<HTMLAnchorElement>(".ga-signin-btn")!;
     expect(button.textContent).toBe("Accedi");
     expect(button.getAttribute("href")).toBe("https://www.comune.example.com/area-personale");
@@ -3739,7 +3739,7 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(shows(w)).toBe(false);
     expect(w.$(".ga-msg")).toBeNull();
     expect(w.$(".ga-resume")!.getAttribute("role")).toBe("group");
-    expect(w.$("#ga-resume-q")!.textContent).toBe("Vuoi continuare la conversazione precedente?");
+    expect(w.$("#ga-resume-q")!.textContent).toBe("Continuare la conversazione precedente?");
     // One start at a time (1.0.54): the greeting, then the question; no list over or under it.
     expect(w.$(".ga-welcome + .ga-resume")).not.toBeNull();
     expect(w.$(".ga-greet h2")!.textContent).toBe("Buongiorno");
@@ -4695,7 +4695,7 @@ describe("files picked (1.0.50)", () => {
     const created = () => w.sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST");
     return { w, input, attach, choose, toPerson, created };
   };
-  const CHOOSE_FIRST = "Per allegare un file, scegli prima «Continua» o «Nuova conversazione».";
+  const CHOOSE_FIRST = "Per allegare un file occorre prima scegliere «Continua» o «Nuova conversazione».";
   /** Nothing of the held draft on screen or read out: no picture, no file name, no words. */
   const draftHidden = (w: ReturnType<typeof mount>, label: string) => {
     expect(w.$$(".ga-tray-item"), label).toHaveLength(0);

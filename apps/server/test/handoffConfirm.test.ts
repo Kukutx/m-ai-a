@@ -47,12 +47,12 @@ const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";
 const HANDOFF = { enabled: true, message: "Un operatore ti risponderà al più presto.", url: "https://www.comune.example/contatti", label: null };
 const IT = {
-  question: "Vuoi parlare con un operatore?",
+  question: "Parlare con un operatore?",
   line: "La richiesta arriva al personale dell'ufficio.",
-  yes: "Sì, parla con un operatore",
-  no: "No, continua con l'assistente",
+  yes: "Sì, parlare con un operatore",
+  no: "No, continuare con l'assistente",
   cancel: "Annulla la richiesta",
-  busy: "In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.",
+  busy: "In questo momento gli operatori sono tutti occupati. È possibile continuare a scrivere qui all'assistente.",
 };
 
 /**

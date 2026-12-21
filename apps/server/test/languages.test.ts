@@ -225,7 +225,11 @@ describe("built-in texts stored by older servers and consoles", () => {
   const refusals = [
     "Mi dispiace, non posso aiutarti con questo. Posso aiutarti in altro modo?",
     "Mi dispiace, su questo non posso aiutarti. Posso esserti utile in altro modo?",
+    "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     "抱歉，这个我帮不上忙。还有其他可以帮你的吗？",
+  ];
+  const supports = [
+    "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
   ];
 
   it("shows each visitor the default in their language, and stores it in English", () => {
@@ -237,6 +241,10 @@ describe("built-in texts stored by older servers and consoles", () => {
     for (const text of refusals) {
       for (const l of LANGUAGES) expect(localizedDefault(text, l, "guardrailRefusal"), `${text} for ${l}`).toBe(messages(l).guardrailRefusal);
       expect(storedText(text, "guardrailRefusal"), text).toBe(messages("en").guardrailRefusal);
+    }
+    for (const text of supports) {
+      for (const l of LANGUAGES) expect(localizedDefault(text, l, "guardrailSupport"), `${text} for ${l}`).toBe(messages(l).guardrailSupport);
+      expect(storedText(text, "guardrailSupport"), text).toBe(messages("en").guardrailSupport);
     }
     // An earlier built-in wording that a template also uses: the template's text, still per language.
     const shared = "已将对话转给我们的团队，我们会尽快回复你。";
