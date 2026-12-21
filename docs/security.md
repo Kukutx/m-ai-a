@@ -108,6 +108,45 @@ The loader assumes the page may be hostile or broken (user content in a CMS, thi
 | Shared computers (libraries, public offices) | `features.storage = "session"` (or `data-storage="session"`): the visitor's id, session and conversation live in `sessionStorage` and end with the tab; what the widget had kept in `localStorage` is deleted, except the ids of page tools started (no personal data, gone after an hour), so a duplicated tab does not run one again. With `features.keep` (off by default, 1.0.49) a visitor may choose to keep a conversation in `localStorage` for `features.keepDays`, readable by anyone using that browser meanwhile: leave it off on public computers. Storage that throws (blocked, private mode) is tolerated. |
 | Calls made before the loader runs | `window.MAiA = window.MAiA \|\| []`, then `MAiA.push(["open"])`: queued calls are replayed once the API is installed, and `push` keeps working after. Only the API's own methods run. |
 
-Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
+## Reporting vulnerabilities
+
+A vulnerability in the software goes to the project ([SECURITY.md](../SECURITY.md)); a problem with an installation
+goes to whoever runs it. An installation says where (1.0.54), from one setting: the **security contact** of the
+vendor settings (an e-mail address, optionally `mailto:`, or an `https://` page), set under **Settings → Vendor
+details**, with `PATCH /v1/admin/settings/vendor`, or by the operator with `PATCH /v1/platform/vendor`
+([vendor settings](api.md#vendor-settings)). It is empty by default.
+
+- **`/.well-known/security.txt`** ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)), `text/plain; charset=utf-8`:
+  `Contact` (an e-mail address becomes `mailto:`), `Expires` (90 days ahead, the same all day: the file is made on
+  each request, and the RFC recommends less than a year), `Preferred-Languages` (`DEFAULT_LANGUAGE` and English),
+  and, when `PUBLIC_BASE_URL` is `https://`, `Policy` (the page `/security`) and, when the server is also at the root
+  of its host, `Canonical`: the RFC allows both only as `https://` addresses. Without a security contact it answers **404**:
+  no file is better than one naming nobody. `/security.txt` redirects to it (RFC 9116 §3). A change of the contact
+  shows at once; proxies may keep the file for an hour.
+- **`/security`**: the page for people, in Italian and English (`?lang=it|en`, else the browser's language, else
+  `DEFAULT_LANGUAGE` when the page has it, else English): who to write to (or that no contact is set, with the
+  project's channel and CSIRT Italia's portal), what to include, what to expect (an acknowledgement, normally within 5
+  working days; as targets, a measure that reduces the risk within 7 calendar days of confirming the vulnerability
+  and a fix within 90, the times of ACN's national policy, with its exceptions; coordinated disclosure), the rules
+  for research in good faith (which must not be a crime; the page promises how a report is handled, and nothing about
+  legal action, which is the operator's to decide), the supported versions (the vendor settings' support period,
+  else the latest version) and the SBOM of the version that runs. It names the vendor's legal name when set, takes
+  the console theme (with the console's stylesheets when `SERVE_CONSOLE` is on, linked relative to the page so that
+  they follow it behind a path prefix), runs no script and may not be framed (`default-src 'none'; style-src 'self'`
+  and the hash of its own style block, `frame-ancestors 'none'`).
+- **Readiness** (`security_contact`, advice, on every widget): open while no security contact is set (`not_set`),
+  or while `PUBLIC_BASE_URL` is not `https://` (`not_https`).
+
+The file is not signed. RFC 9116 recommends an OpenPGP signature; an operator who wants one serves its own signed
+file for that path from the reverse proxy. The file applies to the whole host it is served from (RFC 9116 §3.1), and
+is looked for at the host's root. On a host of its own, route that path to the server. Behind a path prefix
+(`PUBLIC_BASE_URL` with a path) the host is usually someone else's site, whose own security.txt applies: the server's
+file then names no `Canonical`, and the host's owner may point its own `Policy` at the server's `/security`. On a site
+that embeds the widget, the site's own security.txt applies.
+
+Each GitHub release carries the SBOMs of that version in CycloneDX JSON, for the code's dependencies and for each
+platform of the image ([SECURITY.md](../SECURITY.md#software-bill-of-materials-sbom)): DPCM 30/04/2025, Annex 1, Part
+II, asks a supplier of ICT goods and services for a machine-readable bill of materials and a contact address for
+vulnerability reports. What to do when something goes wrong: [incident-response.md](incident-response.md).
 
 Data inventory, processors, retention and data subject requests: [privacy.md](privacy.md).

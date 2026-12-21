@@ -25,7 +25,9 @@ import { fewAtATime, REPORT_QUERY_WIDTH } from "../insights/fewAtATime.js";
 import { refusedState, syncNotes } from "../knowledge/apiSyncState.js";
 import { analysisAliases } from "../insights/topics.js";
 import { languagePrivacyUrls } from "../lib/privacyAck.js";
+import { isHttpsBase } from "../lib/securityTxt.js";
 import { iso } from "../lib/time.js";
+import { readVendor } from "../lib/vendor.js";
 import { listMcpServers } from "../mcp/servers.js";
 import { listConnections } from "../models/connections.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
@@ -180,6 +182,8 @@ export async function contexts(
   const now = Date.now();
   // Channel widgets' connections (1.0.52), read once for all.
   const channelRows = widgets.some((w) => w.kind === "channel") ? await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${tenantId}` : [];
+  // Where people report a vulnerability (1.0.54): the installation's security contact, and an https address.
+  const installation = { securityContact: (await readVendor(sql)).vendor.securityContact !== null, publicHttps: isHttpsBase(d.publicBaseUrl ?? "https://") };
   const channelOf = (w: WidgetRow): ReadinessChannel | null => {
     const row = channelRows.find((r) => r.widget_id === w.id);
     const adapter = row ? adapterOf(row.provider) : null;
@@ -223,6 +227,7 @@ export async function contexts(
       suggested: suggested.get(a.id)!,
       feed: feedOf(sources, suggestionSourcesOf(a).feedSourceId, now),
       channel: w.kind === "channel" ? channelOf(w) : null,
+      installation,
       dataFlows: {
         models: receivingModels(configured, a.model_alias, reportAliases),
         actions: actionFlows(a.action_ids),
@@ -326,6 +331,7 @@ function contextOf(
     feed: ReadinessSuggestions["feed"];
     dataFlows: ReadinessDataFlows;
     channel?: ReadinessChannel | null;
+    installation: ReadinessContext["installation"];
   },
 ): ReadinessContext {
   const g = guardrailsOf(a);
@@ -403,6 +409,7 @@ function contextOf(
       widgetVersions: widgetVersions(w),
     },
     suggestions: { lists, feed: x.feed },
+    installation: x.installation,
   };
 }
 

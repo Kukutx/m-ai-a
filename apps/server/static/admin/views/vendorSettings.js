@@ -89,7 +89,7 @@ export function vendorCard(view) {
     row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
     row(
       field(tx("Data protection officer or privacy contact"), f.privacyContact, tx("A name, an e-mail address or a page.")),
-      field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability.")),
+      field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability. Published in security.txt and on the page /security.")),
     ),
     // Where the server runs, side by side: who hosts it and in which country.
     row(field(tx("Hosting provider"), f.hostingProvider, tx("Who hosts the server: a cloud provider, a data centre or the organization itself.")), countryField),
