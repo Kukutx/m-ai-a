@@ -44,6 +44,11 @@ export interface Strings {
   cancel: string;
   /** In the downloaded conversation: a file the visitor sent (as attachedImage for a picture). */
   attachedFile: string;
+  /** In the tab's title, after «(1)», while a reply waits unseen (the chat closed, or the tab in the background). */
+  titleReply: string;
+  /** Read out after a Help search: the articles found (`{n}`, 2 or more; searchOne for one, noArticles for none). */
+  searchCount: string;
+  searchOne: string;
   retry: string;
   thinking: string;
   searching: string;

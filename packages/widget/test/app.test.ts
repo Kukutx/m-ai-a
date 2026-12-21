@@ -271,6 +271,51 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     expect(localStorage.getItem("m-ai-a:wgt_1:hidden")).toBeNull();
   });
 
+  it("an answer that comes while the tab is in the background is in the tab's title until the visitor is back", async () => {
+    document.title = "Anagrafe";
+    let away = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => away });
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      away = true;
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      expect(document.title).toBe(`(1) ${IT.titleReply} · Anagrafe`);
+      away = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(document.title).toBe("Anagrafe");
+    } finally {
+      delete (document as unknown as Record<string, unknown>).hidden; // the prototype's again
+    }
+  });
+
+  it("a Help search from its box keeps the focus in the box; on a touch screen the view takes it, so the keyboard goes down", async () => {
+    const articles = [1, 2].map((i) => ({ id: `art_${i}`, collectionId: "col_1", title: `Articolo ${i}`, url: null, date: null, snippet: "" }));
+    const route: Route = (path) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { feedback: true, sources: true, history: true, helpCenter: true } });
+      if (path === "/v1/help/collections") return json({ items: [{ id: "col_1", name: "Anagrafe", articleCount: 2 }] });
+      if (path === "/v1/help/articles") return json({ items: articles, nextCursor: null });
+      return undefined;
+    };
+    for (const touch of [false, true]) {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: touch && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
+      const w = mount(undefined, {}, route);
+      w.handle.showHelp();
+      await until(() => w.$(".ga-help-row"));
+      const said = liveOf(w);
+      const box = w.$<HTMLInputElement>(".ga-search-input")!;
+      box.focus();
+      box.value = "carta";
+      box.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await until(() => w.$(".ga-search-input") !== box && w.$$(".ga-help-row").length === 2);
+      expect(w.root.activeElement, `touch ${touch}`).toBe(touch ? w.$(".ga-body") : w.$(".ga-search-input"));
+      await until(() => said.includes(IT.searchCount.replace("{n}", "2")));
+      w.handle.destroy();
+    }
+  });
+
   it("a rating with the icons shows its thanks beside them for 3 seconds", async () => {
     const w = mount(undefined);
     await ask(w);

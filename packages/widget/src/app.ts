@@ -21,6 +21,7 @@ import { downloadTranscript } from "./chat/transcript.js";
 import { Composer } from "./composer.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
+import { TitleNote } from "./tab-title.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
@@ -125,6 +126,8 @@ class App {
   private lang = "en";
   /** The visitor's choice from the menu on this page (also kept in the browser: "lang"). */
   private choice: string | null = null;
+  /** Replies not seen yet, in the tab's title (1.0.55). */
+  private readonly note = new TitleNote(() => this.env.t.titleReply);
 
   // Built on first open
   private composer!: Composer;
@@ -196,6 +199,12 @@ class App {
 
   constructor(private readonly ctx: MountContext) {
     const o = ctx.options;
+    // A reply (the assistant's or a person's) while the visitor does not see the chat: the tab's title says so (1.0.55).
+    const emit = ctx.emit;
+    ctx.emit = (event, detail) => {
+      if (event === "message" && (!this.opened || document.hidden)) this.note.add();
+      emit(event, detail);
+    };
     const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage));
     this.langs = new StringsStore(`${HOME ?? `${o.apiBase}/widget/`}i18n/`);
     // The language the loader chose with the settings, its texts fetched meanwhile; else the page's, until the settings arrive.
@@ -319,6 +328,7 @@ class App {
     },
     destroy: () => {
       this.stopWatching();
+      this.note.clear();
       clearInterval(this.waitTick);
       cancelAnimationFrame(this.latestFrame);
       this.chat.destroy();
@@ -426,6 +436,7 @@ class App {
   private newVisitor(asking: boolean) {
     this.stopWatching();
     this.setUnread(0);
+    this.note.clear();
     this.chat.human.clearNote();
     this.chat.forget();
     // The previous visitor's choice of language went with their other data (Client.own): the language follows.
@@ -507,9 +518,10 @@ class App {
     const { chat, nav } = this;
     const auto = this.autoOpen;
     this.autoOpen = false;
-    // The chat follows the replies from here (and shows them): no badge.
+    // The chat follows the replies from here (and shows them): no badge, nor a reply in the tab's title.
     this.stopWatching();
     this.setUnread(0);
+    if (!document.hidden) this.note.clear();
     // Desktop opens from the visitor take focus into the view (see focusView).
     const desktop = !this.ctx.options.inline && !auto && !this.mediaFull?.matches && !this.mediaCoarse?.matches;
     this.opened = true;
@@ -681,6 +693,7 @@ class App {
   /** A hidden page does not look at the chat (see Human.look). */
   private readonly onVisibility = () => {
     if (!this.opened) return;
+    if (!document.hidden) this.note.clear();
     this.chat.human.look(!document.hidden);
     // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
     if (document.hidden) this.markActive(false);
@@ -691,6 +704,8 @@ class App {
     if (e.key !== this.client.key("privacyAck")) return;
     this.ack.render();
     this.searchAck.render();
+    // A search held for it here goes on (1.0.55).
+    this.help.resume();
   };
 
   /**
@@ -780,6 +795,7 @@ class App {
             if (e.type === "message.created" && e.data.message.author && !seen.has(e.data.message.id)) {
               seen.add(e.data.message.id);
               this.addUnread();
+              this.note.add();
             }
             // Closed by the team, at its limit or by the visitor (1.0.47): nothing more to wait for. At its limit, the busy
             // text waits in the chat: a badge, like a reply.
