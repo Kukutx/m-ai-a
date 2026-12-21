@@ -375,14 +375,19 @@ const cutChoices = (select) =>
     return [...select.options].filter((o) => context.measureText(o.text).width > room + 1).map((o) => o.text);
   });
 
-/** Whether a field's example (its placeholder) shows whole, measured with the field's own font. */
-const wholeExample = (input) =>
-  input.evaluate((input) => {
+/** Whether a field's example (its placeholder) shows whole, measured with the field's own font; when not, the measures. */
+const wholeExample = async (input) => {
+  const m = await input.evaluate((input) => {
     const style = getComputedStyle(input);
     const context = document.createElement("canvas").getContext("2d");
     context.font = style.font;
-    return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const width = context.measureText(input.placeholder).width;
+    const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const dialog = input.closest('[role="dialog"]');
+    return { whole: width <= room, placeholder: input.placeholder, width, room, font: style.font, dialog: dialog ? [dialog.offsetWidth, dialog.clientWidth] : null, rem: getComputedStyle(document.documentElement).fontSize };
   });
+  return m.whole || JSON.stringify(m);
+};
 
 /** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
 async function openAdvanced(dialog) {
@@ -444,10 +449,12 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   await page.getByRole("button", { name: "Aggiungi una fonte" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Aggiungi una fonte" });
   // Each kind of source with an address shows its example whole.
+  const examples = {};
   for (const type of ["website", "sitemap", "suggestions", "api"]) {
     await dialog.getByRole("combobox", { name: "Tipo" }).selectOption(type);
-    expect(await wholeExample(dialog.getByRole("textbox", { name: "URL", exact: true })), type).toBe(true);
+    examples[type] = await wholeExample(dialog.getByRole("textbox", { name: "URL", exact: true }));
   }
+  expect(examples).toEqual({ website: true, sitemap: true, suggestions: true, api: true });
   expect(await audit(dialog)).toEqual([]);
   // Each kind of source, and each way of paging, shows whole when chosen.
   expect(await cutChoices(dialog.getByRole("combobox", { name: "Tipo" }))).toEqual([]);
