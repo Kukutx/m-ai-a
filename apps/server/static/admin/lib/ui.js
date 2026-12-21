@@ -5,6 +5,7 @@ import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./br
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
+import { bareLabel } from "./labels.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -343,7 +344,7 @@ const FIELD_LABELS = () => ({
   "style.timeZone": tx("Time zone"),
   inputPricePerMillion: tx("Price per million input tokens"),
   outputPricePerMillion: tx("Price per million output tokens"),
-  contextTokens: tx("Context window (tokens)"),
+  contextTokens: tx("Context window"),
   model: tx("Model"),
   aliases: tx("Answers for these types"),
   question: tx("Question"),
@@ -351,9 +352,10 @@ const FIELD_LABELS = () => ({
   signInMessage: tx("Message for visitors who are not signed in"),
   "theme.links": tx("Links on the start screen"),
   apiKey: tx("API key"),
-  headers: tx("Headers (JSON, stored encrypted)"),
-  "config.headers": tx("Headers (JSON, stored encrypted)"),
-  "feed.headers": tx("Headers (JSON, stored encrypted)"),
+  // As the person sees the field, without its «(optional)» (an error names the field, WCAG 3.3.1).
+  headers: tx("Headers"),
+  "config.headers": tx("Headers"),
+  "feed.headers": tx("Headers"),
   clientSecret: tx("Client secret"),
   sourceIds: tx("Knowledge sources"),
   actionIds: tx("Actions"),
@@ -559,9 +561,19 @@ export function goneUnseen(err, form) {
 /** An error as one plain sentence (or a few lines) in the console's language. */
 export const errorText = (err) => errorParts(err).text;
 
-/** The server's own words, folded away under "Technical details" (for whoever runs the server). */
+/**
+ * The server's own words, folded away under "Technical details" (for whoever runs the server), with the console's one
+ * disclosure: the chevron line of «Advanced settings» (form.css), smaller and without its rule above.
+ */
 export const technicalDetails = (text) =>
-  text ? h("details", { class: "small", style: "margin-top:6px" }, h("summary", { text: tx("Technical details") }), h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere", text })) : null;
+  text
+    ? h(
+        "details",
+        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        h("summary", {}, h("span", { text: tx("Technical details") })),
+        h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
+      )
+    : null;
 
 /**
  * An error notice: the plain sentence, and the technical details when there are any. With `form`,
@@ -934,7 +946,8 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
   const atEnd = rtl ? r.left : r.right - m.width;
   const atStart = rtl ? r.right - m.width : r.left;
   const fits = (x) => x >= edge && x + m.width <= w - edge;
-  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atEnd), Math.max(edge, w - edge - m.width));
+  // Neither end fits (a phone): from the start-aligned place, kept on screen, so the menu stays by its button.
+  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
   const below = r.bottom + gap;
   const above = r.top - gap - m.height;
   const y = below + m.height <= hgt - edge || above < edge ? Math.max(edge, Math.min(below, hgt - edge - m.height)) : above;
@@ -1259,10 +1272,10 @@ export const opener = (handler, gate = { opening: false }) => {
 let fieldNames = 0;
 /**
  * A labelled control with an optional hint (a text, or an element such as a warning) and `more`, the details behind
- * «?» (docs/console-texts.md); the control remembers its label for error messages.
+ * «?» (docs/console-texts.md); the control remembers its label for error messages, without «(optional)» (bareLabel).
  */
 export function field(label, input, hint, more) {
-  if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = label;
+  if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = bareLabel(label);
   const shown = hint ? h("span", { class: "hint" }, hint) : null;
   if (!more) return h("label", {}, label, input, shown);
   const { button, text } = helpToggle(more);

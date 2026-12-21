@@ -105,7 +105,8 @@ export async function conversations(main) {
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
           : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
       ),
-      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
+      // The channel's name in two lines at most, whole on hover (a narrow column would stack it word by word).
+      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
       h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
       h(
@@ -521,4 +522,14 @@ async function exportCsv() {
     }
   }
   saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");
+}
+
+/**
+ * A conversation's channel: its dot, then its name on up to two lines. The dot runs in the text, so it sits at the first
+ * line when the name wraps (as in the Inbox), not halfway down the two.
+ */
+function channelLine(widgetId, text) {
+  const dot = siteDot(widgetId);
+  Object.assign(dot.style, { display: "inline-block", marginInlineEnd: "6px", verticalAlign: ".05em" });
+  return h("span", { class: "small clamp", style: "-webkit-line-clamp:2;min-width:0;overflow-wrap:anywhere", dir: "auto", title: text }, dot, text);
 }

@@ -29,6 +29,18 @@ describe("admin console translations", () => {
     });
   }
 
+  // A field that may be left empty says so in its label (docs/console-form-pattern.md rule 5). The browser tests read
+  // the English labels: each language's marker is held to the English one here, both ways.
+  const OPTIONAL: Record<string, RegExp> = { it: /\(facoltativ[oaie]\)/, zh: /（可选）/ };
+  for (const file of catalogs.filter((f) => f.replace(".json", "") in OPTIONAL)) {
+    it(`${file} marks optional fields as the English does`, () => {
+      const catalog = JSON.parse(readFileSync(join(dir, "i18n", file), "utf8")) as Record<string, string>;
+      const mark = OPTIONAL[file.replace(".json", "")]!;
+      const off = Object.entries(catalog).filter(([k, v]) => /\(optional\)/.test(k) !== mark.test(v));
+      expect(off.map(([k, v]) => `${k} → ${v}`), `«(optional)» and ${mark.source} disagree`).toEqual([]);
+    });
+  }
+
   it("ships console scripts that parse", () => {
     // The console has no build step: a syntax error would only show as a blank page in the browser.
     expect(scripts.length).toBeGreaterThan(10);

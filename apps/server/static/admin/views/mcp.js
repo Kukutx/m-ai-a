@@ -2,8 +2,9 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { advanced, check, field, row } from "../lib/form.js";
 import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -148,8 +149,8 @@ function mcpForm(x) {
     name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_]{0,23}", maxlength: 24, placeholder: "helpdesk" }),
     title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("Helpdesk") }),
     url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://mcp.example.com/mcp" }),
-    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
-    allowedTools: h("input", { name: "allowedTools", value: x?.allowedTools?.join(", ") ?? "", placeholder: tx("All tools") }),
+    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: '{ "Authorization": "Bearer …" }' }),
+    allowedTools: h("input", { name: "allowedTools", value: x?.allowedTools?.join(", ") ?? "", placeholder: tx("Every approved tool") }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? true }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -198,17 +199,19 @@ function mcpForm(x) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools, for example helpdesk.")), field(tx("Label"), f.title)),
+    row(field(tx("Name"), f.name, tx("Prefix of its tools.")), field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
-      tx("Headers (JSON, stored encrypted)"),
+      tx("Headers (optional)"),
       f.headers,
-      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key."),
+      x?.headersUnreadable
+        ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") })
+        : x?.headerNames?.length
+          ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", "))
+          : tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."),
     ),
-    field(tx("Allowed tools"), f.allowedTools, tx("Tool names, comma-separated. Empty: every approved tool.")),
-    h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (each tool can be set apart under Tools)")),
-    h("label", { class: "check" }, f.requireUser, tx("Signed-in users only")),
-    h("label", { class: "check" }, f.enabled, tx("Server enabled")),
+    check(f.confirm, tx("Ask the visitor before each call"), tx("Each tool can be set apart under Tools.")),
+    advanced(field(tx("Allowed tools (optional)"), f.allowedTools, tx("Tool names, comma-separated.")), check(f.requireUser, tx("Signed-in users only")), check(f.enabled, tx("Server enabled"))),
     msg,
     write ? formActions(submit) : null,
   );
