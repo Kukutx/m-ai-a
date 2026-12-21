@@ -31,6 +31,7 @@ export const CHECK_TITLES: Record<string, string> = {
   suggestions_quotes: msg("Suggested questions while answers are only quotes"),
   privacy_review: msg("Review by the data protection officer"),
   minors_safeguards: msg("Visitors who may be minors"),
+  security_contact: msg("Security contact published"),
   channel: msg("Channel connected and on"),
 };
 
@@ -299,6 +300,12 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:":
       return t("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
+    case "security_contact:not_set":
+      return t("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
+    case "security_contact:not_https":
+      return t("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
+    case "security_contact:ok":
+      return t("Published in security.txt and on the page /security.");
     default:
       return "";
   }
