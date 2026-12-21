@@ -10,8 +10,10 @@
   - After **Create**, the focus stays on what the dialog now says.
   - **Fine-tune the assistant** opens the assistant just made, not the list behind the dialog.
   - A suggested name that another assistant already has gets a number, as «Customer support (2)».
-  - The suggested name is checked again before **Create**. When another assistant took it meanwhile, or the list of names could not be read when the dialog opened, the next free name is shown first, and **Create** uses it.
+  - A suggested name left as it is is made free by the server as it creates the assistant: when another setup took it meanwhile, or the list of names could not be read, the assistant gets the next free number, and the dialog shows the name it got. A name typed is kept as typed.
 - **A new action starts without arguments.** **Parameters** is empty and shows an example. Left empty, the action takes no arguments: one the model makes up is refused before the call. A schema that accepts any argument, made through the API, shows as it is and is saved unchanged.
+- **Trying an action checks its arguments as a run does.** Arguments that do not match the action's parameters are refused before anything is sent, with `code: "invalid_arguments"` in `POST /v1/admin/actions/{id}/test`.
+- **API: `nameIsSuggestion` when creating an assistant.** The name sent is a suggestion: when another assistant has it, the first free «name (2)», «name (3)»… is taken in the same transaction as the insert, so two requests at once never get the same one. Without it, the name is kept as sent.
 - **Quality tests: the example under Import questions is in the console's language.** The field names and «answer» stay as the import reads them.
 - **The readiness check sends the person to the field.**
   - The privacy notice item names the widget editor's category, **Texts for visitors**.
@@ -34,6 +36,7 @@
 
 - **Add knowledge: a value left in another type's field no longer blocks the save.** This holds for an address, a page limit, and the page size of another kind of pagination. The fields of a type not chosen are switched off and not sent, and their values come back with their type.
 - **Add knowledge: a feed of suggested questions is saved without a description typed for another type.** Going through a feed and back no longer changes a website's **Max pages** and **Keep in sync**.
+- **Editing a feed of suggested questions no longer sends a description,** which its editor does not show: one it holds stays as it is.
 - **Italian: «proprietario» and «amministratore» are written in lower case in sentences**, as in the rest of the console.
 
 ## Per i clienti
@@ -45,8 +48,9 @@
   - All'apertura non c'è nessun modello di partenza scelto, e c'è **Annulla**.
   - **Personalizza l'assistente** apre l'assistente appena creato.
   - Un nome già usato da un altro assistente riceve un numero, per esempio «Assistenza clienti (2)».
-  - Prima di **Crea** il nome proposto viene controllato di nuovo: se nel frattempo un altro assistente lo usa, viene proposto il nome libero successivo.
+  - Se il nome proposto non viene cambiato e nel frattempo un altro assistente lo usa, il nuovo assistente riceve il numero libero successivo, anche con due configurazioni avviate nello stesso momento. Un nome scritto a mano resta com'è.
 - **Una nuova azione parte senza argomenti.** Il campo **Parametri** è vuoto e mostra un esempio. Se resta vuoto, l'azione non riceve argomenti: quelli inventati dal modello vengono rifiutati prima della chiamata.
+- **Prova di un'azione:** gli argomenti che non corrispondono ai parametri dell'azione vengono rifiutati prima dell'invio, come durante una conversazione.
 - **Test di qualità:** l'esempio in **Importa le domande** è nella lingua della console.
 - **La verifica prima della pubblicazione porta al campo da completare.**
   - Il punto sull'informativa privacy indica la categoria **Testi per i visitatori**.
@@ -64,3 +68,4 @@
 
 - **Aggiungi una fonte:** un valore lasciato nel campo di un altro tipo non impedisce più il salvataggio. Vale per un indirizzo, per il numero massimo di pagine e per gli elementi per pagina di un'altra paginazione.
 - **Aggiungi una fonte:** un elenco di domande suggerite non salva più una descrizione scritta per un altro tipo. Passare a un elenco e tornare indietro non cambia più **Numero massimo di pagine** e **Aggiornamento automatico** di un sito.
+- **Modifica di un elenco di domande suggerite:** il salvataggio non invia più una descrizione, che la finestra non mostra; quella già salvata resta com'è.
