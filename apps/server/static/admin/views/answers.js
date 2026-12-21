@@ -226,12 +226,14 @@ export async function answersDialog(s, { answerId = null } = {}) {
             if (!saved) return;
             // Clear the editor only if it still holds what was saved: another answer may be open now, or this one edited further.
             if (session === opened && f.question.value === sent.question && f.answer.value === sent.answer) edit(null);
-            else if (!target && session === opened) {
-              // A new answer's draft changed during the save: keep the text, and save further changes to that answer.
+            else if (session === opened) {
+              // Changed during the save: the text stays, further changes go to that answer, and the form is compared
+              // with what was saved (what was typed since stays «Unsaved changes»).
               editing = saved;
               rev = { revision: saved.revision };
               formTitle.textContent = tx("Edit answer");
               cancel.hidden = false;
+              clean();
             }
             await load();
             msg.replaceChildren();
@@ -246,7 +248,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
   );
   // Save and Cancel with the save's state (lib/saving.js), at the dialog's bottom edge while the editor is on screen
   // below the list; a new answer can always be sent.
-  const bar = editor ? saveBar(editor, save, { msg, create: true, extra: cancel }) : null;
+  const bar = editor ? saveBar(editor, save, { msg, create: true, extra: cancel, staysOpen: true }) : null;
   editor?.append(bar.el);
   // Closing the dialog with an answer typed but not saved asks first.
   const clean = editor ? guardUnsaved(editor) : () => {};

@@ -134,5 +134,8 @@ fieldset{min-width:0}
 .dlg-body>form:last-child>:is(.form-actions,.row.end):last-child{margin-bottom:calc(-1 * var(--dlg-pad-b))}
 /* A form's bar in a dialog (the verified answers' editor under their list) reaches the dialog's edges the same way. */
 .dlg-body .save-bar.sticky{bottom:calc(-1 * var(--dlg-pad-b));margin:var(--space-4) calc(-1 * var(--dlg-pad-x)) calc(-1 * var(--dlg-pad-b));padding-inline:var(--dlg-pad-x)}
+/* What scrolls keeps the bar's height free (ui.js keepClear), so a field reached with Tab never ends under the bar. */
+html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}
+:where(.dlg-body:has(.form-actions,.save-bar.sticky,form>.row.end:last-child)){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}
 .form-actions>.save-status{display:none;margin-right:auto}
 form[data-dirty] .form-actions>.save-status{display:inline-flex}
