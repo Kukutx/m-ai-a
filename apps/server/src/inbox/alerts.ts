@@ -37,22 +37,29 @@ export interface AlertConversation {
   widget_id: string;
   mode: string;
   assignee_id: string | null;
+  /** The group the request is in (1.0.55); null or absent: the general queue. */
+  team_id?: string | null;
 }
 
 /**
  * The console users an alert about `conv` goes to: those who may answer it today. A request nobody handles yet: every
- * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it). A request a
- * person handles: that person alone, while they still may. One an API key handles (a helpdesk bridge): nobody here.
- * The one place that decides it, so a narrower rule (groups of people) changes only this function.
+ * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it); in a group
+ * (1.0.55), only the group's members among them, or all of them when none of its members may answer it (a group with
+ * no members, or none left who may). A request a person handles: that person alone, while they still may. One an API
+ * key handles (a helpdesk bridge): nobody here. The one place that decides it.
  */
 export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise<string[]> {
   if (conv.mode === "human" && !conv.assignee_id) return [];
-  const rows = await sql<{ id: string }[]>`
+  const who = (team: string | null) => sql<{ id: string }[]>`
     SELECT id FROM console_users
     WHERE tenant_id = ${conv.tenant_id} AND NOT disabled AND role = ANY(${REPLY_ROLES})
       AND (NOT (role = ANY(${SCOPED_ROLES})) OR widget_scope IS NULL OR ${conv.widget_id} = ANY(widget_scope))
       ${conv.mode === "human" ? sql`AND id = ${conv.assignee_id}` : sql``}
+      ${team ? sql`AND id IN (SELECT user_id FROM team_members WHERE tenant_id = ${conv.tenant_id} AND team_id = ${team})` : sql``}
     ORDER BY id`;
+  const team = conv.mode === "human" ? null : (conv.team_id ?? null);
+  let rows = await who(team);
+  if (team && !rows.length) rows = await who(null);
   return rows.map((r) => r.id);
 }
 
@@ -339,7 +346,7 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
   if (!keys) return 0;
   const [conv] = await sql<(AlertConversation & { waiting: boolean; site: string })[]>`
     SELECT c.*, w.name AS site FROM (
-      SELECT id, tenant_id, widget_id, mode, assignee_id, (${sql.unsafe(VISITOR_WAITING)}) AS waiting FROM conversations
+      SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, (${sql.unsafe(VISITOR_WAITING)}) AS waiting FROM conversations
       WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId}
     ) c JOIN widgets w ON w.id = c.widget_id`;
   if (!conv) return 0;

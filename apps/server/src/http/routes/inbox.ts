@@ -21,6 +21,7 @@ import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
 import { greetingFor } from "../../inbox/greeting.js";
 import { getTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
+import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
@@ -252,12 +253,14 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
         "history (`/teams`) for the next group to read. Handled by a person, it leaves them and waits in that group's queue without a limit: the visitor " +
         "reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
-        "400 `same_team` to the group it is in, 404 for a group that is not there.",
+        "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now.",
       auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const actor = c.get("actor");
       const { conv, row } = await locked(c, async (tx, conv) => {
+        // Checked under the row's lock, as release does: a colleague took it since the caller looked.
+        if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
         const taken = conv.mode === "human";
         const waiting = (await tx`SELECT 1 FROM conversations WHERE id = ${conv.id} AND ${tx.unsafe(VISITOR_WAITING)}`).length > 0;
         if (!taken && !waiting) throw conflictBecause("this conversation has no open request to move", "not_open");
@@ -292,6 +295,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         await stopRuns(row.id);
         await announce(row);
       }
+      // The new group's members are alerted, as for a new request.
+      await queueOperatorAlert(sql, row, "request", s.log);
       return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
     });
 

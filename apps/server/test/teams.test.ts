@@ -14,6 +14,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
+import { alertRecipients } from "../src/inbox/alerts.js";
 import { proposeTeam } from "../src/inbox/teams.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -355,8 +356,52 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect((await admin("GET", `/conversations/${conv}/teams`, undefined, 200, people.tributi.token)).at(-1)).toMatchObject({ kind: "transferred", note: "Per la TARI" });
       await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.tributi.token);
       expect(await visitorConv(token, conv)).not.toHaveProperty("handoffTransfer");
+      // Moved or closed only as the caller saw it handled: a colleague's request is theirs (409, nothing changes).
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: null }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: tributi.id, name: "Tributi" });
+      // As seen by the one handling it: moved back, then closed as seen (waiting, nobody handles it).
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.tributi.id, note: "Era per l'anagrafe" }, 200, people.tributi.token);
+      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifHandledBy: null }, 200, people.anagrafe.token)).mode).toBe("assistant");
     } finally {
       await sql`UPDATE conversations SET mode = 'assistant', handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("alerts a group's request to its members (to everyone when none of them may answer it), and the new group's on a move", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const empty = await team("Anagrafe");
+    try {
+      const { conv } = await waiting("main", tributi.id);
+      const [row] = await sql<{ id: string; tenant_id: string; widget_id: string; mode: string; assignee_id: string | null; team_id: string | null }[]>`
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id FROM conversations WHERE id = ${conv}`;
+      expect(await alertRecipients(sql, row!)).toEqual([people.tributi.id]);
+      const everyone = [people.tributi.id, people.anagrafe.id].sort();
+      expect(await alertRecipients(sql, { ...row!, team_id: empty.id })).toEqual(everyone);
+      expect(await alertRecipients(sql, { ...row!, team_id: null })).toEqual(everyone);
+      // Its only member disabled: everyone who may answer.
+      await sql`UPDATE console_users SET disabled = true WHERE id = ${people.tributi.id}`;
+      try {
+        expect(await alertRecipients(sql, row!)).toEqual([people.anagrafe.id]);
+      } finally {
+        await sql`UPDATE console_users SET disabled = false WHERE id = ${people.tributi.id}`;
+      }
+      // Handled by a person: that person alone, whatever the group.
+      expect(await alertRecipients(sql, { ...row!, mode: "human", assignee_id: people.anagrafe.id })).toEqual([people.anagrafe.id]);
+      // A move queues the alert for the new group, as a new request does (with a computer where alerts are on).
+      const [session] = await sql<{ token_hash: Buffer }[]>`SELECT token_hash FROM console_sessions WHERE user_id = ${people.tributi.id} LIMIT 1`;
+      await sql`INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription)
+        VALUES (${newId("opd")}, ${tenantId}, ${people.tributi.id}, ${session!.token_hash}, ${Buffer.from(newId("opd"))}, 'x')`;
+      try {
+        await admin("POST", `/conversations/${conv}/transfer`, { teamId: empty.id }, 200);
+        const jobs = await sql<{ payload: { kind: string; conversationId: string } }[]>`SELECT payload FROM jobs WHERE type = 'operator_alert' AND payload->>'conversationId' = ${conv}`;
+        expect(jobs.map((j) => j.payload.kind)).toContain("request");
+      } finally {
+        await sql`DELETE FROM operator_push_devices WHERE tenant_id = ${tenantId}`;
+      }
+    } finally {
       await removeTeams();
     }
   });

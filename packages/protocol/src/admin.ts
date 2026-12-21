@@ -589,6 +589,11 @@ export type TeamEvent = z.infer<typeof TeamEvent>;
 export const TransferInput = z.object({
   teamId: Id.nullable(),
   note: z.string().trim().max(TEAM_NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).optional(),
+  /**
+   * As on release: the console user the caller saw handling it (null: nobody). Someone else handles it now: nothing
+   * changes, 409 `already_handled`. Left out: no check.
+   */
+  ifHandledBy: Id.nullable().optional(),
 });
 export type TransferInput = z.infer<typeof TransferInput>;
 
