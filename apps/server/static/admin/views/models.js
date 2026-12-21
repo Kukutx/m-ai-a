@@ -905,6 +905,13 @@ function modelForm(x, names, markings, first, taken = []) {
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
+    // Another provider processes the data where it does: the region found for the last one, and its note, go until this
+    // one's answer (an answer still on its way for the last one is dropped).
+    if (fromUser) {
+      autoRegion = null;
+      asked = "";
+      showRegion();
+    }
     // The address and the model this provider had in the dialog (a hidden address counts as none), else its usual ones.
     const had = fromUser ? hadFor.get(p.id) : null;
     if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
