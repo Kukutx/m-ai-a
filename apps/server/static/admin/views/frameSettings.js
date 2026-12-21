@@ -104,6 +104,9 @@ export function frameCard(view) {
   const reset = h("button", { class: "btn", type: "button", text: tx("Default"), disabled: ro, onclick: () => { code.value = ""; warn(); changed(reset); } });
   const warning = h("p", { class: "notice warn small", hidden: true, role: "status" });
   const hex = () => (/^#[0-9a-f]{6}$/i.test(code.value.trim()) ? code.value.trim().toLowerCase() : null);
+  // What is saved: empty, the theme's colour (null); anything else as typed, so one that is not a #rrggbb is refused by
+  // the server at this field (reason "color") instead of being saved as the theme's colour without a word.
+  const bandColor = () => (code.value.trim() ? (hex() ?? code.value.trim()) : null);
   const warn = () => {
     const c = hex();
     const ratio = c ? contrast(c, "#ffffff") : null;
@@ -135,7 +138,7 @@ export function frameCard(view) {
           try {
             const body = {
               enabled: enabled.checked,
-              bandColor: hex(),
+              bandColor: bandColor(),
               backgroundWidth: width.value.trim() ? Number(width.value) : null,
               footerText: footerText.value.trim() || null,
               ...Object.fromEntries(Object.entries(names).map(([k, el]) => [k, el.value.trim() || null])),
