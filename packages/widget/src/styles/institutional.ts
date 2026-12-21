@@ -12,7 +12,7 @@ export const INSTITUTIONAL = /* css */ `
 /* header: the picture in a ring of the header's text colour, the header's own image larger and whole */
 ${P} .ga-header{gap:6px;padding-block:10px;padding-inline:16px 10px;min-height:64px}
 ${P} .ga-title{margin-inline-end:0}
-@media (pointer:coarse){${P} .ga-header{gap:0}}
+@media (any-pointer:coarse){${P} .ga-header{gap:0}}
 ${P} .ga-avatar{width:36px;height:36px;border-radius:var(--ga-avatar-radius);background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
 ${P} .ga-avatar.ga-avatar-img{padding:0;background:transparent;box-shadow:inset 0 0 0 2px currentColor}
 ${P} .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}

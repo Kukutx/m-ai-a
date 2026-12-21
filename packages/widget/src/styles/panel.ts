@@ -86,11 +86,11 @@ export const PANEL = /* css */ `
 .ga-icon-btn[hidden]{display:none}
 /* On touch screens every round button answers a 44px touch around it, whatever its drawn size (1.0.54). */
 @media (pointer:coarse){.ga-icon-btn,.ga-send{position:relative}.ga-icon-btn::before,.ga-send::before{content:"";position:absolute;inset:calc((100% - 44px) / 2)}}
-/* The header's buttons stand side by side: there each is its own 44px box, none reaching over its neighbour (a touch at
-   the edge of one never opens the next); 36px wide on a narrow screen (390px with text at 125%), so the name keeps its
-   room for two lines. */
-@media (pointer:coarse){.ga-header{gap:0}.ga-header .ga-icon-btn{width:44px;height:44px}.ga-header .ga-icon-btn::before{content:none}}
-@media (pointer:coarse) and (max-width:340px){.ga-header .ga-icon-btn{width:36px}}
+/* The header's buttons stand side by side: on any touch screen (a laptop's too, beside its mouse) each is its own 44px
+   box, none reaching over its neighbour (a touch at the edge of one never opens the next); 36px wide on a narrow screen
+   (390px with text at 125%), so the name keeps its room for two lines. */
+@media (any-pointer:coarse){.ga-header{gap:0}.ga-header .ga-icon-btn{width:44px;height:44px}.ga-header .ga-icon-btn::before{content:none}}
+@media (any-pointer:coarse) and (max-width:340px){.ga-header .ga-icon-btn{width:36px}}
 button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ga-focus);outline-offset:2px}
 /* "More" menu in the header (new conversation, history) */
 .ga-menu-wrap{position:relative;flex:none;display:flex}
