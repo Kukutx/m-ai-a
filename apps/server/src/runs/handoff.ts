@@ -5,6 +5,7 @@ import type { Sql } from "../db/pool.js";
 import { getAssistant, handoffOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
+import { queueOperatorAlert } from "../inbox/alerts.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
 import { forModel, visitorTurns } from "./visitorText.js";
 import { handoffShown, messages as texts, ownVersion, visitorLanguage, type VisitorLanguage } from "../i18n/messages.js";
@@ -165,6 +166,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   });
   const open = state?.notify;
   if (!open) return result(state?.at);
+  // The people who answer, on their computers (1.0.55), before the summary below is written.
+  await queueOperatorAlert(sql, open, "request", deps.log);
 
   const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date }[]>`
     SELECT id, role, content, author_name, citations, created_at FROM messages

@@ -88,6 +88,8 @@ const BODY_NOT_RECORDED = new Set([
   "POST /me/passkeys/options",
   "POST /me/passkeys",
   "DELETE /me/passkeys/:id",
+  // A browser's push address lets anyone send to it (1.0.55).
+  "PUT /me/alerts/device",
 ]);
 
 /** Sensitive reads that are audited like changes. */
