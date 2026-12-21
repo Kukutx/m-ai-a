@@ -139,7 +139,7 @@ export function SettingsPage() {
                       e.preventDefault();
                       choose(c.id);
                     }}
-                    className="flex min-h-9 items-center justify-between gap-2 rounded-lg border-s-2 border-transparent px-3 py-1.5 text-start text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-[current=true]:border-primary aria-[current=true]:bg-card aria-[current=true]:font-semibold aria-[current=true]:text-primary"
+                    className="flex min-h-9 items-center justify-between gap-2 rounded-lg border-s-2 border-transparent px-3 py-1.5 text-start text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-[current=true]:border-primary aria-[current=true]:bg-card aria-[current=true]:font-semibold aria-[current=true]:text-primary pointer-coarse:min-h-(--target-touch)"
                   >
                     <span>{t(c.title)}</span>
                     {dirty[c.id] ? (
