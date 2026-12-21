@@ -197,12 +197,8 @@ function LogoField({ form, set, page, error, maxKb }: { form: LookForm; set: (p:
     <FieldSet data-invalid={error || problem ? true : undefined}>
       <FieldLegend variant="label">{t("Logo or icon")}</FieldLegend>
       <div className="flex items-start gap-3">
-        <span className="flex size-14 shrink-0 items-center justify-center rounded-lg border bg-background p-1">
-          {shown.length ? (
-            <BrandMark sources={shown} className="size-12" alt={form.logo ? t("Current logo") : t("The sign-in page's logo")} />
-          ) : (
-            <span className="text-center text-2xs text-muted-foreground">{t("Built-in icon")}</span>
-          )}
+        <span aria-hidden={shown.length ? undefined : true} className="flex size-14 shrink-0 items-center justify-center rounded-lg border bg-background p-1">
+          {shown.length ? <BrandMark sources={shown} className="size-12" alt={form.logo ? t("Current logo") : t("The sign-in page's logo")} /> : null}
         </span>
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap gap-2">
@@ -245,7 +241,7 @@ function LogoField({ form, set, page, error, maxKb }: { form: LookForm; set: (p:
             }}
           />
           <FieldDescription>
-            {t("Square PNG, JPEG or WebP, up to {0} KB.", maxKb)} {page?.logo ? t("Without one: the logo of the sign-in page.") : null}
+            {t("Square PNG, JPEG or WebP, up to {0} KB.", maxKb)} {page?.logo ? t("Without one: the logo of the sign-in page.") : t("Without one: the name is shown alone.")}
           </FieldDescription>
           {problem || error ? <FieldError role={undefined}>{problem ?? error}</FieldError> : null}
         </div>
