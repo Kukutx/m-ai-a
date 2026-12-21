@@ -471,6 +471,38 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("with the general queue closed, an open group is still offered: the card asks, the start screen says someone can answer", async () => {
+    const ALL_WEEK = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, exceptions: [] };
+    const urgent = await team("Pronto intervento", { hours: ALL_WEEK, memberIds: [people.tributi.id] });
+    // The general hours: closed all this week, nothing passed on outside them.
+    await admin("PUT", "/operator-hours", { hours: { ...closedHours(), outsideHours: "contact" } }, 200);
+    await online(people.tributi.id, true);
+    try {
+      const cfg = await config("main");
+      expect(cfg.handoff.availability).toMatchObject({ open: true, recorded: true });
+      expect(cfg.handoff.teams).toEqual([{ id: urgent.id, name: "Pronto intervento", open: true }]);
+      const token = await session("main");
+      const conv = await conversation(token);
+      const r = await ask(token, conv, "Vorrei parlare con una persona");
+      expect(r.of("handoff.requested")).toBeUndefined();
+      expect(r.of("handoff.proposed")!.data).toMatchObject({ teams: [{ id: urgent.id, open: true }] });
+      // Chosen: the group's hours decide; the request is passed on.
+      const chosen = await handoff(token, conv, { teamId: urgent.id, proposalId: r.of("handoff.proposed")!.data.messageId });
+      expect(chosen.recorded).not.toBe(false);
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: urgent.id, name: "Pronto intervento" });
+      // The general queue chosen instead: closed, nothing recorded.
+      const other = await session("main");
+      const c2 = await conversation(other);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: c2, role: "user", content: "Buongiorno", status: "complete" })}`;
+      expect(await handoff(other, c2, { teamId: null })).toMatchObject({ recorded: false });
+    } finally {
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
   it("takes only a group the assistant offers: another, or one gone, is 409 team_not_offered and records nothing", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     await contactForm("direct", true);

@@ -12,7 +12,7 @@ import {
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
-import { availabilityText } from "../../runs/hours.js";
+import { availabilityText, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
@@ -124,10 +124,18 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const now = new Date();
       const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now) : null;
       const hours = team?.hours ?? null;
-      const status = team?.status ?? null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
       const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
       const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
+      // With groups, someone can answer when the general queue or a group offered can: the start screen and the person
+      // button never say the team is away while the card offers a group that is there; when none is, the earliest return.
+      const offered = groupsNow ? [...groupsNow.values()] : [];
+      const groupOpen = offered.some((g) => g.open);
+      const general = team?.status ?? null;
+      const returns = [general?.opensAt?.getTime(), ...offered.map((g) => (g.opensAt ? Date.parse(g.opensAt) : undefined))].filter((t): t is number => t !== undefined);
+      const status: HoursState | null =
+        !general || general.open || !offered.length ? general : groupOpen ? { open: true, opensAt: null, closesAt: null } : { ...general, opensAt: returns.length ? new Date(Math.min(...returns)) : null };
+      const recorded = !!team?.recorded || groupOpen;
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
@@ -189,7 +197,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
             ? { confirm: handoff.confirm!, waitMinutes: handoff.waitMinutes!, afterWait: handoff.afterWait!, phone: handoff.phone ?? null, email: handoff.email ?? null }
             : {}),
           // `recorded` (1.0.54): whether a request made now reaches the team (not outside the hours in contact mode).
-          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded: team!.recorded } } : {}),
+          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded } } : {}),
           // Only with groups (1.0.55), so the other configs are as before.
           ...(groups.length ? { teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })) } : {}),
         },

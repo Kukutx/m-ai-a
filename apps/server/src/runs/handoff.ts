@@ -12,7 +12,7 @@ import { handoffShown, messages as texts, ownVersion, visitorLanguage, type Visi
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
-import { contactsOfTeam, getTeam, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
+import { contactsOfTeam, getTeam, hasTeams, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -140,6 +140,9 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const now = new Date();
   // The group chosen (1.0.55): its hours and its members decide whether someone can answer; none, the organization's.
   const group = await chosenTeam(sql, p);
+  // An assistant that asks first offering groups (1.0.55): the card is offered also while the general queue is closed,
+  // and the group chosen on it decides (some may be open; a closed one gives its contacts and the leave option).
+  const offersGroups = !!p.onlyOpen && handoffOf(p.assistant.handoff).confirm && (await hasTeams(sql, p.tenantId));
   // Its people on the request's site (eligible.ts).
   const [site] = group ? await sql<{ widget_id: string }[]>`SELECT widget_id FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}` : [];
   const team = await teamNow(sql, p.tenantId, now, group, site?.widget_id ?? null);
@@ -158,6 +161,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId} FOR UPDATE`;
     if (!conv) return null;
     if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null, taken: true };
+    if (offersGroups && (conv.fresh || conv.released)) return "none" as const;
     // Outside hours, contact mode: a new request is not recorded (an open one is only reminded, as below), and an
     // assistant that asks first offers nothing.
     if (outside && hours!.outsideHours === "contact" && (conv.fresh || conv.released) && !p.contact) return "closed" as const;
