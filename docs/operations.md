@@ -512,7 +512,7 @@ not in `docker-compose.yml`: `install.sh` replaces that file on every run.
 
 The commands below run in the install directory (`/opt/m-ai-a`) with `sudo`,
 since `.env` is readable by root only, and act on the bundled database service and its
-database `m_ai_a`, as `backup.sh` does. A block in parentheses stops at the
+database `m_ai_a`, as `backup.sh` does while `DATABASE_URL` is not set. A block in parentheses stops at the
 first command that fails (`set -e`). If `DATABASE_URL` in `.env` names another Postgres
 server, its OS and pgvector are managed there and none of this applies. If the Deploy
 workflow upgrades this server (`DEPLOY_HOST` set, [deploy/ssh-deploy](../deploy/ssh-deploy/README.md)),

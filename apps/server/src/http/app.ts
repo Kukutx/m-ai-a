@@ -9,6 +9,7 @@ import { auditTrail } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
+import { signedInBodyLimit } from "./bodyLimits.js";
 import { adminAuth, publicCors, requestContext, sessionAuth, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -189,35 +190,35 @@ export function createApp(s: Services): Hono<AppEnv> {
   for (const p of ["/v1/widgets/*", "/v1/sessions", "/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
     app.use(p, publicCors());
   }
-  // Bound request bodies before anything parses them.
+  // Bound request bodies before anything parses them. The routes behind sign-in with large limits (the admin API, a
+  // visitor's attachments) read no byte of a body before the caller is signed in (signedInBodyLimit): a body that
+  // declares more than its route takes is refused from its header, and one sent without a length is read only after
+  // sign-in, within the same limit.
   // File uploads get a larger limit; everything else in the admin API stays small.
-  const adminLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
-  const uploadLimit = bodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
+  const adminLimit = signedInBodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
+  const uploadLimit = signedInBodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
   // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
-  const answersFileLimit = bodyLimit({
+  const answersFileLimit = signedInBodyLimit({
     maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,
     onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "the file is too large", details: { limit: ANSWERS_FILE_MAX_BYTES } } } satisfies ErrorBody, 413),
   });
-  app.use("/v1/admin/*", (c, next) =>
-    /^\/v1\/admin\/sources\/[^/]+\/files$/.test(c.req.path)
-      ? uploadLimit(c, next)
-      : /^\/v1\/admin\/sources\/[^/]+\/answers\/import-file$/.test(c.req.path)
-        ? answersFileLimit(c, next)
-        : adminLimit(c, next),
-  );
+  const adminBodyLimit = (path: string) =>
+    /^\/v1\/admin\/sources\/[^/]+\/files$/.test(path) ? uploadLimit : /^\/v1\/admin\/sources\/[^/]+\/answers\/import-file$/.test(path) ? answersFileLimit : adminLimit;
+  app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).beforeSignIn(c, next));
   app.use("/mcp", bodyLimit({ maxSize: 256 * 1024, onError: tooLarge }));
   app.use("/auth/*", bodyLimit({ maxSize: 16 * 1024, onError: tooLarge }));
   // Visitor uploads (images and files) are the only large public bodies.
   const attachmentMax = Math.max(ATTACHMENT_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES);
-  const attachmentLimit = bodyLimit({
+  const attachmentLimit = signedInBodyLimit({
     maxSize: attachmentMax + 1024,
     onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "file too large", details: { limit: attachmentMax } } } satisfies ErrorBody, 413),
   });
+  const attachmentUpload = (c: Context) => c.req.method === "POST" && /^\/v1\/conversations\/[^/]+\/attachments$/.test(c.req.path);
   // A messaging provider may send several messages in one call (channels, 1.0.52).
   const channelLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
   app.use("/v1/*", async (c, next) => {
     if (c.req.path.startsWith("/v1/admin/") || c.req.path.startsWith("/v1/platform/")) return next();
-    if (c.req.method === "POST" && /^\/v1\/conversations\/[^/]+\/attachments$/.test(c.req.path)) return attachmentLimit(c, next);
+    if (attachmentUpload(c)) return attachmentLimit.beforeSignIn(c, next);
     if (c.req.path.startsWith("/v1/channels/")) return channelLimit(c, next);
     return publicBodyLimit(c, next);
   });
@@ -225,12 +226,14 @@ export function createApp(s: Services): Hono<AppEnv> {
   for (const p of ["/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
     app.use(p, async (c, next) => (c.req.method === "OPTIONS" ? next() : chatAuth(c, next)));
   }
+  app.use("/v1/conversations/*", (c, next) => (attachmentUpload(c) ? attachmentLimit.afterSignIn(c, next) : next()));
   app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
   app.use("/v1/platform/*", platformAuth(s));
   // The browser's console session: with CONSOLE_PREVIEW off its routes do not exist (before anything reads them).
   const gate = consoleSessionGate(s);
   for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
+  app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).afterSignIn(c, next));
   app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
 
