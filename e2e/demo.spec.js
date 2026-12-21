@@ -30,7 +30,7 @@ test("the demo page and its widget work under the page's own policy", async ({ p
   expect(await page.evaluate(() => window.violations)).toEqual([]);
 });
 
-test("one widget's page speaks the widget's language and offers the questions it suggests, none when it has none (1.0.55)", async ({ page, request }) => {
+test("one widget's page speaks the language its chat shows, with that language's questions; one without them gives way to one with them (1.0.55)", async ({ page, request }) => {
   const town = await answeringAssistant(request);
   try {
     // An English widget: its own questions, not the page's.
@@ -39,9 +39,16 @@ test("one widget's page speaks the widget's language and offers the questions it
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
     await expect(page.locator("#ask button")).toHaveText(["Ask “How do I renew my identity card?”", "Ask “When is the registry office open?”"]);
-    // An Italian widget whose assistant suggests questions in English only: the page in Italian, no questions.
+    // A widget in Italian by default whose assistant suggests questions in English only, in an English browser: page,
+    // chat and questions in English, never an Italian page and chat beside English questions, nor no questions at all.
     const it = await town.widget(request, {}, { defaultLocale: "it" });
     await page.goto(`/demo?widget=${it.id}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+    await expect(page.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
+    await expect(page.locator("#ask button")).toHaveText(["Ask “How do I renew my identity card?”", "Ask “When is the registry office open?”"]);
+    // Italian asked for (?locale=it): page and chat in Italian, with no questions, as it has none of its own.
+    await page.goto(`/demo?widget=${it.id}&locale=it`);
     await expect(page.locator("html")).toHaveAttribute("lang", "it");
     await expect(page.locator("#headline")).toHaveText("Una pagina di prova con l’assistente inserito");
     await expect(page.getByRole("button", { name: "Assistente virtuale" })).toBeVisible();
