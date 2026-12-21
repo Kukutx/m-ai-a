@@ -167,8 +167,8 @@ from it, with that article's own link, instead of pointing to a site in general 
   own public page (`/uri-res/N2Ls?urn:…`, never a search page; robots.txt obeyed). The version used is the one in force
   today, chosen by its dates, never by its place in a list; a version that comes into force later is never used. From
   the API and the page, the link carries today's date (`!vig=`) and opens the text that was read; from the local copy,
-  the text is the act's version in the file («in force since <its date>, in a copy of <day>») and the link opens today's
-  version on normattiva.it, which may be newer.
+  the text is the act's version in the file, said in force on the day of the copy (the file's date is the whole act's
+  version, not the article's), and the link opens today's version on normattiva.it, which may be newer.
 - **What the model gets.** The article as passages, each with the act's title, the article's heading, the commi asked (a
   long article without them: the first ones, with how many there are), the date in force and the link. Update notes
   are never given as the rule: an article without commi is given without them, and the local copy gives them marked as
@@ -177,12 +177,19 @@ from it, with that article's own link, instead of pointing to a site in general 
   not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could not
   be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and to
   point to the competent office.
+- **Follow-ups.** A follow-up keeps the law in context: the articles the latest of the last two answers cited (at most
+  three, with the commi it named) are read again, in force today, and given to the model with this answer's sources, so
+  «e se pago dopo?» is answered from the same article and its sentences pass the check without a new read. Texts read
+  in the day come from the server's cache; a read that takes more than 3 seconds is left out (the model can still read
+  the article with the tool). These reads take no limit: they were counted when first read. Single answers (previews,
+  quality tests) given a history do the same with the article links in its answers.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
   named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
-  as «dieci»; number words of other languages are not read) and each month it names must be in the passages of the
-  articles it names or cites, or in an own page that names that law. A sentence that names and cites no law is left as
-  it is, its numbers included. A sentence that fails goes whole, with the list (bulleted or numbered) it introduces;
+  as «dieci»; a counting word from two to ten only next to a unit, «tre giorni», not «i due moduli»; number words of
+  other languages are not read) and each month it names must be in the passages of the articles it names or cites, or
+  in an own page that names that law. A sentence that names and cites no law is left as it is, its numbers included;
+  how many such sentences with a number an answer that relies on a law keeps is logged (`unchecked`, a count, no text). A sentence that fails goes whole, with the list (bulleted or numbered) it introduces;
   the «taken from normattiva.it» sentence goes when no law is left; the answer then says, in the visitor's language,
   that the text of the law it relied on was not found, with the link of the article it named when that was read. The
   same check runs however the run ends: a normal answer, a refusal, a failure half-way or a stop.
@@ -194,8 +201,10 @@ from it, with that article's own link, instead of pointing to a site in general 
   shown as they are written while each already passes the check; from the first that might not, and from the «taken from
   normattiva.it» sentence, the rest waits and arrives once checked.
 - **Limits.** `perConversation` articles per conversation (default 6, at most 20) and `perDay` per assistant (default
-  300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds; after
-  a 5xx the API is not asked again for 5 minutes; acts and texts are kept for a day. Normattiva receives only the act's
+  300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds and
+  wait their turn in one queue: a request whose answer is stopped leaves it, and one that would wait more than 12
+  seconds is not queued (the text «could not be read now»); after a 5xx the API is not asked again for 5 minutes; acts
+  and texts are kept for a day. Normattiva receives only the act's
   kind, number and year and the article, each checked against the shape an act has before anything is sent (a year from
   1800 to next year, a number of at most 5 digits, an article of at most 4 digits with its Latin suffix, an annex from 1
   to 20): nothing of the visitor, digits of a phone number or a tax code included.

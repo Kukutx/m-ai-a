@@ -158,12 +158,22 @@ function numberText(unit: string, refs: LawReference[]): string {
     .replace(/\b(?:comm[ai]|co\.|art(?:icol[oi])?\.?|lettera|n\.)\s*\d+(?:[\s-]?(?:bis|ter|quater))?/gi, (m) => " ".repeat(m.length));
 }
 
-/** The numbers of a blanked text, in digits and in words; never words that are also others («sei», «un», «mezzo»). */
-function numbersOf(t: string): string[] {
+/** A unit after a number word: time, money, a share, a count of times («tre giorni», «cinque euro», «due volte»). */
+const UNIT_AFTER = /^\s+(?:di\s+)?(?:second[io]|minut[io]|or[ae]|giorn[io]|settiman[ae]|mes[ei]|ann[io]|euro|centesim[io]|volt[ae]|per\s?cento)\b/;
+
+/**
+ * The numbers of a blanked text, in digits and in words; never words that are also others («sei», «un», «mezzo»).
+ * As claims (`claims`), a counting word from two to ten is a number only next to a unit: «entro tre giorni» states 3,
+ * «i due moduli» and «in tre casi» count things the way any sentence does.
+ */
+function numbersOf(t: string, claims = false): string[] {
   const digits = [...t.matchAll(/\d+(?:[.,]\d+)*°?/g)].map((m) => numberKey(m[0]));
-  const words = [...fold(t).matchAll(/\p{L}+/gu)].filter((m) => !AMBIGUOUS_WORDS.has(m[0])).flatMap((m) => {
+  const folded = fold(t);
+  const words = [...folded.matchAll(/\p{L}+/gu)].filter((m) => !AMBIGUOUS_WORDS.has(m[0])).flatMap((m) => {
     const n = NUMBER_WORDS.get(m[0]);
-    return n === undefined ? [] : [String(n)];
+    if (n === undefined) return [];
+    if (claims && n >= 2 && n <= 10 && !UNIT_AFTER.test(folded.slice(m.index + m[0].length))) return [];
+    return [String(n)];
   });
   return [...digits, ...words];
 }
@@ -450,7 +460,7 @@ function lawContext(o: CheckInput) {
       if (d) actDates.add(`${Number(d[1])} ${d[2]!.toLowerCase()} ${d[3]}`);
     }
     const claims = numberText(withoutActDates(withoutDates(shaped, inForce), actDates), refs);
-    if (numbersOf(claims).some((n) => !stated.has(n))) return "fails";
+    if (numbersOf(claims, true).some((n) => !stated.has(n))) return "fails";
     if ([...claims.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
     return "law";
   };
@@ -520,6 +530,18 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   // Only the «taken from <site>» line went (no law was stated): no law was left out to say so.
   if (!failed && out) return { text: out, dropped };
   return { text: out ? `${out}\n\n${notice}` : notice, dropped };
+}
+
+/**
+ * The sentences of an answer that relies on a law (some of it stays) that state a number without naming or citing a
+ * law («Hai sessanta giorni.»): the check leaves them, since nothing says whose number it is. Counted for the log, so
+ * that how often they come is measured before any rule takes them out.
+ */
+export function lawUncheckedNumbers(text: string, o: CheckInput): number {
+  const { judge } = lawContext(o);
+  const judged = answerUnits(text).map((u) => ({ text: u.text, v: judge(u.text) }));
+  if (!judged.some((x) => x.v === "law")) return 0;
+  return judged.filter((x) => x.v === "plain" && !attributionLine(x.text, o.provider.site) && numbersOf(numberText(withoutLinks(x.text), []), true).length > 0).length;
 }
 
 /** Where the first sentence (or line) of a text ends, after its full stop or line break; -1 when none has ended yet. */
