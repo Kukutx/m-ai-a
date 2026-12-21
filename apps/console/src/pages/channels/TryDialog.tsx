@@ -12,7 +12,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { RefreshCw, Send } from "lucide-react";
 import { api } from "../../session/api";
 import { ErrorNotice } from "../../shell/ErrorNotice";
-import { TextField } from "../knowledge/fields";
+import { TextField } from "../../shell/formFields";
 import { OUT_STATES } from "./channelWords";
 import { NOT_SIGN_IN } from "./parts";
 import { rendered } from "./rendered";

@@ -9,7 +9,7 @@ import * as React from "react";
 import type { ChannelAdapterInfo, ChannelConnection, ChannelField } from "@m-ai-a/protocol";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { api } from "../../session/api";
-import { fieldId, SelectField, TextField, type Refused } from "../knowledge/fields";
+import { fieldId, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { choiceText, fieldText, originOf } from "./channelWords";
 import { clearedBy, editable, shownNow, type ChannelForm } from "./channelForm";
 import { CheckRow, GeneratedValue, NOT_SIGN_IN, Readout, SECRET_INPUT } from "./parts";

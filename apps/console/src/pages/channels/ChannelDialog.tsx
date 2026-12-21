@@ -23,7 +23,7 @@ import { useQueryKey, useSession } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime } from "../../words";
-import { fieldId, focusRefused, refusedOf, SelectField, TextField, type Refused } from "../knowledge/fields";
+import { fieldId, focusRefused, refusedOf, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { ChannelFields, FORM } from "./ChannelFields";
 import {
   changed,

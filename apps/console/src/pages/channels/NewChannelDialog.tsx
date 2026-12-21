@@ -14,7 +14,7 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
-import { focusRefused, refusedOf, SelectField, TextField } from "../knowledge/fields";
+import { focusRefused, refusedOf, SelectField, TextField } from "../../shell/formFields";
 import { adapterTitle } from "./channelWords";
 import { NOT_SIGN_IN } from "./parts";
 

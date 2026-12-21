@@ -15,7 +15,7 @@ import { useSession } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { Section } from "../../shell/Section";
 import { dateTime } from "../../words";
-import { TextField } from "../knowledge/fields";
+import { TextField } from "../../shell/formFields";
 import { addressText, providerName } from "./channelWords";
 import { NOT_SIGN_IN } from "./parts";
 
