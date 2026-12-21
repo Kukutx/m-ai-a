@@ -180,6 +180,7 @@ Saved per widget (console, or `theme` in the admin API). Empty or absent means t
 | `links[].icon` | Icon of a link: `link` (default), `doc`, `calendar`, `user`, `alert`, `phone`, `mail`, `pin`. |
 | `privacyUrl` | The privacy notice, linked in the footer. Not the same as `notice` / `noticeUrl`, which is an announcement. |
 | `privacyAck` | `{ enabled, texts, reaskDays, alsoBefore }`: visitors acknowledge the privacy notice before their first question or file, in a short block above the input box (not a consent); `alsoBefore` (`conversation`, `search`; none by default) asks for it before a new conversation or a search too. Needs `privacyUrl`. See [api.md](api.md#privacy-acknowledgement). |
+| `humanNotice` | The line under the input box while a person of the team handles the conversation (1.0.55; one line, up to 200 characters, a version per language in `texts`), for example which documents to send. Absent or null: the built-in line in the visitor's language («A person from the team is answering you, not the AI.»). The privacy notice link follows it; when the assistant answers again, its AI notice comes back. |
 | `feedbackStyle`, `messageMeta`, `messageMetaShow`, `sections` | Layout variants (above). |
 | `resumeConversation`, `resumeAfterMinutes` | Opening the chat again with a conversation on this device (1.0.50): `new` (absent, since 1.0.54), `ask` or `continue`, see [privacy](privacy.md#opening-the-chat-again). |
 | `zIndex`, `zIndexOpen`, `offsetX`, `offsetY` | Stacking and position (above); an embed option wins. |
