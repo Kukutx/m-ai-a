@@ -52,7 +52,7 @@ export const PANEL = /* css */ `
 .ga-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* header */
-.ga-header{position:relative;z-index:2;display:flex;align-items:center;gap:0;padding-block:12px;padding-inline:14px 8px;border-bottom:1px solid var(--ga-header-border);min-height:64px;flex:none;
+.ga-header{position:relative;z-index:3;display:flex;align-items:center;gap:0;padding-block:12px;padding-inline:14px 8px;border-bottom:1px solid var(--ga-header-border);min-height:64px;flex:none;
   background:var(--ga-header-bg);color:var(--ga-header-fg);box-shadow:var(--ga-header-shadow)}
 .ga-title{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin-inline-end:6px}
 .ga-title-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
@@ -92,9 +92,11 @@ export const PANEL = /* css */ `
 @media (any-pointer:coarse){.ga-header{gap:0}.ga-header .ga-icon-btn{width:44px;height:44px}.ga-header .ga-icon-btn::before{content:none}}
 @media (any-pointer:coarse) and (max-width:340px){.ga-header .ga-icon-btn{width:36px}}
 button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ga-focus);outline-offset:2px}
-/* "More" menu in the header (new conversation, history) */
+/* "More" menu in the header (new conversation, history): as wide as its longest item, so items keep one line ("Nuova
+   conversazione"), at least 260px and at most 300px or the room left of the button on a phone (the close button and the
+   padding after it); a line under an item wraps there. Above the button to the newest content (the header's z-index). */
 .ga-menu-wrap{position:relative;flex:none;display:flex}
-.ga-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:3;min-width:210px;max-width:min(300px,calc(100vw - 24px));padding:4px;
+.ga-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:3;width:max-content;min-width:min(260px,calc(100vw - 64px));max-width:min(300px,calc(100vw - 64px));padding:4px;
   background:var(--ga-bg);color:var(--ga-fg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);box-shadow:0 8px 28px rgba(16,24,40,.18)}
 .ga-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;background:none;color:inherit;font:inherit;text-align:start;
   border-radius:max(0px,calc(var(--ga-radius-sm) - 2px));cursor:pointer}
@@ -171,9 +173,10 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-memory-item:hover{background:var(--ga-surface-2)}
 .ga-memory .ga-empty{padding:4px 0 8px;text-align:start}
 
-/* The button to the newest content: round, over the bottom of the conversation, in the middle. */
+/* The button to the newest content: round, over the bottom of the conversation, at its end corner, where lines of text
+   end short (1.0.55; in the middle before, over the words). Hidden while the menu is open (app.ts). */
 .ga-latest-wrap{position:relative;z-index:2;height:0;flex:none}
-.ga-to-latest{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:50%;cursor:pointer;
+.ga-to-latest{position:absolute;bottom:10px;inset-inline-end:16px;width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:50%;cursor:pointer;
   border:1px solid var(--ga-border);background:var(--ga-bg);color:var(--ga-fg);box-shadow:0 4px 14px rgba(16,24,40,.16),0 1px 3px rgba(16,24,40,.1)}
 .ga-to-latest:hover{background:var(--ga-surface)}
 @media (pointer:coarse){.ga-to-latest{width:44px;height:44px}}

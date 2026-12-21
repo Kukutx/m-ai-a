@@ -1601,6 +1601,27 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(btn.hidden).toBe(true);
   });
 
+  it("the round button never lies over the open menu (1.0.55)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    const body = w.$(".ga-body")!;
+    const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
+    let top = 0;
+    Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    const more = w.$<HTMLButtonElement>("[aria-haspopup=menu]")!;
+    more.click();
+    expect(w.$(".ga-menu")!.hidden).toBe(false);
+    await until(() => btn.hidden);
+    more.click();
+    await until(() => !btn.hidden);
+  });
+
   it("History has no person button and no expand button, so its title has the room; the chat has both again (1.0.55)", async () => {
     const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), handoff: { enabled: true, url: null, label: null } }) : undefined));
     w.handle.open();

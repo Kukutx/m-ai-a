@@ -1,6 +1,6 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
 import { withTestDatabase } from "./helpers.js";
-import { openHistory, openWithHeader, titleSeen } from "./header-parts.js";
+import { menuSeen, openHistory, openWithHeader, titleSeen } from "./header-parts.js";
 import {
   answerWithReplies,
   ask,
@@ -539,6 +539,32 @@ test("on a phone with large text the institutional header gives the assistant's 
   expect(buttons).not.toContain("Espandi");
   expect(await titleSeen(page)).toMatchObject({ needs: 1, shown: 1, cut: false });
 });
+
+// The "More" menu as wide as its longest item (Nuova conversazione on one line), within the room left of its button on
+// a phone; the round button to the newest content at the conversation's end corner, never over the open menu.
+for (const preset of ["institutional", "default"]) {
+  test(`the menu's items keep one line and the round button keeps out of the open menu (${preset}, 312 px)`, async ({ page }) => {
+    await page.setViewportSize({ width: 312, height: 675 });
+    await answerWithReplies(page, { theme: preset === "default" ? {} : { preset }, name: "Assistente del Comune" }, IT);
+    const toLatest = page.locator(".ga-to-latest");
+    await page.locator(".ga-body").evaluate((b) => {
+      b.style.scrollBehavior = "auto";
+      b.scrollTop = 0;
+    });
+    await expect(toLatest).toBeVisible();
+    const [button, body] = await Promise.all([toLatest.boundingBox(), page.locator(".ga-body").boundingBox()]);
+    expect(button.x + button.width).toBeGreaterThan(body.x + body.width - 24);
+    await page.locator(".ga-header [aria-haspopup=menu]").click();
+    await expect(page.locator(".ga-menu")).toBeVisible();
+    await expect(toLatest).toBeHidden();
+    const menu = await menuSeen(page);
+    expect(menu.width).toBe(312 - 64);
+    for (const [item, oneLine] of menu.items) expect(oneLine, item).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ga-menu")).toBeHidden();
+    await expect(toLatest).toBeVisible();
+  });
+}
 
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });

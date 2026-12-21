@@ -43,3 +43,16 @@ export async function openHistory(page) {
   await page.locator(".ga-header h2").filter({ hasText: "Conversazioni" }).waitFor();
   return page.locator(".ga-header").evaluate((hd) => [...hd.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label")));
 }
+
+/** Each item of the open menu: its words on one line, and the menu's width. */
+export const menuSeen = (page) =>
+  page.locator(".ga-menu").evaluate((menu) => {
+    const firstLine = (item) => {
+      const text = [...item.querySelectorAll("span")].map((s) => s.firstChild).find((n) => n?.nodeType === 3 && n.textContent.trim());
+      if (!text) return true;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size === 1;
+    };
+    return { width: Math.round(menu.getBoundingClientRect().width), items: [...menu.querySelectorAll(".ga-menu-item")].filter((i) => !i.hidden).map((i) => [i.textContent.trim().slice(0, 24), firstLine(i)]) };
+  });
