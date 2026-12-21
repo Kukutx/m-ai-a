@@ -10,12 +10,14 @@ import { Writable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, endSession, redeemLoginCode } from "../src/auth/console.js";
+import { createCookieSession, findCookieSession } from "../src/auth/cookieSession.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
+import { streamAccess } from "../src/http/streamAccess.js";
 import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, type AlertDeps } from "../src/inbox/alerts.js";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
@@ -577,6 +579,78 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await not.body?.cancel();
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
     await json(req("POST", `/v1/admin/conversations/${there.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("ends an open stream before the next event once its sign-in, key, role or sites changed", async () => {
+    const anna = await person("anna15@shop.example", "agent");
+    const bruno = await person("bruno15@shop.example", "agent", [otherWidget]);
+    const carla = await person("carla15@shop.example", "agent");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "robot15", k.hash, k.prefix);
+    const r = await request(otherWidget);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: carla.token, body: {} }), 200);
+    const open = async (token: string, path: string) => {
+      const res = await req("GET", path, { token });
+      expect(res.status).toBe(200);
+      return res;
+    };
+    const inbox = "/v1/admin/conversations/events";
+    const one = `/v1/admin/conversations/${r.id}/events`;
+    const streams = {
+      bruno: [await open(bruno.token, inbox), await open(bruno.token, one)],
+      anna: [await open(anna.token, inbox), await open(anna.token, one)],
+      robot: [await open(k.key, inbox), await open(k.key, one)],
+      carla: [await open(carla.token, inbox), await open(carla.token, one)],
+    };
+    // Bruno no longer works on that site, Anna signed out, the robot's key was revoked; Carla is as she was.
+    await sql`UPDATE console_users SET widget_scope = ${[widgetId]} WHERE id = ${bruno.id}`;
+    await endSession(sql, anna.token);
+    await sql`UPDATE admin_keys SET revoked_at = now() WHERE prefix = ${k.prefix}`;
+    await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
+    const read = async (res: Response) => {
+      const at = Date.now();
+      const events = (await readEvents<{ conversationId?: string; conversation_id?: string }>(res, (e) => e.some((x) => x.event), 5000)).filter((x) => x.event);
+      return { events, at };
+    };
+    const [inboxOf, oneOf] = [0, 1].map((i) => (who: keyof typeof streams) => read(streams[who][i]!));
+    // Carla is told on both streams: the message did reach them.
+    expect((await inboxOf!("carla")).events.length).toBeGreaterThan(0);
+    expect((await oneOf!("carla")).events.length).toBeGreaterThan(0);
+    for (const who of ["bruno", "anna", "robot"] as const) {
+      for (const read of [inboxOf!, oneOf!]) {
+        const { events, at } = await read(who);
+        expect(events, who).toEqual([]);
+        // Ended, not merely quiet.
+        expect(Date.now() - at, who).toBeLessThan(4500);
+      }
+    }
+    // Opened again, each is answered with what it may see now.
+    expect((await req("GET", one, { token: bruno.token })).status).toBe(404);
+    expect((await req("GET", inbox, { token: anna.token })).status).toBe(401);
+    expect((await req("GET", inbox, { token: k.key })).status).toBe(401);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("reads a session held in the browser's cookie again the same way", async () => {
+    const bruno = await person("bruno16@shop.example", "agent", [otherWidget]);
+    const c = await createCookieSession(sql, { userId: bruno.id }, { method: "sso", factor: null, hours: 1, ip: null, userAgent: null });
+    const session = (await findCookieSession(sql, c.token, 0))!;
+    const vars: Record<string, unknown> = {
+      actor: { type: "user", id: bruno.id, name: "bruno16", email: null, role: "agent", tenantId, widgetScope: [otherWidget] },
+      tenantId,
+      cookieSession: session,
+      consoleToken: c.token,
+    };
+    const still = streamAccess({ get: (k: string) => vars[k], req: { header: () => undefined } } as never, s);
+    expect(await still()).toBe(true);
+    await sql`UPDATE console_users SET role = 'viewer' WHERE id = ${bruno.id}`;
+    expect(await still()).toBe(false);
+    await sql`UPDATE console_users SET role = 'agent', widget_scope = ${[widgetId]} WHERE id = ${bruno.id}`;
+    expect(await still()).toBe(false);
+    await sql`UPDATE console_users SET widget_scope = ${[otherWidget]} WHERE id = ${bruno.id}`;
+    expect(await still()).toBe(true);
+    await sql`UPDATE console_users SET disabled = true WHERE id = ${bruno.id}`;
+    expect(await still()).toBe(false);
   });
 
   it("closes in bulk only what is still as its person saw it", async () => {

@@ -16,6 +16,7 @@ import { encrypt, sha256 } from "../../lib/crypto.js";
 import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { route } from "../define.js";
+import { streamAccess } from "../streamAccess.js";
 import type { AppEnv, Services } from "../env.js";
 
 /** The inbox stream ends after a minute and the console opens it again, so a sign-out or a changed role or sites stop it soon. */
@@ -138,6 +139,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       const actor = c.get("actor");
       const tenantId = c.get("tenantId");
       const scope = actor.widgetScope ?? null;
+      const stillServed = streamAccess(c, s);
       const who = `${actor.type}:${actor.id}`;
       if ((streams.get(who) ?? 0) >= STREAMS_PER_ACTOR) throw new ApiError(ErrorCode.RateLimited, "too many open inbox streams; close another tab or try again shortly", undefined, 5);
       streams.set(who, (streams.get(who) ?? 0) + 1);
@@ -191,6 +193,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                   WHERE e.id > ${last} AND e.id <= ${upTo} AND c.tenant_id = ${tenantId}
                     ${scope ? sql`AND c.widget_id = ANY(${scope})` : sql``}
                   ORDER BY e.id LIMIT 200`;
+                // Signed out, or the role or the sites changed meanwhile: nothing more, and the stream ends (streamAccess.ts).
+                if (rows.length > 0 && !(await stillServed())) break;
                 for (const r of rows) {
                   const data = { id: Number(r.id), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
                   await stream.writeSSE({ id: r.id, event: "changed", data: JSON.stringify(data) });

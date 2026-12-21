@@ -25,6 +25,7 @@ import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { streamAccess } from "../streamAccess.js";
 
 const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count, " +
   "(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = conversations.widget_id) AS channel_provider";
@@ -154,6 +155,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       const conv = await adminGetConversation(sql, c.get("tenantId"), param(c, "id"));
       if (!conv) throw notFound("conversation");
       const actor = c.get("actor");
+      const stillServed = streamAccess(c, s);
       const who = `${actor.type}:${actor.id}`;
       if ((follows.get(who) ?? 0) >= FOLLOWS_PER_ACTOR) throw new ApiError(ErrorCode.RateLimited, "too many open conversation streams; close another tab or try again shortly", undefined, 5);
       follows.set(who, (follows.get(who) ?? 0) + 1);
@@ -198,6 +200,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
               const { upTo, held: wait, more } = await settled(seen, await newestEventId(sql));
               held = wait;
               const events = upTo > last ? (await s.bus.conversationSince(conv.id, last)).filter((e) => e.id <= upTo) : [];
+              // Signed out, or the role or the sites changed meanwhile: nothing more, and the stream ends (streamAccess.ts).
+              if (events.length > 0 && !(await stillServed())) break;
               for (const e of events) {
                 await stream.writeSSE({ id: String(e.id), event: e.type, data: JSON.stringify(e) });
                 last = e.id;
