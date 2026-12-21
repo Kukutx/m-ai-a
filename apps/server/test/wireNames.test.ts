@@ -1,6 +1,6 @@
 // Names on the wire: sites, their backends, MCP clients, monitoring and installed servers use them, and they are
 // not updated with this server. Since 1.0.45 they carry the new names (m-ai-a, short name ga); the old ones
-// (embed-assistant, ea) were read as aliases until 1.0.53 and are no longer read since 1.0.54 (CHANGELOG), except
+// (embed-assistant, ea) were read as aliases until 1.0.55 and are no longer read since 1.0.56 (CHANGELOG), except
 // where a test or row below says why. Every expected value is written out on purpose: never derive it from the code.
 // Refusals tested where they work: old keys, sessions and the sign-in state (sso.test.ts), a database of 1.0.44
 // (startup.test.ts), old metric names (api.test.ts), the old type declarations address (smoke.test.ts), an install
@@ -97,7 +97,7 @@ describe("action calls", () => {
     updated_at: new Date(),
   };
 
-  it("are signed with GA-Signature over <t>.<METHOD>.<url>.<GA-User-Id>.<body> and carry the GA-User-* headers, also under the old EA- names", async () => {
+  it("are signed with GA-Signature over <t>.<METHOD>.<url>.<GA-User-Id>.<body> and carry the GA-User-* headers, not the old EA- names", async () => {
     const secret = "ga_whs_wire_names_test_secret";
     await callAction(action, { order: "A-42" }, {
       key: Buffer.alloc(32),
@@ -116,10 +116,8 @@ describe("action calls", () => {
     });
     const [, t, mac] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(h["ga-signature"] ?? "")!;
     expect(mac).toBe(createHmac("sha256", secret).update(`${t}.POST.${url}.user_7.${opts.body}`).digest("hex"));
-    // Sites built before 1.0.45 read the ea- headers: the same values under both names (alias until 1.0.48).
-    for (const name of ["user-id", "user-email", "user-name", "user-groups", "conversation-id", "signature"]) {
-      expect(h[`ea-${name}`], `ea-${name}`).toBe(h[`ga-${name}`]);
-    }
+    // The ea- copies of these headers, sent for sites built before 1.0.45, ended with the other old names.
+    expect(Object.keys(h).filter((k) => /^ea-/i.test(k))).toEqual([]);
     expect(opts.userAgent).toBe("m-ai-a-action/1.0");
   });
 });
@@ -285,12 +283,11 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/static/admin/views/inbox.js", "`m-ai-a-admin-visitor-name:${", "console visitor names per person"],
   // Installed servers and releases (each old name next to its new one, the alias's row says until when): the image they
   // pull, the database and compose project they made, the version line, folders, cron, logs and backups of the kits,
-  // the deploy-gate actions, the Oracle Cloud resources, the Helm chart's old name, the HKDF salts.
+  // the deploy-gate actions, the Oracle Cloud resources, the HKDF salt.
   ["docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-latest}", "image of the compose install"],
   ["deploy/single-server/docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-latest}", "image of the single-server install"],
   ["deploy/helm/m-ai-a/values.yaml", "repository: ghcr.io/kukutx/m-ai-a", "image of the Helm chart"],
   [".github/workflows/release.yml", "\n            ghcr.io/kukutx/m-ai-a\n", "image name the release publishes"],
-  [".github/workflows/release.yml", "\n            ghcr.io/kukutx/embed-assistant\n", "image name a server set up before 1.0.45 pulls, until the last one is moved (docs/operations.md)"],
   ["docker-compose.yml", "POSTGRES_DB: ${POSTGRES_DB:-m_ai_a}", "database of the compose install: .env, or m_ai_a"],
   ["docker-compose.yml", "\"pg_isready -U postgres -d $${POSTGRES_DB}\"", "database of the compose install"],
   ["docker-compose.yml", "@db:5432/${POSTGRES_DB:-m_ai_a}", "database of the compose install"],
@@ -326,11 +323,9 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["deploy/ssh-deploy/README.md", "exec /opt/m-ai-a/backup.sh\\n' > /etc/deploy-gate/m-ai-a-backup", "backup action the Operations workflow runs"],
   ["deploy/ssh-deploy/README.md", "> /etc/deploy-gate/m-ai-a-status", "status action the Operations workflow runs"],
   ["deploy/ssh-deploy/README.md", "deploy-gate m-ai-a m-ai-a-status m-ai-a-backup\\\"", "actions the deploy key may run"],
-  [".github/workflows/deploy.yml", "          ACTION=m-ai-a\n", "deploy-gate action on installed servers"],
-  [".github/workflows/deploy.yml", "grep -qE '^(this key may not run|unknown action): m-ai-a$' ~/gate.err; then\n            ACTION=embed-assistant", "deploy-gate action of a server set up before 1.0.45, until the last one is moved (docs/operations.md)"],
+  [".github/workflows/deploy.yml", "ACTION: ${{ vars.DEPLOY_ACTION || 'm-ai-a' }}\n", "deploy-gate action on installed servers"],
   [".github/workflows/operations.yml", "\"$DEPLOY_USER@$HOST\" \"$ACTION-$TASK\"", "deploy-gate status and backup actions on installed servers"],
-  [".github/workflows/operations.yml", "          ACTION=m-ai-a\n", "deploy-gate status and backup actions on installed servers"],
-  [".github/workflows/operations.yml", "m-ai-a-$TASK\\$\" ~/gate.err; then\n            ACTION=embed-assistant", "deploy-gate actions of a server set up before 1.0.45, until the last one is moved (docs/operations.md)"],
+  [".github/workflows/operations.yml", "ACTION: ${{ vars.DEPLOY_ACTION || 'm-ai-a' }}\n", "deploy-gate status and backup actions on installed servers"],
   ["apps/server/src/lib/crypto.ts", "const SALT = \"m-ai-a\";", "HKDF salt of every key derived from SECRET_KEY"],
   ["apps/server/src/db/pool.ts", "application_name: process.env.PGAPPNAME || \"m-ai-a\"", "connection name"],
 ];

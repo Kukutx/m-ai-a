@@ -49,7 +49,8 @@ grep -Eq ' TABLE public schema_migrations( |$)' <<<"$contents" || fail "the dump
 mv "$part" "backups/$name"
 sum=$(sha256sum "backups/$name" | cut -d' ' -f1)
 printf '%s  %s\n' "$sum" "$name" > "backups/$name.sha256"
-find backups \( -name 'm-ai-a-*.dump' -o -name 'm-ai-a-*.dump.sha256' \) -mtime +14 -delete
+find backups -name 'm-ai-a-*.dump' -mtime +14 -delete
+find backups -name 'm-ai-a-*.dump.sha256' -mtime +14 -delete
 oci_url() {
   curl -fsS -m 2 -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ 2>/dev/null |
     python3 -c 'import json,sys; d=json.load(sys.stdin); m={**(d.get("metadata") or {}), **(d.get("extendedMetadata") or {})}; print(m.get("m_ai_a_backup_url") or "")' 2>/dev/null || true
