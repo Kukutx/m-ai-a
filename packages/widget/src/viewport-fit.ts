@@ -15,9 +15,10 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
   let frame = 0;
   let settle = 0;
   let late = 0;
-  let fitted = false;
+  // The height the panel was given (px), null while it has the window's.
+  let fitted: number | null = null;
   const clear = () => {
-    fitted = false;
+    fitted = null;
     panel.classList.remove("ga-vv");
     panel.style.removeProperty("--ga-vv-top");
     panel.style.removeProperty("--ga-vv-height");
@@ -32,32 +33,43 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
   };
   const apply = () => {
     frame = 0;
+    // A newer measurement: the correction still waiting for the next frame is for the one before.
+    cancelAnimationFrame(settle);
+    settle = 0;
     const lost = window.innerHeight - vv.height;
     // Only the keyboard (or the browser's own bars) took room: at the page's normal scale, shorter than the window.
     const fit = full() && Math.abs(vv.scale - 1) < 0.01 && lost > 1;
-    // Nothing to keep in place unless the panel's height changes now: on and off, or a new size while on.
-    if (!fit && !fitted) return;
+    const top = `${Math.min(Math.max(0, vv.offsetTop), lost)}px`;
+    // The same height as before (the page scrolled under the keyboard, a check that finds nothing new): at most the
+    // top moves, and the conversation stays where the visitor has it.
+    if (fit ? fitted !== null && Math.abs(vv.height - fitted) < 1 : fitted === null) {
+      if (fit) panel.style.setProperty("--ga-vv-top", top);
+      return;
+    }
     const b = body();
     const atEnd = !!b && b.scrollHeight - b.scrollTop - b.clientHeight < 8;
     if (fit) {
-      panel.style.setProperty("--ga-vv-top", `${Math.min(Math.max(0, vv.offsetTop), lost)}px`);
+      panel.style.setProperty("--ga-vv-top", top);
       panel.style.setProperty("--ga-vv-height", `${vv.height}px`);
       panel.classList.add("ga-vv");
-      fitted = true;
+      fitted = vv.height;
     } else clear();
     if (!atEnd || !b) return;
     toEnd(b);
-    // Once more after the layout has settled (the notice folding, a late reflow).
-    cancelAnimationFrame(settle);
+    // Once more after the layout has settled (the notice folding, a late reflow), unless the visitor has scrolled up
+    // since: content that grew leaves the position where it was, scrolling up makes it smaller.
+    const pinned = b.scrollTop;
     settle = requestAnimationFrame(() => {
       settle = 0;
-      toEnd(b);
+      if (b.scrollTop >= pinned - 1) toEnd(b);
     });
   };
   const later = () => {
     if (!frame) frame = requestAnimationFrame(apply);
   };
-  const dismissed = () => {
+  // The keyboard closing (the focus leaving the panel, not moving inside it) and a turned phone, again a moment later.
+  const dismissed = (e: Event) => {
+    if (e instanceof FocusEvent && e.relatedTarget instanceof Node && panel.contains(e.relatedTarget)) return;
     later();
     clearTimeout(late);
     late = window.setTimeout(later, 400);

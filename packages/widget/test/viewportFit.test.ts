@@ -170,6 +170,60 @@ describe("the full-screen panel follows the visible part of the page (1.0.55)", 
     stop();
   });
 
+  it("with the keyboard open, an event that changes no height leaves the conversation where the visitor has it", async () => {
+    const panel = document.createElement("div");
+    const body = conversation(700);
+    const stop = fitViewport(panel, () => body, () => true);
+    vv.height = 420;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    await frame();
+    expect(body.scrollTop).toBe(1000);
+    // 5px above the end: within what counts as the end, but nothing of the panel's height changes from here on.
+    body.scrollTop = 995;
+    // The page scrolled under the keyboard: only the offset moves, and the panel's top with it.
+    vv.offsetTop = 30;
+    vv.dispatchEvent(new Event("scroll"));
+    await frame();
+    await frame();
+    expect(panel.style.getPropertyValue("--ga-vv-top")).toBe("30px");
+    expect(body.scrollTop).toBe(995);
+    // The check a moment after the focus left: the same height, the same place.
+    panel.dispatchEvent(new Event("focusout"));
+    await new Promise((r) => setTimeout(r, 450));
+    await frame();
+    await frame();
+    expect(body.scrollTop).toBe(995);
+    stop();
+  });
+
+  it("the second correction is dropped when the visitor scrolls up before it, or a newer measurement comes first", async () => {
+    const panel = document.createElement("div");
+    const body = conversation(700);
+    const stop = fitViewport(panel, () => body, () => true);
+    vv.height = 420;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    expect(body.scrollTop).toBe(1000);
+    // Before the next frame the visitor scrolls up to read the answer again.
+    body.scrollTop = 600;
+    await frame();
+    expect(body.scrollTop).toBe(600);
+    // A new height with the visitor at the end, then at once another event finding them away from it.
+    body.scrollTop = 700;
+    vv.height = 400;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    expect(body.scrollTop).toBe(1000);
+    body.scrollTop = 600;
+    vv.height = 380;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    await frame();
+    expect(body.scrollTop).toBe(600);
+    stop();
+  });
+
   it("a browser without visualViewport: nothing to follow", () => {
     Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
     const panel = document.createElement("div");

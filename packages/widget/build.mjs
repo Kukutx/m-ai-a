@@ -373,7 +373,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 238.75 KB (2026-12-21, 1.0.55; measured 244,348 B, 990 B more than 243,358, rounded up to the next
 // 256 B): review fixes: table roles said again for cards, every card line with its heading, a grid for linked headings;
 // the keyboard fit without a height animation, a stale offset ignored, the message box capped on short screens.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 238.75 * 1024, look: 27.5 * 1024 };
+// App 239 KB (2026-12-21, 1.0.55; measured 244,724 B, 376 B more than 244,348, rounded up to the next 256 B): second
+// review: last() and hasOwn() in place of built-ins the oldest browsers lack, the keyboard fit correcting only on a
+// real height change, empty card cells kept in their columns for screen readers, card headings as hidden spans.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 239 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
