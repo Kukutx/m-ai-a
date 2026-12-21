@@ -1213,6 +1213,22 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
 }
 
 /**
+ * Anonymous id `owner.subjectId` follows `previous`, an earlier anonymous id of the same widget the visitor's tab held
+ * (1.0.55, migration 094): it is linked to the first id of that chain, for counting visitors only (answersUsed.ts). The
+ * first link of an id holds; an id is never linked to itself.
+ */
+export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Promise<void> {
+  if (previous === owner.subjectId) return;
+  await sql`
+    WITH root AS (
+      SELECT coalesce((SELECT root_subject_id FROM visitor_links
+                       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${previous}), ${previous}) AS id)
+    INSERT INTO visitor_links (tenant_id, widget_id, subject_id, root_subject_id)
+    SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, root.id FROM root WHERE root.id <> ${owner.subjectId}
+    ON CONFLICT (tenant_id, widget_id, subject_id) DO NOTHING`;
+}
+
+/**
  * Another conversation than the one the owner's id is closed to (closeIdentity) is none of its own. `conv`: the
  * conversation's id column in the query (a run's read joins its conversation as `cv`).
  */

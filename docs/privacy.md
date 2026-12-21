@@ -279,9 +279,13 @@ A conversation stays on the device as the widget's storage says (above). What a 
   - History shows the conversation kept last, also after **New conversation** started the next one under a new id,
     and the one the tab left for it; each is read and deleted with its own id, and opening one makes its id the tab's.
     Earlier ones stay on the server until they expire.
-  - In the console, each conversation comes from a visitor of its own, and **Answers used** counts each as one visitor.
+  - In the console, each conversation comes from a visitor of its own. **Answers used** still counts a visitor once:
+    the session of each new id names the one the tab held before, and the server links the two ids for this count
+    only (the ids, the widget and when; shown nowhere). A link goes with retention once its id owns no conversation
+    (a day after it was made at the earliest), and with erasing either id.
   - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
-    The limits per address still hold, sessions included (one per conversation instead of one per tab).
+    Limits per address and widget hold across conversations: new anonymous sessions, requests for a person, messages
+    to a person and upload bytes ([configuration](configuration.md)), besides the questions per address.
   - The language chosen and the privacy acknowledgement stay for the next conversation.
   - A request for a person followed in the tab keeps its id, also after **New conversation**, so the conversation the
     team answers stays in History; a conversation started meanwhile shares that id and is not offered for keeping.
@@ -361,7 +365,10 @@ For anonymous visitors the subject id is the random id in their browser
 (`anon:…`), visible in the console's conversation view; ask them for a
 conversation link or the time of the conversation to find it. Copies already
 sent to webhooks, tools or your help desk are not reachable from here: erase
-them there too. Every export and erasure is recorded in the audit log.
+them there too. Every export and erasure is recorded in the audit log. Since 1.0.55 an erasure's entry names the
+visitor or user by a keyed hash of their id (with `SECRET_KEY`, per organization), not by the id itself:
+`?targetId=` with the id finds it, entries written before included. Traces and error log lines name a request's route
+(`/v1/conversations/:id`), not its path, which holds visitor and conversation ids.
 
 ## Checklist before going live
 

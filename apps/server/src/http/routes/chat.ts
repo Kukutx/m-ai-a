@@ -212,6 +212,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
   async function dailyUploadBytes(c: Context<AppEnv>, bytes: number): Promise<void> {
     const sess = c.get("session");
     await s.limiter.consume(`attbytes:sub:${sess.widgetId}:${sess.subjectId}`, bytes, s.cfg.UPLOAD_BYTES_PER_DAY_SUBJECT, 86_400, "daily upload limit reached");
+    // A new anonymous id starts the visitor's bytes afresh: the address's stay.
+    await s.limiter.consume(`attbytes:ip:${sess.widgetId}:${c.get("clientIp")}`, bytes, s.cfg.UPLOAD_BYTES_PER_DAY_IP, 86_400, "daily upload limit reached");
   }
 
   async function ownedConversationOr404(c: Context<AppEnv>, id: string) {
@@ -875,6 +877,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
       requireAck(c, conv);
       await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
+      await s.limiter.hit(`handoff:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP, 3600);
       // An offer of the assistant the visitor accepts: asked during an answer, as without a confirmation, with its reason.
       let proposal: { reason: string | null } | null = null;
       if (body.proposalId) {
@@ -950,6 +953,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       // Shares the limit of requests for a person (a contact is one); each one notifies the team, so also per
       // conversation and per client IP (new anonymous visitors are cheap).
       await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
+      await s.limiter.hit(`handoff:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP, 3600);
       await s.limiter.hit(`contact:conv:${conv.id}`, 3, 3600);
       await s.limiter.hit(`contact:ip:${c.get("clientIp")}`, s.cfg.CONTACTS_PER_HOUR_IP, 3600);
       const result = await requestHandoff(
@@ -998,6 +1002,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
       }
       await s.limiter.hit(`msg:sub:${sess.widgetId}:${sess.subjectId}`, 30, 60);
+      await s.limiter.hit(`msg:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.MESSAGES_PER_MINUTE_IP, 60);
       const msg = await postVisitorMessage(s, {
         conv,
         content: body.content,

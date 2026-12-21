@@ -14,7 +14,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { closeIdentity, createTenant, insertAdminKey } from "../src/db/store.js";
+import { closeIdentity, createTenant, insertAdminKey, revokeIdentity } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { routeRegistry } from "../src/http/define.js";
 import type { Services } from "../src/http/env.js";
@@ -375,6 +375,64 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     await json(req("GET", `/v1/conversations/${a.id}`, { token: sess.token }), 200);
   });
 
+  /** Ends an id as a page being left does (the widget's `keepalive` request): a plain-text body, no session, no preflight. */
+  const end = (body: Record<string, unknown>, origin = ORIGIN) =>
+    app.request("/v1/sessions/end", { method: "POST", headers: { origin, "content-type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) });
+
+  it("as the page is left: the id ends without a session, from a plain-text body; a copy of its session reads nothing", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const copy = (await json(session(v.anonymousId), 201)).token as string;
+    // Another id's conversation, another site, no such widget, not an id: nothing ends.
+    const w = await visitor();
+    const b = await json(create(w.token), 201);
+    await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: b.id }), 404);
+    await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id }, "https://other.example.net"), 403);
+    await json(end({ widgetId: "wdg_none", anonymousId: v.anonymousId, conversationId: a.id }), 404);
+    await json(end({ widgetId, anonymousId: "short", conversationId: a.id }), 400);
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    expect(await rowsOf(w.anonymousId)).toEqual([]);
+    await json(req("GET", `/v1/conversations/${a.id}`, { token: copy }), 200);
+
+    const res = await end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id });
+    expect(res.status, await res.clone().text()).toBe(204);
+    expect(res.headers.get("cache-control") ?? "").toMatch(/\bno-store\b/);
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+    await refusedEverywhere(copy, { id: a.id, attachmentId: "att_none" });
+    expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
+    // Sent again (a retry whose first answer was lost): the same end.
+    await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id }), 204);
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+    // The other visitor goes on.
+    await json(req("GET", `/v1/conversations/${b.id}`, { token: w.token }), 200);
+  });
+
+  it("ending an id waits for the lock that creating a conversation and closing the id take", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const owner = await ownerOf(v.anonymousId);
+    let release!: () => void;
+    const released = new Promise<void>((ok) => (release = ok));
+    let held!: () => void;
+    const holding = new Promise<void>((ok) => (held = ok));
+    // The owner's lock (store.ts lockOwner), held by another transaction.
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${owner.tenantId}:${owner.widgetId}:${owner.subjectId}`}, 0))`;
+      held();
+      await released;
+    });
+    await holding;
+    let done = false;
+    const ending = revokeIdentity(sql, owner, a.id).then(() => (done = true));
+    await new Promise((ok) => setTimeout(ok, 400));
+    expect(done).toBe(false);
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    release();
+    await holder;
+    await ending;
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+  });
+
   /** An event stream read in steps: each step until `until` matches, the stream ends or the time runs out. */
   const eventStream = (res: Response) => {
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -504,6 +562,20 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       ["an ended id's new session", session(ended.anonymousId), 409],
       ["a body too large", req("POST", `/v1/conversations/${a.id}/messages`, { token: v.token, body: { content: "x".repeat(200 * 1024) } }), 413],
       ["no such route", req("GET", `/v1/conversations/${a.id}/nothing/here`, { token: v.token }), 404],
+      // Before every body limit: an upload refused from the length it declares, before its session is read.
+      [
+        "an upload declaring more than it may be",
+        app.request(`/v1/conversations/${a.id}/attachments?name=shot.png`, {
+          method: "POST",
+          headers: { origin: ORIGIN, authorization: `Bearer ${v.token}`, "content-type": "image/png", "content-length": String(64 * 1024 * 1024) },
+          body: new ReadableStream({ start: (c) => (c.enqueue(new Uint8Array(16)), c.close()) }),
+          duplex: "half",
+        } as RequestInit),
+        413,
+      ],
+      ["a session asked with a body too large", req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "x".repeat(70 * 1024) } }), 413],
+      ["an end with a body too large", req("POST", "/v1/sessions/end", { body: { widgetId, anonymousId: "x".repeat(70 * 1024) } }), 413],
+      ["an end of an id not its own", req("POST", "/v1/sessions/end", { body: { widgetId, anonymousId: v.anonymousId, conversationId: e.id } }), 404],
     ];
     for (const [what, pending, status] of cases) {
       const res = await pending;

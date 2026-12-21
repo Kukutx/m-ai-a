@@ -61,7 +61,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
     await withIncomingContext(headers, () =>
       tracer.startActiveSpan(
         `${c.req.method}`,
-        { kind: SpanKind.SERVER, attributes: { "http.request.method": c.req.method, "url.path": c.req.path, "m_ai_a.request_id": requestId } },
+        { kind: SpanKind.SERVER, attributes: { "http.request.method": c.req.method, "m_ai_a.request_id": requestId } },
         async (span) => {
           try {
             await next();
@@ -71,6 +71,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
           } finally {
             const route = c.req.routePath || "unmatched";
             span.updateName(`${c.req.method} ${route}`);
+            // The route's pattern, not the path: a path names visitors, conversations and the like.
             span.setAttribute("http.route", route);
             span.setAttribute("http.response.status_code", c.res.status);
             if (c.res.status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });

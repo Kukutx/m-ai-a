@@ -32,6 +32,13 @@ export async function purgeExpired(sql: Sql, defaultDays: number): Promise<numbe
     WHERE (ci.revoked_at IS NOT NULL OR ci.until <= now())
       AND NOT EXISTS (SELECT 1 FROM conversations c
                       WHERE c.tenant_id = ci.tenant_id AND c.widget_id = ci.widget_id AND c.subject_id = ci.subject_id)`;
+  // A link between anonymous ids of one tab (1.0.55) only counts visitors: it goes once its id owns no conversation (a
+  // day after it was made, as the conversation may follow the session).
+  await sql`
+    DELETE FROM visitor_links vl
+    WHERE vl.created_at < now() - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = vl.tenant_id AND c.widget_id = vl.widget_id AND c.subject_id = vl.subject_id)`;
   // Recorded searches follow the conversation retention.
   await sql`
     DELETE FROM searches x USING tenants t
