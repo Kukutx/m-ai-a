@@ -177,7 +177,9 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
       await signInAs(staff, role);
       await staff.evaluate((hash) => (location.hash = hash), `#/inbox?tab=waiting&c=${id}`);
       await staff.reload();
-      await expect(staff.locator(".ib-head .ib-head-meta")).toHaveCount(2);
+      // The request's header, drawn (who asks on one line, the wait on the next) before the contact is looked for.
+      await expect(staff.locator(".ib-head .ib-head-meta")).toHaveCount(1);
+      await expect(staff.locator(".ib-head .ib-head-why")).toBeVisible();
       if (sees) await expect(staff.locator(".ib-contact")).toContainText("mario.rossi@example.com");
       else {
         await expect(staff.locator(".ib-contact")).toHaveCount(0);

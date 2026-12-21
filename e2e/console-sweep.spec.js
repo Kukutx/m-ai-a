@@ -482,7 +482,8 @@ test("operator hours: a range without its times is said once, under it, by the p
   await signIn(page);
   await openPage(page, "hours");
   const shown = page.locator("section.page:not(.pending)");
-  await shown.getByRole("button", { name: "Save" }).click();
+  // The hours' own form (the office e-mail has its own Save below it).
+  await shown.locator("form").first().getByRole("button", { name: "Save" }).click();
   await expect(shown.locator("[data-field-error]")).toHaveText(["Choose the start and the end of this range."]);
   await settled(page);
   await expect(shown.locator("[data-field-error]")).toHaveCount(1);
