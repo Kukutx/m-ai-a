@@ -3039,5 +3039,8 @@
 "Context window": "Finestra di contesto",
 "The key typed was removed: the provider or the server changed. Enter it again.": "La chiave inserita è stata tolta: il fornitore o il server è cambiato. Inseriscila di nuovo.",
 "The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.": "Il fornitore o il server è cambiato: «Autorizzato ai dati riservati» e {0} non sono più spuntati. Spuntali di nuovo in Impostazioni avanzate se valgono anche per questo.",
-"e.g. {0}": "es. {0}"
+"e.g. {0}": "es. {0}",
+"The saved key stays with the server it was saved for: enter the key for this one.": "La chiave salvata resta al server per cui è stata salvata: inserisci quella per questo server.",
+"The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.": "La chiave salvata resta al server per cui è stata salvata e verrà tolta al salvataggio: inseriscine una se questo server la chiede.",
+"Empty: Anthropic's own API.": "Vuoto: l'API di Anthropic."
 }

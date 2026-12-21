@@ -3039,5 +3039,8 @@
 "Context window": "上下文窗口",
 "The key typed was removed: the provider or the server changed. Enter it again.": "已移除输入的密钥：提供商或服务器已更改。请重新输入。",
 "The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.": "提供商或服务器已更改：「获准处理机密数据」和 {0} 已取消勾选。如果它们也适用于此项，请在“高级设置”中重新勾选。",
-"e.g. {0}": "例如 {0}"
+"e.g. {0}": "例如 {0}",
+"The saved key stays with the server it was saved for: enter the key for this one.": "已保存的密钥只用于保存时的服务器：请输入此服务器的密钥。",
+"The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.": "已保存的密钥只用于保存时的服务器，保存时将被移除：如果此服务器需要密钥，请输入。",
+"Empty: Anthropic's own API.": "留空：使用 Anthropic 自己的 API。"
 }
