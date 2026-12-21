@@ -16,7 +16,7 @@ test("Help answers from the guide beside the page, which stays usable", async ({
   const open = page.locator(".side .help-open");
   await expect(open).toHaveText("Aiuto");
   await open.click();
-  const panel = page.locator("dialog.help-panel");
+  const panel = page.locator("aside.help-panel");
   await expect(panel).toBeVisible();
   await expect(panel.locator("#help-q")).toBeFocused();
   await ask(page, "Come aggiungo un sito web alla base di conoscenza?");
@@ -27,7 +27,7 @@ test("Help answers from the guide beside the page, which stays usable", async ({
   await expect(first.locator("summary small")).toHaveText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
   await first.locator("summary").click();
   await expect(first.locator(".body")).toContainText("Aggiungi una fonte");
-  await expectAccessible(page, { include: "dialog.help-panel" });
+  await expectAccessible(page, { include: "aside.help-panel" });
   // The page behind stays usable, and the next question is asked from the page open.
   await openPage(page, "widgets");
   await expect(panel).toBeVisible();
@@ -59,7 +59,7 @@ test.describe("on a phone with large text", () => {
     await expect(open).toBeVisible();
     await expect(open).toHaveAccessibleName("Aiuto");
     await open.tap();
-    const panel = page.locator("dialog.help-panel");
+    const panel = page.locator("aside.help-panel");
     const box = await panel.boundingBox();
     expect(box).toMatchObject({ x: 0, y: 0, width: 390 });
     await ask(page, "Come invito una persona?");

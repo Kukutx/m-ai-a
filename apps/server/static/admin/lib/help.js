@@ -26,9 +26,11 @@ let opener = null;
 /** The question shown, so an answer that comes after a newer question is dropped. */
 let asked = 0;
 
+const isOpen = () => !!panel?.isConnected && !panel.hidden;
+
 function closePanel() {
-  if (!panel?.open) return;
-  panel.close();
+  if (!isOpen()) return;
+  panel.hidden = true;
   if (opener?.isConnected) opener.focus();
 }
 
@@ -99,9 +101,11 @@ function buildPanel() {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) submit(e);
   });
-  const dlg = h(
-    "dialog",
-    { class: "help-panel", "aria-labelledby": "help-title" },
+  // A panel, not a <dialog>: the console treats an open dialog as part of the page (it closes it on leaving the page,
+  // and waits for it before refreshing a page), and this panel stays open beside every page.
+  const box = h(
+    "aside",
+    { class: "help-panel", "aria-labelledby": "help-title", hidden: true },
     h(
       "div",
       { class: "help-top" },
@@ -111,24 +115,24 @@ function buildPanel() {
     h("form", { class: "help-ask", onsubmit: submit }, h("label", { for: "help-q", class: "help-label", text: tx("Your question") }), input, h("button", { class: "btn primary", type: "submit", text: tx("Ask") })),
     out,
   );
-  dlg.addEventListener("keydown", (e) => {
+  box.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     e.stopPropagation();
     closePanel();
   });
   // Leaving the page keeps the panel open: the next question is asked on the new one.
-  return dlg;
+  return box;
 }
 
 /** Opens the help panel (beside the page, which stays usable) or closes it when it is open. */
 export function toggleHelp(event) {
-  if (panel?.open) return closePanel();
+  if (isOpen()) return closePanel();
   opener = event?.currentTarget ?? document.activeElement;
   if (!panel?.isConnected) {
     panel = buildPanel();
     document.body.append(panel);
   }
-  panel.show();
+  panel.hidden = false;
   panel.querySelector("#help-q").focus();
 }
 

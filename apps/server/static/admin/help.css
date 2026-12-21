@@ -5,8 +5,8 @@
 .help-entry .nav-item .icon,.help-open .icon{flex:none}
 
 /* The panel: beside the page on a wide screen (the page stays usable), the whole screen on a phone. */
-dialog.help-panel{position:fixed;inset:var(--space-3) var(--space-3) var(--space-3) auto;margin:0;width:min(440px,calc(100vw - 2 * var(--space-3)));max-height:none;height:auto;z-index:40;box-shadow:var(--shadow-lg)}
-dialog.help-panel[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.help-panel{position:fixed;inset:var(--space-3) var(--space-3) var(--space-3) auto;width:min(440px,calc(100vw - 2 * var(--space-3)));z-index:40;display:flex;flex-direction:column;overflow:hidden;border:1px solid color-mix(in srgb,var(--border) 85%,transparent);border-radius:calc(var(--radius-base) * 1.6);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-xl)}
+.help-panel[hidden]{display:none}
 .help-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
 .help-top h2{display:flex;align-items:center;gap:8px;margin:0;font-size:1.0625rem}
 .help-top h2 .icon{color:var(--accent)}
@@ -35,7 +35,7 @@ dialog.help-panel[open]{display:flex;flex-direction:column;padding:0;overflow:hi
 .help-part>.body{padding:8px 12px 10px;overflow-x:auto;font-size:.875rem}
 
 @media (max-width:600px){
-  dialog.help-panel{inset:0;width:100vw;width:100dvw;height:100vh;height:100dvh;border-radius:0;border:0}
+  .help-panel{inset:0;width:100vw;width:100dvw;height:100vh;height:100dvh;border-radius:0;border:0}
   .help-ask{grid-template-columns:minmax(0,1fr)}
   .help-ask .btn{justify-self:start}
 }
