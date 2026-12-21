@@ -1303,11 +1303,24 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
   const firstDanger = list.findIndex((it) => it.danger);
   const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
   const menu = h("div", { class: "row-menu", id, role: "menu", popover: "auto", "aria-label": label }, head ? h("div", { class: "row-menu-head", "aria-hidden": "true", text: head }) : null, kids);
-  // Without scrolling: a scroll closes the menu (below).
-  const move = (to) => entries[(to + entries.length) % entries.length].focus({ preventScroll: true });
+  // The page does not scroll (that would close the menu, below); a menu taller than the screen scrolls itself so the
+  // entry focused shows.
+  const move = (to) => {
+    const el = entries[(to + entries.length) % entries.length];
+    el.focus({ preventScroll: true });
+    const box = menu.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.top < box.top) menu.scrollTop -= box.top - r.top + 4;
+    else if (r.bottom > box.bottom) menu.scrollTop += r.bottom - box.bottom + 4;
+  };
   const at = () => entries.indexOf(document.activeElement);
   let firstFocus = 0;
   const close = () => menu.hidePopover();
+  // The page scrolling moves the menu's button away: closed. The menu's own scroll keeps it open.
+  const pageScrolled = (e) => {
+    if (e.target instanceof Node && menu.contains(e.target)) return;
+    close();
+  };
   // Placed once it has its size (hidden until then, so it never shows in the wrong place): see place().
   menu.addEventListener("beforetoggle", (e) => {
     if (e.newState !== "open") return;
@@ -1322,10 +1335,10 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
       move(firstFocus);
       firstFocus = 0;
       // A page that scrolls or resizes would leave the menu away from its button.
-      addEventListener("scroll", close, { capture: true, passive: true, once: true });
+      addEventListener("scroll", pageScrolled, { capture: true, passive: true });
       addEventListener("resize", close, { once: true });
     } else {
-      removeEventListener("scroll", close, { capture: true });
+      removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
       if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
     }

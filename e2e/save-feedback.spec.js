@@ -542,3 +542,42 @@ test("a Team row shows one action and puts the others behind «⋯»", async ({ 
     await adminApi(page, "DELETE", `/users/${user.id}`);
   }
 });
+
+test("a menu taller than a short screen scrolls to the item the keyboard reaches, and stays open while it scrolls", async ({ page }) => {
+  const email = `short-menu-${Date.now()}@example.com`;
+  const user = await adminApi(page, "POST", "/users", { email, name: "Short menu e2e", role: "viewer" });
+  try {
+    await signIn(page);
+    await openPage(page, "team");
+    // A screen lower than the menu (a phone held sideways with large text): the menu scrolls inside its 8 px margins.
+    await page.setViewportSize({ width: 1280, height: 64 });
+    const more = page.getByRole("button", { name: "More actions for Short menu e2e" });
+    await more.focus();
+    await page.keyboard.press("ArrowUp");
+    const menu = page.getByRole("menu");
+    const items = menu.getByRole("menuitem");
+    await expect(items.last()).toBeFocused();
+    expect(await menu.evaluate((m) => m.scrollHeight > m.clientHeight + 1), "the menu is taller than the screen").toBe(true);
+    const whole = (item) => item.evaluate((el) => {
+      const box = el.closest("[role=menu]").getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+    });
+    expect(await whole(items.last()), "the last item, reached with ↑, shows whole").toBe(true);
+    await page.keyboard.press("Home");
+    await expect(items.first()).toBeFocused();
+    expect(await whole(items.first()), "the first item, reached with Home, shows whole").toBe(true);
+    // Its own scroll keeps it open; the page's closes it (its button would be elsewhere).
+    await menu.evaluate((m) => new Promise((ok) => {
+      // The page's listener (capture) has run once the menu's own scroll event reaches it.
+      m.addEventListener("scroll", ok, { once: true });
+      m.scrollTop = m.scrollTop > 0 ? 0 : m.scrollHeight;
+    }));
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => document.dispatchEvent(new Event("scroll")));
+    await expect(menu).toBeHidden();
+    await expect(more).toBeFocused();
+  } finally {
+    await adminApi(page, "DELETE", `/users/${user.id}`);
+  }
+});
