@@ -129,42 +129,44 @@ test("a refresh that began before the first change keeps the changes when it lan
   await expect(group(page, 2)).toHaveCount(0);
 });
 
-test("Sync on a source while the glossary has unsaved changes keeps them", async ({ page, request }) => {
-  const headers = { authorization: `Bearer ${seed().adminKey}` };
-  const made = await request.post("/v1/admin/sources", { headers, data: { name: "Glossary sync e2e", type: "website", url: "https://glossary-sync.invalid/" } });
-  expect(made.status(), await made.text()).toBe(201);
-  const source = await made.json();
-  try {
-    const now = await saved(request);
-    expect((await api(request, "PUT", { groups: [{ terms: ["saved one", "saved two"] }], revision: now.revision })).status()).toBe(200);
-    // The sync is answered here: nothing is fetched.
-    await page.route(`**/v1/admin/sources/${source.id}/sync`, (route) => route.fulfill({ status: 202, json: { ok: true } }));
-    await signIn(page);
-    await openPage(page, "knowledge");
-    await group(page, 1).fill("draft one\ndraft two");
-    await markShown(page);
-    await page.getByRole("row").filter({ hasText: "Glossary sync e2e" }).getByRole("button", { name: "Sync", exact: true }).click();
-    await replaced(page);
-    await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
-  } finally {
-    await request.delete(`/v1/admin/sources/${source.id}`, { headers });
-  }
-});
-
-/** A source of this test's own, synced from the page (the sync answered here, nothing fetched), removed after. */
+/**
+ * A source of this test's own, named for this run (a retry finds none of an earlier attempt's), removed after. Its Sync
+ * is answered here, nothing fetched, and the page shows it idle: the sync the server starts by itself when a source is
+ * added may still be running, and a running source's Sync is disabled.
+ */
 async function withSource(page, request, name, body) {
   const headers = { authorization: `Bearer ${seed().adminKey}` };
-  const made = await request.post("/v1/admin/sources", { headers, data: { name, type: "website", url: "https://glossary-sync.invalid/" } });
+  const unique = `${name} ${Math.random().toString(36).slice(2, 8)}`;
+  const made = await request.post("/v1/admin/sources", { headers, data: { name: unique, type: "website", url: "https://glossary-sync.invalid/" } });
   expect(made.status(), await made.text()).toBe(201);
   const source = await made.json();
+  await page.route("**/v1/admin/sources", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: (await res.json()).map((s) => (s.id === source.id ? { ...s, status: "idle" } : s)) });
+  });
   await page.route(`**/v1/admin/sources/${source.id}/sync`, (route) => route.fulfill({ status: 202, json: { ok: true } }));
-  const sync = () => page.getByRole("row").filter({ hasText: name }).getByRole("button", { name: "Sync", exact: true }).click();
+  const sync = () => page.getByRole("row").filter({ hasText: unique }).getByRole("button", { name: "Sync", exact: true }).click();
   try {
     await body(sync);
   } finally {
     await request.delete(`/v1/admin/sources/${source.id}`, { headers });
   }
 }
+
+test("Sync on a source while the glossary has unsaved changes keeps them", async ({ page, request }) => {
+  const now = await saved(request);
+  expect((await api(request, "PUT", { groups: [{ terms: ["saved one", "saved two"] }], revision: now.revision })).status()).toBe(200);
+  await withSource(page, request, "Glossary sync e2e", async (sync) => {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await group(page, 1).fill("draft one\ndraft two");
+    await markShown(page);
+    await sync();
+    await replaced(page);
+    await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+  });
+});
 
 test("a redraw that fails keeps the page and the glossary's unsaved changes, and says so", async ({ page, request }) => {
   allowConsoleError(page, /status of 503/);
@@ -177,8 +179,11 @@ test("a redraw that fails keeps the page and the glossary's unsaved changes, and
       const failing = (route) => (route.request().method() === "GET" ? route.fulfill({ status: 503, json: { error: { code: "busy", message: "busy" } } }) : route.fallback());
       await page.route(path, failing);
       await markShown(page);
+      // The line of a failure before is marked, so only this one's counts.
+      await shown(page).locator("[data-refresh-error]").evaluateAll((els) => els.forEach((el) => (el.dataset.seen = "1")));
       await sync();
-      await expect(shown(page).getByRole("alert").filter({ hasText: "This page could not be updated; it still shows what it showed before." })).toBeVisible();
+      await expect(shown(page).locator("[data-refresh-error]:not([data-seen])").filter({ hasText: "This page could not be updated; it still shows what it showed before." })).toBeVisible();
+      await expect(shown(page).locator("[data-refresh-error]")).toHaveCount(1);
       await expect(page.locator("section.page[data-before]")).toHaveCount(1);
       await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
       await page.unroute(path, failing);

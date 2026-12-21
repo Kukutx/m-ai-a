@@ -98,6 +98,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/playbooks",
   "GET /v1/admin/playbooks/{id}",
   "GET /v1/admin/readiness",
+  // The search glossary (1.0.55): words the organization's editors wrote, no visitor text.
+  "GET /v1/admin/search-glossary",
   "GET /v1/admin/sources",
   "GET /v1/admin/sources/{id}",
   "GET /v1/admin/sources/{id}/answers",
