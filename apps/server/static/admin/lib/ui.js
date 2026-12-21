@@ -459,8 +459,18 @@ function pathLabel(path, form) {
 /** Why a test call was not made (its `code`), in words; null for any other code. */
 export function notCalledText(code) {
   if (code === "secret_unreadable") return tx("Headers not readable: enter them again.");
+  if (code === "invalid_arguments") return tx("Not called: the arguments do not match the action's parameters.");
   // In a test both mean that the arguments move the call to another site: the address has to change, not the headers.
   return code === "placeholder_in_host" || code === "secret_origin_changed" ? REASONS.placeholder_in_host(pathLabel("url")) : null;
+}
+
+/** The arguments at fault in a test call refused as `invalid_arguments` (its `details`), one line each, named as typed. */
+export function argumentProblems(details) {
+  return (Array.isArray(details) ? details : []).flatMap((d) =>
+    d.code === "unrecognized_keys" && Array.isArray(d.keys)
+      ? d.keys.map((k) => tx("{0}: the action has no parameter with this name.", String(k)))
+      : [issueText(d, d.path || null) ?? `${d.path || tx("A value")}: ${d.message}`],
+  );
 }
 
 /** One validation problem in words, or null when its kind is unknown. */

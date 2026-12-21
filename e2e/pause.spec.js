@@ -75,9 +75,14 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     const row = page.locator("tr", { hasText: name });
     await row.getByRole("button", { name: "Pause", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: `Pause ${name}` });
-    await expect(dialog).toContainText("new questions are refused at once");
+    // One sentence before the choice; what it means for answers and the team behind «?».
+    await expect(dialog).toHaveAccessibleDescription("While the widget is paused, the assistant answers nobody. You can resume at any time.");
+    const more = dialog.getByText("New questions are refused at once", { exact: false });
+    await expect(more).toBeHidden();
+    await dialog.getByRole("button", { name: "Read more" }).click();
+    await expect(more).toBeVisible();
     // An answer the model is writing finishes, unless it then needs a tool (the server stops it there).
-    await expect(dialog).toContainText("(an answer already being written finishes, unless it then needs a tool)");
+    await expect(more).toContainText("(an answer already being written finishes, unless it then needs a tool)");
     await expect(dialog.getByRole("radio", { name: /Hide the chat/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(row.locator(".badge.warn")).toHaveText("Paused");
@@ -153,7 +158,7 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     await status.getByRole("button", { name: "Change what visitors see" }).click();
     // Paused already: the dialog is about what visitors see, without what pausing does.
     const change = page.getByRole("dialog", { name: "Change what visitors see" });
-    await expect(change).not.toContainText("new questions are refused at once");
+    await expect(change).not.toContainText("answers nobody");
     await expect(change.getByRole("radio", { name: /Show a notice instead/ })).toBeChecked();
     await change.getByRole("radio", { name: /Hide the chat/ }).check();
     await change.getByRole("button", { name: "Save" }).click();
