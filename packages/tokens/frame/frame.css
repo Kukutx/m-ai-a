@@ -226,6 +226,17 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
   html[data-console-frame="classic"] .mobilebar :is(.btn, .brand, .brand small) {
     color: inherit;
   }
+  /* Hover and focus in the band's own colours: the console's (a light hover, the primary colour's ring) would leave a
+     white icon on white and a ring the colour of the band. The ring reads at 4.5:1 or more on the band; the icon on
+     the hover at 3:1 or more. */
+  html[data-console-frame="classic"] .mobilebar :is(.btn, button):hover {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+  html[data-console-frame="classic"] .mobilebar :focus-visible {
+    outline: 2px solid var(--cf-band-fg);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
   html[data-console-frame="classic"] .mobilebar .cf-bar-logo {
     display: block;
     flex: none;
@@ -289,6 +300,16 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
   }
   html[data-console-frame="app"] .cf-phone-bar :is(button, span) {
     color: inherit;
+  }
+  /* As in the classic console: hover and focus in the band's colours, not the ghost button's light hover and ring. */
+  html[data-console-frame="app"] .cf-phone-bar button:hover {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+  html[data-console-frame="app"] .cf-phone-bar :focus-visible {
+    outline: 2px solid var(--cf-band-fg);
+    outline-offset: 2px;
+    box-shadow: none;
+    border-color: transparent;
   }
   html[data-console-frame="app"] .cf-phone-bar .cf-bar-logo {
     display: block;
