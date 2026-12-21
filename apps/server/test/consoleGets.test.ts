@@ -37,6 +37,7 @@ const OTHERS = /^\/(?:v1\/(?:platform|conversations|runs|messages|memories|searc
 const QUERY: Record<string, string> = {
   "GET /v1/admin/assistants/{id}/search": "q=return",
   "GET /v1/admin/channels/threads": "address=0042",
+  "GET /v1/admin/help/search": "q=widget",
   "GET /v1/admin/model-connections/location": "provider=openai-compatible&baseUrl=https%3A%2F%2Fmodels.example.com%2Fv1",
   "GET /v1/admin/usage/export": "from=2026-01-01",
 };
