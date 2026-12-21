@@ -104,7 +104,11 @@ export async function knowledge(main) {
     list.length ? await searchTester() : null,
     list.length ? await glossaryCard() : null,
   ));
-  if (list.some((s) => s.status === "queued" || s.status === "running")) refreshLater(() => route(), 3000);
+  if (list.some((s) => s.status === "queued" || s.status === "running")) {
+    // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
+    const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
+    refreshLater(again, 3000);
+  }
 }
 
 /**
@@ -555,61 +559,104 @@ async function searchTester() {
   );
 }
 
-/** Search glossary limits, as the server's (MAX_GLOSSARY_GROUPS, MAX_GLOSSARY_TERMS, MAX_GLOSSARY_TERM). */
-const GLOSSARY = { groups: 200, terms: 10, term: 80 };
-/** Terms compared as the server keeps them once: any case, with or without accents, spaces collapsed. */
-const glossaryKey = (t) => t.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Search glossary limits, as the server's (MAX_GLOSSARY_GROUPS, MAX_GLOSSARY_TERMS, MAX_GLOSSARY_TERM, MAX_GLOSSARY_TERM_WORDS). */
+const GLOSSARY = { groups: 200, terms: 10, term: 80, words: 8 };
+/** Terms the server keeps once: the same in another case (NFKC, lower case); spellings with and without accents both stay. */
+const sameTerm = (t) => t.normalize("NFKC").toLowerCase();
+/** The server's refusals of a glossary, in the console's words (`n`: the row). */
+const GLOSSARY_REFUSED = {
+  glossary_term_empty: (n) => tx("Group {0}: each word or phrase needs a letter or a digit.", n),
+  glossary_term_words: (n) => tx("Group {0}: a phrase can have at most {1} words.", n, GLOSSARY.words),
+  glossary_group_short: (n) => tx("Group {0}: write two to {1} different words or phrases, one per line.", n, GLOSSARY.terms),
+  glossary_group_unsearchable: (n) => tx("Group {0}: add a word the search looks for: common words and single letters alone are not searched in pages.", n),
+  glossary_language_unknown: (n) => tx("Group {0}: choose a language from the list.", n),
+};
+/** The card's form on screen. */
+let glossaryShown = null;
+/** Whether the glossary on screen has unsaved changes or is being saved: the page waits to redraw itself meanwhile. */
+const glossaryHeld = () => !!glossaryShown?.isConnected && !!(glossaryShown.dataset.dirty || glossaryShown.dataset.saving);
 
 /**
- * The organization's search glossary (1.0.55): one group of words or phrases that mean the same per row, for the
- * search of every assistant. Read-only roles see it; those who write the knowledge change it.
+ * The organization's search glossary (1.0.55): one group of words or phrases that mean the same per row, one per line,
+ * for the search of every assistant. Read-only roles see it; those who write the knowledge change it. A save names the
+ * revision it started from: when someone saved meanwhile, the person is asked first, with their rows kept.
  */
 async function glossaryCard() {
-  const [saved] = await Promise.all([api("GET", "/search-glossary").catch(() => null), installation()]);
-  if (!saved) return null;
+  const [saved] = await Promise.all([api("GET", "/search-glossary"), installation()]);
   const edit = canEdit();
+  if (!edit && !saved.groups.length) return null;
+  const base = { revision: saved.revision };
   const languages = interfaceLanguages();
   const rows = h("div", { class: "stack", style: "gap:8px" });
-  const addRow = (g = { terms: [], language: null }) => {
-    const terms = h("input", {
-      value: g.terms.join(", "),
-      placeholder: tx("e.g. waste collection, refuse collection, bin day"),
-      "aria-label": tx("Words or phrases that mean the same, separated by commas"),
-      style: "flex:1;min-width:220px",
-      readonly: !edit,
+  const numbered = () =>
+    [...rows.children].forEach((row, i) => {
+      row.querySelector("textarea").setAttribute("aria-label", tx("Group {0}: words or phrases that mean the same, one per line", i + 1));
+      row.querySelector("select").setAttribute("aria-label", tx("Group {0}: questions in", i + 1));
+      row.querySelector("button")?.setAttribute("aria-label", tx("Remove group {0}", i + 1));
     });
+  const addRow = (g = { terms: [], language: null }) => {
+    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("waste collection\nrefuse collection"), style: "flex:1;min-width:220px", readonly: !edit });
+    terms.value = g.terms.join("\n");
     const known = languages.some(([code]) => code === g.language);
     const language = h(
       "select",
-      { "aria-label": tx("Questions in"), disabled: !edit },
+      { disabled: !edit },
       h("option", { value: "", text: tx("Every language") }),
       ...languages.map(([code, name]) => h("option", { value: code, text: name, selected: g.language === code })),
       g.language && !known ? h("option", { value: g.language, text: g.language, selected: true }) : null,
     );
-    const row = h("div", { class: "row glossary-row" }, terms, language, edit ? h("button", { class: "btn", type: "button", text: tx("Remove"), onclick: () => row.remove() }) : null);
+    const row = h(
+      "div",
+      { class: "row glossary-row", style: "align-items:flex-start" },
+      terms,
+      language,
+      edit
+        ? h("button", {
+            class: "btn",
+            type: "button",
+            text: tx("Remove"),
+            onclick: () => {
+              const next = row.nextElementSibling ?? row.previousElementSibling;
+              row.remove();
+              numbered();
+              // A removed row is a change to save, like typing (see guardUnsaved).
+              rows.dispatchEvent(new Event("change", { bubbles: true }));
+              (next?.querySelector("textarea") ?? addButton)?.focus();
+            },
+          })
+        : null,
+    );
     rows.append(row);
+    numbered();
     return terms;
   };
-  for (const g of saved.groups) addRow(g);
-  if (!saved.groups.length && edit) addRow();
+  const draw = (groups) => {
+    rows.replaceChildren();
+    for (const g of groups) addRow(g);
+    if (!groups.length && edit) addRow();
+  };
+  draw(saved.groups);
   const msg = h("div", { "aria-live": "polite" });
   /** The rows as groups, or the first mistake in the console's words. */
   const read = () => {
     const groups = [];
-    for (const [i, row] of [...rows.querySelectorAll(".glossary-row")].entries()) {
-      const input = row.querySelector("input");
-      const terms = input.value.split(",").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    for (const [i, row] of [...rows.children].entries()) {
+      const input = row.querySelector("textarea");
+      const terms = input.value.split("\n").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
       if (!terms.length) continue;
       const long = terms.find((t) => t.length > GLOSSARY.term);
-      if (long) return { error: tx("Row {0}: “{1}” is longer than {2} characters.", i + 1, long, GLOSSARY.term), input };
-      if (terms.some((t) => !glossaryKey(t))) return { error: tx("Row {0}: each word or phrase needs a letter or a digit.", i + 1), input };
-      if (new Set(terms.map(glossaryKey)).size < 2) return { error: tx("Row {0}: write at least two different words or phrases, separated by commas.", i + 1), input };
-      if (terms.length > GLOSSARY.terms) return { error: tx("Row {0}: at most {1} words or phrases.", i + 1, GLOSSARY.terms), input };
+      if (long) return { error: tx("Group {0}: “{1}” is longer than {2} characters.", i + 1, long, GLOSSARY.term), input };
+      if (terms.some((t) => !/[\p{L}\p{N}]/u.test(t))) return { error: GLOSSARY_REFUSED.glossary_term_empty(i + 1), input };
+      if (terms.some((t) => (t.match(/[\p{L}\p{N}]+/gu) ?? []).length > GLOSSARY.words)) return { error: GLOSSARY_REFUSED.glossary_term_words(i + 1), input };
+      const distinct = new Set(terms.map(sameTerm)).size;
+      if (distinct < 2 || distinct > GLOSSARY.terms) return { error: GLOSSARY_REFUSED.glossary_group_short(i + 1), input };
       groups.push({ terms, language: row.querySelector("select").value || null });
     }
-    if (groups.length > GLOSSARY.groups) return { error: tx("At most {0} rows.", GLOSSARY.groups) };
+    if (groups.length > GLOSSARY.groups) return { error: tx("At most {0} groups.", GLOSSARY.groups) };
     return { groups };
   };
+  const addButton = edit ? h("button", { class: "btn", type: "button", text: tx("Add group"), onclick: () => addRow().focus() }) : null;
+  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null);
   const form = h(
     "form",
     {
@@ -621,41 +668,51 @@ async function glossaryCard() {
             r.input?.focus();
             return;
           }
+          // Nothing changes while the save runs: what it sends is what the rows show.
+          form.dataset.saving = "1";
+          controls.disabled = true;
           try {
-            const now = await api("PUT", "/search-glossary", { groups: r.groups });
-            rows.replaceChildren();
-            for (const g of now.groups) addRow(g);
-            if (!now.groups.length) addRow();
-            done();
-            msg.replaceChildren(notice(tx("Saved. The next question uses it.")));
+            const now = await savedMeanwhile(
+              "PUT",
+              "/search-glossary",
+              { groups: r.groups },
+              base,
+              {
+                ask: tx("Someone saved the search glossary since this page showed it. Save yours anyway? It replaces theirs."),
+                notSaved: tx("Not saved: your rows are still here. To see the other changes, copy yours and open Knowledge again."),
+              },
+              msg,
+            );
+            if (now) {
+              draw(now.groups);
+              done();
+              msg.replaceChildren(notice(tx("Saved. The next question uses it.")));
+            }
           } catch (err) {
-            msg.replaceChildren(errorNotice(err, form));
+            const refused = GLOSSARY_REFUSED[err?.details?.reason];
+            msg.replaceChildren(refused && Number.isInteger(err.details.group) ? notice(refused(err.details.group + 1), true) : errorNotice(err, form));
+          } finally {
+            controls.disabled = false;
+            delete form.dataset.saving;
           }
         }),
     },
-    rows,
+    controls,
     msg,
-    edit
-      ? h(
-          "div",
-          { class: "row" },
-          h("button", { class: "btn", type: "button", text: tx("Add row"), onclick: () => addRow().focus() }),
-          h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
-        )
-      : null,
   );
   const done = guardUnsaved(form);
-  if (!edit && !saved.groups.length) return null;
-  return h(
+  const card = h(
     "div",
     { class: "card", style: "margin-top:16px" },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
-      tx("Words visitors use and the words on your pages that mean the same: one row per group, separated by commas."),
-      tx("A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case, with or without accents; a phrase matches its words in that order. Check the result with Test search above."),
+      tx("Words visitors use and the words on your pages that mean the same: one group per box, one word or phrase per line."),
+      tx("A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case; write them as your pages spell them (the search also tries them without accents). A phrase matches its words in that order. Common words and single letters alone (such as IT) are recognised in questions but not searched in pages. Check the result with Test search above."),
     ),
     form,
   );
+  glossaryShown = form;
+  return card;
 }
 
 /** Sources filled from the console or the API, never crawled. */

@@ -1,118 +1,168 @@
 /**
  * The organization's search glossary (1.0.55): groups of words and phrases that mean the same for the search, in both
- * directions. A question holding one term of a group also searches for the others ("waste collection" also finds
- * "refuse collection"), and a passage holding another term covers the question's words that term stands for. One
- * function (glossaryMatches) reads a question for every search: the assistant's answers, its search_knowledge tool,
- * the API's search and the console's test search all go through retrieve().
+ * directions. A question holding one term of a group also searches for the group's other terms (alternatives), in a
+ * search of its own whose passages come after the question's own at each rank (retrieve.ts), and a passage holding an
+ * alternative counts as holding the question's words the alternative stands for. One function (glossaryExpansion) reads
+ * a question for every search: answers, the search_knowledge tool, the API's search and the console's test search all
+ * go through retrieve().
  */
 import type { Logger } from "pino";
-import type { GlossaryGroup } from "@m-ai-a/protocol";
+import { MAX_GLOSSARY_TERMS, type GlossaryGroup } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
+import { DETECTABLE_LANGUAGES } from "../i18n/messages.js";
 import { badRequest } from "../lib/errors.js";
-import { isPrefixTerm, searchTokens, stem, stripAccents } from "./tokenize.js";
+import { isSearchWord, searchTokens, stripAccents } from "./tokenize.js";
 
-/** The most other terms one question adds to its search, so a question matching many groups stays a short query. */
-export const MAX_GLOSSARY_EXPANSIONS = 32;
+/** The most alternatives one question searches for, and the most words in them, so the query stays small. */
+export const MAX_GLOSSARY_ALTERNATIVES = 32;
+export const MAX_GLOSSARY_WORDS = 64;
+/** The most words in one term (a longer phrase is refused when saved). */
+export const MAX_GLOSSARY_TERM_WORDS = 8;
 
-/** A term of a question found in a group: the question's words it matched, and the group's other terms, each as its words. */
-export interface GlossaryMatch {
+/** A term as the search reads it: its words (letters and digits only, so safe in a tsquery) and the same without accents. */
+interface Term {
   words: string[];
-  others: string[][];
+  folded: string[];
+  /** Its words without accents, as one key. */
+  key: string;
+  /** Whether pages are searched for it: not only stop words or single letters ("IT", "a"), which would find any page. */
+  searchable: boolean;
+}
+/** A saved group, read once per revision. */
+export interface ReadyGroup {
+  language: string | null;
+  terms: Term[];
 }
 
-const folded = (words: string[]) => words.map((w) => stripAccents(w));
-/** Words of a term as the search reads them: letters and digits only, so they are safe in a tsquery. */
-const termWords = (term: string) => searchTokens(term).filter((w) => /^[\p{L}\p{N}]+$/u.test(w));
+const termOf = (text: string): Term => {
+  const words = searchTokens(text).filter((w) => /^[\p{L}\p{N}]+$/u.test(w));
+  const folded = words.map(stripAccents);
+  return { words, folded, key: folded.join(" "), searchable: words.some(isSearchWord) };
+};
 
-/** Where `phrase` (folded words) starts in `words` (folded), or -1. */
+/** The groups made ready for questions (terms without words left out). */
+export function readyGlossary(groups: readonly GlossaryGroup[]): ReadyGroup[] {
+  return groups.map((g) => ({ language: g.language ?? null, terms: g.terms.map(termOf).filter((t) => t.words.length) }));
+}
+
+/** Where `phrase` starts in `words`, or -1. */
 function indexOf(words: string[], phrase: string[]): number {
-  if (!phrase.length) return -1;
   for (let i = 0; i + phrase.length <= words.length; i++) if (phrase.every((w, j) => words[i + j] === w)) return i;
   return -1;
 }
 
+/** An alternative to search for, and the question's words (as written) it stands for. */
+export interface GlossaryAlternative {
+  words: string[];
+  folded: string[];
+  stands: string[];
+}
+/** What the glossary adds to a question: its alternatives, and every word of the question a term matched. */
+export interface GlossaryExpansion {
+  alternatives: GlossaryAlternative[];
+  matched: string[];
+}
+export const NO_EXPANSION: GlossaryExpansion = { alternatives: [], matched: [] };
+
 /**
- * The groups' terms the question holds, as whole words in any case and with or without accents (a phrase: its words in
- * that order), with the other terms of each group. `language`: the question's, when clear; a group with a language
- * applies to questions in it and to those whose language is unclear.
+ * The alternatives for a question: the other terms of each group one of whose terms the question holds, as whole words
+ * in any case and with or without accents (a phrase: its words in that order). A group with a language applies to
+ * questions in it and to those whose language is unclear (`language` null). An alternative found through several groups
+ * stands for all their matched words. Within the budget (MAX_GLOSSARY_ALTERNATIVES, MAX_GLOSSARY_WORDS), alternatives of
+ * longer matched terms come first, then by the groups' order: the same glossary and question give the same search.
  */
-export function glossaryMatches(question: string, groups: readonly GlossaryGroup[], language: string | null): GlossaryMatch[] {
-  if (!groups.length) return [];
+export function glossaryExpansion(question: string, groups: readonly ReadyGroup[], language: string | null): GlossaryExpansion {
+  if (!groups.length) return NO_EXPANSION;
   const asked = searchTokens(question);
-  const askedFolded = folded(asked);
-  const out: GlossaryMatch[] = [];
-  let added = 0;
-  const seen = new Set<string>();
+  const askedFolded = asked.map(stripAccents);
+  const found = new Map<string, { term: Term; stands: Set<string>; weight: number; order: number }>();
+  const matched = new Set<string>();
+  let order = 0;
   for (const g of groups) {
     if (g.language && language && g.language !== language) continue;
-    const terms = g.terms.map(termWords).filter((w) => w.length);
-    const matched = terms.map((t) => ({ t, at: indexOf(askedFolded, folded(t)) })).filter((x) => x.at >= 0);
-    if (!matched.length) continue;
-    // The longest term found stands for the question's words ("civil records office" rather than "office").
-    const best = matched.reduce((a, b) => (b.t.length > a.t.length ? b : a));
-    const others: string[][] = [];
-    for (const t of terms) {
-      if (matched.some((m) => m.t === t)) continue;
-      const key = folded(t).join(" ");
-      if (seen.has(key) || added >= MAX_GLOSSARY_EXPANSIONS) continue;
-      seen.add(key);
-      others.push(t);
-      added++;
+    const stands = new Set<string>();
+    let weight = 0;
+    for (const t of g.terms) {
+      const at = indexOf(askedFolded, t.folded);
+      if (at < 0) continue;
+      for (const w of asked.slice(at, at + t.folded.length)) stands.add(w);
+      weight = Math.max(weight, t.folded.length);
     }
-    if (others.length) out.push({ words: asked.slice(best.at, best.at + best.t.length), others });
+    if (!stands.size) continue;
+    for (const w of stands) matched.add(w);
+    for (const t of g.terms) {
+      if (!t.searchable || indexOf(askedFolded, t.folded) >= 0) continue;
+      const had = found.get(t.key);
+      if (had) {
+        for (const w of stands) had.stands.add(w);
+        had.weight = Math.max(had.weight, weight);
+      } else found.set(t.key, { term: t, stands: new Set(stands), weight, order: order++ });
+    }
   }
-  return out;
+  const alternatives: GlossaryAlternative[] = [];
+  let words = 0;
+  for (const f of [...found.values()].sort((a, b) => b.weight - a.weight || a.order - b.order)) {
+    if (alternatives.length >= MAX_GLOSSARY_ALTERNATIVES) break;
+    if (words + f.term.words.length > MAX_GLOSSARY_WORDS) continue;
+    words += f.term.words.length;
+    alternatives.push({ words: f.term.words, folded: f.term.folded, stands: [...f.stands] });
+  }
+  return { alternatives, matched: [...matched] };
 }
 
-/** One word of a tsquery, by prefix as the keyword search matches (toTsQuery). */
-const tsWord = (w: string) => (isPrefixTerm(w) ? `${w}:*` : w);
+/** One word of an alternative in a tsquery: the whole word as written, or as written or without its accents. */
+const tsWord = (word: string, folded: string) => (word === folded ? word : `(${word} | ${folded})`);
 
-/** The keyword query with the glossary's other terms added as alternatives (a phrase as its words in order). */
-export function withGlossary(tsq: string | null, matches: readonly GlossaryMatch[]): string | null {
-  const extra = matches.flatMap((m) => m.others).map((t) => (t.length === 1 ? tsWord(t[0]!) : `(${t.map(tsWord).join(" <-> ")})`));
-  const all = [...(tsq ? [tsq] : []), ...extra];
-  return all.length ? all.join(" | ") : null;
+/** The alternatives as a tsquery (a phrase as its words in order), or null without any. */
+export function alternativesQuery(alternatives: readonly GlossaryAlternative[]): string | null {
+  if (!alternatives.length) return null;
+  return alternatives
+    .map((a) => {
+      const words = a.words.map((w, i) => tsWord(w, a.folded[i]!));
+      return words.length === 1 ? words[0]! : `(${words.join(" <-> ")})`;
+    })
+    .join(" | ");
 }
-
-/** Whether `phrase` is in `words` (a passage's, in order), each word matched as the keyword search matches it. */
-function holds(words: string[], phrase: string[]): boolean {
-  const same = (d: string, w: string) => d === w || (isPrefixTerm(w) && d.startsWith(w));
-  for (let i = 0; i + phrase.length <= words.length; i++) if (phrase.every((w, j) => same(words[i + j]!, w))) return true;
-  return false;
-}
-
-/** The question's terms (folded with `language`, as the search's terms are) a passage covers through the glossary. */
-export type GlossaryCredit = (passageWords: string[]) => Set<string>;
-export const NO_CREDIT: GlossaryCredit = () => new Set();
 
 /**
- * For each match whose other term the passage holds, the question's words of the match count as found: "refuse
- * collection" in a passage covers both words of "waste collection". Folded as the search terms (stem with `language`).
+ * The question's words (folded with `fold`, as the search's terms are) a passage covers through the glossary: those an
+ * alternative it holds stands for. Whole words, compared without accents on both sides.
  */
-export function glossaryCredit(matches: readonly GlossaryMatch[], language: string | null): GlossaryCredit {
-  if (!matches.length) return NO_CREDIT;
+export function glossaryCredit(alternatives: readonly GlossaryAlternative[], fold: (w: string) => string): (passageWords: string[]) => Set<string> {
   return (passageWords) => {
     const out = new Set<string>();
-    for (const m of matches) if (m.others.some((t) => holds(passageWords, t))) for (const w of m.words) out.add(stem(w, language));
+    if (!alternatives.length) return out;
+    const words = passageWords.map(stripAccents);
+    for (const a of alternatives) if (indexOf(words, a.folded) >= 0) for (const w of a.stands) out.add(fold(w));
     return out;
   };
 }
 
-/** The glossary as saved: groups whose terms are trimmed, with spaces collapsed, each once (any case, any accents). */
+/** A term as kept: trimmed, spaces collapsed, compared as written in lower case (two spellings with and without accents both stay). */
+const sameTerm = (t: string) => t.normalize("NFKC").toLowerCase();
+
+/** The glossary as saved, or a 400 with the reason and the group (from 0) at fault. */
 export function cleanGlossary(groups: readonly GlossaryGroup[]): GlossaryGroup[] {
   return groups.map((g, i) => {
+    const at = { group: i };
+    if (g.language && !DETECTABLE_LANGUAGES.has(g.language))
+      throw badRequest(`group ${i + 1}: questions are never recognised as “${g.language}”`, { reason: "glossary_language_unknown", ...at });
     const kept: string[] = [];
     const seen = new Set<string>();
     for (const raw of g.terms) {
       const term = raw.replace(/\s+/g, " ").trim();
-      const words = termWords(term);
-      if (!words.length) throw badRequest(`group ${i + 1}: “${term}” has no letter or digit`, { reason: "glossary_term_empty", group: i });
-      const key = folded(words).join(" ");
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const t = termOf(term);
+      if (!t.words.length) throw badRequest(`group ${i + 1}: “${term}” has no letter or digit`, { reason: "glossary_term_empty", ...at });
+      if (t.words.length > MAX_GLOSSARY_TERM_WORDS)
+        throw badRequest(`group ${i + 1}: “${term}” has more than ${MAX_GLOSSARY_TERM_WORDS} words`, { reason: "glossary_term_words", ...at });
+      if (seen.has(sameTerm(term))) continue;
+      seen.add(sameTerm(term));
       kept.push(term);
     }
-    if (kept.length < 2) throw badRequest(`group ${i + 1} needs at least two different terms`, { reason: "glossary_group_short", group: i });
+    if (kept.length < 2 || kept.length > MAX_GLOSSARY_TERMS)
+      throw badRequest(`group ${i + 1} needs two to ${MAX_GLOSSARY_TERMS} different terms`, { reason: "glossary_group_short", ...at });
+    if (!kept.some((term) => termOf(term).searchable))
+      throw badRequest(`group ${i + 1}: every term is only common words or single letters, which the search does not look for`, { reason: "glossary_group_unsearchable", ...at });
     return { terms: kept, language: g.language ?? null };
   });
 }
@@ -128,14 +178,36 @@ export function storedGlossary(value: unknown): GlossaryGroup[] {
   });
 }
 
+/** The glossary and its revision as saved, for the admin API: a failed read fails the request (never an empty glossary). */
+export async function loadGlossary(sql: Sql, tenantId: string): Promise<{ groups: GlossaryGroup[]; revision: number } | null> {
+  const [row] = await sql<{ search_glossary: unknown; search_glossary_revision: number }[]>`
+    SELECT search_glossary, search_glossary_revision FROM tenants WHERE id = ${tenantId}`;
+  return row ? { groups: storedGlossary(row.search_glossary), revision: row.search_glossary_revision } : null;
+}
+
+/** Glossaries made ready, by tenant, with their revision: read again only when the revision changed. */
+const ready = new Map<string, { revision: number; groups: ReadyGroup[] }>();
+const MAX_READY = 1000;
+
 /**
- * The organization's glossary, read for every search (one row by its key), so a change applies to the next question
- * on every server process. A failed read searches without it (logged).
+ * The organization's glossary for a search. Its revision is read with every search (one row by its key), so a save
+ * applies to the next question on every server process; the groups are read and made ready only when it changed. A
+ * failed read searches without the glossary (logged): a visitor still gets the search's other results.
  */
-export async function readGlossary(sql: Sql, log: Logger, tenantId: string): Promise<GlossaryGroup[]> {
+export async function readGlossary(sql: Sql, log: Logger, tenantId: string): Promise<ReadyGroup[]> {
   try {
-    const [row] = await sql<{ search_glossary: unknown }[]>`SELECT search_glossary FROM tenants WHERE id = ${tenantId}`;
-    return storedGlossary(row?.search_glossary);
+    const known = ready.get(tenantId);
+    const [row] = await sql<{ revision: number; glossary: unknown }[]>`
+      SELECT search_glossary_revision AS revision,
+        CASE WHEN search_glossary_revision = ${known?.revision ?? -1} THEN NULL ELSE search_glossary END AS glossary
+      FROM tenants WHERE id = ${tenantId}`;
+    if (!row) return [];
+    if (known && known.revision === row.revision) return known.groups;
+    const groups = readyGlossary(storedGlossary(row.glossary));
+    ready.delete(tenantId);
+    ready.set(tenantId, { revision: row.revision, groups });
+    if (ready.size > MAX_READY) ready.delete(ready.keys().next().value!);
+    return groups;
   } catch (err) {
     log.warn({ err: (err as Error).message }, "could not read the search glossary; searching without it");
     return [];

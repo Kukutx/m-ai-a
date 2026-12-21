@@ -3,9 +3,9 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import { SearchGlossary, SearchRequest, SearchResponse } from "@m-ai-a/protocol";
 import { getAssistant, widgetPausedNow } from "../../db/store.js";
-import { cleanGlossary, readGlossary } from "../../knowledge/glossary.js";
+import { cleanGlossary, loadGlossary, storedGlossary } from "../../knowledge/glossary.js";
 import { retrieve } from "../../knowledge/retrieve.js";
-import { notFound, widgetPaused } from "../../lib/errors.js";
+import { conflictBecause, notFound, widgetPaused } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
 import { requireAckBefore } from "../../lib/privacyAck.js";
 import { forModel } from "../../runs/visitorText.js";
@@ -84,27 +84,42 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ results: passages.slice(0, query.limit).map(toCitation) });
     });
 
-  // The organization's search glossary (1.0.55): read by every search, so a save applies to the next question.
+  // The organization's search glossary (1.0.55): its revision is read by every search, so a save applies to the next question.
+  const saved = async (tenantId: string) => {
+    const g = await loadGlossary(sql, tenantId);
+    if (!g) throw notFound("tenant");
+    return g;
+  };
   route(app, {
       method: "get", path: "/v1/admin/search-glossary", tag: "Admin", summary: "The search glossary",
       description:
         "Groups of words and phrases that mean the same for the search of every assistant of the organization, in both directions: a question " +
-        "with one term of a group also finds the passages that use another. Empty when none is set. The same shape as PUT, so it can be saved and imported again.",
+        "with one term of a group also finds the passages that use another. Empty when none is set. The same shape as PUT, so it can be saved and imported again; " +
+        "`revision` goes back with the next save.",
       auth: "admin", response: { status: 200, schema: SearchGlossary },
     },
-    async (c) => c.json({ groups: await readGlossary(sql, s.log, c.get("tenantId")) }));
+    async (c) => c.json(await saved(c.get("tenantId"))));
 
   route(app, {
       method: "put", path: "/v1/admin/search-glossary", tag: "Admin", summary: "Save the search glossary",
       description:
-        "Replaces every group; `{\"groups\": []}` removes the glossary. The next question of any assistant uses it. Terms are trimmed and kept once " +
-        "(the same word in another case or without accents counts once). 400 with `reason: \"glossary_term_empty\"` for a term with no letter or digit, " +
-        "and `reason: \"glossary_group_short\"` for a group left with fewer than two different terms (`group`: its place, from 0). Needs `knowledge:write`.",
+        "Replaces every group; `{\"groups\": [], \"revision\": …}` removes the glossary. The next question of any assistant uses it. Send the `revision` " +
+        "the glossary was read at: when someone saved it since, 409 with `reason: \"changed\"` and the `revision` saved now, and nothing is saved. " +
+        "Terms are trimmed and kept once (the same term in another case counts once). 400 with a `reason` and the `group` at fault (from 0): see SearchGlossary. Needs `knowledge:write`.",
       auth: "admin", body: SearchGlossary, response: { status: 200, schema: SearchGlossary },
     },
     async (c, { body }) => {
       const groups = cleanGlossary(body.groups);
-      await sql`UPDATE tenants SET search_glossary = ${groups.length ? sql.json(groups) : null} WHERE id = ${c.get("tenantId")}`;
-      return c.json({ groups: await readGlossary(sql, s.log, c.get("tenantId")) });
+      const tenantId = c.get("tenantId");
+      // Compared and raised in the write itself: of two saves from the same revision, the second is refused.
+      const rows = await sql<{ search_glossary: unknown; search_glossary_revision: number }[]>`
+        UPDATE tenants SET search_glossary = ${groups.length ? sql.json(groups) : null}, search_glossary_revision = search_glossary_revision + 1
+        WHERE id = ${tenantId} AND search_glossary_revision = ${body.revision}
+        RETURNING search_glossary, search_glossary_revision`;
+      if (!rows.length) {
+        const now = await saved(tenantId);
+        throw conflictBecause("someone saved the search glossary since it was read: read it again", "changed", { revision: now.revision });
+      }
+      return c.json({ groups: storedGlossary(rows[0]!.search_glossary), revision: rows[0]!.search_glossary_revision });
     });
 }

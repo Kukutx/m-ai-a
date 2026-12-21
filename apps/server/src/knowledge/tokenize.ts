@@ -210,6 +210,9 @@ export function queryParts(question: string, language: string | null = null): Qu
   return { words, cjk };
 }
 
+/** Whether the keyword search keeps a word of a question (queryTokens): not a stop word, and two letters or more (or a digit, or CJK). */
+export const isSearchWord = (t: string): boolean => !SEARCH_STOP.has(t) && (t.length >= 2 || CJK.test(t) || /\d/.test(t));
+
 /**
  * Distinct, meaningful, folded query terms for the keyword search (max 32). `language`: whose endings of
  * number and gender fold too (see stem; the question's own is foldLanguage); without one, English suffixes only.
@@ -217,8 +220,7 @@ export function queryParts(question: string, language: string | null = null): Qu
 export function queryTokens(question: string, language: string | null = null): string[] {
   const seen = new Set<string>();
   for (const t of searchTokens(question)) {
-    if (SEARCH_STOP.has(t)) continue;
-    if (t.length < 2 && !CJK.test(t) && !/\d/.test(t)) continue;
+    if (!isSearchWord(t)) continue;
     seen.add(stem(t, language));
     if (seen.size >= 32) break;
   }
