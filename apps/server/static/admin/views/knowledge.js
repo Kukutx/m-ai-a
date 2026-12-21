@@ -628,6 +628,14 @@ const SOURCE_URL_EXAMPLES = {
   api: "https://www.example.com/api/news",
   suggestions: "https://www.example.com/api/popular-searches",
 };
+/**
+ * The controls of parts that do not apply to the chosen type are off: the browser skips them when it checks the form
+ * (a malformed address left in a hidden field does not block the save), and their values stay for when the type
+ * comes back.
+ */
+const applies = (on, ...parts) => {
+  for (const part of parts) for (const c of part.querySelectorAll("input, select, textarea")) c.disabled = !on;
+};
 /** What a source holds, in the admin's words (empty = none). */
 const descriptionInput = (value) =>
   h("textarea", { name: "description", value: value ?? "", rows: 2, maxlength: 500, dir: "auto", placeholder: tx("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses") });
@@ -696,6 +704,8 @@ function sourceForm(done) {
     // A feed's items are public suggestions: no access tags, and no description for search.
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
+    applies(!pushed, urlField, sizing);
+    applies(!isFeed, accessField, descriptionField);
     f.url.required = !pushed;
     // Examples that fit any organization, by type: a name and an address of what it reads.
     f.name.placeholder = tx("e.g. {0}", SOURCE_NAME_EXAMPLES()[f.type.value] ?? SOURCE_NAME_EXAMPLES().website);
@@ -1038,11 +1048,12 @@ function apiSettings(s, currentUrl) {
     more,
     /** Its test, for the form to put after «Advanced settings». */
     test,
-    /** Shown (and its required fields enforced) only for API sources. */
+    /** Shown (and its fields checked) only for API sources. */
     show(on) {
       el.hidden = !on;
       more.hidden = !on;
       test.hidden = !on;
+      applies(on, el, more);
       f.title.required = on;
       f.body.required = on;
       f.cursorPath.required = on && f.pagination.value === "cursor";
@@ -1157,11 +1168,12 @@ function feedSettings(s, currentUrl) {
     more,
     /** Its test, for the form to put after «Advanced settings». */
     test,
-    /** Shown (and its required field enforced) only for feeds. */
+    /** Shown (and its fields checked) only for feeds. */
     show(on) {
       el.hidden = !on;
       more.hidden = !on;
       test.hidden = !on;
+      applies(on, el, more);
       f.text.required = on;
     },
   };
