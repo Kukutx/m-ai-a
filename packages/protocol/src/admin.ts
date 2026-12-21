@@ -2339,8 +2339,8 @@ export const ModelConnection = z.object({
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
   /**
-   * The stored key's version: a short hash of its encrypted form (never of the key), which changes whenever another key
-   * is saved or the key is removed; null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
+   * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
+   * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
    */
   apiKeyVersion: z.string().nullable().optional(),
   /** Aliases this model serves, before the server's own models for them. */
@@ -2439,7 +2439,8 @@ export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
  *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
  *   never lands on a server it was not given for.
  * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
- *   `details: { reason: "key_changed" }`.
+ *   `details: { reason: "key_changed" }`. A change that gives the approval (`trustedPrivate: true` where the
+ *   connection would not keep it otherwise) must send it: without it, a 400 with `reason: "key_version_required"`.
  * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
  *   Another one gives `details: { reason: "approval_changed" }`; so an approval taken back meanwhile is not given again
  *   by someone who did not see that.
