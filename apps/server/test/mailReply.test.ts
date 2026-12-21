@@ -170,7 +170,7 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, agentToken)).toEqual({ available: true, reason: null, from: "Ufficio di prova" });
     const before = await admin("GET", `/conversations/${conv}`, undefined, 200);
     const msg = await reply(conv, "  Buongiorno, il documento è pronto allo sportello.  ", 201, agentToken);
-    expect(msg).toMatchObject({ role: "assistant", content: "Buongiorno, il documento è pronto allo sportello.", author: { type: "human", name: "Anna" } });
+    expect(msg).toMatchObject({ role: "assistant", content: "Buongiorno, il documento è pronto allo sportello.", author: { type: "human", name: "Anna" }, via: "email" });
     expect(mail.sent).toHaveLength(1);
     const m = mail.sent[0]!;
     expect(m).toMatchObject({ to: VISITOR_MAIL, fromName: "Ufficio di prova", subject: "Ufficio di prova: risposta alla Sua richiesta" });
@@ -187,6 +187,13 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     const [a] = await sql<{ action: string; target_id: string; changes: unknown }[]>`
       SELECT action, target_id, changes FROM audit_log WHERE tenant_id = ${tenantId} ORDER BY at DESC, id DESC LIMIT 1`;
     expect(a).toEqual({ action: "conversations.reply-email", target_id: conv, changes: { characters: 49, replyTo: false } });
+    // Read back as sent by e-mail; a reply in the chat is not.
+    await admin("POST", `/conversations/${conv}/reply`, { content: "Le ho scritto anche per e-mail." }, 201, agentToken);
+    const thread = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200, agentToken)).items.filter((m: { author?: unknown }) => m.author);
+    expect(thread.map((m: { content: string; via?: string }) => [m.content, m.via ?? null])).toEqual([
+      ["Buongiorno, il documento è pronto allo sportello.", "email"],
+      ["Le ho scritto anche per e-mail.", null],
+    ]);
   });
 
   it("writes in the visitor's language, and the answer goes to the office's public address when one is set", async () => {

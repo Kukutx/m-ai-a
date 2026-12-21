@@ -4,7 +4,8 @@
  * MAIL_FROM's address) in the organization's name, in the conversation's language, with a footer saying it answers the
  * request left on the website (runs/mailReplyTexts.ts); the answer goes to the office's public address when one is set
  * (the group's, else the assistant's), else to MAIL_FROM. Nothing else of the visitor's goes into it. The reply is also
- * kept in the conversation as the person's message; the request stays as it is (the person resolves it).
+ * kept in the conversation as the person's message, marked as sent by e-mail (`via`, message_authors.via, 101); the
+ * request stays as it is (the person resolves it).
  *
  * Audited as `conversations.reply-email` with the length of the text only: the address is the visitor's and the text is
  * kept in the conversation, under its retention, not in the audit log. At most 10 e-mails per conversation an hour and
@@ -53,7 +54,7 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Sends the text to the e-mail address the person left with the leave-a-contact form, in the organization's name and in the " +
         "conversation's language, with a footer saying it replies to the request they left on the website; nothing else of theirs goes in it. " +
-        "The text is also kept in the conversation as a reply (201, the message). The request is not taken over and stays as it is. " +
+        "The text is also kept in the conversation as a reply with `via: \"email\"` (201, the message), as conversation reads show it. The request is not taken over and stays as it is. " +
         "409: `mail_not_configured` (this server sends no e-mail), `no_contact_email` (no address left), `already_handled` (someone else is " +
         `handling it). 429 past ${MAIL_REPLY_LIMITS.conversationPerHour} e-mails per conversation an hour or ${MAIL_REPLY_LIMITS.organisationPerDay} per organization a day. ` +
         "503 `mail_failed` when the mail server did not take it: nothing is kept, try again.",
@@ -83,8 +84,10 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       }
       const msg = await sql.begin(async (tx) => {
         const m = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name, authorId: actor.id });
+        // Marked as sent by e-mail (101), so the Inbox does not show it as a message the visitor read in the chat.
+        await tx`UPDATE message_authors SET via = 'email' WHERE message_id = ${m.id}`;
         await tx`UPDATE conversations SET updated_at = now() WHERE id = ${conv.id}`;
-        return m;
+        return { ...m, via: "email" as const };
       });
       c.set("auditChanges", { characters: body.content.length, replyTo: !!replyTo });
       const message = toMessage(msg);

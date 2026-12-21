@@ -385,6 +385,8 @@ export interface MessageRow {
   answer_mode?: AnswerMode | null;
   /** The message offers the visitor a person (the yes/no card; handoff_proposals, 057, read with proposalMark). */
   handoff_proposed?: boolean | null;
+  /** A person's reply sent by e-mail to the address the visitor left (message_authors.via, 101; read by listMessages). */
+  via?: "email" | null;
   created_at: Date;
 }
 
@@ -655,6 +657,7 @@ export const toMessage = (r: MessageRow): Message => ({
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
+  ...(r.role === "assistant" && r.via === "email" ? { via: "email" as const } : {}),
   createdAt: iso(r.created_at),
 });
 
@@ -1223,7 +1226,7 @@ export async function listMessages(
 ): Promise<MessageRow[]> {
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
-    SELECT *, ${proposalMark(sql)} FROM messages
+    SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC

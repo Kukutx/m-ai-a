@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ inbox: reply by e-mail (1.0.55)
 // To the e-mail address a person left with the leave-a-contact form: the text goes in the organization's name and the
 // person's language, with a line saying it answers the request they left on the site, and is kept in the conversation.
-// A tool of the reply box (inbox.js), shown only when an address was left; off, it says why.
+// A tool of the reply box (inbox.js), shown only when an address was left; off, it says why. In the thread, such a reply
+// says it went by e-mail (mailReplyMark), so the next person does not take it for one the visitor read in the chat.
 import { tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice } from "../lib/ui.js";
 
@@ -107,3 +108,7 @@ function openDialog(path, to, status, input) {
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Reply by e-mail"), form);
 }
+
+/** Beside the author and time of a reply that went by e-mail (`via`) in the Inbox thread: an envelope and «Sent by e-mail». */
+export const mailReplyMark = (m) =>
+  m?.via === "email" ? h("span", { class: "ib-msg-via", style: "display:inline-flex;align-items:center;gap:4px" }, icon("mail"), h("span", { text: tx("Sent by e-mail") })) : null;
