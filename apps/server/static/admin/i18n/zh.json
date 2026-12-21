@@ -1356,6 +1356,7 @@
 "Start with plain instructions and write your own.": "从简单的指令开始，自己来写。",
 "That does not look like a web address. Try something like https://www.example.com.": "这看起来不像网址。请填写类似 https://www.example.com 的地址。",
 "Creating…": "正在创建……",
+"Another assistant has this name now. Suggested instead: {0}. Press Create to use it.": "另一个助手现在已使用这个名称。改为建议：{0}。点击“创建”即可使用。",
 "Three steps. You can change everything later.": "三个步骤。之后可以随时修改。",
 "Choose what the assistant will help with.": "请选择助手的用途。",
 "1. What will it help with?": "1. 它用来做什么？",

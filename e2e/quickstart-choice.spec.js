@@ -1,7 +1,7 @@
 // Quick setup (1.0.55): no template is chosen for the person, the dialog has «Cancel» as every other one, and after
 // «Create» the focus is on what the dialog says now, not lost on the page behind it. A second assistant of one template
-// gets a number in its name, and «Fine-tune the assistant» opens the assistant just made.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+// gets a number in its name, checked again before Create, and «Fine-tune the assistant» opens the assistant just made.
+import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -86,6 +86,61 @@ test("Quick setup names a second assistant of one template apart, and «Fine-tun
     await expect(dialog).toHaveCount(0);
   } finally {
     // What the test made goes again, by its ids: the widgets of those assistants, then the assistants.
+    const widgets = await (await page.request.get("/v1/admin/widgets", { headers })).json();
+    for (const w of widgets.filter((x) => ours.includes(x.assistantId))) await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers });
+    for (const id of ours) await page.request.delete(`/v1/admin/assistants/${id}`, { headers });
+  }
+});
+
+test("Quick setup checks a suggested name again before Create, also when the list could not be read", async ({ page }) => {
+  const headers = auth();
+  const listed = async () => (await (await page.request.get("/v1/admin/assistants", { headers })).json()).map((a) => a.name);
+  const isCreate = (r) => r.method() === "POST" && new URL(r.url()).pathname === "/v1/admin/assistants";
+  const ours = [];
+  await signIn(page);
+  await openPage(page, "assistants");
+  // The list of assistants cannot be read when Quick setup opens: the suggestion is the template's name as it is.
+  let failed = false;
+  allowConsoleError(page, /status of 500/);
+  await page.route("**/v1/admin/assistants", (route) => {
+    if (failed || route.request().method() !== "GET") return route.fallback();
+    failed = true;
+    return route.fulfill({ status: 500, json: { error: { code: "internal", message: "Not read in this test." } } });
+  });
+  await page.getByRole("button", { name: "Quick setup" }).click();
+  const dialog = page.getByRole("dialog", { name: "Quick setup" });
+  await dialog.getByRole("radio").first().check();
+  const name = dialog.getByLabel(/^Name/);
+  const stem = await name.inputValue();
+  expect(failed).toBe(true);
+  // Meanwhile an assistant has that name (another tab, another person).
+  if (!(await listed()).includes(stem)) {
+    const res = await page.request.post("/v1/admin/assistants", { headers, data: { name: stem } });
+    expect(res.status(), await res.text()).toBe(201);
+    ours.push((await res.json()).id);
+  }
+  const taken = new Set(await listed());
+  let n = 2;
+  while (taken.has(`${stem} (${n})`)) n++;
+  const fresh = `${stem} (${n})`;
+  let creates = 0;
+  page.on("request", (r) => isCreate(r) && creates++);
+  try {
+    await dialog.getByRole("button", { name: "Create" }).click();
+    // Nothing is created yet: the new suggestion is shown first, with the focus.
+    await expect(name).toHaveValue(fresh);
+    await expect(name).toBeFocused();
+    await expect(dialog.getByText(`Suggested instead: ${fresh}.`)).toBeVisible();
+    expect(creates).toBe(0);
+    const posted = page.waitForResponse((r) => isCreate(r.request()));
+    await dialog.getByRole("button", { name: "Create" }).click();
+    const res = await posted;
+    expect(res.status()).toBe(201);
+    const made = await res.json();
+    ours.push(made.id);
+    expect(made.name).toBe(fresh);
+    await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+  } finally {
     const widgets = await (await page.request.get("/v1/admin/widgets", { headers })).json();
     for (const w of widgets.filter((x) => ours.includes(x.assistantId))) await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers });
     for (const id of ours) await page.request.delete(`/v1/admin/assistants/${id}`, { headers });

@@ -72,7 +72,8 @@ export async function quickStart(signal) {
   const [templates, own, existing] = await Promise.all([
     api("GET", `/assistant-templates?locale=${LANG}`).catch(() => []),
     locale === LANG ? null : api("GET", `/assistant-templates?locale=${locale}`).catch(() => null),
-    api("GET", "/assistants").catch(() => []),
+    // null: not read now; a suggested name is checked again before Create.
+    api("GET", "/assistants").catch(() => null),
   ]);
   const ownOf = (t) => (t.id && own?.find((o) => o.id === t.id)) || t;
   // The language the template texts used are in (the console's when the other list could not be read).
@@ -100,7 +101,7 @@ export async function quickStart(signal) {
     ),
   );
   // A name another assistant has gets a number, so two quick setups of one template can be told apart in the list.
-  const taken = new Set(existing.map((a) => a.name));
+  const taken = new Set((existing ?? []).map((a) => a.name));
   const unique = (name) => {
     if (!taken.has(name)) return name;
     let n = 2;
@@ -131,6 +132,17 @@ export async function quickStart(signal) {
           if (f.website.value.trim() && !s) {
             msg.replaceChildren(notice(tx("That does not look like a web address. Try something like https://www.example.com."), true));
             return f.website.focus();
+          }
+          // A suggested name is checked again: another setup may have taken it meanwhile, or the list was not read when
+          // the dialog opened. A new suggestion is shown, and Create used again, before anything is created.
+          if (!made.assistant && f.name.value === defaultName(picked)) {
+            for (const a of (await api("GET", "/assistants").catch(() => null)) ?? []) taken.add(a.name);
+            const fresh = defaultName(picked);
+            if (fresh !== f.name.value) {
+              f.name.value = fresh;
+              msg.replaceChildren(notice(tx("Another assistant has this name now. Suggested instead: {0}. Press Create to use it.", fresh)));
+              return f.name.focus();
+            }
           }
           msg.replaceChildren(notice(tx("Creating…")));
           try {

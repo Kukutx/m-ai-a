@@ -1356,6 +1356,7 @@
 "Start with plain instructions and write your own.": "Parti da istruzioni semplici e scrivi le tue.",
 "That does not look like a web address. Try something like https://www.example.com.": "Non sembra un indirizzo web valido. Prova con un indirizzo come https://www.example.com.",
 "Creating…": "Creazione in corso…",
+"Another assistant has this name now. Suggested instead: {0}. Press Create to use it.": "Ora un altro assistente ha questo nome. Al suo posto si propone: {0}. Premi Crea per usarlo.",
 "Three steps. You can change everything later.": "Tre passaggi. Potrai cambiare tutto in seguito.",
 "Choose what the assistant will help with.": "Scegli in che cosa aiuterà l'assistente.",
 "1. What will it help with?": "1. A cosa servirà?",
