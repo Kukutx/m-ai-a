@@ -3,7 +3,7 @@
  * relay speaks. SMTP_URL and MAIL_FROM are both set or both unset; unset, nothing is sent and the console
  * gives admins the links to hand over. Plain text only: no images, no tracking.
  */
-import { createTransport } from "nodemailer";
+import { createTransport, type Transporter } from "nodemailer";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import { metrics } from "./metrics.js";
@@ -37,20 +37,25 @@ const NO_MAIL: Mailer = {
   send: () => Promise.reject(new Error("mail is not set up on this server (SMTP_URL, MAIL_FROM)")),
 };
 
-export function createMailer(cfg: Pick<Config, "SMTP_URL" | "MAIL_FROM">): Mailer {
+/** How long a mail server may take: a reply by e-mail waits for it while it holds the conversation (defaults: minutes). */
+const SMTP_TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 } as const;
+
+/** `transport`: for tests (nodemailer's stream transport); by default SMTP to SMTP_URL. */
+export function createMailer(cfg: Pick<Config, "SMTP_URL" | "MAIL_FROM">, transport?: Pick<Transporter, "sendMail">): Mailer {
   if (!cfg.SMTP_URL || !cfg.MAIL_FROM) return NO_MAIL;
+  const mailFrom = cfg.MAIL_FROM;
   // The address holds the password: it is never logged (nodemailer's own logger stays off).
-  const transport = createTransport(cfg.SMTP_URL, { from: cfg.MAIL_FROM });
-  const address = fromAddress(cfg.MAIL_FROM);
+  const smtp = transport ?? createTransport({ url: cfg.SMTP_URL, ...SMTP_TIMEOUTS });
+  const address = fromAddress(mailFrom);
   return {
     configured: true,
     send: async (m) => {
       const name = m.fromName ? senderName(m.fromName) : "";
-      await transport.sendMail({
+      await smtp.sendMail({
         to: m.to,
         subject: m.subject,
         text: m.text,
-        ...(name ? { from: { name, address } } : {}),
+        from: name ? { name, address } : mailFrom,
         ...(m.replyTo ? { replyTo: m.replyTo } : {}),
       });
     },

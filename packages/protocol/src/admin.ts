@@ -2834,14 +2834,28 @@ export const AgentReplyRequest = z.object({
  */
 export const MailReplyRequest = z.object({
   content: z.string().trim().min(1).max(8000).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")),
+  /** The address the caller showed (`MailReplyState.to`): when the person left another one meanwhile, nothing is sent (409 `contact_changed`). */
+  to: z.string().trim().min(1).max(320),
+  /** One key per reply being written (the console's dialog): a repeat with the same key returns the first e-mail's message instead of sending again. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
 });
 /** Whether a reply by e-mail can be sent in a conversation, and if not, why (the 409 reasons of the reply). */
 export const MailReplyState = z.object({
   available: z.boolean(),
-  /** `mail_not_configured`: this server sends no e-mail; `no_contact_email`: the person left no e-mail address. */
-  reason: z.enum(["mail_not_configured", "no_contact_email"]).nullable(),
+  /**
+   * `mail_reply_off`: the organization does not reply by e-mail (settings, `mailReply`); `mail_not_configured`: this server
+   * sends no e-mail; `no_contact_email`: the person left no e-mail address.
+   */
+  reason: z.enum(["mail_reply_off", "mail_not_configured", "no_contact_email"]).nullable(),
   /** The sender's name the e-mail carries: the organization's. */
   from: z.string(),
+  /** The address it goes to, for those who reply to visitors (null for others, and when none was left). Left by the person, not verified. */
+  to: z.string().nullable(),
+  /**
+   * Where the person's answer goes: the office's public address (the group's contact e-mail, else the assistant's handoff
+   * e-mail). null: none is set, and the e-mail says that answers to it are not read.
+   */
+  replyTo: z.string().nullable(),
 });
 export type MailReplyState = z.infer<typeof MailReplyState>;
 export const ReleaseRequest = z.object({
@@ -3582,6 +3596,11 @@ export const TenantSettings = z.object({
    * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
    */
   inboxStaleHours: z.number().int().min(1).max(720).optional(),
+  /**
+   * Those who reply to visitors may reply by e-mail from the inbox to an address a person left (1.0.55), when this server
+   * sends e-mail (`SMTP_URL`). On by default; owners and admins change it.
+   */
+  mailReply: z.boolean().optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })

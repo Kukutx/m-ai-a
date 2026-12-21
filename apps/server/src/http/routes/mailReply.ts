@@ -1,19 +1,28 @@
 /**
  * A reply by e-mail to a visitor who left an address with the leave-a-contact form (1.0.55), from the Inbox: for those who
- * reply to visitors (`conversations:reply`, as a reply in the chat). Sent with the server's mail settings (SMTP_URL,
- * MAIL_FROM's address) in the organization's name, in the conversation's language, with a footer saying it answers the
- * request left on the website (runs/mailReplyTexts.ts); the answer goes to the office's public address when one is set
- * (the group's, else the assistant's), else to MAIL_FROM. Nothing else of the visitor's goes into it. The reply is also
- * kept in the conversation as the person's message, marked as sent by e-mail (`via`, message_authors.via, 101); the
- * request stays as it is (the person resolves it).
+ * reply to visitors (`conversations:reply`, as a reply in the chat), where the organization has it on (`tenants.mail_reply`,
+ * on by default) and the server sends e-mail. Sent with the server's mail settings (SMTP_URL, MAIL_FROM's address) in the
+ * organization's name, in the conversation's language, with a footer saying it answers the request left on the website
+ * (runs/mailReplyTexts.ts). The person's answer goes to the office's public address (Reply-To: the group's contact e-mail,
+ * else the assistant's handoff e-mail); with none, never to MAIL_FROM (one address for every organization on the server):
+ * the footer says answers are not read and to go back to the website, and the console says so before sending. Nothing
+ * else of the visitor's goes into it. The reply is also kept in the conversation as the person's message, marked as sent
+ * by e-mail and to which address (message_authors.via, via_address, 101); the request stays as it is.
  *
- * Audited as `conversations.reply-email` with the length of the text only: the address is the visitor's and the text is
- * kept in the conversation, under its retention, not in the audit log. At most 10 e-mails per conversation an hour and
- * 200 per organization a day.
+ * One transaction holds the conversation's row from the checks to the send: the address the caller saw is compared with
+ * the one stored (409 `contact_changed`), a colleague who took the request over meanwhile is seen (`already_handled`), two
+ * tabs or a retry with the same key send one e-mail (the second gets the first's message), and the limits count only
+ * e-mails the mail server took (counted in the transaction, which a refused send rolls back). The mail server's waits are
+ * bounded (lib/mail.ts), and other writers of the conversation wait for them at most that long.
+ *
+ * Audited as `conversations.reply-email` with the length of the text and whether answers reach the office: the address is
+ * the visitor's and the text is kept in the conversation, under its retention, not in the audit log.
  */
 import type { Hono } from "hono";
 import { ErrorCode, MailReplyRequest, MailReplyState, Message } from "@m-ai-a/protocol";
-import { getAssistant, insertMessage, toMessage, type ConversationRow } from "../../db/store.js";
+import { can } from "../../auth/permissions.js";
+import type { Sql, TransactionSql } from "postgres";
+import { getAssistant, getMessage, insertMessage, toMessage, type ConversationRow } from "../../db/store.js";
 import { operatorName, storedConversationLanguage } from "../../runs/handoff.js";
 import { mailReplyMail } from "../../runs/mailReplyTexts.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
@@ -22,87 +31,118 @@ import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { handledBy } from "./inbox.js";
 
-/** E-mails per conversation an hour, and per organization a day. */
-export const MAIL_REPLY_LIMITS = { conversationPerHour: 10, organisationPerDay: 200 } as const;
+/** E-mails per conversation an hour, per person an hour, and per organization a day (only those the mail server took). */
+export const MAIL_REPLY_LIMITS = { conversationPerHour: 10, personPerHour: 30, organisationPerDay: 200 };
+
+type Row = ConversationRow & { organisation: string; mail_reply: boolean };
+type Tx = Sql | TransactionSql<{}>;
 
 export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
   const A = "Admin: inbox";
 
-  const conversation = async (tenantId: string, id: string) => {
-    const [row] = await sql<(ConversationRow & { organisation: string })[]>`
-      SELECT c.*, t.name AS organisation FROM conversations c JOIN tenants t ON t.id = c.tenant_id WHERE c.tenant_id = ${tenantId} AND c.id = ${id}`;
+  const conversation = async (tx: Tx, tenantId: string, id: string, lock: boolean): Promise<Row> => {
+    const [row] = await tx<Row[]>`
+      SELECT c.*, t.name AS organisation, t.mail_reply FROM conversations c JOIN tenants t ON t.id = c.tenant_id
+      WHERE c.tenant_id = ${tenantId} AND c.id = ${id} ${lock ? tx`FOR UPDATE OF c` : tx``}`;
     if (!row) throw notFound("conversation");
     return row;
   };
-  const state = (conv: ConversationRow & { organisation: string }): MailReplyState => {
-    const reason = !s.mailer.configured ? "mail_not_configured" : !conv.handoff_contact?.email ? "no_contact_email" : null;
-    return { available: reason === null, reason, from: conv.organisation };
-  };
+  const reasonOf = (conv: Row): MailReplyState["reason"] =>
+    !conv.mail_reply ? "mail_reply_off" : !s.mailer.configured ? "mail_not_configured" : !conv.handoff_contact?.email ? "no_contact_email" : null;
+
+  /** The office's public address for answers: the group's contact e-mail, else the assistant's (both offered to visitors). */
+  async function officeAddress(tx: Tx, conv: ConversationRow): Promise<string | null> {
+    if (conv.team_id) {
+      const [t] = await tx<{ email: string | null }[]>`SELECT contacts->>'email' AS email FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}`;
+      if (t?.email) return t.email;
+    }
+    const assistant = await getAssistant(tx, conv.tenant_id, conv.assistant_id);
+    return assistant?.handoff.email ?? null;
+  }
 
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/reply/email", tag: A, summary: "Whether a reply by e-mail can be sent",
       description:
-        "Only to an address the person left with the leave-a-contact form, and only when this server sends e-mail (`SMTP_URL`). " +
-        "`from` is the sender's name the e-mail carries.",
+        "Readable by whoever reads conversations (`conversations:read`); `to`, the address the person left, only for those who reply to visitors (null for the others). " +
+        "Only to an address the person left with the leave-a-contact form, where the organization has `mailReply` on and this server sends e-mail (`SMTP_URL`). " +
+        "`from` is the sender's name the e-mail carries; `replyTo` where the person's answer goes (null: none is set, and answers are not read).",
       auth: "admin", response: { status: 200, schema: MailReplyState },
     },
-    async (c) => c.json(state(await conversation(c.get("tenantId"), param(c, "id")))));
+    async (c) => {
+      const conv = await conversation(sql, c.get("tenantId"), param(c, "id"), false);
+      const reason = reasonOf(conv);
+      const contact = can(c.get("actor").role, "conversations:reply");
+      return c.json({
+        available: reason === null,
+        reason,
+        from: conv.organisation,
+        to: contact ? (conv.handoff_contact?.email ?? null) : null,
+        replyTo: await officeAddress(sql, conv),
+      } satisfies MailReplyState);
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/reply/email", tag: A, summary: "Reply by e-mail to the address the person left",
       description:
-        "Sends the text to the e-mail address the person left with the leave-a-contact form, in the organization's name and in the " +
-        "conversation's language, with a footer saying it replies to the request they left on the website; nothing else of theirs goes in it. " +
+        "Sends the text to the e-mail address the person left with the leave-a-contact form (`to`: the address the caller showed), in the organization's name and in the " +
+        "conversation's language, with a footer saying it replies to the request they left on the website; nothing else of theirs goes in it. Answers go to the office's " +
+        "public address (`replyTo` of the GET); with none, the footer says answers are not read. " +
         "The text is also kept in the conversation as a reply with `via: \"email\"` (201, the message), as conversation reads show it. The request is not taken over and stays as it is. " +
-        "409: `mail_not_configured` (this server sends no e-mail), `no_contact_email` (no address left), `already_handled` (someone else is " +
-        `handling it). 429 past ${MAIL_REPLY_LIMITS.conversationPerHour} e-mails per conversation an hour or ${MAIL_REPLY_LIMITS.organisationPerDay} per organization a day. ` +
+        "With `key` (one per reply being written), a repeat returns the first e-mail's message (200) and sends nothing. " +
+        "409: `mail_reply_off` (the organization does not reply by e-mail), `mail_not_configured` (this server sends no e-mail), `no_contact_email` (no address left), " +
+        "`contact_changed` (the person left another address meanwhile: `to` in the details; nothing sent), `already_handled` (someone else is handling it). " +
+        `429 past ${MAIL_REPLY_LIMITS.conversationPerHour} e-mails per conversation an hour, ${MAIL_REPLY_LIMITS.personPerHour} per person an hour or ` +
+        `${MAIL_REPLY_LIMITS.organisationPerDay} per organization a day (only e-mails the mail server took count). ` +
         "503 `mail_failed` when the mail server did not take it: nothing is kept, try again.",
       auth: "admin", body: MailReplyRequest, response: { status: 201, schema: Message },
     },
     async (c, { body }) => {
       const actor = c.get("actor");
-      const conv = await conversation(c.get("tenantId"), param(c, "id"));
-      const why = state(conv).reason;
-      if (why === "mail_not_configured") throw conflictBecause("this server cannot send e-mail: ask whoever runs it to set up the mail server", why);
-      if (why === "no_contact_email") throw conflictBecause("the person left no e-mail address", why);
-      const { name } = await operatorName(sql, conv, actor);
-      if (conv.mode === "human" && !handledBy(conv, actor, name)) {
-        throw conflictBecause(`${conv.assignee_name ?? "someone else"} is already handling this conversation`, "already_handled", { assignee: conv.assignee_name });
-      }
-      await s.limiter.hit(`mail-reply:conversation:${conv.id}`, MAIL_REPLY_LIMITS.conversationPerHour, 3600);
-      await s.limiter.hit(`mail-reply:organisation:${conv.tenant_id}`, MAIL_REPLY_LIMITS.organisationPerDay, 86_400);
-      const { language } = await storedConversationLanguage(sql, conv);
-      const mail = mailReplyMail({ organisation: conv.organisation, content: body.content }, language);
-      const replyTo = await officeAddress(conv);
-      try {
-        await s.mailer.send({ to: conv.handoff_contact!.email!, subject: mail.subject, text: mail.text, fromName: conv.organisation, ...(replyTo ? { replyTo } : {}) });
-      } catch (err) {
-        metrics.mailFailed.inc({ kind: "reply" });
-        s.log.warn({ kind: "reply", err: (err as Error).message?.slice(0, 300) }, "an e-mail could not be sent");
-        throw new ApiError(ErrorCode.Busy, "the mail server did not take the e-mail: try again in a few minutes", { reason: "mail_failed" }, undefined, 503);
-      }
-      const msg = await sql.begin(async (tx) => {
+      const sent = await sql.begin(async (tx) => {
+        const conv = await conversation(tx, c.get("tenantId"), param(c, "id"), true);
+        if (body.key) {
+          // A repeat (a second tab, a retry): the first e-mail's message, nothing sent again.
+          const [first] = await tx<{ message_id: string; via_address: string | null }[]>`
+            SELECT message_id, via_address FROM message_authors
+            WHERE conversation_id = ${conv.id} AND author_id = ${actor.id} AND request_key = ${body.key}`;
+          const row = first && (await getMessage(tx, conv.tenant_id, first.message_id));
+          if (row) return { conv, row: { ...row, via: "email" as const }, to: first.via_address ?? "", replyTo: null, repeat: true };
+        }
+        const why = reasonOf(conv);
+        if (why === "mail_reply_off") throw conflictBecause("this organization does not reply by e-mail: an owner or admin can turn it on in the settings", why);
+        if (why === "mail_not_configured") throw conflictBecause("this server cannot send e-mail: ask whoever runs it to set up the mail server", why);
+        if (why === "no_contact_email") throw conflictBecause("the person left no e-mail address", why);
+        const to = conv.handoff_contact!.email!;
+        if (to.toLowerCase() !== body.to.toLowerCase()) throw conflictBecause("the person left another e-mail address meanwhile: check it and send again", "contact_changed", { to });
+        const { name } = await operatorName(tx, conv, actor);
+        if (conv.mode === "human" && !handledBy(conv, actor, name)) {
+          throw conflictBecause(`${conv.assignee_name ?? "someone else"} is already handling this conversation`, "already_handled", { assignee: conv.assignee_name });
+        }
+        // Counted with this transaction: an e-mail the mail server refused does not count.
+        await s.limiter.hit(`mail-reply:conversation:${conv.id}`, MAIL_REPLY_LIMITS.conversationPerHour, 3600, tx);
+        await s.limiter.hit(`mail-reply:person:${actor.id}`, MAIL_REPLY_LIMITS.personPerHour, 3600, tx);
+        await s.limiter.hit(`mail-reply:organisation:${conv.tenant_id}`, MAIL_REPLY_LIMITS.organisationPerDay, 86_400, tx);
+        const { language } = await storedConversationLanguage(tx, conv);
+        const replyTo = await officeAddress(tx, conv);
+        const mail = mailReplyMail({ organisation: conv.organisation, content: body.content, answered: replyTo !== null }, language);
         const m = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name, authorId: actor.id });
-        // Marked as sent by e-mail (101), so the Inbox does not show it as a message the visitor read in the chat.
-        await tx`UPDATE message_authors SET via = 'email' WHERE message_id = ${m.id}`;
+        // Marked as sent by e-mail and to which address (101), so the Inbox does not show it as a message the visitor read in the chat.
+        await tx`UPDATE message_authors SET via = 'email', via_address = ${to}, request_key = ${body.key ?? null} WHERE message_id = ${m.id}`;
         await tx`UPDATE conversations SET updated_at = now() WHERE id = ${conv.id}`;
-        return { ...m, via: "email" as const };
+        try {
+          await s.mailer.send({ to, subject: mail.subject, text: mail.text, fromName: conv.organisation, ...(replyTo ? { replyTo } : {}) });
+        } catch (err) {
+          metrics.mailFailed.inc({ kind: "reply" });
+          s.log.warn({ kind: "reply", err: (err as Error).message?.slice(0, 300) }, "an e-mail could not be sent");
+          throw new ApiError(ErrorCode.Busy, "the mail server did not take the e-mail: try again in a few minutes", { reason: "mail_failed" }, undefined, 503);
+        }
+        return { conv, row: { ...m, via: "email" as const }, to, replyTo, repeat: false };
       });
-      c.set("auditChanges", { characters: body.content.length, replyTo: !!replyTo });
-      const message = toMessage(msg);
-      await s.bus.appendConversation(conv.id, "message.created", { message });
-      return c.json(message, 201);
+      const message = toMessage(sent.row);
+      if (sent.repeat) return c.json({ ...message, viaAddress: sent.to }, 200);
+      c.set("auditChanges", { characters: body.content.length, replyTo: sent.replyTo !== null });
+      await s.bus.appendConversation(sent.conv.id, "message.created", { message });
+      return c.json({ ...message, viaAddress: sent.to }, 201);
     });
-
-  /** The office's public address for answers: the group's contact e-mail, else the assistant's (both offered to visitors). */
-  async function officeAddress(conv: ConversationRow): Promise<string | null> {
-    if (conv.team_id) {
-      const [t] = await sql<{ email: string | null }[]>`SELECT contacts->>'email' AS email FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}`;
-      if (t?.email) return t.email;
-    }
-    const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
-    return assistant?.handoff.email ?? null;
-  }
 }
-

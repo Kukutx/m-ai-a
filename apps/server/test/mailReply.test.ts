@@ -1,9 +1,12 @@
 /**
  * A reply by e-mail to the address a visitor left with the leave-a-contact form (1.0.55): the texts in every language of
  * the server, and through the API: sent in the organization's name and the conversation's language with nothing else of
- * the visitor's, kept in the conversation, audited without the address or the text; refused without mail on the server,
- * without an address left, to someone else's request, to a role that does not reply, to another organization, past the
- * limits; nothing kept when the mail server refuses. Needs TEST_DATABASE_URL for the API part (the schema is dropped and
+ * the visitor's, kept in the conversation with the address it went to, audited without the address or the text; answers to
+ * the office's address (the group's, else the assistant's), or a footer saying they are not read (never to MAIL_FROM);
+ * refused with the organization's setting off, without mail on the server, without an address left, when the person left
+ * another address meanwhile, to someone else's request, to a role that does not reply, to another organization, past the
+ * limits of a conversation, a person and the organization (only e-mails the mail server took count); one e-mail for two
+ * tabs or a retry with the same key; nothing kept when the mail server refuses. Needs TEST_DATABASE_URL for the API part (the schema is dropped and
  * recreated); skipped otherwise.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -33,24 +36,28 @@ const OFFICE_MAIL = "sportello@example.org";
 const HANDOFF = { enabled: true, message: "Un operatore ti risponderà.", url: null, label: null, confirm: false, waitMinutes: 60 };
 
 describe("reply by e-mail: texts (no database)", () => {
-  it("has a subject, a footer and a line for whoever left no request in every language of the server", () => {
+  it("has a subject, a footer, a line for answers not read and one for whoever left no request in every language of the server", () => {
     expect(Object.keys(MAIL_REPLY_TEXTS).sort()).toEqual([...LANGUAGES].sort());
     for (const lang of LANGUAGES) {
-      const m = mailReplyMail({ organisation: "Ufficio di prova", content: "Testo" }, lang);
+      const m = mailReplyMail({ organisation: "Ufficio di prova", content: "Testo", answered: true }, lang);
       expect(m.subject, lang).toContain("Ufficio di prova");
       expect(m.text.startsWith("Testo\n\n-- \nUfficio di prova"), lang).toBe(true);
       expect(m.text.trim().split("\n"), lang).toHaveLength(5);
+      const n = mailReplyMail({ organisation: "Ufficio di prova", content: "Testo", answered: false }, lang);
+      expect(n.text.trim().split("\n"), lang).toHaveLength(6);
+      expect(n.text, lang).toContain(MAIL_REPLY_TEXTS[lang].noReplies);
     }
   });
 
   it("keeps the reply as written, then the footer; the name on one line", () => {
-    const m = mailReplyMail({ organisation: "Ufficio\ndi prova", content: "  Buongiorno,\r\nil documento è pronto.\r\n\r\nSaluti  " }, "it");
+    const m = mailReplyMail({ organisation: "Ufficio\ndi prova", content: "  Buongiorno,\r\nil documento è pronto.\r\n\r\nSaluti  ", answered: false }, "it");
     expect(m.subject).toBe("Ufficio di prova: risposta alla Sua richiesta");
     expect(m.text).toBe(
       "Buongiorno,\nil documento è pronto.\n\nSaluti\n\n-- \nUfficio di prova: risposta alla richiesta che ha lasciato sul sito.\n" +
+        "Questa e-mail non riceve risposte: per continuare torni sul sito.\n" +
         "Se non ha lasciato nessuna richiesta, può ignorare questa e-mail.\n",
     );
-    expect(mailReplyMail({ organisation: "Office", content: "Hi" }, "en").subject).toBe("Office: reply to your request");
+    expect(mailReplyMail({ organisation: "Office", content: "Hi", answered: true }, "en").subject).toBe("Office: reply to your request");
   });
 
   it("takes the address of MAIL_FROM for the organization's name", () => {
@@ -69,6 +76,7 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
   let agentToken: string;
   let otherAgentToken: string;
   let viewerToken: string;
+  let analystToken: string;
   let tenantId: string;
   let widgetId: string;
   let assistantId: string;
@@ -94,12 +102,16 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
   };
   const admin = (method: string, path: string, body?: unknown, status?: number, token = adminKey, on?: ReturnType<typeof createApp>) =>
     json(req(method, `/v1/admin${path}`, { token, body, ...(on ? { on } : {}) }), status);
-  const reply = (conv: string, content: string, status: number, token = adminKey) => admin("POST", `/conversations/${conv}/reply/email`, { content }, status, token);
+  const reply = (conv: string, content: string, status: number, token = adminKey, extra: { to?: string; key?: string } = {}) =>
+    admin("POST", `/conversations/${conv}/reply/email`, { content, to: VISITOR_MAIL, ...extra }, status, token);
 
+  const tokens = new Map<string, string>();
+  const visitorToken = async (conv: string) => tokens.get(conv)!;
   /** A visitor who asked for a person and left a contact, with MARK in everything they wrote. */
   const visitor = async (opts: { email?: string | null; text?: string } = {}) => {
     const token = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: `visitor-${Math.random().toString(36).slice(2)}-abcdefghijkl` } }), 201)).token as string;
     const conv = (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string;
+    tokens.set(conv, token);
     await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: opts.text ?? `Buongiorno, mi chiamo Mario e vorrei sapere come rinnovare la carta d'identità, ${MARK}`, status: "complete" })}`;
     await json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { reason: `Motivo ${MARK}` } }), 200);
     const email = opts.email === undefined ? VISITOR_MAIL : opts.email;
@@ -132,13 +144,14 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
     adminKey = k.key;
-    const sign = async (email: string, name: string, role: "agent" | "viewer") => {
+    const sign = async (email: string, name: string, role: "agent" | "viewer" | "analyst") => {
       const user = await createUser(sql, tenantId, { email, name, role });
       return (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
     };
     agentToken = await sign("agent@example.org", "Anna", "agent");
     otherAgentToken = await sign("agent2@example.org", "Bruno", "agent");
     viewerToken = await sign("viewer@example.org", "Carla", "viewer");
+    analystToken = await sign("analyst@example.org", "Dario", "analyst");
     const src = await admin("POST", "/sources", { name: "Servizi", type: "manual" }, 201);
     const a = await admin("POST", "/assistants", { name: "Assistente", sourceIds: [src.id], mainLanguage: "it", modelAlias: "standard", handoff: HANDOFF }, 201);
     assistantId = a.id;
@@ -167,15 +180,18 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
 
   it("sends the reply in the organization's name and the conversation's language, nothing else of the visitor's, and keeps it", async () => {
     const conv = await visitor();
-    expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, agentToken)).toEqual({ available: true, reason: null, from: "Ufficio di prova" });
+    expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, agentToken)).toEqual({ available: true, reason: null, from: "Ufficio di prova", to: VISITOR_MAIL, replyTo: null });
+    // Who reads conversations but does not reply learns whether it can be sent, not the address.
+    expect((await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, analystToken)).to).toBeNull();
     const before = await admin("GET", `/conversations/${conv}`, undefined, 200);
     const msg = await reply(conv, "  Buongiorno, il documento è pronto allo sportello.  ", 201, agentToken);
-    expect(msg).toMatchObject({ role: "assistant", content: "Buongiorno, il documento è pronto allo sportello.", author: { type: "human", name: "Anna" }, via: "email" });
+    expect(msg).toMatchObject({ role: "assistant", content: "Buongiorno, il documento è pronto allo sportello.", author: { type: "human", name: "Anna" }, via: "email", viaAddress: VISITOR_MAIL });
     expect(mail.sent).toHaveLength(1);
     const m = mail.sent[0]!;
     expect(m).toMatchObject({ to: VISITOR_MAIL, fromName: "Ufficio di prova", subject: "Ufficio di prova: risposta alla Sua richiesta" });
+    // No office address: answers do not go to the server's shared sender, and the e-mail says they are not read.
     expect(m.replyTo).toBeUndefined();
-    expect(m.text).toContain("Buongiorno, il documento è pronto allo sportello.\n\n-- \nUfficio di prova: risposta alla richiesta che ha lasciato sul sito.");
+    expect(m.text).toContain("Buongiorno, il documento è pronto allo sportello.\n\n-- \nUfficio di prova: risposta alla richiesta che ha lasciato sul sito.\nQuesta e-mail non riceve risposte");
     clean();
     // Kept in the conversation; the request stays as it was (not taken over).
     const rows = await sql<{ content: string; author_name: string }[]>`SELECT content, author_name FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`;
@@ -190,10 +206,14 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     // Read back as sent by e-mail; a reply in the chat is not.
     await admin("POST", `/conversations/${conv}/reply`, { content: "Le ho scritto anche per e-mail." }, 201, agentToken);
     const thread = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200, agentToken)).items.filter((m: { author?: unknown }) => m.author);
-    expect(thread.map((m: { content: string; via?: string }) => [m.content, m.via ?? null])).toEqual([
-      ["Buongiorno, il documento è pronto allo sportello.", "email"],
-      ["Le ho scritto anche per e-mail.", null],
+    expect(thread.map((m: { content: string; via?: string; viaAddress?: string }) => [m.content, m.via ?? null, m.viaAddress ?? null])).toEqual([
+      ["Buongiorno, il documento è pronto allo sportello.", "email", VISITOR_MAIL],
+      ["Le ho scritto anche per e-mail.", null, null],
     ]);
+    // The address only for those who reply to visitors.
+    const seen = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200, analystToken)).items.filter((m: { via?: string }) => m.via);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].viaAddress).toBeUndefined();
   });
 
   it("writes in the visitor's language, and the answer goes to the office's public address when one is set", async () => {
@@ -203,7 +223,16 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
       await reply(conv, "Good morning, your document is ready.", 201);
       expect(mail.sent[0]).toMatchObject({ subject: "Ufficio di prova: reply to your request", replyTo: OFFICE_MAIL });
       expect(mail.sent[0]!.text).toContain("Ufficio di prova: a reply to the request you left on the website.");
+      expect(mail.sent[0]!.text).not.toContain(MAIL_REPLY_TEXTS.en.noReplies);
+      expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200)).toMatchObject({ replyTo: OFFICE_MAIL });
       clean();
+      // The group's contact e-mail comes first.
+      const team = newId("team");
+      await sql`INSERT INTO teams ${sql({ id: team, tenant_id: tenantId, name: "Anagrafe", contacts: sql.json({ email: "anagrafe@example.org" }) })}`;
+      const grouped = await visitor();
+      await sql`UPDATE conversations SET team_id = ${team} WHERE id = ${grouped}`;
+      await reply(grouped, "Buongiorno, il documento è pronto.", 201);
+      expect(mail.sent[1]).toMatchObject({ replyTo: "anagrafe@example.org" });
     } finally {
       await admin("PATCH", `/assistants/${assistantId}`, { handoff: { ...HANDOFF, email: null } }, 200);
     }
@@ -211,8 +240,20 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
 
   it("says why it cannot: no mail on this server, no address left; nothing sent or kept", async () => {
     const conv = await visitor();
-    expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, adminKey, quiet)).toEqual({ available: false, reason: "mail_not_configured", from: "Ufficio di prova" });
-    expect(JSON.stringify(await admin("POST", `/conversations/${conv}/reply/email`, { content: "Testo" }, 409, adminKey, quiet))).toContain("mail_not_configured");
+    expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, adminKey, quiet)).toMatchObject({ available: false, reason: "mail_not_configured", from: "Ufficio di prova" });
+    expect(JSON.stringify(await admin("POST", `/conversations/${conv}/reply/email`, { content: "Testo", to: VISITOR_MAIL }, 409, adminKey, quiet))).toContain("mail_not_configured");
+    // The organization's setting: on by default, off refuses.
+    expect((await admin("GET", "/settings", undefined, 200)).mailReply).toBe(true);
+    await admin("PATCH", "/settings", { mailReply: false }, 200);
+    try {
+      expect((await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200)).reason).toBe("mail_reply_off");
+      expect(JSON.stringify(await reply(conv, "Testo", 409))).toContain("mail_reply_off");
+    } finally {
+      await admin("PATCH", "/settings", { mailReply: true }, 200);
+    }
+    // The person left another address after the console showed the first: nothing sent, the new one returned.
+    await json(req("POST", `/v1/conversations/${conv}/handoff/contact`, { token: await visitorToken(conv), body: { email: "nuovo.zqx7f3c@example.net" } }), 200);
+    expect(JSON.stringify(await reply(conv, "Testo", 409))).toMatch(/contact_changed.*nuovo\.zqx7f3c@example\.net|nuovo\.zqx7f3c@example\.net.*contact_changed/);
     const phoneOnly = await visitor({ email: null });
     expect((await admin("GET", `/conversations/${phoneOnly}/reply/email`, undefined, 200)).reason).toBe("no_contact_email");
     expect(JSON.stringify(await reply(phoneOnly, "Testo", 409))).toContain("no_contact_email");
@@ -239,16 +280,54 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     expect(mail.sent).toHaveLength(1);
   });
 
-  it("keeps nothing when the mail server refuses, and stops past the limit of a conversation", async () => {
+  it("keeps and counts nothing when the mail server refuses, and stops past the limit of a conversation", async () => {
     const conv = await visitor();
     mail.fail = true;
     expect(JSON.stringify(await reply(conv, "Testo", 503))).toContain("mail_failed");
     expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(0);
     mail.fail = false;
-    for (let i = 1; i < MAIL_REPLY_LIMITS.conversationPerHour; i++) await reply(conv, `Testo ${i}`, 201);
+    for (let i = 0; i < MAIL_REPLY_LIMITS.conversationPerHour; i++) await reply(conv, `Testo ${i}`, 201);
     expect(JSON.stringify(await reply(conv, "Uno di troppo", 429))).toContain("rate_limited");
-    expect(mail.sent).toHaveLength(MAIL_REPLY_LIMITS.conversationPerHour - 1);
+    expect(mail.sent).toHaveLength(MAIL_REPLY_LIMITS.conversationPerHour);
     // Another conversation is not held back by this one.
     await reply(await visitor(), "Testo", 201);
+  });
+
+  it("stops past the limit of a person and of the organization", async () => {
+    const limits = { ...MAIL_REPLY_LIMITS };
+    try {
+      MAIL_REPLY_LIMITS.personPerHour = 2;
+      await reply(await visitor(), "Uno", 201, agentToken);
+      await reply(await visitor(), "Due", 201, agentToken);
+      expect(JSON.stringify(await reply(await visitor(), "Tre", 429, agentToken))).toContain("rate_limited");
+      // A colleague is not held back by it.
+      await reply(await visitor(), "Tre", 201, otherAgentToken);
+      MAIL_REPLY_LIMITS.personPerHour = limits.personPerHour;
+      MAIL_REPLY_LIMITS.organisationPerDay = 4;
+      await reply(await visitor(), "Quattro", 201, otherAgentToken);
+      expect(JSON.stringify(await reply(await visitor(), "Cinque", 429))).toContain("rate_limited");
+      expect(mail.sent).toHaveLength(4);
+    } finally {
+      Object.assign(MAIL_REPLY_LIMITS, limits);
+    }
+  });
+
+  it("sends one e-mail for two tabs or a retry with the same key", async () => {
+    const conv = await visitor();
+    mail.holding = true;
+    const first = reply(conv, "Buongiorno.", 201, agentToken, { key: "dialog-key-0001" });
+    await new Promise((r) => setTimeout(r, 300));
+    const second = reply(conv, "Buongiorno.", 200, agentToken, { key: "dialog-key-0001" });
+    await new Promise((r) => setTimeout(r, 300));
+    mail.release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(b.id).toBe(a.id);
+    expect(b).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL });
+    expect((await reply(conv, "Buongiorno.", 200, agentToken, { key: "dialog-key-0001" })).id).toBe(a.id);
+    expect(mail.sent).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(1);
+    // Another reply (a new key) is another e-mail.
+    await reply(conv, "Ancora.", 201, agentToken, { key: "dialog-key-0002" });
+    expect(mail.sent).toHaveLength(2);
   });
 });

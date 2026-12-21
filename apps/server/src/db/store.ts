@@ -387,6 +387,8 @@ export interface MessageRow {
   handoff_proposed?: boolean | null;
   /** A person's reply sent by e-mail to the address the visitor left (message_authors.via, 101; read by listMessages). */
   via?: "email" | null;
+  /** With `via`: the address it went to (only the console shows it, to those who reply to visitors). */
+  via_address?: string | null;
   created_at: Date;
 }
 
@@ -1226,7 +1228,8 @@ export async function listMessages(
 ): Promise<MessageRow[]> {
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
-    SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via FROM messages
+    SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via,
+      (SELECT a.via_address FROM message_authors a WHERE a.message_id = messages.id) AS via_address FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC

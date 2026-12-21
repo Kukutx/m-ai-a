@@ -535,6 +535,8 @@ export const Message = z.object({
   handoffProposed: z.literal(true).optional(),
   /** A person's reply that went by e-mail to the address the visitor left (1.0.55, POST /v1/admin/conversations/{id}/reply/email), not in the chat. Absent: in the chat. */
   via: z.literal("email").optional(),
+  /** With `via`, in the console for those who reply to visitors: the address it went to. */
+  viaAddress: z.string().optional(),
   /**
    * The run that writes (or wrote) this assistant answer (1.0.42; absent on replies by a person and on
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
