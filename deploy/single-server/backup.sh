@@ -1,19 +1,57 @@
 #!/usr/bin/env bash
-# Daily database backup (run by cron from install.sh). Keeps 14 local copies and,
-# when BACKUP_UPLOAD_URL is set in .env, also uploads each one with an HTTP PUT
+# Daily database backup (run by cron from install.sh). Dumps the database the server uses: the bundled one, or the one
+# DATABASE_URL in .env names (README, "Moving later"). A dump counts only once pg_restore reads it back and finds the
+# server's tables in it; it then gets a SHA-256 checksum file beside it. Keeps 14 local copies and,
+# when BACKUP_UPLOAD_URL is set in .env, also uploads each one and its checksum with an HTTP PUT
 # (for example an Oracle Object Storage pre-authenticated request URL ending in "/o/",
 # or any S3-compatible presigned prefix). On Oracle Cloud the URL can instead come from
 # the instance metadata key m_ai_a_backup_url (set by oracle-cloud/offsite-backup.sh).
+# When a step fails it says why on its last line ("backup FAILED: ...") and exits 1; a dump that failed or did not pass
+# its check is not kept.
 set -euo pipefail
 cd "$(dirname "$0")"
 set -a; . ./.env; set +a
 umask 077  # dumps hold all data, including encrypted secrets
 mkdir -p backups && chmod 700 backups
 name="m-ai-a-$(date -u +%Y%m%d-%H%M%S).dump"
-# The database the compose file gave the db container (POSTGRES_DB).
-docker compose exec -T db sh -c 'exec pg_dump -U postgres --format=custom --no-owner "$POSTGRES_DB"' > "backups/$name"
+part="backups/$name.part"
+trap 'rm -f "$part" "$part.sha256"' EXIT
+fail() {
+  echo "backup FAILED: $*" >&2
+  exit 1
+}
+if [ -n "${DATABASE_URL:-}" ]; then
+  # The database in DATABASE_URL (another server, or another database on the bundled one), dumped with the bundled
+  # image's pg_dump, which must be as new as that server's PostgreSQL. The password goes in on standard input, never on
+  # a command line, which other users of this machine can read.
+  case "$DATABASE_URL" in postgres://* | postgresql://*) ;; *) fail "DATABASE_URL in .env is not a postgres:// address" ;; esac
+  scheme=${DATABASE_URL%%://*}://
+  rest=${DATABASE_URL#*://}
+  password=""
+  if [[ $rest == *@* ]]; then
+    userinfo=${rest%@*}
+    [[ $userinfo == *:* ]] && password=${userinfo#*:}
+    rest="${userinfo%%:*}@${rest##*@}"
+  fi
+  # As libpq reads the address: percent-encoded characters decoded (a backslash kept as it is).
+  password=${password//\\/\\\\}
+  password=$(printf '%b' "${password//%/\\x}")
+  printf '%s\n' "$password" |
+    docker compose exec -T db sh -c 'IFS= read -r PGPASSWORD; export PGPASSWORD; exec pg_dump --format=custom --no-owner --dbname="$1"' sh "$scheme$rest" > "$part" ||
+    fail "the database in DATABASE_URL could not be dumped (pg_dump's message is above): back it up where it runs, or with a pg_dump as new as its PostgreSQL"
+else
+  # The database the compose file gave the db container (POSTGRES_DB).
+  docker compose exec -T db sh -c 'exec pg_dump -U postgres --format=custom --no-owner "$POSTGRES_DB"' > "$part" ||
+    fail "the bundled database could not be dumped (pg_dump's message is above)"
+fi
+contents=$(docker compose exec -T db pg_restore --list < "$part") || fail "the dump cannot be read back (pg_restore --list)"
+grep -Eq ' TABLE public schema_migrations( |$)' <<<"$contents" || fail "the dump holds no m-ai-a database (no schema_migrations table): check DATABASE_URL in .env"
+mv "$part" "backups/$name"
+sum=$(sha256sum "backups/$name" | cut -d' ' -f1)
+printf '%s  %s\n' "$sum" "$name" > "backups/$name.sha256"
 # Copies made before 1.0.45 are named embed-assistant-*.dump (until 1.0.48).
 find backups \( -name 'm-ai-a-*.dump' -o -name 'embed-assistant-*.dump' \) -mtime +14 -delete  # alias until 1.0.48
+find backups -name 'm-ai-a-*.dump.sha256' -mtime +14 -delete
 # "new <url>", or "old <url>" when only the key written before 1.0.45 is set (embed_assistant_backup_url, until 1.0.48):
 # that bucket's lifecycle rule, made before 1.0.45, deletes objects named embed-assistant-* only.
 oci_url() {
@@ -27,7 +65,10 @@ object=$name
 [ "$kind" != old ] || object="embed-assistant-${name#m-ai-a-}"  # alias until 1.0.48
 where=""
 if [ -n "$url" ]; then
-  curl -fsS --retry 3 -T "backups/$name" "${url}${object}" >/dev/null
-  where=", uploaded"
+  curl -fsS --retry 3 -T "backups/$name" "${url}${object}" >/dev/null || fail "$name was made and checked, but could not be uploaded"
+  # The checksum names the object as uploaded, so that sha256sum -c checks it where it is downloaded.
+  printf '%s  %s\n' "$sum" "$object" > "$part.sha256"
+  curl -fsS --retry 3 -T "$part.sha256" "${url}${object}.sha256" >/dev/null || fail "$name was made, checked and uploaded, but its checksum could not be uploaded"
+  where=", uploaded with its checksum"
 fi
-echo "backup ok: $name ($(du -h "backups/$name" | cut -f1)$where)"
+echo "backup ok: $name ($(du -h "backups/$name" | cut -f1), checked$where)"

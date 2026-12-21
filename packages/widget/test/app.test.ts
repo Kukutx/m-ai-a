@@ -208,7 +208,9 @@ describe("variants", () => {
     expect(user!.querySelector("b")!.textContent).toBe("Tu");
     expect(user!.querySelector("time")!.textContent).toBe(clock(user!.querySelector("time")!.getAttribute("datetime")!, { hour: "2-digit", minute: "2-digit" }));
     expect(bot!.querySelector("b")!.textContent).toBe("Assistente del Comune");
-    expect(bot!.previousElementSibling!.className).toBe("ga-content"); // the answer's line is under it, as in every preset
+    // Rating as text: the answer's line at the start of the copy button's part, under the question.
+    expect(bot!.parentElement!.className).toBe("ga-copy-row");
+    expect(bot!.nextElementSibling!.className).toBe("ga-icon-btn ga-copy");
     expect(bot!.querySelector("time")!.getAttribute("datetime")).toBe(OLD);
     expect(bot!.querySelector("time")!.textContent).toBe(clock(OLD, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
   });
@@ -233,8 +235,8 @@ describe("variants", () => {
     expect(w.$$(".ga-section-title")).toHaveLength(0);
     expect(w.$(".ga-rate")).toBeNull();
     expect(w.$$(".ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
-    // Under each message: the visitor's time only, the assistant's name, tag and time.
-    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-content"]);
+    // Under each message: the visitor's time only, under the bubble; the assistant's name, tag and time after its icons.
+    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-icon-btn"]);
     expect(w.$(".ga-msg-user .ga-meta b")).toBeNull();
     expect(w.$(".ga-msg-user .ga-meta time")).not.toBeNull();
     expect(w.$$(".ga-msg > .ga-sr").map((e) => e.textContent)).toEqual(["Tu:", "Assistente del Comune:"]);
@@ -248,7 +250,7 @@ describe("variants", () => {
     await ask(w);
     expect(w.$(".ga-rate")).toBeNull();
     expect(w.$$(".ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
-    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-content"]); // under each message
+    expect(w.$$(".ga-meta").map((e) => e.previousElementSibling!.className)).toEqual(["ga-bubble", "ga-icon-btn"]); // under each message
     expect(w.$(".ga-msg-user .ga-meta b")).toBeNull(); // the visitor's time only
   });
 
@@ -1599,6 +1601,57 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(btn.hidden).toBe(true);
   });
 
+  it("the round button never lies over the open menu; a shadow at the body's foot while anything is below it (1.0.55)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    const body = w.$(".ga-body")!;
+    const panel = w.$(".ga-panel")!;
+    const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
+    let top = 0;
+    Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    expect(panel.classList.contains("ga-below")).toBe(true);
+    const more = w.$<HTMLButtonElement>("[aria-haspopup=menu]")!;
+    more.click();
+    expect(w.$(".ga-menu")!.hidden).toBe(false);
+    await until(() => btn.hidden);
+    more.click();
+    await until(() => !btn.hidden);
+    // A line below: no button, the shadow still; at the end, neither.
+    top = 650;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => btn.hidden);
+    expect(panel.classList.contains("ga-below")).toBe(true);
+    top = 700;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !panel.classList.contains("ga-below"));
+  });
+
+  it("History has no person button and no expand button, so its title has the room; the chat has both again (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), handoff: { enabled: true, url: null, label: null } }) : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const person = w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!;
+    const expand = w.$<HTMLButtonElement>(".ga-expand")!;
+    expect([person.hidden, expand.hidden]).toEqual([false, false]);
+    w.$$<HTMLButtonElement>("[role=menuitem]")[1]!.click(); // History
+    await until(() => w.$(".ga-header h2")!.textContent === IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([true, true]);
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => w.$(".ga-header h2")!.textContent !== IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([false, false]);
+    // Wider already: its way back stays.
+    expand.click();
+    w.$$<HTMLButtonElement>("[role=menuitem]")[1]!.click();
+    await until(() => w.$(".ga-header h2")!.textContent === IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([true, false]);
+  });
+
   it("closing the chat stops following; opening it again picks up what came meanwhile", async () => {
     // The second follow: the take-over made while the chat was closed.
     const { follows, route } = unasked((n) => (n === 1 ? takeover(8) : ""));
@@ -1939,6 +1992,26 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(w.$$(".ga-system").map((n) => n.textContent)).not.toContain(IT.handoffReleasedPaused);
   });
 
+  it("'When author and time show' changed meanwhile: the settings read again at a hand-back switch it on the open chat, no reload", async () => {
+    const { follows, route } = unasked();
+    let reads = 0;
+    const w = mount(undefined, {}, (path, method, body, init) =>
+      path.endsWith("/config") ? json(config(++reads === 1 ? {} : { messageMetaShow: "always" })) : route(path, method, body, init),
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
+    const question = w.$(".ga-msg-user");
+    // A person takes the conversation over and hands it back: the settings are read again then (see readPaused).
+    follows[0]!.push(takeover(8));
+    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    follows[0]!.push(handBack(9));
+    await until(() => reads === 2);
+    // The line's setting lives on the host alone (what is drawn is the same in both): it follows at once.
+    await until(() => w.host.getAttribute("data-ga-meta-show") === "always");
+    expect(w.$(".ga-msg-user")).toBe(question);
+  });
+
   it("handed back while paused, the input focused: the focus moves to the paused text, which is not read out again (1.0.46)", async () => {
     const { follows, route } = unasked();
     const settings = pausedLater(route, 2);
@@ -2155,28 +2228,39 @@ describe("the AI notice", () => {
     expect(title.title).toBe("");
   });
 
-  it("a name cut with an ellipsis (the subtitle, the name under a message) is shown whole on hover, only then", async () => {
+  it("a subtitle and a person's name under their reply, cut with an ellipsis, are shown whole on hover, only then; the assistant's name is never cut, so has no tooltip", async () => {
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
     const team = "Ufficio Relazioni con il Pubblico";
     const w = mount(
       undefined,
       { subtitle: team },
-      stored([message({ id: "msg_u", role: "user", content: "Orari?" }), message({ id: "msg_p", role: "assistant", content: "Confermo.", author: { type: "human", name: team } })]),
+      stored([
+        message({ id: "msg_u", role: "user", content: "Orari?" }),
+        message({ id: "msg_a", role: "assistant", content: "Dal lunedì al venerdì." }),
+        message({ id: "msg_p", role: "assistant", content: "Confermo.", author: { type: "human", name: team } }),
+      ]),
     );
     w.handle.open();
-    await until(() => w.$(".ga-msg-assistant .ga-meta b"));
-    for (const e of [w.$(".ga-subtitle")!, w.$(".ga-msg-assistant .ga-meta b")!]) {
-      expect(e.textContent).toBe(team);
+    await until(() => w.$(".ga-meta-person b"));
+    const assistant = w.$(".ga-msg-assistant:not(.ga-msg-person) .ga-meta b")!;
+    for (const e of [w.$(".ga-subtitle")!, w.$(".ga-meta-person b")!, assistant]) {
+      expect(e.textContent).toBe(e === assistant ? "Assistente del Comune" : team);
       const width = (scroll: number) => Object.defineProperties(e, { scrollWidth: { value: scroll, configurable: true }, clientWidth: { value: 120, configurable: true } });
       width(120); // it fits: no tooltip
       hover(e);
       expect(e.title).toBe("");
-      width(260); // cut with "…"
+      width(260); // the subtitle and a person's name cut with "…"; the assistant's shows whole or not at all (styles/)
       hover(e);
-      expect(e.title).toBe(team);
+      expect(e.title).toBe(e === assistant ? "" : team);
     }
     // The name under a message is not read out there (it is read before the message), so neither is its tooltip.
-    expect(w.$(".ga-msg-assistant .ga-meta b")!.getAttribute("aria-hidden")).toBe("true");
+    expect(w.$(".ga-meta-person b")!.closest("[aria-hidden=true]")).not.toBeNull();
+    // A person's name stays on the line, cut where it is long, with its dot, about six letters at least (the time goes
+    // onto the next line before that); only the assistant's goes as a whole.
+    const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toContain(".ga-meta-person{flex-direction:row;justify-content:flex-start}");
+    expect(css).toContain(".ga-meta-person>.ga-who{flex:1 1 6em;max-width:max-content;min-width:0;margin-bottom:0}");
+    expect(css).toContain(".ga-meta-person b{min-width:0;overflow:hidden;text-overflow:ellipsis}");
   });
 
   it.each([undefined, "institutional", "minimal", "rounded"])("under every message (%s preset): the assistant's name, tag and time, its meaning read out; a person's dot, name and time, never the tag", async (preset) => {
@@ -2193,33 +2277,42 @@ describe("the AI notice", () => {
     w.handle.open();
     await until(() => w.$$(".ga-msg-assistant").length === 2);
     const [bot, person] = w.$$(".ga-msg-assistant");
-    // "Assistente del Comune · IA · 11:39" directly under the answer, nothing above it but the name read out.
+    // "Assistente del Comune · IA · 11:39" under the answer, at the end of its copy and rating row, nothing above it but
+    // the name read out.
     expect(bot!.querySelectorAll(".ga-meta")).toHaveLength(1);
-    const line = bot!.querySelector(".ga-content + .ga-meta")!;
+    const line = bot!.querySelector(".ga-content + .ga-actions > .ga-meta")!;
     expect(line.querySelector("b")!.textContent).toBe("Assistente del Comune");
-    expect(line.querySelector("b + .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
+    // The name and the dot before the tag as one part, which goes as a whole where the line is short; the tag and the time
+    // as another, never split (styles/messages.ts).
+    expect([...line.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "ga-stamp"]);
+    expect([...line.querySelector(".ga-stamp")!.children].map((e) => e.className || e.tagName)).toEqual(["ga-ai", "SPAN", "TIME"]);
+    expect(line.querySelector(".ga-who")!.textContent).toBe("Assistente del Comune·");
+    expect(line.querySelector(".ga-who + .ga-stamp > .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
     expect(line.querySelector(".ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
     expect(line.querySelector("time")!.getAttribute("datetime")).toBe(OLD);
-    expect(line.querySelector("b")!.getAttribute("aria-hidden")).toBe("true"); // already read out before the answer
+    expect(line.querySelector(".ga-who")!.getAttribute("aria-hidden")).toBe("true"); // already read out before the answer
     expect(bot!.firstElementChild!.className).toBe("ga-sr");
     expect(bot!.firstElementChild!.textContent).toBe("Assistente del Comune:");
     // A person on the team: "● Marco · 11:39" under the reply, never the tag; their name read out first.
     expect(person!.querySelectorAll(".ga-meta")).toHaveLength(1);
     const theirs = person!.querySelector(".ga-content + .ga-meta")!;
-    expect([...theirs.children].map((e) => e.className || e.tagName)).toEqual(["ga-author-dot", "B", "SPAN", "TIME"]);
-    expect(theirs.querySelector("b")!.textContent).toBe("Marco");
-    expect(theirs.querySelector("b")!.getAttribute("aria-hidden")).toBe("true");
+    expect(theirs.className).toBe("ga-meta ga-meta-keep ga-meta-person");
+    expect([...theirs.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "ga-stamp"]);
+    expect([...theirs.querySelector(".ga-who")!.children].map((e) => e.className || e.tagName)).toEqual(["ga-author-dot", "B"]);
+    expect(theirs.querySelector(".ga-who")!.textContent).toBe("Marco·");
+    expect([...theirs.querySelector(".ga-stamp")!.children].map((e) => e.tagName)).toEqual(["TIME"]);
+    expect(theirs.querySelector(".ga-who")!.getAttribute("aria-hidden")).toBe("true");
     expect(person!.querySelector(".ga-ai")).toBeNull();
     expect(person!.firstElementChild!.textContent).toBe("Marco:");
     // The visitor: their line under their bubble too.
     expect(w.$(".ga-msg-user .ga-bubble + .ga-meta time")).not.toBeNull();
-    // The "·" between name and time is not read out.
-    const dots = w.$$(".ga-meta > span:not([class])");
-    expect(dots.length).toBeGreaterThan(1);
+    // The "·" between the tag and the time is not read out (the one after a name is in its part, not read out either).
+    const dots = w.$$(".ga-stamp > span:not([class])");
+    expect(dots.length).toBeGreaterThan(0);
     for (const dot of dots) expect([dot.textContent, dot.getAttribute("aria-hidden")]).toEqual(["·", "true"]);
   });
 
-  it("the line under an answer is there from its start and stays the same while the answer is written", async () => {
+  it("the line under an answer comes once, in its place with the icons: none while the answer is written, so it never moves", async () => {
     let push: ((type: string, data: Json) => void) | undefined;
     const w = mount(undefined, {}, (path) => {
       if (path !== "/v1/runs/run_1/events") return undefined;
@@ -2236,15 +2329,18 @@ describe("the AI notice", () => {
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => push);
     push!("message.started", { messageId: "msg_a" });
-    const line = () => w.$(".ga-msg-assistant .ga-content + .ga-meta");
-    await until(line); // before any text
-    const first = line()!.textContent;
+    await until(() => w.$(".ga-msg-assistant"));
     for (const text of ["L'anagrafe ", "è aperta ", "dalle 9."]) {
       push!("message.delta", { messageId: "msg_a", text });
       await until(() => w.$(".ga-msg-assistant .ga-content")!.textContent!.includes(text.trim()));
-      expect(line()!.textContent).toBe(first);
-      expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+      expect(w.$(".ga-msg-assistant .ga-meta")).toBeNull();
     }
+    const content = "L'anagrafe è aperta dalle 9.";
+    push!("message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: OLD } });
+    push!("run.completed", { usage: null });
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")!.textContent).toContain("Assistente del Comune");
   });
 
   it("an answer made of passages only says so after a reload too", async () => {
@@ -3566,14 +3662,14 @@ describe("a calm panel (1.0.50)", () => {
     { index: 1, documentId: "d1", title: "Agevolazioni", url: "https://www.comune.example.com/agevolazioni", snippet: "…" },
     { index: 2, documentId: "d2", title: "Tributi", url: "https://www.comune.example.com/tributi", snippet: "…" },
   ];
-  const answered = (more: [string, Json][] = []): Route => (path) => {
+  const answered = (more: [string, Json][] = [], citations = cites): Route => (path) => {
     if (path === "/v1/runs/run_1/events")
       return sse([
         ["message.started", { messageId: "msg_a" }],
         ["tool.started", { callId: "c1", name: "search", title: "Consultazione della procedura" }],
         ["tool.completed", { callId: "c1", name: "search", isError: false }],
         ["message.delta", { messageId: "msg_a", text: ANSWER }],
-        ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations: cites }) }],
+        ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations }) }],
         ["message.suggestions", { messageId: "msg_a", suggestions: ["Uno?", "Due?", "Tre?", "Quattro?"] }],
         ...more,
         ["run.completed", { usage: null }],
@@ -3590,16 +3686,166 @@ describe("a calm panel (1.0.50)", () => {
     const w = mount("institutional", {}, answered());
     await asked(w);
     expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
-    // Still there for screen readers, out of the way for the eye (styles.ts).
+    // Still there for screen readers, out of the way for the eye, and no room of its own (the e2e tests measure the room,
+    // the place and what shows when): one line per message.
     expect(w.$$(".ga-meta").map((e) => e.className)).toEqual(["ga-meta", "ga-meta"]);
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){position:absolute");
+    // Under the whole answer, in its copy and rating row: not between the words and the sources, nor under the quick
+    // replies.
+    const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
+    expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-sources", "ga-actions", "ga-followups"]);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")).not.toBeNull();
+    // Not with :has() outside `@supports selector(:has(a))` (comments aside): the browsers the widget is built for
+    // (chrome90, firefox90, safari15) do not know it, and drop a whole rule with it.
+    const bare = (styles: string) => {
+      const css = styles.replace(/\/\*[\s\S]*?\*\//g, "");
+      let out = "";
+      let i = 0;
+      for (let at; (at = css.indexOf("@supports selector(:has(", i)) >= 0; ) {
+        out += css.slice(i, at);
+        let depth = 0;
+        let j = css.indexOf("{", at);
+        for (; j < css.length; j++) if (css[j] === "{") depth++;
+        else if (css[j] === "}" && --depth === 0) break;
+        i = j + 1;
+      }
+      return out + css.slice(i);
+    };
+    expect(STYLES).toContain(":has(");
+    expect(bare(STYLES)).not.toContain(":has(");
+    // The pointer shows the line and the buttons only where it can hover; on touch screens the tap alone does.
+    expect(STYLES).not.toMatch(/^[^@\n]*\.ga-msg:hover/m);
     w.handle.destroy();
+    // "always": the same place, in view.
     const v = mount("institutional", { messageMetaShow: "always" }, answered());
     await asked(v);
     expect(v.host.getAttribute("data-ga-meta-show")).toBe("always");
+    expect(v.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
+  });
+
+  /** The parts of a message by class, without the speaker read out and the assistant's picture. */
+  const partsOf = (m: Element) => [...m.children].map((e) => e.className).filter((c) => c !== "ga-sr" && c !== "ga-msg-icon");
+
+  it("the line in the row with the copy button, with or without sources, in both modes", async () => {
+    for (const theme of [{}, { messageMetaShow: "always" }]) {
+      const w = mount("institutional", theme, answered([], []));
+      await asked(w);
+      const row = w.$(".ga-msg-assistant .ga-actions")!;
+      expect(row.previousElementSibling!.className).toBe("ga-content");
+      expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-icon-btn", "ga-icon-btn", "ga-meta"]);
+      expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+      w.handle.destroy();
+    }
+  });
+
+  it("rating as text: the line at the start of the copy button's part, under the question, the copy button at its end", async () => {
+    for (const theme of [{ feedbackStyle: "text" }, { feedbackStyle: "text", messageMetaShow: "always" }]) {
+      const w = mount("institutional", theme, answered());
+      await asked(w);
+      const answer = w.$(".ga-msg-assistant")!;
+      const row = answer.querySelector(".ga-actions")!;
+      expect([...row.children].map((e) => e.className)).toEqual(["ga-rate", "ga-copy-row"]);
+      expect([...row.querySelector(".ga-copy-row")!.children].map((e) => e.className)).toEqual(["ga-meta", "ga-icon-btn ga-copy"]);
+      // Not a caption of the quick replies: they come after the row, the line inside it.
+      expect(partsOf(answer).slice(-2)).toEqual(["ga-actions ga-actions-meta ga-actions-text", "ga-followups"]);
+      expect(answer.querySelectorAll(".ga-meta")).toHaveLength(1);
+      w.handle.destroy();
+    }
+  });
+
+  it("rating turned off: the row with the copy button alone still holds the line", async () => {
+    for (const feedbackStyle of ["icons", "text"]) {
+      const off: Route = (path, method, body, init) =>
+        path.endsWith("/config") ? json({ ...config({ feedbackStyle }), features: { feedback: false, sources: true, history: true } }) : answered()(path, method, body, init);
+      const w = mount("institutional", { feedbackStyle }, off);
+      await asked(w);
+      const row = w.$(".ga-msg-assistant .ga-actions")!;
+      expect(row.querySelector("[data-rating]")).toBeNull();
+      if (feedbackStyle === "icons") expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-meta"]);
+      else expect([...row.querySelector(".ga-copy-row")!.children].map((e) => e.className)).toEqual(["ga-meta", "ga-icon-btn ga-copy"]);
+      expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+      w.handle.destroy();
+    }
+  });
+
+  it("an answer that failed or was stopped (no copy button): one line, its last part", async () => {
+    for (const end of [["run.failed", { code: "model_error", message: "Nessun modello ha risposto." }], ["run.cancelled", {}]] as [string, Json][]) {
+      const w = mount("institutional", {}, (path) =>
+        path === "/v1/runs/run_1/events"
+          ? sse([["message.started", { messageId: "msg_a" }], ["message.delta", { messageId: "msg_a", text: "L'anagrafe " }], end])
+          : path === "/v1/conversations/conv_1/events"
+            ? conversationEvents([])
+            : undefined,
+      );
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(end[0] === "run.failed" ? ".ga-msg-assistant .ga-error" : ".ga-msg-assistant .ga-note"));
+      const answer = w.$(".ga-msg-assistant")!;
+      expect(answer.querySelector(".ga-actions")).toBeNull();
+      expect(answer.querySelectorAll(".ga-meta")).toHaveLength(1);
+      expect(partsOf(answer).at(-1)).toBe("ga-meta");
+      w.handle.destroy();
+    }
+  });
+
+  it("a touch on a screen that also has a mouse: the hover left behind is not used until the mouse moves; a pen keeps its hover", async () => {
+    const w = mount(undefined, {}, answered());
+    await asked(w);
+    const body = w.$(".ga-body")!;
+    const answer = w.$(".ga-msg-assistant .ga-content")!;
+    const pointer = (type: string, pointerType: string) => answer.dispatchEvent(new PointerEvent(type, { pointerType, bubbles: true }));
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    pointer("pointerdown", "touch");
+    expect(body.classList.contains("ga-touch")).toBe(true);
+    pointer("pointermove", "touch");
+    expect(body.classList.contains("ga-touch")).toBe(true);
+    pointer("pointermove", "mouse");
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    pointer("pointerdown", "touch");
+    expect(body.classList.contains("ga-touch")).toBe(true);
+    // A pen hovers, and its hover shows the line: a pen moving clears it, a pen tap does not set it.
+    pointer("pointermove", "pen");
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    pointer("pointerdown", "pen");
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    // The hover rules only where that class is not set.
+    expect(STYLES.match(/\.ga-msg:hover/g)).toHaveLength(STYLES.match(/\.ga-body:not\(\.ga-touch\) \.ga-msg:hover/g)!.length);
+  });
+
+  it("what is drawn is the same on hover and always: a change of 'When author and time show' with the chat open needs no redraw", async () => {
+    // The host attribute alone switches it (styles.ts); the messages are the same, so nothing on screen is left stale.
+    const shape = (e: Element): string => `${e.tagName}.${e.className}[${[...e.children].map(shape).join(",")}]`;
+    for (const feedbackStyle of ["icons", "text"]) {
+      const drawn: string[] = [];
+      for (const messageMetaShow of ["hover", "always"]) {
+        const w = mount("institutional", { feedbackStyle, messageMetaShow }, answered());
+        await asked(w);
+        expect(w.host.getAttribute("data-ga-meta-show")).toBe(messageMetaShow);
+        drawn.push(shape(w.$(".ga-body")!));
+        w.handle.destroy();
+      }
+      expect(drawn[1]).toBe(drawn[0]);
+    }
+  });
+
+  it("a mouse where the main pointer cannot hover (a tablet with a trackpad) shows the line as a tap does", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    const w = mount(undefined, {}, answered());
+    await asked(w);
+    const answer = w.$(".ga-msg-assistant")!;
+    const click = (target: Element) => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true }));
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    };
+    click(answer.querySelector(".ga-content")!);
+    expect(answer.classList.contains("ga-meta-on")).toBe(true);
+    click(answer.querySelector(".ga-content")!);
+    expect(answer.classList.contains("ga-meta-on")).toBe(false);
   });
 
   it("a tap on a message shows its line, a tap elsewhere hides it; a mouse click or a tap on a button does nothing", async () => {
+    // A device whose main pointer can hover: the mouse's hover shows the line there, a click does not.
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
     const w = mount(undefined, {}, answered());
     await asked(w);
     const [user, answer] = w.$$(".ga-msg");
@@ -3616,6 +3862,9 @@ describe("a calm panel (1.0.50)", () => {
     tap(answer!.querySelector(".ga-copy")!);
     expect(answer!.classList.contains("ga-meta-on")).toBe(false);
     tap(answer!.querySelector(".ga-content")!, "mouse");
+    expect(answer!.classList.contains("ga-meta-on")).toBe(false);
+    // A pen hovers as a mouse does: its tap does not pin the line either.
+    tap(answer!.querySelector(".ga-content")!, "pen");
     expect(answer!.classList.contains("ga-meta-on")).toBe(false);
   });
 

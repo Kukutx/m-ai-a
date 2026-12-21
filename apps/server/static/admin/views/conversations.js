@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -241,7 +241,6 @@ async function transcript(c) {
     // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
     const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, loadMarkdown()]);
     const stopped = !!chan?.thread?.optedOutAt;
-    if (!page.items.length) return body.replaceChildren(h("p", { class: "muted", text: tx("This conversation has no messages.") }));
     const wait = waitState(c);
     const message = (m, i) => {
       // An answer's trace; on a visitor's message, its question's when that ended without an answer.
@@ -268,7 +267,7 @@ async function transcript(c) {
       );
     };
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages.
-    const lines = (chan?.lines ?? []).filter((x) => x[0].createdAt >= page.items[0].createdAt);
+    const lines = (chan?.lines ?? []).filter((x) => !page.items.length || x[0].createdAt >= page.items[0].createdAt);
     // In the order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
     const linesBefore = (m) => {
       const out = [];
@@ -276,6 +275,8 @@ async function transcript(c) {
       while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event", { stopped }));
       return out;
     };
+    // Who asked and an open request for a person come first, also in a conversation without messages (a person asked
+    // for at once).
     body.replaceChildren(
       // Who asked: a person on a channel by name; else signed in or anonymous with the inner id, which the list on a phone leaves out.
       c.channel
@@ -290,7 +291,7 @@ async function transcript(c) {
             inboxTab(c) ? h("a", { href: `#/inbox?${new URLSearchParams({ tab: inboxTab(c), c: c.id })}`, text: tx("Open in the Inbox") }) : null,
           )
         : "",
-      ...page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]),
+      ...(page.items.length ? page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]) : [h("p", { class: "muted", text: tx("This conversation has no messages.") })]),
       ...linesBefore(null),
     );
   } catch (err) {
@@ -524,7 +525,7 @@ async function exportCsv() {
       const rating = m.feedback === "up" ? tx("helpful") : m.feedback === "down" ? tx("not helpful") : "";
       // A person of the team by name (as in the conversation), the assistant otherwise.
       const by = m.role === "user" ? tx("Visitor") : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
-      rows.push([title, c.subjectId, fmtDate(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
+      rows.push([title, c.subjectId, fmtDateText(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
   saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");

@@ -63,6 +63,7 @@ import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
 import type { Sql } from "./pool.js";
+import type { z } from "zod";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -211,9 +212,42 @@ export function updatedStyle(next: AnswerStyleUpdate, saved: AnswerStyle): Answe
   return withAddress(style, next.address ?? saved.address);
 }
 
-export function guardrailsOf(r: Pick<AssistantRow, "guardrails">): GuardrailConfig {
-  const parsed = GuardrailConfig.safeParse(r.guardrails ?? {});
-  return parsed.success ? parsed.data : DEFAULT_GUARDRAILS;
+/**
+ * Guardrails with defaults filled in (older rows store `{}`). A stored value that does not parse whole (written by
+ * another version, an import or by hand) is read field by field, and logged: a field that does not parse takes its
+ * default and the others stay; a list keeps the entries that parse, as many as it may hold. So one bad field does not
+ * turn every rule off.
+ */
+export function guardrailsOf(r: Pick<AssistantRow, "id" | "guardrails">): GuardrailConfig {
+  const saved: unknown = r.guardrails ?? {};
+  const whole = GuardrailConfig.safeParse(saved);
+  if (whole.success) return whole.data;
+  unreadable({ table: "assistants", id: r.id, column: "guardrails" });
+  const fields = saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
+  const out: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(GuardrailConfig.shape) as [keyof GuardrailConfig, z.ZodType][]) {
+    const value = fields[key];
+    const parsed = field.safeParse(value);
+    if (parsed.success) {
+      out[key] = parsed.data;
+      continue;
+    }
+    if (Array.isArray(value)) {
+      // Each entry checked as a list of one, then the last ones dropped while the list holds too many.
+      const kept = value.flatMap((entry) => {
+        const one = field.safeParse([entry]);
+        return one.success ? (one.data as unknown[]) : [];
+      });
+      while (kept.length && !field.safeParse(kept).success) kept.pop();
+      const list = field.safeParse(kept);
+      if (list.success) {
+        out[key] = list.data;
+        continue;
+      }
+    }
+    out[key] = DEFAULT_GUARDRAILS[key];
+  }
+  return out as GuardrailConfig;
 }
 
 export interface WidgetRow {
@@ -305,6 +339,8 @@ export interface ConversationRow {
   assignee_key_at?: Date | null;
   assignee_name: string | null;
   assigned_at?: Date | null;
+  /** 092: raised by every change of who handles it or of the request's state (see assignmentOf). */
+  assignment_rev?: number;
   /** The visitor's acknowledgement of the privacy notice (1.0.43): when, and which version. */
   privacy_ack_at?: Date | null;
   privacy_ack_version?: string | null;
@@ -855,17 +891,20 @@ export async function updateAssistant(
     agenticSearch: patch.agenticSearch ?? current.agentic_search,
     clientTools: patch.clientTools ?? current.client_tools,
     redactPii: patch.redactPii ?? current.redact_pii,
-    guardrails: patch.guardrails ? storedGuardrails(patch.guardrails) : guardrailsOf(current),
+    // A JSON setting sent replaces the saved one; omitted, it is written back as stored, like `texts` below. So a value
+    // this release does not read whole (another version's, or one that does not parse, logged where it is read) is not
+    // reset to its defaults by a save of something else.
+    guardrails: patch.guardrails ? storedGuardrails(patch.guardrails) : (current.guardrails ?? {}),
     memory: patch.memory ?? current.memory,
     playbookIds: patch.playbookIds ?? current.playbook_ids,
-    style: patch.style ? updatedStyle(patch.style, styleOf(current)) : styleOf(current),
+    style: patch.style ? updatedStyle(patch.style, styleOf(current)) : (current.style ?? {}),
     // Sent: replaces the saved versions as a whole. Omitted (older clients): written back as stored, so a version
     // this release cannot read (a newer one's) is not lost.
     texts: patch.texts ? withoutEmpty(patch.texts) : (current.texts ?? {}),
     mainLanguage: patch.mainLanguage !== undefined ? patch.mainLanguage : mainLanguageOf(current),
-    suggestionSources: patch.suggestionSources ?? suggestionSourcesOf(current),
-    officialSources: patch.officialSources ?? officialSourcesOf(current),
-    lawSources: patch.lawSources ?? lawSourcesOf(current),
+    suggestionSources: patch.suggestionSources ?? current.suggestion_sources ?? {},
+    officialSources: patch.officialSources ?? current.official_sources ?? null,
+    lawSources: patch.lawSources ?? current.law_sources ?? null,
     templateId: patch.templateId !== undefined ? patch.templateId : (current.template_id ?? null),
   };
   const rows = await sql<AssistantRow[]>`
@@ -879,8 +918,9 @@ export async function updateAssistant(
       client_tools = ${next.clientTools}, redact_pii = ${next.redactPii}, guardrails = ${sql.json(next.guardrails as never)}, memory = ${next.memory},
       playbook_ids = ${next.playbookIds}, style = ${sql.json(next.style as never)},
       texts = ${sql.json(next.texts as never)}, main_language = ${next.mainLanguage}, template_id = ${next.templateId},
-      suggestion_sources = ${sql.json(next.suggestionSources as never)}, official_sources = ${sql.json(next.officialSources as never)},
-      law_sources = ${sql.json(next.lawSources as never)},
+      suggestion_sources = ${sql.json(next.suggestionSources as never)},
+      official_sources = ${next.officialSources === null ? null : sql.json(next.officialSources as never)},
+      law_sources = ${next.lawSources === null ? null : sql.json(next.lawSources as never)},
       version = version + 1, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id}
     RETURNING *`;
@@ -1279,11 +1319,12 @@ type ChannelColumns = { channel_provider?: string | null; channel_person?: { nam
 /** `contact`: with the person's name and address on a channel (for those who may reply to visitors). */
 /**
  * How the request is handled now, as an opaque token (1.0.55, AdminConversation `assignment`): who handles it (a person or
- * a key), since when, and when it was last asked for, handed back or closed. Every take-over sets assigned_at anew.
+ * a key), since when, when it was last asked for, handed back or closed, and the count of such changes (assignment_rev,
+ * raised under the row lock by each of them and by every take-over: two take-overs within one millisecond differ too).
  */
-export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at">): string => {
+export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev">): string => {
   const at = (d: Date | null | undefined) => (d ? String(d.getTime()) : "");
-  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at)];
+  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at), String(r.assignment_rev ?? 0)];
   return sha256(parts.join("|")).subarray(0, 12).toString("base64url");
 };
 

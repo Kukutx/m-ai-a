@@ -98,7 +98,10 @@ results for a monitoring job. It checks that:
 - HTTPS works, with a `Strict-Transport-Security` header from the proxy (the
   [single-server Caddyfile](../deploy/single-server/Caddyfile) has the line);
 - `loader.js` and the chat UI file it loads come as JavaScript that other
-  sites may load, and the loader is not cached for long;
+  sites may load, and the loader is not cached for long (the server sends
+  `no-cache` for the widget's files without a hash, so browsers ask on every
+  load whether they changed and get a 304 while they have not, and
+  `immutable` for the hashed bundles);
 - `PUBLIC_BASE_URL` is the address you checked;
 - the admin and platform APIs refuse requests without a key, and `/metrics`
   is not public;
@@ -489,6 +492,11 @@ indexes). The usual procedure:
 4. Run the [deployment check](#checking-a-deployment) against the public
    address.
 
+In production the server keeps the files of the widget and the consoles in
+memory once read, until it restarts: files replaced by hand while it runs are
+served only after a restart. An upgrade that starts a new process needs nothing
+more.
+
 All pending migrations run in one transaction, and every table lock they take
 is held until the last one commits. A migration that alters a busy table (or
 builds an index on a large one) makes old instances wait on that table for the
@@ -518,7 +526,7 @@ not in `docker-compose.yml`: `install.sh` replaces that file on every run.
 
 The commands below run in the install directory (`/opt/m-ai-a`) with `sudo`,
 since `.env` is readable by root only, and act on the bundled database service and its
-database `m_ai_a`, as `backup.sh` does. A block in parentheses stops at the
+database `m_ai_a`, as `backup.sh` does while `DATABASE_URL` is not set. A block in parentheses stops at the
 first command that fails (`set -e`). If `DATABASE_URL` in `.env` names another Postgres
 server, its OS and pgvector are managed there and none of this applies. If the Deploy
 workflow upgrades this server (`DEPLOY_HOST` set, [deploy/ssh-deploy](../deploy/ssh-deploy/README.md)),

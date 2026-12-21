@@ -103,7 +103,7 @@ function caseForm(suiteId, c, done) {
       name: "history",
       value: (c?.history ?? []).map((t) => `${t.role === "user" ? tx("User") : tx("Assistant")}: ${t.content}`).join("\n"),
       rows: 3,
-      placeholder: tx("User: Do you ship to Canada?\nAssistant: Yes, in 5-7 days."),
+      placeholder: tx("e.g. {0}", tx("User: What are your opening hours?\nAssistant: Monday to Friday, 9:00 to 13:00.")),
     }),
   };
   f.expectedOutcome.value = c?.expectedOutcome ?? "";
@@ -222,7 +222,9 @@ function parseCases(text, input) {
 }
 
 function importCases(suiteId, done, existing = []) {
-  const area = h("textarea", { name: "cases", rows: 12, class: "mono", placeholder: 'How do I reset my password?\n{"question": "Do you ship to Canada?", "mustInclude": ["Canada"], "expectedOutcome": "answer"}' });
+  // The example in the console's language; the field names and "answer" are the format's, never translated.
+  const example = `\n${tx("What are your opening hours?")}\n{"question": ${JSON.stringify(tx("Can I book an appointment online?"))}, "mustInclude": [${JSON.stringify(tx("appointment"))}], "expectedOutcome": "answer"}`;
+  const area = h("textarea", { name: "cases", rows: 12, class: "mono", placeholder: tx("e.g. {0}", example) });
   const msg = h("div");
   const form = h(
     "form",

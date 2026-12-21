@@ -844,6 +844,31 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await close(back.id, first, 409)).error.details).toMatchObject({ reason: "request_changed" });
     for (const id of [keyed.id, back.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
+
+  it("tells a take-over from one in the same millisecond, and is not changed by what does not change the handling", async () => {
+    const anna = await person("anna21@shop.example", "agent");
+    const seen = async (id: string) => (await admin("GET", `/conversations/${id}`)).assignment as string;
+    const r = await request();
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await sql`UPDATE conversations SET assigned_at = date_trunc('milliseconds', assigned_at) + interval '100 microseconds' WHERE id = ${r.id}`;
+    const first = await seen(r.id);
+    // What is not the handling (the title, the last activity, the same mode written again) leaves it as it was read.
+    await sql`UPDATE conversations SET title = 'Altro titolo', updated_at = now(), mode = mode WHERE id = ${r.id}`;
+    expect(await seen(r.id)).toBe(first);
+    // Anna takes it over again in another tab within the same millisecond: same person, same time to the millisecond.
+    await sql`UPDATE conversations SET assigned_at = assigned_at + interval '500 microseconds' WHERE id = ${r.id}`;
+    const second = await seen(r.id);
+    expect(second).not.toBe(first);
+    const close = (ifAssignment: string, status: number) => json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true, ifAssignment } }), status);
+    expect((await close(first, 409)).error.details).toMatchObject({ reason: "request_changed" });
+    // Every take-over changes it, also one that writes nothing new.
+    const [{ before }] = await sql<{ before: number }[]>`SELECT assignment_rev AS before FROM conversations WHERE id = ${r.id}`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    const [{ after }] = await sql<{ after: number }[]>`SELECT assignment_rev AS after FROM conversations WHERE id = ${r.id}`;
+    expect(after).toBe(before + 1);
+    expect(await close(await seen(r.id), 200)).toMatchObject({ mode: "assistant", handoffEnded: "resolved" });
+    expect(second).not.toBe(await seen(r.id));
+  });
 });
 
 /** Read SSE frames from a streaming response until `until` matches or the time runs out. */
