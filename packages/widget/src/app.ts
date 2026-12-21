@@ -1823,12 +1823,14 @@ class App {
    */
   private clearChat() {
     const id = this.chat.conversationId;
-    const gone = id ? this.client.forget(id) : true;
+    const { gone, ended } = id ? this.client.forget(id) : { gone: true, ended: null };
     // Nothing written for it stays in the box either (the next person at this computer would see it).
     this.composer.discard();
     this.newChat();
-    if (gone) this.announce(this.env.t.chatCleared);
-    else this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
+    if (!gone) return void this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
+    this.announce(this.env.t.chatCleared);
+    // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
+    void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));
   }
 
   /**

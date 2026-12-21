@@ -106,7 +106,7 @@ describe("each conversation kept on its own (keepAsk)", () => {
     // A new id once the visitor is someone else: the next conversation is on its own again.
     c.set("handoff", JSON.stringify({ c: "conv_2", t: Date.now() }));
     c.set("handoff", null);
-    expect(c.forget("conv_2")).toBe(true);
+    expect(c.forget("conv_2").gone).toBe(true);
     await c.createConversation();
     await c.createConversation();
     expect(anonIds).toHaveLength(3);

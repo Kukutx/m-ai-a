@@ -170,6 +170,9 @@ const subOf = (t: string): string => {
   }
 };
 
+/** The waits before telling the server again that an id deleted from the device is ended (endIdentity), in ms. */
+export const END_RETRY_MS = [500, 2000];
+
 /** How long a page that kept a signed-in user's state waits for identify() before it goes on without it. */
 export const IDENTIFY_GRACE_MS = 3000;
 
@@ -498,20 +501,95 @@ export class Client {
    * Conversation `id` goes from this device (Delete conversation, No at the close question): kept no more and not listed
    * in History here, from now on in this page. When the browser does not take those records (storage full or blocked),
    * no record keeps it and the visitor id that reaches it goes (the next conversation starts under a new one), so no
-   * later page lists it either. False only when even that could not be checked.
+   * later page lists it either. `gone` false only when even that could not be checked.
+   * With the close question on, the conversation's id goes from this tab at once, and the server ends it (`ended`: true
+   * once it says so, false when it could not be told): a copy of the id or its session, another tab's too, reads
+   * nothing more. An id that also reaches a conversation a person was asked for in stays for that one: this one is
+   * hidden here.
    */
-  forget(id: string): boolean {
+  forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
     this.hiddenHere.add(id);
-    const kept = this.keptIds().includes(id);
-    // Kept with an id closed to it: that id gets no session any more (sent with this tab's session, before it goes).
-    if (kept && this.isolated) void this.request("POST", `/v1/conversations/${encodeURIComponent(id)}/revoke-identity`).catch(() => {});
+    const a = this.get("anon");
+    const helped = this.helpedConversation();
+    const ending = this.isolated && !!a && !(helped && helped !== id);
+    // Its own session, taken before the id goes: the next id's is never the one that ends it.
+    const own = ending ? this.ownSession() : null;
     this.unkeep(id);
-    // With the close question on, the conversation's id goes at once, with its session: nothing here reaches it.
-    if (!this.isolated) this.hide(id);
-    if (!this.isolated && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return true;
+    if (!ending) this.hide(id);
+    if (!ending && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return { gone: true, ended: null };
     if (this.keptIds().includes(id)) this.set("kept", null, "local");
     this.newVisitor();
-    return !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
+    const gone = !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
+    return { gone, ended: ending ? this.endIdentity(id, a!, own) : null };
+  }
+
+  /** The conversation of the request for a person kept in the browser (Human.note), if any. */
+  private helpedConversation(): string | null {
+    try {
+      const c: unknown = (JSON.parse(this.get("handoff") ?? "null") as { c?: unknown } | null)?.c;
+      return typeof c === "string" ? c : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** This tab's anonymous session: the one in use, else the one the browser keeps for the next page. */
+  private ownSession(): Session | null {
+    if (this.session) return this.session.subject.kind === "anonymous" ? this.session : null;
+    try {
+      const s = JSON.parse(this.get("session") ?? "null") as Session | null;
+      return s?.subject?.kind === "anonymous" ? s : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The server ends anonymous id `a`, the one of conversation `id` (revoke-identity, 1.0.55): its sessions, copies
+   * too, read nothing more and it gets no new one. With its own session `s` while it lasts, else one started for that
+   * id, never under this tab's next id; told again after a failure (END_RETRY_MS), also when the page is left
+   * meanwhile. True once the server says it is ended (now or before) or that the id has nothing to end there; false
+   * when it could not be told.
+   */
+  private async endIdentity(id: string, a: string, s: Session | null): Promise<boolean> {
+    let token = this.fresh(s) ? s.token : null;
+    for (const wait of [0, ...END_RETRY_MS]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try {
+        token ??= (await this.sendWith<Session>("POST", "/v1/sessions", null, { widgetId: this.widgetId, anonymousId: a, ...(this.locale ? { locale: this.locale } : {}) })).token;
+        await this.sendWith("POST", `/v1/conversations/${encodeURIComponent(id)}/revoke-identity`, token);
+        return true;
+      } catch (err) {
+        if (!(err instanceof ApiError)) return false;
+        if (reasonOf(err) === "identity_ended" || err.status === 404) return true;
+        // Past its time: a session for the same id, then again.
+        if (err.status === 401) token = null;
+        else if (err.status !== 0 && err.status !== 429 && err.status < 500) return false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes
+   * (see request). Sent on when the page is left meanwhile.
+   */
+  private async sendWith<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(this.base + path, {
+        method,
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: "omit",
+        cache: "no-store",
+        keepalive: method !== "GET",
+      });
+    } catch {
+      throw new ApiError(0, "network", "network error");
+    }
+    if (!res.ok) throw await this.failure(res);
+    return (res.status === 204 ? undefined : await res.json()) as T;
   }
 
   /** This tab's anonymous id is the one of a conversation kept on this device. */
