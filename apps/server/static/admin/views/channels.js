@@ -229,6 +229,8 @@ const FIELD_TEXT = () => ({
   maxText: [tx("Longest text"), tx("Characters in one message; longer texts are split between paragraphs.")],
   replyWindowHours: [tx("Reply window (hours)"), tx("Replies after this many hours of the person's silence wait for them to write again; 0 = no window.")],
   buttons: [tx("Buttons"), tx("Buttons one message can carry; 0 = options as a numbered list.")],
+  buttonLabelMax: [tx("Longest button label"), tx("Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.")],
+  maxTextBytes: [tx("Longest text in bytes"), tx("UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.")],
   reopen: [tx("Reopen the chat"), tx("Records a message that reopens the chat when a reply waits after the reply window (as a paid template would).")],
   "whatsapp.typing": [tx("Show \"typing…\""), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
   reopenTemplate: [tx("Template that reopens the chat"), tx("Empty: a reply written more than 24 hours after the person's last message waits until they write again. The name of a template approved in WhatsApp Manager, without variables: it is sent once to ask the person to write, and Meta bills it.")],
