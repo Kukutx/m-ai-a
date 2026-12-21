@@ -33,7 +33,7 @@ import {
   type WidgetRow,
 } from "../db/store.js";
 import type { Services } from "../http/env.js";
-import { addressOf, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
 import { publicTextsOf } from "../i18n/versions.js";
@@ -564,7 +564,7 @@ export class ChannelService {
 
   /** The server's texts in `lang`, in the assistant's form of address (the Italian «Lei» where it is set). */
   private textsIn(ctx: Ctx, lang: string) {
-    return messages(lang, addressOf(ctx.assistant));
+    return messages(lang, ctx.assistant.style?.address);
   }
 
   private plain(ctx: Ctx): (x: string) => string {
@@ -1131,7 +1131,7 @@ export class ChannelService {
   /** The card offering a person (1.0.47), as text with its two options; outside operator hours, when the team is back. */
   private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
-    const c = data ?? this.textsIn(ctx, lang).handoffCard;
+    const c = data ?? messages(lang).handoffCard;
     const hours = await tenantOperatorHours(this.s.sql, ctx.t.tenant_id);
     const now = new Date();
     const scheduled = hours ? hoursStatus(hours, now) : null;
@@ -1555,7 +1555,7 @@ export class ChannelService {
     if (ended === "expired") {
       // Nobody joined within the limit: the busy line and the office's contacts, as the widget (and the option to leave
       // the request to the team, with the leave-a-contact form on).
-      const busy = (await this.texts(ctx)).handoffCard.busy;
+      const busy = messages(await this.language(ctx)).handoffCard.busy;
       await this.handoffText(ctx, source, { message: busy, url: null, recorded: false }, [], "ended");
     } else {
       const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;
