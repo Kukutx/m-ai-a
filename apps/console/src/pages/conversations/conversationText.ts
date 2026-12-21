@@ -54,6 +54,18 @@ export function waitState(w: Words, c: AdminConversation, now = Date.now()): str
   return [endedText(w.t, c), waitedText(w, c)].filter(Boolean).join(" · ");
 }
 
+/**
+ * The Inbox tab an open request is handled in (views/conversations.js inboxTab): «waiting» while nobody of the team
+ * joined, «active» while a person answers; null once it ended or when there is none.
+ */
+export function inboxTab(c: Pick<AdminConversation, "waitingSince" | "mode" | "handoffEnded">): "waiting" | "active" | null {
+  if (c.waitingSince && c.mode !== "human") return "waiting";
+  return c.mode === "human" && !c.handoffEnded ? "active" : null;
+}
+
+/** Where an open request opens in the Inbox: the classic console's, until the Inbox moves to this console. */
+export const inboxLink = (c: Pick<AdminConversation, "id">, tab: "waiting" | "active"): string => `/admin/#/inbox?${new URLSearchParams({ tab, c: c.id })}`;
+
 /** An answer without text whose run handed the conversation to a person: the visitor saw only the handoff message. */
 export const handedOver = (m: Message, trace: RunTrace | undefined): boolean =>
   m.role === "assistant" && !m.author && m.status === "complete" && !m.content.trim() && Boolean(trace?.handoff);

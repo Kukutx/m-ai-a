@@ -14,7 +14,7 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { activitySince, answerState, attachmentName, correction, handedOver, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
+import { activitySince, answerState, attachmentName, correction, handedOver, inboxLink, inboxTab, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -134,6 +134,12 @@ describe("conversations in words", () => {
     expect(waitState({ t, lang: "en" }, conv({ handoffEnded: "expired", handoffWaitedSeconds: 30 }), now)).toBe("Nobody joined in time · waited less than a minute");
     expect(waitState({ t, lang: "en" }, conv({ handoffEnded: "cancelled", handoffWaitedSeconds: 300 }), now)).toBe("Cancelled by the visitor · waited 5 min");
     expect(waitState({ t, lang: "en" }, conv({}), now)).toBe("");
+    // An open request opens in the Inbox on its tab; an ended one, or none, has no link.
+    expect(inboxTab(waiting)).toBe("waiting");
+    expect(inboxTab(conv({ mode: "human" }))).toBe("active");
+    expect(inboxTab(conv({ mode: "human", handoffEnded: "resolved" }))).toBeNull();
+    expect(inboxTab(conv({ handoffEnded: "expired" }))).toBeNull();
+    expect(inboxLink(conv({ id: "c 1" }), "waiting")).toBe("/admin/#/inbox?tab=waiting&c=c+1");
   });
 
   it("tells a stop by the widget's pause from the visitor's", () => {
