@@ -121,62 +121,93 @@ export const CJK_STOP: Readonly<Record<"zh" | "ja", { sequences: readonly string
 };
 
 /**
- * Words that ask for something about whatever is being talked about, not a subject of their own: cost and payment,
- * opening hours and days, place and contacts, dates and deadlines, documents and forms, the application and its
- * office, renewal, booking, online. A short
- * follow-up made only of these and stop words ("e quanto costa?", "e gli orari?", "posso farla online?", "and the
- * price?") goes on with the earlier topic, and names no subject a verified answer could be asked by (runs/assist.ts).
- * Lowercase; a form without accents is left out too. Numbers count as such words, and so do verbs with an object
- * pronoun ("chiederla", "pedirlo"; runs/assist.ts).
+ * Words that ask for something about whatever is being talked about, not a subject of their own, by what they ask
+ * for: a cost, how to pay, opening hours and days, the place, contacts, dates and deadlines, documents and forms, the
+ * application and its office, booking, online. A short follow-up made only of these and stop words ("e quanto costa?",
+ * "e gli orari?", "posso farla online?", "and the price?") goes on with the earlier topic, and a verified answer is
+ * given for it only when its question asks the earlier topic's subject and the same kind of thing (runs/assist.ts).
+ * Lowercase; a form without accents is left out too. `other` asks about the topic without saying what. Numbers count
+ * as such words, and so do verbs with an object pronoun ("chiederla", "pedirlo"; runs/assist.ts).
  */
-export const ATTRIBUTE_WORDS: Readonly<Record<string, readonly string[]>> = {
-  it: [
-    "costo", "costi", "costa", "costano", "prezzo", "prezzi", "tariffa", "tariffe", "importo", "importi", "spesa",
-    "pagare", "paga", "pago", "pagano", "pagamento", "pagamenti", "pagopa", "bollettino", "bonifico", "contanti", "bancomat",
-    "orari", "orario", "apertura", "aperto", "aperta", "aperti", "apre", "aprono", "chiuso", "chiusa", "chiusi", "chiusura", "chiude",
-    "indirizzo", "sede", "sedi", "telefono", "numero", "email", "mail", "pec", "contatti", "contatto", "sportello",
-    "scadenza", "scadenze", "scade", "scadono", "entro", "termine", "termini", "data", "date", "giorni", "giorno", "tempi", "durata",
-    "domanda", "domande", "richiesta", "richieste", "pratica", "procedura", "ufficio", "uffici", "rinnovo", "rinnovare", "ritiro", "ritirare",
-    "online", "documenti", "documento", "moduli", "modulo", "modulistica", "requisiti", "allegati", "allegato",
-    "prenotare", "prenota", "prenotazione", "appuntamento", "farla", "farlo", "farle", "farli", "farne",
-    "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "oggi", "domani", "mattina", "pomeriggio", "sera",
-  ],
-  en: [
-    "cost", "costs", "price", "prices", "fee", "fees", "charge", "charges", "pay", "paying", "payment", "payments",
-    "hours", "opening", "open", "opens", "closed", "closes", "address", "location", "phone", "number", "email", "contact", "contacts",
-    "deadline", "deadlines", "until", "date", "dates", "day", "days", "online", "documents", "document", "forms", "form", "requirements",
-    "application", "apply", "request", "office", "renew", "renewal",
-    "book", "booking", "appointment", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-    "today", "tomorrow", "morning", "afternoon", "evening",
-  ],
-  es: [
-    "coste", "costo", "costes", "costos", "precio", "precios", "tarifa", "tarifas", "pagar", "pago", "pagos",
-    "horario", "horarios", "apertura", "abierto", "abierta", "cerrado", "cerrada", "dirección", "teléfono", "correo", "contacto",
-    "plazo", "plazos", "fecha", "fechas", "días", "online", "documentos", "documento", "formulario", "requisitos", "cita",
-    "solicitud", "solicitar", "oficina", "renovar", "renovación",
-    "reservar", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo", "hoy", "mañana",
-  ],
-  fr: [
-    "coût", "coûts", "prix", "tarif", "tarifs", "payer", "paiement", "paiements",
-    "horaires", "horaire", "ouverture", "ouvert", "ouverte", "fermé", "fermée", "adresse", "téléphone", "courriel", "contact",
-    "délai", "délais", "avant", "date", "dates", "jours", "jour", "online", "documents", "document", "formulaire", "conditions", "rendez",
-    "demande", "demander", "bureau", "renouveler", "renouvellement",
-    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "aujourd", "demain",
-  ],
-  de: [
-    "kosten", "kostet", "preis", "preise", "gebühr", "gebühren", "zahlen", "bezahlen", "zahlung",
-    "öffnungszeiten", "geöffnet", "geschlossen", "adresse", "anschrift", "telefon", "email", "kontakt",
-    "frist", "fristen", "datum", "termin", "termine", "tage", "online", "unterlagen", "dokumente", "formular", "formulare",
-    "antrag", "beantragen", "amt", "verlängern", "verlängerung",
-    "voraussetzungen", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "heute", "morgen",
-  ],
-  pt: [
-    "custo", "custos", "preço", "preços", "taxa", "taxas", "pagar", "pagamento", "pagamentos",
-    "horário", "horários", "aberto", "aberta", "fechado", "fechada", "endereço", "telefone", "contato", "contacto",
-    "prazo", "prazos", "data", "datas", "dias", "online", "documentos", "documento", "formulário", "requisitos", "agendamento",
-    "pedido", "pedir", "escritório", "renovar", "renovação",
-    "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo", "hoje", "amanhã",
-  ],
+export const ATTRIBUTE_WORDS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  cost: {
+    it: ["costo", "costi", "costa", "costano", "prezzo", "prezzi", "tariffa", "tariffe", "importo", "importi", "spesa", "gratis", "gratuito", "gratuita"],
+    en: ["cost", "costs", "price", "prices", "fee", "fees", "charge", "charges", "free"],
+    es: ["coste", "costo", "costes", "costos", "precio", "precios", "tarifa", "tarifas", "gratis", "gratuito"],
+    fr: ["coût", "coûts", "prix", "tarif", "tarifs", "gratuit", "gratuite"],
+    de: ["kosten", "kostet", "preis", "preise", "gebühr", "gebühren", "kostenlos"],
+    pt: ["custo", "custos", "preço", "preços", "taxa", "taxas", "grátis", "gratuito"],
+  },
+  payment: {
+    it: ["pagare", "paga", "pago", "pagano", "pagamento", "pagamenti", "pagopa", "bollettino", "bonifico", "contanti", "bancomat"],
+    en: ["pay", "paying", "payment", "payments"],
+    es: ["pagar", "pago", "pagos"],
+    fr: ["payer", "paiement", "paiements"],
+    de: ["zahlen", "bezahlen", "zahlung"],
+    pt: ["pagar", "pagamento", "pagamentos"],
+  },
+  hours: {
+    it: ["orari", "orario", "apertura", "aperto", "aperta", "aperti", "apre", "aprono", "chiuso", "chiusa", "chiusi", "chiusura", "chiude",
+      "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "oggi", "domani", "mattina", "pomeriggio", "sera"],
+    en: ["hours", "opening", "open", "opens", "closed", "closes", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+      "today", "tomorrow", "morning", "afternoon", "evening"],
+    es: ["horario", "horarios", "apertura", "abierto", "abierta", "cerrado", "cerrada", "lunes", "martes", "miércoles", "jueves", "viernes",
+      "sábado", "domingo", "hoy", "mañana"],
+    fr: ["horaires", "horaire", "ouverture", "ouvert", "ouverte", "fermé", "fermée", "lundi", "mardi", "mercredi", "jeudi", "vendredi",
+      "samedi", "dimanche", "aujourd", "demain"],
+    de: ["öffnungszeiten", "geöffnet", "geschlossen", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "heute", "morgen"],
+    pt: ["horário", "horários", "aberto", "aberta", "fechado", "fechada", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo", "hoje", "amanhã"],
+  },
+  place: {
+    it: ["indirizzo", "sede", "sedi", "sportello", "ufficio", "uffici"],
+    en: ["address", "location", "office"],
+    es: ["dirección", "oficina"],
+    fr: ["adresse", "bureau"],
+    de: ["adresse", "anschrift", "amt"],
+    pt: ["endereço", "escritório"],
+  },
+  contact: {
+    it: ["telefono", "numero", "email", "mail", "pec", "contatti", "contatto", "rivolgo", "rivolgermi", "rivolgersi", "rivolgere"],
+    en: ["phone", "number", "email", "contact", "contacts"],
+    es: ["teléfono", "correo", "contacto"],
+    fr: ["téléphone", "courriel", "contact"],
+    de: ["telefon", "email", "kontakt"],
+    pt: ["telefone", "contato", "contacto"],
+  },
+  dates: {
+    it: ["scadenza", "scadenze", "scade", "scadono", "entro", "termine", "termini", "data", "date", "giorni", "giorno", "tempi", "durata"],
+    en: ["deadline", "deadlines", "until", "date", "dates", "day", "days"],
+    es: ["plazo", "plazos", "fecha", "fechas", "días"],
+    fr: ["délai", "délais", "avant", "date", "dates", "jours", "jour"],
+    de: ["frist", "fristen", "datum", "termin", "termine", "tage"],
+    pt: ["prazo", "prazos", "data", "datas", "dias"],
+  },
+  documents: {
+    it: ["documenti", "documento", "moduli", "modulo", "modulistica", "requisiti", "allegati", "allegato"],
+    en: ["documents", "document", "forms", "form", "requirements"],
+    es: ["documentos", "documento", "formulario", "requisitos"],
+    fr: ["documents", "document", "formulaire", "conditions"],
+    de: ["unterlagen", "dokumente", "formular", "formulare", "voraussetzungen"],
+    pt: ["documentos", "documento", "formulário", "requisitos"],
+  },
+  application: {
+    it: ["domanda", "domande", "richiesta", "richieste", "pratica", "procedura", "rinnovo", "rinnovare", "ritiro", "ritirare"],
+    en: ["application", "apply", "request", "renew", "renewal"],
+    es: ["solicitud", "solicitar", "renovar", "renovación"],
+    fr: ["demande", "demander", "renouveler", "renouvellement"],
+    de: ["antrag", "beantragen", "verlängern", "verlängerung"],
+    pt: ["pedido", "pedir", "renovar", "renovação"],
+  },
+  booking: {
+    it: ["prenotare", "prenota", "prenotazione", "appuntamento"],
+    en: ["book", "booking", "appointment"],
+    es: ["reservar", "cita"],
+    fr: ["rendez"],
+    de: ["termin"],
+    pt: ["agendamento"],
+  },
+  online: { it: ["online"], en: ["online"], es: ["online"], fr: ["online"], de: ["online"], pt: ["online"] },
+  other: { it: ["farla", "farlo", "farle", "farli", "farne"] },
 };
 
 /**

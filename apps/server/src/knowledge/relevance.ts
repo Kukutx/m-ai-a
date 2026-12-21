@@ -65,6 +65,22 @@ const found = (term: string, w: Words) => {
   return termMatches(t, w.exact) || (f !== t && f.length >= 4 && w.folded.has(f));
 };
 
+/**
+ * Whether a word of a question and a word of a text are the same word, for telling what a passage is about: the same
+ * without accents or, for a word of five letters or more, the same once the scorer folds both (plural and gender
+ * endings) or the same root in the question's `language`. Never by prefix: "tari" is not "tariffa", and a short word or
+ * an acronym must be the word itself.
+ */
+export function sameWord(term: string, token: string, language: string | null): boolean {
+  const t = stripAccents(term);
+  const d = stripAccents(token);
+  if (t === d) return true;
+  if (t.length < 5 || !/^[a-z]+$/.test(t)) return false;
+  const f = fold(t);
+  if (f.length >= 4 && f === fold(d)) return true;
+  return language !== null && stem(t, language) === stem(d, language);
+}
+
 /** A word of the question as the search folds it without a language (`word`), and its root in the question's `language`. */
 interface Term {
   word: string;
