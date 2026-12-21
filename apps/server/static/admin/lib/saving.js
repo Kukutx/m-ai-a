@@ -75,6 +75,8 @@ export const toastText = () => (host && !host.hidden ? (host.querySelector(".toa
  * only the status line changes. Returns { saved, draw }.
  */
 export function trackSave(form, button, status, { label = button?.textContent ?? tx("Save"), create = false, savedAt = null } = {}) {
+  // Its button saves: leaving it with changes offers «Save» (ui.js mayLeave).
+  if (button) button.dataset.saves = "";
   const draw = () => {
     const dirty = !!form.dataset.dirty;
     // A form not watched for changes cannot know it has none: its button stays as it is.

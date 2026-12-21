@@ -879,8 +879,15 @@ export function markUnsaved(el) {
  * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
  */
 const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
-/** The button that saves `form`: its first submit button that can be pressed (none: the form cannot be saved from here). */
-const saveButtonOf = (form) => [...form.querySelectorAll('button[type="submit"], button:not([type])')].find((b) => !b.disabled && b.form === form && b.getClientRects().length > 0) ?? null;
+/**
+ * The button that saves `form`: its first submit button that can be pressed, when it saves (it says «Save», or the save
+ * pattern draws it, lib/saving.js trackSave). None when the form cannot be saved from here, or when its button does
+ * something else (sends a reply or an invitation, imports, erases): leaving then offers no «Save», which would do that.
+ */
+const saveButtonOf = (form) => {
+  const button = [...form.querySelectorAll('button[type="submit"], button:not([type])')].find((b) => !b.disabled && b.form === form && b.getClientRects().length > 0);
+  return button && ("saves" in button.dataset || button.textContent.trim() === tx("Save")) ? button : null;
+};
 /**
  * Saves `form` with its own button (its submit handler, as a press would) and resolves whether that worked: the form
  * has no unsaved changes left, or it went away with its dialog or a page drawn again. A field the browser finds

@@ -230,6 +230,37 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(await left).toBe(false);
   });
 
+  it("offers Save on leaving only where the form's button saves, never where it sends", async () => {
+    // happy-dom lays nothing out: every button counts as shown.
+    const rects = HTMLElement.prototype.getClientRects;
+    HTMLElement.prototype.getClientRects = function () {
+      return [{ width: 1, height: 1 }] as unknown as DOMRectList;
+    };
+    try {
+      const buttonsAsked = async (button: HTMLButtonElement) => {
+        document.body.replaceChildren();
+        const { form, name } = drawForm();
+        form.append(button);
+        name.value = "x";
+        send(name);
+        const left = ui.mayLeave();
+        const ask = [...document.querySelectorAll("dialog")].at(-1)!;
+        const texts = [...ask.querySelectorAll(".confirm button, .leave-choice button")].map((b) => b.textContent);
+        [...ask.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
+        expect(await left).toBe(false);
+        return texts;
+      };
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Save" }))).toContain("Save");
+      // A reply, an invitation: «Save» would send it.
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Send" }))).not.toContain("Save");
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Invite" }))).not.toContain("Save");
+      // A button the save pattern draws saves, whatever it reads.
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Save answer", "data-saves": "" }))).toContain("Save");
+    } finally {
+      HTMLElement.prototype.getClientRects = rects;
+    }
+  });
+
   it("guarding a form twice keeps one state and both saved() work", () => {
     const { form, name } = drawForm();
     const again = ui.guardUnsaved(form);

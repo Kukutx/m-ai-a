@@ -1191,7 +1191,7 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await (size.width > 900 ? mine.locator('.ib-view[data-view="mine"]') : mine.locator(".ib-back")).click();
       const leave = page.locator("dialog[open]");
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      await leave.getByRole("button", { name: "Annulla" }).click();
+      await leave.getByRole("button", { name: "Continua a modificare" }).click();
       await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
       await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       // Emptied, so the next round leaves without a question.
