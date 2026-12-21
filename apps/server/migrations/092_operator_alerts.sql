@@ -38,3 +38,8 @@ CREATE TRIGGER conversations_assignment_rev
   WHEN ((OLD.mode, OLD.assignee_id, OLD.assignee_key_id, OLD.assigned_at, OLD.handoff_at, OLD.handoff_released_at, OLD.handoff_resolved_at, OLD.assignment_rev)
     IS DISTINCT FROM (NEW.mode, NEW.assignee_id, NEW.assignee_key_id, NEW.assigned_at, NEW.handoff_at, NEW.handoff_released_at, NEW.handoff_resolved_at, NEW.assignment_rev))
   EXECUTE FUNCTION conversations_assignment_rev();
+
+-- Who closed the request: the name in the console of the person on the team, or the name of the key, that closed it,
+-- shown with «Resolved». NULL when nobody did (nobody joined in time, the person cancelled, an idle channel), while the
+-- request is open again, and for requests closed before 1.0.55.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS handoff_resolved_by text;

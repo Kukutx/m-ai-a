@@ -66,6 +66,21 @@ function ownStoredName(conv: ConversationRow, actor: Pick<Actor, "type" | "id">)
 }
 
 /**
+ * Who closes a request, as the team knows them (1.0.55, «Resolved by»): a person by their name in the console (their
+ * e-mail address when they have none); a key by the name it handled the request under, else its own name.
+ */
+async function resolverName(tx: Tx, conv: ConversationRow, actor: Actor): Promise<string | null> {
+  if (actor.type === "user") {
+    const [u] = await tx<{ name: string | null; email: string }[]>`SELECT name, email FROM console_users WHERE tenant_id = ${conv.tenant_id} AND id = ${actor.id}`;
+    return u ? u.name?.trim() || u.email : null;
+  }
+  const stored = ownStoredName(conv, actor);
+  if (stored) return stored;
+  const [k] = await tx<{ name: string }[]>`SELECT name FROM admin_keys WHERE tenant_id = ${conv.tenant_id} AND id = ${actor.id}`;
+  return k?.name?.trim() || null;
+}
+
+/**
  * An open conversation followed from the inbox (events): the stream ends after a minute and the console opens it
  * again, so a sign-out, a role or sites changed, or a deleted conversation stop it within a minute. Events are read
  * from the table when the conversation's notice is heard, and every few seconds in case one was missed.
@@ -117,7 +132,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     const [row] = await tx<ConversationRow[]>`
       UPDATE conversations SET mode = 'human', assignee_id = ${userId}, assignee_key_id = ${keyId}, assigned_at = now(), assignment_rev = assignment_rev + 1,
         assignee_key_at = CASE WHEN ${keyId}::text IS NULL THEN NULL ELSE now() END, assignee_name = ${name},
-        handoff_at = coalesce(handoff_at, now()), handoff_resolved_at = NULL, handoff_released_at = NULL,
+        handoff_at = coalesce(handoff_at, now()), handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL,
         handoff_wait_ended_at = CASE WHEN ${tx.unsafe(VISITOR_WAITING)} THEN now() ELSE handoff_wait_ended_at END
       WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
     // Joined before the limit: the wait ends here, so it cannot end at the limit as well.
@@ -372,9 +387,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           if (conv.mode === "human" && !mine) throw busy(conv);
           throw conflictBecause("this request changed meanwhile: it was left as it is", "request_changed");
         }
+        const by = body.resolve ? await resolverName(tx, conv, c.get("actor")) : null;
         const [row] = await tx<ConversationRow[]>`
           UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
-            handoff_resolved_at = ${body.resolve ? tx`now()` : null}, handoff_released_at = ${body.resolve ? null : tx`now()`},
+            handoff_resolved_at = ${body.resolve ? tx`now()` : null}, handoff_resolved_by = ${by}, handoff_released_at = ${body.resolve ? null : tx`now()`},
             handoff_wait_ended_at = CASE WHEN ${tx.unsafe(VISITOR_WAITING)} THEN now() ELSE handoff_wait_ended_at END
           WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
         // The visitor no longer waits (closed, or handed back): no limit runs on.

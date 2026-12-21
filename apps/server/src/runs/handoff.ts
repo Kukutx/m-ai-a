@@ -98,7 +98,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     let row: ConversationRow | undefined;
     if (conv.fresh) {
       [row] = await tx<ConversationRow[]>`
-        UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_released_at = NULL,
+        UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL,
           handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END,
           handoff_contact = ${contact}
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}

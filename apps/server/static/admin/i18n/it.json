@@ -2860,6 +2860,7 @@
 "The last alerts did not reach this computer: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.": "Gli ultimi avvisi non sono arrivati su questo computer: il server non riesce a consegnarli al servizio di notifiche del browser. Finché non si risolve, gli avvisi arrivano solo mentre la console è aperta in una scheda.",
 "Last alert sent to this computer: {0}": "Ultimo avviso inviato a questo computer: {0}",
 "Resolved request": "Richiesta risolta",
+"Resolved by {0}: {1}": "Risolta da {0}: {1}",
 "Resolved: {0}": "Risolta: {0}",
 "Handled by {0}": "In carico a {0}",
 "Handled by someone on the team": "In carico a un operatore",

@@ -862,6 +862,40 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     for (const id of [keyed.id, back.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("says who closed a request: a person by their name, a key by its name, nobody while it is open again", async () => {
+    const anna = await person("anna24@shop.example", "agent");
+    const closedBy = async (id: string) => (await admin("GET", `/conversations/${id}`)).handoffResolvedBy;
+    // Closed with nobody closing it, as an idle channel's request or a wait that ran out is.
+    const closedByNobody = (id: string) =>
+      sql`UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_name = NULL, assigned_at = NULL, handoff_resolved_at = now() WHERE id = ${id}`;
+    const r = await request();
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await releaseAs(anna.token, r.id, true);
+    expect(await closedBy(r.id)).toBe("anna24");
+    // Taken over again, so open again: nobody has closed it, also once it is closed by nobody.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    expect(await closedBy(r.id)).toBeNull();
+    await closedByNobody(r.id);
+    expect(await closedBy(r.id)).toBeNull();
+    // A key that handled it under a name closes it: that name.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: adminKey, body: { displayName: "Sportello" } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    expect(await closedBy(r.id)).toBe("Sportello");
+    // The person asks again: open, nobody has closed it, also once it is closed by nobody.
+    await json(req("POST", `/v1/conversations/${r.id}/handoff`, { token: r.token, body: { reason: "Ancora io" } }), 200);
+    expect(await closedBy(r.id)).toBeNull();
+    await closedByNobody(r.id);
+    expect(await closedBy(r.id)).toBeNull();
+    // A key that never handled it closes it: the key's own name. Handed back: nobody.
+    await json(req("POST", `/v1/conversations/${r.id}/handoff`, { token: r.token, body: { reason: "Di nuovo" } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    expect(await closedBy(r.id)).toBe("bridge");
+    const back = await request();
+    await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
+    await releaseAs(anna.token, back.id, false);
+    expect(await closedBy(back.id)).toBeNull();
+  });
+
   it("tells a take-over from one in the same millisecond, and is not changed by what does not change the handling", async () => {
     const anna = await person("anna21@shop.example", "agent");
     const seen = async (id: string) => (await admin("GET", `/conversations/${id}`)).assignment as string;

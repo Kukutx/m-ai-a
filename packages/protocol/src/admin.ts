@@ -2485,6 +2485,12 @@ export const AdminConversation = z.object({
   handoffRequestedAt: Timestamp.nullable().optional(),
   handoffReason: z.string().nullable().optional(),
   handoffResolvedAt: Timestamp.nullable().optional(),
+  /**
+   * Who closed the request (1.0.55): the name in the console of the person on the team, or the name of the key, that
+   * closed it. Null when nobody did (nobody joined in time, the person cancelled, an idle channel), while it is open
+   * again, and for requests closed before 1.0.55.
+   */
+  handoffResolvedBy: z.string().nullable().optional(),
   /** When a person last handed the conversation back to the assistant without closing it (1.0.42); a new request or a take-over clears it. */
   handoffReleasedAt: Timestamp.nullable().optional(),
   /** Since when the request has been waiting for a person (1.0.42): the last hand-back after it, else the request; null when not waiting. */
