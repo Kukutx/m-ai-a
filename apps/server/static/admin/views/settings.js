@@ -120,8 +120,8 @@ export async function settings(main) {
     h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
     brandCard(st.brand),
     appearanceCard(theme, signInPage),
-    frameCard(frame),
     vendorCard(vendor),
+    frameCard(frame),
     keysCard(keys),
     eraseCard(),
   );
