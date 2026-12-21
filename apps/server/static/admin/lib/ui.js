@@ -856,7 +856,11 @@ export function readOnly(form) {
 }
 
 // ------------------------------------------------------------------ dialogs
-export function modal(title, content, { wide = false, full = false } = {}) {
+/**
+ * A dialog with `title` and `content`. `subtitle`: what it is about (a source's or a site's name) on a line under the
+ * title, so the title stays the action; a long title or subtitle shows two lines, the rest on hover.
+ */
+export function modal(title, content, { wide = false, full = false, subtitle = null } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
@@ -865,10 +869,12 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   };
   // Only the body scrolls: the title and Close stay in view in long dialogs. data-modal: it leaves the page at its close,
   // so what is in it stops counting as unsaved once it closed (inClosedDialog).
+  const heading = h("h2", { text: title });
+  const sub = subtitle ? h("p", { class: "dlg-sub", dir: "auto", text: subtitle }) : null;
   const dlg = h(
     "dialog",
-    { "aria-label": title, "data-modal": true },
-    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
+    { "aria-label": subtitle ? `${title}: ${subtitle}` : title, "data-modal": true },
+    h("div", { class: "top" }, sub ? h("div", { class: "dlg-title" }, heading, sub) : heading, h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
@@ -893,6 +899,8 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   });
   document.body.append(dlg);
   dlg.showModal();
+  // A title or subtitle cut at two lines (a long name, a visitor's question) shows whole on hover.
+  for (const el of [heading, sub]) if (el && el.scrollHeight > el.clientHeight + 1) el.title = el.textContent;
   focusStart(dlg);
   // A dialog asked meanwhile would open over this one (see opener).
   for (const attempt of opening) attempt.abort("dialog");
@@ -918,7 +926,9 @@ function focusStart(dlg) {
  * title (heading and accessible name), and the focus on its Close (the caller removes its other buttons).
  */
 export function asMessage(dlg, title) {
-  dlg.querySelector(".top h2").textContent = title;
+  const heading = dlg.querySelector(".top h2");
+  heading.textContent = title;
+  heading.removeAttribute("title");
   dlg.setAttribute("aria-label", title);
   dlg.querySelector(".top button").focus();
 }
