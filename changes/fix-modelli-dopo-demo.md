@@ -12,6 +12,7 @@
 ### Fixes
 
 - **The model editor decides where the calls go itself, not from what the page shows.** It keeps the destination as its own state: Anthropic's own API, or the address in its field. The address field is shown exactly when that state says so. An address field shown or filled by other means (a script, an extension) changes nothing. If the address the calls would go to cannot be seen (hidden by a style, for example), **Test the connection** and saving say so and send nothing, and the model list is not asked for.
+- **Another provider no longer shows the last one's region.** In the model editor, choosing another provider kept the previous provider's automatic region, and its «Processes the data outside the EU» line, until the server said where the new one processes the data. Both now go at once and come back with the new provider's answer.
 - **A model list that answers late no longer fills a field you emptied.** In the model editor, the name or a price you emptied stayed empty only until the server's model list answered, which then filled it back with the model's, and the connection could be saved with it. Now it stays empty until you change the model yourself.
 
 ## Per i clienti
@@ -23,6 +24,7 @@
 ### Correzioni
 
 - **Se qualcuno cambia il fornitore, l'indirizzo del server, la chiave API o l'autorizzazione ai dati riservati di un modello mentre la sua finestra è aperta, il salvataggio non va a buon fine.** La finestra lo segnala, così una chiave inserita per il server precedente non finisce su quello nuovo e un'autorizzazione tolta nel frattempo non torna per una chiave che nessuno ha autorizzato. Chiudi la finestra e apri di nuovo il modello.
+- **Cambiando fornitore non resta l'avviso del fornitore precedente.** Nella finestra del modello, la riga «Tratta i dati fuori dall'UE» del fornitore precedente non resta più visibile mentre si verifica dove tratta i dati quello nuovo.
 - **La finestra del modello decide da sé dove vanno le chiamate, non in base a ciò che mostra la pagina.** Se l'indirizzo del server non è visibile, **Prova la connessione** e il salvataggio lo segnalano e non inviano nulla.
 - **Una chiave salvata per un server che può farne a meno si può rimuovere apposta.** Sotto il campo della chiave, **Rimuovi la chiave salvata** (per i fornitori che non richiedono una chiave) la toglie al salvataggio; fino ad allora **Prova la connessione** e l'elenco dei modelli ne fanno a meno.
 - **L'elenco dei modelli che arriva in ritardo non riempie più un campo che hai svuotato.** Nella finestra del modello, il nome o un prezzo svuotati restano vuoti finché non cambi tu il modello.

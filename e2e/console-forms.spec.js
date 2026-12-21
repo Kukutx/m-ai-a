@@ -1069,6 +1069,37 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("another provider does not show the last one's region while its own is asked for", async ({ page }) => {
+    // The region of a local server is held until checked; Claude's comes from the server.
+    const held = [];
+    await page.route("**/v1/admin/model-connections/location?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("provider") === "anthropic") return route.continue();
+      await new Promise((ok) => held.push(ok));
+      return route.fulfill({ json: { location: "network", region: "eu" } });
+    });
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    const outsideEu = dialog.locator(".fm-note", { hasText: "Processes the data outside the EU" });
+    await expect(outsideEu).toBeVisible();
+    // Ollama: Claude's note goes at once, before Ollama's answer.
+    await dialog.getByLabel("Provider").selectOption("ollama");
+    await expect.poll(() => held.length).toBe(1);
+    await expect(outsideEu).toBeHidden();
+    held[0]();
+    await expect(dialog.getByLabel("Provider")).toHaveValue("ollama");
+    await expect(outsideEu).toBeHidden();
+    // Back to Claude, and to Ollama and back at once: Claude's region is asked again and said again.
+    await dialog.getByLabel("Provider").selectOption("anthropic");
+    await expect(outsideEu).toBeVisible();
+    await dialog.getByLabel("Provider").selectOption("ollama");
+    await dialog.getByLabel("Provider").selectOption("anthropic");
+    await expect(outsideEu).toBeVisible();
+    for (const open of held) open();
+    await closeDialog(page);
+  });
+
   test("what another key took back is not given back on another server", async ({ page }) => {
     const saved = await (
       await page.request.post("/v1/admin/model-connections", {
