@@ -26,7 +26,7 @@ import {
 import { LAUNCHER_TEXTS } from "./i18n/launcher.js";
 import type { Locale } from "./i18n/index.js";
 import { SYSTEM_FONT, presetName } from "./presets.js";
-import { applyBaseTheme, intIn, resolveTheme, setStyle, setStyleNonce, type SavedTheme } from "./theme-base.js";
+import { MAX_Z, applyBaseTheme, intIn, resolveTheme, setStyle, setStyleNonce, type SavedTheme } from "./theme-base.js";
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 
@@ -54,8 +54,8 @@ function movePrefix(from: string, to: string): void {
 // Kept as window.__mAiABoot: after destroy(), the React package starts the widget again with it (with that script tag
 // and the MAiAConfig of then), so a remount does not load this file twice.
 (window.__mAiABoot = (current: unknown = document.currentScript) => {
-  const w = window as unknown as Record<string, unknown>;
-  const own = (o: unknown, k: string): unknown => (o && Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
+  const w = window as unknown as Window & Record<string, unknown>;
+  const own = (o: unknown, k: string): unknown => (o && ({}).hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
   // Page objects count only as plain objects: <a id="MAiAConfig" name="apiBase" href="…"> (DOM clobbering)
   // makes window.MAiAConfig an element, which must not configure anything.
   const plain = (x: unknown): x is object => !!x && Object.getPrototypeOf(x) === Object.prototype;
@@ -129,8 +129,8 @@ function movePrefix(from: string, to: string): void {
     open: flag("open", false),
     pageContext: flag("pageContext", true),
     messageContent: flag("messageContent", true),
-    zIndex: int("zIndex", 2147483647),
-    zIndexOpen: int("zIndexOpen", 2147483647),
+    zIndex: int("zIndex", MAX_Z),
+    zIndexOpen: int("zIndexOpen", MAX_Z),
     offsetX: int("offsetX", 400),
     offsetY: int("offsetY", 400),
     launcherShape: pick("launcherShape"),
@@ -303,7 +303,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     const l = lang;
     loading ??= Promise.all([
       // A function, not an element of the page with that id (DOM clobbering).
-      typeof window.__mAiAMount == "function" || addScript(__APP_FILE__),
+      typeof w.__mAiAMount == "function" || addScript(__APP_FILE__),
       // The texts of the language in use, beside the chat UI (which holds English), so it opens in that language.
       // A request still running after 3 seconds is stopped by a timer (browsers without AbortSignal.timeout too), so
       // it does not hold the chat up: English then, and the chat UI asks again.
@@ -312,8 +312,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       .then(([, t]) => {
         // Refused while the chat UI was on its way: it is not started (no open, no history entry).
         if (refused) return drop(refused);
-        if (app || typeof window.__mAiAMount != "function") return;
-        app = window.__mAiAMount({ options, root, host, launcher, emit, initial, tools, strings: [l, t] });
+        if (app || typeof w.__mAiAMount != "function") return;
+        app = w.__mAiAMount({ options, root, host, launcher, emit, initial, tools, strings: [l, t] });
         const queued = pending;
         pending = [];
         failed = [];
@@ -394,12 +394,12 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       host.remove();
       // Nothing more reaches the page's listeners (a config that fails after this, for one).
       listeners.clear();
-      delete window.MAiA;
-      delete window.EmbedAssistant; // alias until 1.0.48
+      delete w.MAiA;
+      delete w.EmbedAssistant; // alias until 1.0.48
     },
     push: (...commands) => commands.forEach(run),
   };
-  window.MAiA = window.EmbedAssistant = api; // alias until 1.0.48
+  w.MAiA = w.EmbedAssistant = api; // alias until 1.0.48
   queue.forEach(run);
 
   // ---------------------------------------------------------------- teaser
@@ -500,8 +500,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           refused || cfg.paused || options.open || options.inline || scheduleTeaser(options.teaser ?? theme.teaser ?? "", options.teaserDelay ?? theme.teaserDelay ?? 8);
         if (look)
           // A widget started again (the React package) uses the file already loaded.
-          (typeof window.__mAiALook == "function" ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
-            .then(() => refused || window.__mAiALook!(launcher!, options, cfg, api, teaser))
+          (typeof w.__mAiALook == "function" ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
+            .then(() => refused || w.__mAiALook!(launcher!, options, cfg, api, teaser))
             // Not loaded within 3 seconds: the button as without the styles (a file that comes later is ignored).
             .catch(teaser)
             .finally(() => hide || (launcher!.hidden = false));
@@ -526,6 +526,6 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   if (document.body) boot();
   else document.addEventListener("DOMContentLoaded", boot, { once: true });
 
-  window.dispatchEvent(new CustomEvent("m-ai-a:loaded"));
-  window.dispatchEvent(new CustomEvent("embed-assistant:loaded")); // the old name, an alias until 1.0.48
+  w.dispatchEvent(new CustomEvent("m-ai-a:loaded"));
+  w.dispatchEvent(new CustomEvent("embed-assistant:loaded")); // the old name, an alias until 1.0.48
 })();
