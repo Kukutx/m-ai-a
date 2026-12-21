@@ -12,8 +12,8 @@ Indice: [Come si apre](#come-si-apre) · [Clienti](#clienti) · [La pagina di un
 ## Come si apre
 
 Accedi dalla solita pagina di accesso della console con il tuo account da operatore: la **Console del fornitore** si
-apre su **Clienti**. Se ti chiede prima di attivare la verifica in due passaggi, fallo in **Il mio account** e poi
-torna. Il menu mostra solo le pagine che il tuo ruolo può aprire; in fondo al menu trovi il tuo nome, l'e-mail, il
+apre su **Clienti**. Se ti chiede prima di configurare un'app di autenticazione (una passkey da sola non basta: entrare nella console di un
+cliente e cambiarne la gestione ne chiedono il codice), fallo in **Il mio account** e poi torna. Il menu mostra solo le pagine che il tuo ruolo può aprire; in fondo al menu trovi il tuo nome, l'e-mail, il
 ruolo ed **Esci**.
 
 | Ruolo | Può |

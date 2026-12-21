@@ -9,7 +9,9 @@ access: into a customer that entrusted its management to the provider («Managed
 when one of its owners approves a request, and only on an installation where `SUPPORT_ACCESS` is on.
 
 It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [operations.md](operations.md#tenants))
-and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). Operators sign in on
+and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). With
+`CONSOLE_PREVIEW=platform` the new console is the provider's alone: a customer's person who signs in there is sent to
+the classic console, and the support sessions operators open are let in. Operators sign in on
 the console's usual sign-in page and land on **Customers**. The section opens only for an operator with two-step
 verification; one without it is asked to set it up in **My account** first. Anyone else who opens the address sees
 "Page not found": the server refuses every `/v1/platform/` call to a customer's session (403) whatever the page

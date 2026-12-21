@@ -704,6 +704,8 @@ The table shows **When**, **Action**, **What** (the name or id of what changed) 
 
 Use it to find who changed an assistant and when, to check exports and erasures with your DPO, or to see what changed just before a problem began. Reading a conversation is not recorded: only changes, exports and erasures.
 
+When the service is run for you by a provider, what its staff do to your organization (suspending or reactivating it, a recovery key, the vendor details, the sign-in page, the theme) is recorded here too: **By** shows the address of the provider's person who did it, or *platform operator* for the provider's own scripts.
+
 **What not to do.** Nothing can be deleted here. Entries hold staff IP addresses: do not share them outside the people who need them.
 
 ## Other pages

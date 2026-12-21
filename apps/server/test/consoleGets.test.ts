@@ -28,6 +28,7 @@ const WRITES: Record<string, string> = {
 /** The GETs not reached with data here, with why. Each is checked to answer an error, and fails once it does not. */
 const UNREACHED: Record<string, string> = {
   "GET /auth/brand/logo": "no sign-in logo is set here (consoleBrand.test.ts): it reads the logo",
+  "GET /v1/admin/me/support-session": "a support session's own banner: a person gets 404 (supportAccess.test.ts reads it inside one)",
 };
 
 /** The GETs not walked: they never read the console's cookie. */
@@ -94,7 +95,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
   const given: Record<string, string> = {};
 
   beforeAll(async () => {
-    t = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", SERVE_CONSOLE: "true" });
+    // SUPPORT_ACCESS on: the customer's support access page is among the GETs.
+    t = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", SERVE_CONSOLE: "true", SUPPORT_ACCESS: "true" });
     const { sql } = t;
     const owner = await t.user("owner");
     const token = owner.token;
@@ -261,7 +263,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     expect(Object.keys(WRITES).filter((k) => !paths.some((p) => `GET ${p.replace(/:(\w+)/g, "{$1}")}` === k)), "no longer registered").toEqual([]);
     expect(reached.length).toBeGreaterThan(60);
     // Each call of the admin API recorded the session's use (what the allowance lets through does happen), and so did
-    // the probe on the cookie.
-    expect(used).toBe(reached.filter((r) => r.startsWith("GET /v1/admin/") || (carrier === "cookie" && r === "GET /auth/console-session")).length);
+    // the probe on the cookie, and an admin GET that answered 404 once signed in (a support session's own banner).
+    const afterSignIn = unreached.filter((u) => u.startsWith("GET /v1/admin/") && u.endsWith(" (404)")).length;
+    expect(used).toBe(reached.filter((r) => r.startsWith("GET /v1/admin/") || (carrier === "cookie" && r === "GET /auth/console-session")).length + afterSignIn);
   }, 120_000);
 });
