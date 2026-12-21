@@ -361,6 +361,40 @@ describe("toast", () => {
     expect(saving.toastText()).toBe("");
   });
 
+  it("lives in the open modal dialog, where its button works, gives the focus back, and goes back to the page with the dialog", async () => {
+    // happy-dom knows no :modal: a dialog opened with showModal() counts as one, as in a browser.
+    const matches = Element.prototype.matches;
+    const modals = new WeakSet<Element>();
+    Element.prototype.matches = function (this: Element, selector: string) {
+      return selector === ":modal" ? modals.has(this) && this.hasAttribute("open") : matches.call(this, selector);
+    };
+    try {
+      const back = ui.h("button", { type: "button", text: "Close the conversation" });
+      const dlg = ui.h("dialog", {}, back) as HTMLDialogElement;
+      document.body.append(dlg);
+      dlg.showModal();
+      modals.add(dlg);
+      let runs = 0;
+      saving.toast("Answer saved", { action: { label: "See the answer", run: () => runs++ } });
+      const action = document.querySelector(".toast-action") as HTMLButtonElement;
+      expect(dlg.contains(action)).toBe(true);
+      back.focus();
+      action.focus();
+      action.click();
+      expect(runs).toBe(1);
+      expect(document.activeElement).toBe(back);
+      // Shown when the dialog closes: it stays, on the page.
+      saving.toast("Saved");
+      expect(dlg.contains(document.querySelector(".toast-host"))).toBe(true);
+      dlg.close();
+      await turn();
+      expect(document.querySelector(".toast-host")?.parentNode).toBe(document.body);
+      expect(saving.toastText()).toBe("Saved");
+    } finally {
+      Element.prototype.matches = matches;
+    }
+  });
+
   it("closes with its button, which has a name", () => {
     saving.toast("Saved");
     const close = document.querySelector(".toast-close") as HTMLButtonElement;

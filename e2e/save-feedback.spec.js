@@ -1,7 +1,8 @@
 // What a save says it did (1.0.55, lib/saving.js and form.js saveBar): «No changes» until something changes, «Unsaved
 // changes» while it has, a refused save keeps what was typed with the reason, «Saved at …» once saved. Save stays in view
 // on a long page form and in a dialog; leaving a changed form offers Save. A knowledge gap answered moves to «Answered»
-// and a corrected reply says so in Conversations, also once the page is read again. A Team row shows one action and «⋯».
+// and a corrected reply says so in Conversations, also once the page is read again, its toast usable in the open dialog.
+// An Inbox view is said saved only once stored. A Team row shows one action and «⋯».
 import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -414,6 +415,21 @@ test("a reply corrected from Conversations says «Corrected on …» with the an
     // The button gives way to the mark at once.
     await expect(reply.getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
     await expect(reply).toContainText(/Corrected on /);
+    // The toast is in the conversation's dialog, which is still open (the rest of the page is inert): its «See the answer»
+    // works from the keyboard, and the focus comes back where it was once the answer is closed.
+    const transcript = page.locator("dialog[open]").last();
+    const see = transcript.locator(".toast-action");
+    await expect(see).toHaveText("See the answer");
+    const closeTranscript = transcript.locator(".top .dlg-close");
+    await closeTranscript.focus();
+    await see.focus();
+    await expect(see).toBeFocused();
+    await page.keyboard.press("Enter");
+    const answerOpen = page.locator("dialog[open]").last().locator('textarea[name="answer"]');
+    await expect(answerOpen).toHaveValue("Online, con la carta d'identità elettronica.");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await expect(closeTranscript).toBeFocused();
 
     // Opened again, read from the server: the mark, and the answer it opens.
     await page.keyboard.press("Escape");
@@ -517,6 +533,65 @@ test("Insights says every gap has an answer only when none is open, listed or no
     await openPage(page, "insights");
     await expect(card.getByText("Every gap of this period has an answer.")).toBeVisible();
     await expect(card.getByText(/^Gaps still open/)).toBeHidden();
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+test("an Inbox view is said saved only once stored: the 31st, or one the browser refuses, keeps its name with the reason", async ({ page }) => {
+  // Two channels, so the Inbox offers Filters, where «Save as a view» is, whatever other specs created.
+  await page.route("**/v1/admin/widgets", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const list = await response.json();
+    await route.fulfill({ response, json: [...list, { ...list[0], id: "00000000-0000-4000-8000-0000000000f1", name: "Second channel e2e" }] });
+  });
+  try {
+    await signIn(page);
+    await page.evaluate((w) => (location.hash = `#/inbox?q=${w}`), unique());
+    await expect(shown(page).locator(".ib")).toBeVisible();
+    const field = shown(page).getByRole("textbox", { name: "Name of the view" });
+    const saveAs = async (name) => {
+      if (!(await field.isVisible())) {
+        const open = shown(page).getByRole("button", { name: "Save as a view" });
+        if (!(await open.isVisible())) await shown(page).getByRole("button", { name: /^Filters/ }).click();
+        await open.click();
+      }
+      await field.fill(name);
+      await field.press("Enter");
+    };
+    const views = () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("m-ai-a-admin-inbox-views:"));
+      return key ? JSON.parse(localStorage.getItem(key)).map((v) => v.name) : [];
+    });
+    await saveAs("First view e2e");
+    await expect(toast(page)).toHaveText("View saved.");
+    // 30 views kept, the most a person keeps: a 31st is refused, said, and its name stays to save once one is removed.
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("m-ai-a-admin-inbox-views:"));
+      const [first] = JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ ...first, name: `View ${i + 1} e2e` }))));
+    });
+    await saveAs("Thirty-first view e2e");
+    await expect(toast(page)).toHaveText("You have 30 views: remove one before saving another.");
+    await expect(field).toHaveValue("Thirty-first view e2e");
+    await expect(field).toBeFocused();
+    expect(await views()).not.toContain("Thirty-first view e2e");
+    expect(await views()).toHaveLength(30);
+    // A browser that keeps no more (storage full or off): not said saved, the name kept.
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("m-ai-a-admin-inbox-views:"));
+      localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key)).slice(0, 29)));
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (String(k).startsWith("m-ai-a-admin-inbox-views:")) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        return set.call(this, k, v);
+      };
+    });
+    await field.press("Enter");
+    await expect(toast(page)).toHaveText("The view could not be saved: this browser keeps no more data for the console.");
+    await expect(field).toHaveValue("Thirty-first view e2e");
+    expect(await views()).not.toContain("Thirty-first view e2e");
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }

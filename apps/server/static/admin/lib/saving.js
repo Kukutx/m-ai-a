@@ -16,6 +16,20 @@ const TOAST_ACTION_MS = 9000;
 
 let host = null;
 let hideTimer;
+/** Where the focus was before it went into the toast: it goes back there when the toast closes. */
+let cameFrom = null;
+const isModal = (d) => {
+  try {
+    return d.matches(":modal");
+  } catch {
+    return true;
+  }
+};
+/**
+ * Where the toast lives: in the open modal dialog on top, else the page. A modal dialog makes everything outside it inert,
+ * a popover drawn over it included, so only there can its button be pressed or reached with Tab.
+ */
+const toastPlace = () => [...document.querySelectorAll("dialog[open]")].filter(isModal).at(-1) ?? document.body;
 /**
  * A short message at the bottom of the window for a few seconds (a toast), said to screen readers (announce: polite,
  * in the open dialog when there is one). `tone`: ok (a check), warn (a mark that asks to look), info. `action`:
@@ -27,10 +41,13 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
     host = h("div", { class: "toast-host", popover: "manual" });
     host.addEventListener("mouseenter", () => clearTimeout(hideTimer));
     host.addEventListener("mouseleave", () => later(TOAST_MS));
-    host.addEventListener("focusin", () => clearTimeout(hideTimer));
+    host.addEventListener("focusin", (e) => {
+      clearTimeout(hideTimer);
+      if (!host.contains(e.relatedTarget)) cameFrom = e.relatedTarget;
+    });
     host.addEventListener("focusout", () => later(TOAST_MS));
   }
-  if (!host.isConnected) document.body.append(host);
+  settle();
   const close = h("button", { class: "toast-close", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => hide() });
   const act = action
     ? h("button", { class: "toast-action", type: "button", text: action.label, onclick: () => {
@@ -39,6 +56,23 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
       } })
     : null;
   host.replaceChildren(h("div", { class: `toast ${tone}`, "data-tone": tone }, h("span", { class: "toast-mark", "aria-hidden": "true" }), h("span", { class: "toast-text", text }), act, close));
+  show();
+  // `quiet`: a status line on the page already says it (trackSave).
+  if (!quiet) announce(action ? `${text} ${action.label}.` : text);
+  later(action ? TOAST_ACTION_MS : TOAST_MS);
+}
+/** Moves the toast where it can be used (toastPlace); a dialog it is in takes it back to the page, still shown, when it closes. */
+function settle() {
+  const place = toastPlace();
+  if (host.parentNode === place) return;
+  place.append(host);
+  if (place !== document.body) place.addEventListener("close", () => {
+    if (host.hidden || (host.isConnected && host.parentNode !== place)) return;
+    settle();
+    show();
+  }, { once: true });
+}
+function show() {
   try {
     // Shown again, so it is above a dialog opened since.
     if (host.matches(":popover-open")) host.hidePopover();
@@ -48,9 +82,6 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
     host.classList.add("toast-inline");
   }
   host.hidden = false;
-  // `quiet`: a status line on the page already says it (trackSave).
-  if (!quiet) announce(action ? `${text} ${action.label}.` : text);
-  later(action ? TOAST_ACTION_MS : TOAST_MS);
 }
 function later(ms) {
   clearTimeout(hideTimer);
@@ -59,10 +90,14 @@ function later(ms) {
 function hide() {
   clearTimeout(hideTimer);
   if (!host) return;
+  const focused = host.contains(document.activeElement);
   try {
     if (host.matches(":popover-open")) host.hidePopover();
   } catch {}
   host.hidden = true;
+  // Closed from the keyboard (×, its button): the focus goes back where it was, not to the page's start.
+  if (focused && cameFrom?.isConnected) cameFrom.focus();
+  cameFrom = null;
 }
 /** The message shown now, if any (tests). */
 export const toastText = () => (host && !host.hidden ? (host.querySelector(".toast-text")?.textContent ?? "") : "");
