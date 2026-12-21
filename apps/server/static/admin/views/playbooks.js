@@ -119,9 +119,10 @@ function playbookForm(x, taken = new Set()) {
   // A new playbook's code name follows its title until it is changed by hand; a saved one keeps its own.
   const auto = follow(f.name, !x);
   f.title.addEventListener("input", () => {
+    const before = f.name.value;
     auto.set(codeName(f.title.value, taken));
-    // A code name refused before and now made valid from the title: its mark goes (typing in it clears it, a value set here does not).
-    if (f.name.validity.valid) unmarkField(f.name);
+    // A new code name from the title: a mark on the old one goes (as when it is typed). The same name keeps it.
+    if (f.name.value !== before) unmarkField(f.name);
   });
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;

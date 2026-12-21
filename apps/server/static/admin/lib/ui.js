@@ -595,6 +595,8 @@ export function errorNotice(err, form) {
 }
 
 let fieldMessages = 0;
+/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
+const browserMarks = new WeakSet();
 /** Marks one control as wrong, with the reason next to it (after `at`: a box's label); typing in it clears the mark. */
 export function markField(el, text, at = el) {
   unmarkField(el);
@@ -609,6 +611,8 @@ export function markField(el, text, at = el) {
 }
 /** Clears markField's mark. */
 export function unmarkField(el) {
+  // A mark set again later (the server's, say) is not the browser's.
+  browserMarks.delete(el);
   const id = el.dataset.errorId;
   if (!id) return;
   document.getElementById(id)?.remove();
@@ -698,48 +702,86 @@ export function validityText(el) {
 // bubble; the first in the page's order gets the focus, with the folds and tabs around it opened (a field under
 // «Advanced settings» seemed to make Save do nothing). The browser sends one "invalid" per control, in that order, in
 // one go; the hidden-tab handlers (languages.js, sections.js) show the first one's tab during it, so the focus moves
-// once they are done. Each refused submit is said once, to screen readers, by its first control; when that control
-// cannot be shown (in a part of the form hidden now, such as a schedule while «At any time» is chosen), the same
-// words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
+// once they are done. Screen readers hear the first control's reason with the focus, and how many more there are.
+// A part of a form whose page says and focuses its own refusals carries data-own-validity and is left to that page.
+// Should the first control be in a part of the form hidden now (a page that hides a field without turning it off), the
+// same words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
 let refused = null;
-/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
-const browserMarks = new WeakSet();
 document.addEventListener(
   "invalid",
   (e) => {
     const el = e.target;
     if (!(el instanceof HTMLElement)) return;
+    if (!refused) {
+      clearValidMarks(el.form ?? el.closest("form"));
+      refused = [];
+      // The page's own refusal first: the page gives the focus and says it, the others are only marked.
+      refused.ownFirst = !!el.closest("[data-own-validity]");
+      setTimeout(sayRefused);
+    }
+    if (el.closest("[data-own-validity]")) return;
     e.preventDefault();
     // One mark for a group of radio buttons, under the group's first.
-    if (el.type === "radio" && refused?.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
-    if (!refused) clearValidMarks(el.form ?? el.closest("form"));
+    if (el.type === "radio" && refused.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
     markField(el, validityText(el), el.type === "checkbox" || el.type === "radio" ? (el.closest("label") ?? el) : el);
     browserMarks.add(el);
-    if (refused) return void refused.push(el);
-    refused = [el];
-    setTimeout(() => {
-      const list = refused;
-      refused = null;
-      const [first] = list;
-      if (!first.isConnected) return;
-      reveal(first);
-      const form = first.form ?? first.closest("form");
-      const said = refusedText(list);
-      // Shown and focused: its mark is in sight, the summary is only said. Otherwise it stays in sight by Save.
-      if (first.getClientRects().length && document.activeElement === first) {
-        dropRefusedNote(form);
-        announce(said);
-      } else showRefusedNote(form, first, said);
-    });
+    refused.push(el);
   },
   true,
 );
-// A submit that goes ahead takes the line of the last refused one with it.
-document.addEventListener("submit", (e) => dropRefusedNote(e.target), true);
+/** Once the browser has sent all its "invalid" events: the first refused control focused and the refusal said. */
+function sayRefused() {
+  const list = refused;
+  refused = null;
+  const [first] = list;
+  if (list.ownFirst || !first?.isConnected) return;
+  reveal(first);
+  const form = first.form ?? first.closest("form");
+  // Focused, its reason is read with it: only how many more there are is said.
+  if (document.activeElement === first) {
+    dropRefusedNote(form);
+    if (list.length > 1) announce(moreToCorrect(list.length - 1));
+    return;
+  }
+  // Hidden itself but with its words in sight (a field shown in its place): those words are brought into view and said.
+  const mark = document.getElementById(first.dataset.errorId ?? "");
+  if (mark?.getClientRects().length) {
+    dropRefusedNote(form);
+    mark.scrollIntoView({ block: "nearest" });
+    announce(refusedText(list));
+    return;
+  }
+  showRefusedNote(form, first, refusedText(list));
+}
 
-/** Marks left from an earlier refusal on controls now valid (a value set by the page, which fires no input event). */
+// A value the page sets (a name from a template, a model picked from the list, a field another choice turns off)
+// fires no input event on that control: after each input or change in a form, once the page has done its part, the
+// marks of the browser's refusals go from controls now valid. A submit that goes ahead takes them, and the line of the
+// last refused one, with it.
+const recheck = new Set();
+const recheckSoon = (e) => {
+  const form = e.target instanceof Element ? (e.target.form ?? e.target.closest("form")) : null;
+  if (!form || recheck.has(form)) return;
+  recheck.add(form);
+  setTimeout(() => {
+    recheck.delete(form);
+    clearValidMarks(form);
+  });
+};
+document.addEventListener("input", recheckSoon, true);
+document.addEventListener("change", recheckSoon, true);
+document.addEventListener(
+  "submit",
+  (e) => {
+    dropRefusedNote(e.target);
+    clearValidMarks(e.target);
+  },
+  true,
+);
+
+/** The marks of the browser's refusals on controls now valid, or no longer checked (turned off). */
 function clearValidMarks(form) {
-  for (const c of form?.querySelectorAll("[data-error-id]") ?? []) if (browserMarks.has(c) && c.validity?.valid) unmarkField(c);
+  for (const c of form?.querySelectorAll?.("[data-error-id]") ?? []) if (browserMarks.has(c) && (!c.willValidate || c.validity?.valid)) unmarkField(c);
 }
 
 /** What a person calls a control, for words away from it: its label as shown, else the name read to screen readers. */
@@ -759,9 +801,9 @@ function refusedText(list) {
   const why = validityText(first);
   // No «Not saved»: the form may sign in or search.
   const said = name ? tx("«{0}»: {1}", name, why) : why;
-  const more = list.length - 1;
-  return more ? `${said} ${plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more))}` : said;
+  return list.length > 1 ? `${said} ${moreToCorrect(list.length - 1)}` : said;
 }
+const moreToCorrect = (more) => plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more));
 
 const refusedNotes = new WeakMap();
 /** The refused submit's words beside the form's Save (in its sticky footer, when it has one), until it is valid. */

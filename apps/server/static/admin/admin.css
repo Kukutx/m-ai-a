@@ -763,10 +763,11 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 /* Insights on a wide screen: two lists side by side once each can have 48rem (at 100 % text from about 1900 px, later
-   with larger text). The other lists reach the gutter like every card; only their running text keeps a reading width. */
+   with larger text). The other lists reach the gutter like every card; only their running text keeps a reading width,
+   72ch (the selector outweighs the 66ch of other cards' text from 1600 px). */
 .ins-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,48rem),1fr));align-items:start;gap:var(--space-4) var(--space-5);margin-bottom:var(--space-4)}
 .ins-pair>.card{margin:0;min-width:0}
-.card.ins-read p{max-inline-size:72ch}
+.card.ins-read p:not(.notice){max-inline-size:72ch}
 /* Confirmation and error dialogs */
 dialog.narrow{width:min(460px,calc(100vw - 32px))}
 /* A dialog's title and the line under it (modal's subtitle) take at most two lines each: a long name or a visitor's
