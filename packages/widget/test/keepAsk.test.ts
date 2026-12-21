@@ -1314,6 +1314,30 @@ describe("deleted from this device in another tab, or while the page was in the 
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
   });
 
+  it("back from the back/forward cache after No on another page of this tab: the idle conversation and the words not sent go, and History and the next question are under a new id", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!;
+    const box = typed(w, "Una domanda non inviata");
+    window.dispatchEvent(new Event("pagehide"));
+    // The site's next page in this tab, then No there: the conversation's id, session and pointer go from the tab.
+    for (const k of ["anon", "session", "who", "conversation"]) window.sessionStorage.removeItem(`m-ai-a:wgt_1:${k}`);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await until(() => !w.$(".ga-msg-assistant"));
+    expect(box.value).toBe("");
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+    // History, then a question: nothing more under the conversation's id.
+    const before = sent.length;
+    menuItem(w, IT.history).click();
+    await until(() => sent.slice(before).some((r) => r.path === "/v1/conversations" && r.method === "GET"));
+    menuItem(w, IT.newChat).click();
+    await ask(w);
+    const next = sent.slice(before).filter((r) => r.anon);
+    expect(next.length).toBeGreaterThan(1);
+    for (const r of next) expect(r.anon, r.path).not.toBe(anon);
+  });
+
   it("back from the back/forward cache with nothing changed: the conversation stays", async () => {
     server(ASK);
     const w = mount();

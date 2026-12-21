@@ -170,6 +170,8 @@ class App {
   private keepCard: HTMLElement | null = null;
   /** This tab's id was the one of a conversation kept on this device when the page was hidden (onPageShow). */
   private heldKept = false;
+  /** This tab's anonymous id and identity tag when the page was hidden (onPageShow): "-" before it ever was. */
+  private heldId = "-";
   /** A close or New conversation waiting for the server's count before it asks (leave); a newer one ends it. */
   private leaving = 0;
   private leaveWaits = false;
@@ -755,15 +757,30 @@ class App {
     this.newChat();
   }
 
-  /** Back from the browser's back/forward cache: what another tab deleted from this device meanwhile goes here too. */
+  /**
+   * Back from the browser's back/forward cache: what another tab deleted from this device meanwhile goes here too. So
+   * does what this page holds when the tab's id or identity changed while it was away (No, Delete conversation, a new
+   * conversation or a sign-in on another page of the site in this tab): its conversation, words not sent and session in
+   * memory go; the tab's own stay as they are.
+   */
   private readonly onPageShow = (e: PageTransitionEvent) => {
     if (!e.persisted) return;
     const id = this.chat.conversationId;
-    if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
+    if (this.heldId !== "-" && this.heldId !== this.idNow()) {
+      this.client.reread();
+      this.dropHere(false);
+    } else if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
     else if (id && !this.client.listed(id)) this.dropHere(false);
     this.syncPrevious();
   };
-  private readonly onPageHide = () => (this.heldKept = this.client.holdsKept());
+  private readonly onPageHide = () => {
+    this.heldKept = this.client.holdsKept();
+    this.heldId = this.idNow();
+  };
+  /** This tab's anonymous id and identity tag, as stored now. */
+  private idNow(): string {
+    return `${this.client.get("anon") ?? ""} ${this.client.get("who") ?? ""}`;
+  }
 
   /** The start screen's way back (views/home.ts), gone once it leads nowhere it may. */
   private syncPrevious() {

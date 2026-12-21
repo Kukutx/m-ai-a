@@ -603,6 +603,17 @@ export class Client {
     this.newVisitor();
   }
 
+  /**
+   * The tab's identity changed in its storage while this page was away (the back/forward cache, 1.0.55): the session and
+   * identity this page holds in memory go, nothing stored changes; the next request reads them again.
+   */
+  reread() {
+    this.gen++;
+    this.session = null;
+    this.sessionPromise = null;
+    this.me = null;
+  }
+
   /** The kept records of anonymous id `a` go. */
   private dropKeptOf(a: string | null) {
     const all = this.kept();
