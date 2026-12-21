@@ -2,20 +2,34 @@
 // content, and the assistant arrives from one script tag. Without parameters it shows the example
 // sites the server has installed, in the browser's language when the gallery has it (?lang=it or
 // ?lang=en chooses, ?site=<template> picks a site); ?gallery=template:wgt_...,... names the sites and
-// widgets itself; ?widget=wgt_... shows a single generic page. A file of its own, as the page's
+// widgets itself; ?widget=wgt_... shows a single generic page in the widget's language, with the
+// questions the widget suggests in it (none when it has none). A file of its own, as the page's
 // Content-Security-Policy runs no inline script.
 const params = new URLSearchParams(location.search);
-const PRODUCT = {
-  brand: "Your product", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
-  headline: "A demo page with the assistant embedded",
-  lead: "This page stands in for any existing website. The chat button in the corner comes from one script tag.",
-  accent: "#2563eb",
-  topics: [
-    { title: "One script tag", summary: "Works with any framework, CMS or static site. The UI lives in a Shadow DOM and never clashes with page styles." },
-    { title: "Grounded answers", summary: "Answers come from your own knowledge sources, with numbered citations." },
-    { title: "Any model", summary: "Claude, any OpenAI-compatible endpoint, local models, or the built-in offline mode." },
-  ],
-  suggestions: ["How do I embed the assistant?", "How do signed-in users work?"],
+// The single page's own words, per language (English for another).
+const PRODUCTS = {
+  en: {
+    lang: "en", brand: "Your product", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
+    headline: "A demo page with the assistant embedded",
+    lead: "This page stands in for any existing website. The chat button in the corner comes from one script tag.",
+    accent: "#2563eb",
+    topics: [
+      { title: "One script tag", summary: "Works with any framework, CMS or static site. The UI lives in a Shadow DOM and never clashes with page styles." },
+      { title: "Grounded answers", summary: "Answers come from your own knowledge sources, with numbered citations." },
+      { title: "Any model", summary: "Claude, any OpenAI-compatible endpoint, local models, or the built-in offline mode." },
+    ],
+  },
+  it: {
+    lang: "it", brand: "Sito di esempio", kind: "Qualsiasi sito o app", nav: ["Servizi", "Notizie", "Contatti"],
+    headline: "Una pagina di prova con l’assistente inserito",
+    lead: "Questa pagina sta al posto di un sito esistente. Il pulsante della chat nell’angolo arriva da un solo tag script.",
+    accent: "#0066cc",
+    topics: [
+      { title: "Un solo tag script", summary: "Funziona con qualsiasi framework, CMS o sito statico. L’interfaccia vive in uno Shadow DOM e non interferisce con gli stili della pagina." },
+      { title: "Risposte dalle fonti", summary: "Le risposte vengono dalle fonti di conoscenza configurate, con citazioni numerate." },
+      { title: "Qualsiasi modello", summary: "Claude, qualsiasi servizio compatibile con OpenAI, modelli locali o la modalità senza modello." },
+    ],
+  },
 };
 // The page's own words in each language of the gallery (the sites' texts come from /demo/sites.json); English for another.
 const LABELS = {
@@ -112,8 +126,23 @@ async function start() {
       return;
     }
   }
-  render(PRODUCT, null, null);
-  if (widget) embed(widget);
-  else document.getElementById("warn").hidden = false;
+  if (widget) {
+    render(await single(widget), null, null);
+    embed(widget);
+  } else {
+    render({ ...PRODUCTS.en, suggestions: [] }, null, null);
+    document.getElementById("warn").hidden = false;
+  }
+}
+
+/**
+ * The single page for one widget: in the widget's language (?locale, else its own, else the browser's, as the widget
+ * chooses), with the questions it suggests in that language, none when it has none (or its settings cannot be read).
+ */
+async function single(widget) {
+  const cfg = await fetch(`/v1/widgets/${encodeURIComponent(widget)}/config`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const lang = [params.get("locale"), cfg?.defaultLocale, ...(navigator.languages ?? []), navigator.language].map(baseLanguage).find(Boolean) ?? "en";
+  const own = lang === baseLanguage(cfg?.mainLocale) ? cfg?.assistant?.suggestions : Object.entries(cfg?.texts ?? {}).find(([l]) => baseLanguage(l) === lang)?.[1]?.suggestions;
+  return { ...(PRODUCTS[lang] ?? PRODUCTS.en), suggestions: (own ?? []).filter((q) => typeof q === "string" && q.trim()) };
 }
 start();

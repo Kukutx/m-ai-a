@@ -16,6 +16,8 @@
 
 - **The demo gallery's public services site uses the institutional look.** A gallery widget takes the design preset its template suggests, and the Italian municipality site uses a public-administration blue. A gallery already installed keeps its widgets as they are.
 
+- **The demo page of one widget speaks its language.** The page the console's Try link opens (`/demo?widget=…`) is in the widget's language (Italian or English, others in English) and offers the questions that widget suggests in it, none when it has none; it no longer shows fixed English questions about embedding.
+
 ## Per i clienti
 
 ### Correzioni
@@ -35,3 +37,5 @@
 - **L'avviso sull'intelligenza artificiale e i numeri delle fonti si leggono meglio.** Nell'aspetto predefinito l'avviso è di almeno 12 px (prima 10,2 px sul computer) e cresce con la dimensione del testo scelta dal visitatore; i numeri delle fonti nelle risposte sono un po' più grandi.
 
 - **Nella galleria dimostrativa il sito dei servizi pubblici usa l'aspetto istituzionale.** Un widget della galleria prende lo stile suggerito dal suo modello, e il sito del comune usa il blu della pubblica amministrazione. Una galleria già installata mantiene i suoi widget come sono.
+
+- **La pagina di prova di un widget parla la sua lingua.** La pagina che si apre con il collegamento Prova della console (`/demo?widget=…`) è nella lingua del widget (italiano o inglese, le altre in inglese) e propone le domande suggerite da quel widget in quella lingua, nessuna se non ne ha; non mostra più domande fisse in inglese su come inserire l'assistente.
