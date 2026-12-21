@@ -99,6 +99,27 @@ describe("loader on hostile pages", () => {
     }
   });
 
+  it("runs only the page API's own methods, takes z-indexes up to 2147483647, and says it has loaded", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const loaded = vi.fn();
+    window.addEventListener("m-ai-a:loaded", loaded);
+    try {
+      g.MAiA = [["toString"], ["constructor"], ["hasOwnProperty", "open"]];
+      g.MAiAConfig = { widgetId: "wgt_own", zIndex: 2147483647, zIndexOpen: 2147483648 };
+      const app = fakeApp();
+      await load();
+      expect(loaded).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls.filter(([m]) => m === "[m-ai-a] unknown command").map(([, c]) => c)).toEqual([["toString"], ["constructor"], ["hasOwnProperty", "open"]]);
+      api().open();
+      await vi.waitFor(() => expect(app.ctx()).toBeDefined());
+      expect(app.ctx().options.zIndex).toBe(2147483647);
+      expect(app.ctx().options.zIndexOpen).toBeUndefined();
+    } finally {
+      window.removeEventListener("m-ai-a:loaded", loaded);
+      warn.mockRestore();
+    }
+  });
+
   it("stops keystrokes typed in the widget from reaching page shortcuts", async () => {
     await load({ "data-widget-id": "wgt_1" });
     const page = vi.fn();
