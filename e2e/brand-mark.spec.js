@@ -194,7 +194,8 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await admin(request, "PATCH", "/settings/sign-in-page", { logo: null, logoName: null });
     await signIn(page);
     await openPage(page, "settings");
-    const look = page.locator("form", { has: page.getByRole("button", { name: "Choose an image…" }) });
+    // The Console look's form (the frame's card has image buttons too).
+    const look = page.locator('form:has(input[name="brand.name"])');
     const signInForm = page.locator("form:has(select[name=language])");
     // Nothing of the organization's, no mark: the product's name and the built-in icon.
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "M-AI-A");

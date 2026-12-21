@@ -362,16 +362,26 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem);grid-template-areas:"intro panel";align-items:center;gap:5rem;padding:2.5rem 12% 2.5rem 3.5rem;background:var(--bg)}
 .login.has-mascot{grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem) minmax(0,1fr);grid-template-areas:"intro panel mascot";gap:3.5rem;padding:2.5rem 3.5rem}
 .login.has-background{background:var(--bg)}
-/* Wide screens: one group of at most 80rem by 56rem, centred, so no part drifts to the window's edges. */
+/* Without a picture beside the form, the background stays the page's, on the right, softened. */
+.login.has-background:not(.has-mascot){--login-veil:color-mix(in srgb,var(--bg) 30%,transparent);background:linear-gradient(var(--login-veil),var(--login-veil)),var(--bg) var(--login-background) no-repeat right center/auto 100%}
+/* Wide screens: one group of at most 80rem by 56rem, centred, so no part drifts to the window's edges; a page background
+   starts beside the form, covers the rest of the width and fades into the page on its left. */
 @media (min-width:87.5rem){
   .login,.login.has-mascot{padding-inline:calc((100% - 80rem) / 2);grid-template-rows:minmax(min(56rem,calc(100dvh - 5rem)),auto);align-content:center}
+  .login.has-background:not(.has-mascot){position:relative;isolation:isolate;background:var(--bg)}
+  .login.has-background:not(.has-mascot)::before{content:"";position:absolute;z-index:-1;inset:0 0 0 calc(50% + 10rem);background:linear-gradient(to right,var(--bg),transparent 30%),linear-gradient(var(--login-veil),var(--login-veil)),var(--login-background) left center/cover no-repeat;pointer-events:none}
 }
-/* Computer: the picture's column is one quiet panel of the primary colour, the installation's background faint in it
-   (light theme only), the mascot small on it. The page itself is one flat surface. */
+/* Computer: the picture's column is one quiet panel of the primary colour beside the form, with the form's top and
+   bottom (also when a step makes the form taller), the installation's background in it (light theme only) and the mascot
+   on it. The page itself is one flat surface. */
 @media (min-width:73.8125rem){
+  .login.has-mascot{grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"intro . ." "intro panel mascot" "intro . .";row-gap:0}
   .login.has-mascot .login-mascot{--login-panel:color-mix(in srgb,var(--accent) 7%,var(--bg));align-self:stretch;justify-self:stretch;width:auto;margin:0;display:grid;place-items:center;padding:2.5rem;border-radius:var(--radius-large);background:var(--login-panel)}
   .login.has-mascot.has-background .login-mascot{--login-veil:color-mix(in srgb,var(--login-panel) 90%,transparent);background:linear-gradient(var(--login-veil),var(--login-veil)),var(--login-panel) var(--login-background) center/cover no-repeat}
   :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot{background:var(--login-panel)}
+}
+@media (min-width:87.5rem){
+  .login.has-mascot{padding-block:max(2.5rem,calc((100dvh - 56rem) / 2))}
 }
 @media (min-width:73.8125rem) and (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot{background:var(--login-panel)}
@@ -498,8 +508,8 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
 .login-lang svg.icon{position:absolute;left:.6875rem;width:1rem;height:1rem;color:var(--muted);pointer-events:none}
 .login-lang svg.icon:last-child{left:auto;right:.6875rem}
 .login-lang select{appearance:none;-webkit-appearance:none;width:auto;height:2.375rem;padding:0 2.125rem;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-size:.84375rem;color:var(--fg);cursor:pointer}
-.login-mascot{grid-area:mascot;position:relative;justify-self:center;width:min(100%,13rem);margin-top:3.75rem}
-.login-mascot img{display:block;width:min(100%,13rem);height:auto}
+.login-mascot{grid-area:mascot;position:relative;justify-self:center;width:min(100%,16rem);margin-top:3.75rem}
+.login-mascot img{display:block;width:min(100%,16rem);height:auto}
 /* Tablet: the picture under the texts, the form beside them. */
 @media (max-width:73.75rem){
   .login{grid-template-columns:minmax(0,1fr) minmax(22.5rem,26.25rem);gap:1.25rem 3rem;padding:2.25rem 2.5rem}
@@ -522,6 +532,7 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
   .login-title{font-size:1.4375rem;margin:.625rem 0 0}
   .login-lead,.login-service{display:none}
   .login-mascot{position:absolute;top:4.125rem;right:5%;width:26%;max-width:7.5rem;margin:0}
+  .login.has-background:not(.has-mascot){background-size:150% auto;background-position:right top}
   .login-panel{align-self:stretch;border-width:1px 0 0;border-radius:var(--radius-large) var(--radius-large) 0 0;margin-top:-1.125rem;padding:1.875rem 1.375rem 2.125rem;box-shadow:none}
   .login h1.step{font-size:var(--text-2xl)}
   /* "Change account" under the address when they do not fit side by side (large text). */
@@ -534,9 +545,11 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
 /* Dark: the installation's images are made for a light page. The background gives way to the plain page, and the partners'
    logos stand on a white plate, the page they were drawn for (any colours, also light grey lettering). */
 :root[data-theme="dark"] .login.has-background{background:var(--bg)}
+:root[data-theme="dark"] .login.has-background::before{display:none}
 :root[data-theme="dark"] :is(.login-service,.login-powered) img{background:#fff;box-shadow:0 0 0 .25rem #fff;border-radius:.125rem}
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .login.has-background{background:var(--bg)}
+  :root:not([data-theme="light"]) .login.has-background::before{display:none}
   :root:not([data-theme="light"]) :is(.login-service,.login-powered) img{background:#fff;box-shadow:0 0 0 .25rem #fff;border-radius:.125rem}
 }
 @media (prefers-reduced-motion:reduce){.other-ways>summary>svg.icon:last-child{transition:none}}
