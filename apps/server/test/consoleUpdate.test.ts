@@ -11,8 +11,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 let ui: any;
 let update: any;
 let stop: () => void;
-/** What GET /readyz answers now: a version, a status that is not ready, or a network error. */
-let served: { version?: string; status?: number; offline?: boolean };
+/** What GET /readyz answers now: a version, a status that is not ready, a page that is not JSON, a network error, no answer. */
+let served: { version?: string; status?: number; notJson?: boolean; offline?: boolean; hang?: boolean };
 let asked: RequestInit[];
 let reload: ReturnType<typeof vi.fn>;
 let shown = "visible";
@@ -31,12 +31,12 @@ beforeAll(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
 });
 
-/** The console opened while the server runs `version`: the shell's main with its slot, and the checks started. */
-async function open(version = "1.0.54") {
+/** The console opened while the server runs `version` (answering `status`): the shell's main with its slot, and the checks started. */
+async function open(version = "1.0.54", status = 200) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.resetModules();
   shown = "visible";
-  served = { version };
+  served = { version, status };
   asked = [];
   vi.stubGlobal(
     "fetch",
@@ -44,7 +44,10 @@ async function open(version = "1.0.54") {
       if (url !== "/readyz") return { ok: false, status: 404, json: async () => ({}) };
       asked.push(init);
       if (served.offline) throw new TypeError("Failed to fetch");
+      if (served.hang)
+        return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError"))));
       const status = served.status ?? 200;
+      if (served.notJson) return { ok: false, status, json: async () => JSON.parse("<html>Bad gateway</html>") };
       return { ok: status < 300, status, json: async () => ({ status: status < 300 ? "ok" : "unavailable", version: served.version }) };
     }),
   );
@@ -176,6 +179,19 @@ describe("a newer console on the server", () => {
     expect(asked).toHaveLength(5);
   });
 
+  it("a version newer still, while the line shows, keeps the same line and the focus in it", async () => {
+    await open("1.0.54");
+    served = { version: "1.0.55" };
+    await later(5 * MINUTE);
+    const first = line();
+    button("Reload").focus();
+    served = { version: "1.0.56" };
+    await later(5 * MINUTE);
+    expect(line()).toBe(first);
+    expect(document.activeElement).toBe(button("Reload"));
+    expect(slot().dataset.version).toBe("1.0.56");
+  });
+
   it("× closes the line for that version; a later version shows it again, and a shell drawn again keeps it", async () => {
     await open("1.0.54");
     served = { version: "1.0.55" };
@@ -197,17 +213,48 @@ describe("a newer console on the server", () => {
     expect(line()!.textContent).toContain("An updated version of the console is available.");
   });
 
-  it("is quiet when the server cannot answer, and does not take a server not ready as a version", async () => {
+  it("is quiet when the server cannot answer, and reads the version a server not ready names", async () => {
     await open("1.0.54");
     served = { offline: true };
     await later(5 * MINUTE);
+    // A proxy's error page while the server restarts.
+    served = { notJson: true, status: 502 };
+    await later(5 * MINUTE);
+    // The old server shutting down names its own version: nothing new.
+    served = { version: "1.0.54", status: 503 };
+    await later(5 * MINUTE);
+    expect(asked).toHaveLength(4);
+    expect(line()).toBeNull();
+    // The new one, up but not ready yet: its version is there all the same.
     served = { version: "1.0.55", status: 503 };
     await later(5 * MINUTE);
-    expect(asked).toHaveLength(3);
-    expect(line()).toBeNull();
-    served = { version: "1.0.55" };
-    await later(5 * MINUTE);
     expect(line()).not.toBeNull();
+  });
+
+  it("gives up a request that hangs, and the checks go on", async () => {
+    await open("1.0.54");
+    served = { hang: true };
+    await later(5 * MINUTE);
+    expect(asked).toHaveLength(2);
+    // Given up after 10 seconds; a return to the tab a minute after asks again.
+    await later(10_000);
+    served = { version: "1.0.55" };
+    await later(50_000);
+    focusTab();
+    await settle();
+    expect(asked).toHaveLength(3);
+    expect(line()).not.toBeNull();
+    // And the 5 minutes run from there.
+    await later(5 * MINUTE);
+    expect(asked).toHaveLength(4);
+  });
+
+  it("knows its version from a server not ready at load (its 503 names it)", async () => {
+    await open("1.0.54", 503);
+    expect(await update.consoleVersion()).toBe("1.0.54");
+    served = { version: "1.0.54" };
+    await later(5 * MINUTE);
+    expect(line()).toBeNull();
   });
 
   it("takes the first answer as the console's version when the check at load failed", async () => {

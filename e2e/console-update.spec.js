@@ -12,27 +12,37 @@ test("an upgraded server: a calm line offers Reload, never reloads by itself, an
   await page.clock.install();
   // null: the server's own answer.
   let version = null;
-  const asked = [];
+  let answered = 0;
   await page.route("**/readyz", async (route) => {
-    asked.push(route.request().url());
-    if (!version) return route.fallback();
     const response = await route.fetch();
-    return route.fulfill({ response, json: { ...(await response.json()), version } });
+    const json = await response.json();
+    await route.fulfill({ response, json: version ? { ...json, version } : json });
+    answered++;
   });
+  /**
+   * Five minutes later, with the next check answered and taken in. A jump made while a check waits for its answer would
+   * also pass the time the page gives a request that hangs.
+   */
+  const fiveMinutesLater = async () => {
+    const before = answered;
+    await page.clock.fastForward("05:00");
+    await expect.poll(() => answered).toBeGreaterThan(before);
+    await page.waitForTimeout(200);
+  };
   await signIn(page);
   const line = page.locator("main .update-slot[role=status]").filter({ hasText: TEXT });
   await expect(page.locator("main .update-slot[role=status]")).toHaveCount(1);
+  await expect.poll(() => answered).toBeGreaterThan(0);
   await expect(line).toHaveCount(0);
 
   // The same version 5 minutes later: nothing.
-  await page.clock.fastForward("05:00");
-  await expect.poll(() => asked.length).toBeGreaterThan(1);
+  await fiveMinutesLater();
   await expect(line).toHaveCount(0);
 
   // Upgraded: the line shows at the next check, and the page stays as it was.
   await page.evaluate(() => (window.__sameDocument = true));
   version = "99.0.0";
-  await page.clock.fastForward("05:00");
+  await fiveMinutesLater();
   await expect(line).toBeVisible();
   await expect(line.getByRole("button", { name: "Reload" })).toBeVisible();
 
@@ -40,12 +50,12 @@ test("an upgraded server: a calm line offers Reload, never reloads by itself, an
   await line.getByRole("button", { name: "Close" }).click();
   await expect(line).toHaveCount(0);
   await expect(page.locator("main#main")).toBeFocused();
-  await page.clock.fastForward("05:00");
+  await fiveMinutesLater();
   await expect(line).toHaveCount(0);
 
   // A later version shows it again.
   version = "99.0.1";
-  await page.clock.fastForward("05:00");
+  await fiveMinutesLater();
   await expect(line).toBeVisible();
 
   // An unsaved change: Reload asks first; staying keeps it and the line.

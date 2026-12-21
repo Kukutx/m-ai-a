@@ -10,16 +10,22 @@ const RETURN_EVERY = 60_000;
 /** While the tab is in view, it asks this often. */
 const EVERY = 5 * 60_000;
 
-/** The server's version now; null when it cannot tell (offline, restarting, not ready yet). */
+/** A request that hangs is given up after this, so the next checks still run. */
+const WAIT = 10_000;
+
+/** The server's version now, also while it is not ready (its 503 names it too); null when it cannot tell. */
 async function readVersion() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), WAIT);
   try {
     // Never an answer kept by the browser or a proxy: it would hide the upgrade.
-    const r = await fetch("/readyz", { cache: "no-store" });
-    if (!r.ok) return null;
+    const r = await fetch("/readyz", { cache: "no-store", signal: stop.signal });
     const v = (await r.json())?.version;
     return typeof v === "string" && v ? v : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -36,7 +42,7 @@ let slot = null;
 
 const offered = () => !!latest && latest !== dismissed;
 
-/** Shows or removes the line in the current slot; a line already shown for this version stays (with its focus). */
+/** Shows or removes the line in the current slot. */
 function paint() {
   if (!slot) return;
   if (!offered()) {
@@ -44,8 +50,10 @@ function paint() {
     slot.replaceChildren();
     return;
   }
-  if (slot.dataset.version === latest) return;
+  // Shown already (also for an earlier newer version): the same line stays, with the focus that may be in it.
+  const shown = !!slot.dataset.version;
   slot.dataset.version = latest;
+  if (shown) return;
   slot.replaceChildren(
     h(
       "div",
@@ -84,7 +92,7 @@ export function updateSlot() {
   slot = own;
   // Its height, for the Inbox, which fills the window under it (inbox.css).
   if (typeof ResizeObserver === "function")
-    new ResizeObserver(() => own === slot && document.documentElement.style.setProperty("--update-h", `${own.offsetHeight}px`)).observe(own);
+    new ResizeObserver(() => own === slot && document.documentElement.style.setProperty("--update-h", `${own.offsetHeight}px`)).observe(own, { box: "border-box" });
   paint();
   return own;
 }
@@ -118,9 +126,9 @@ export function watchVersion() {
     clearTimeout(timer);
     timer = setTimeout(tick, EVERY);
   };
-  // Every 5 minutes from the last request, so a return just before does not ask twice.
+  // Every 5 minutes from the last request: each request starts the wait again.
   const tick = () => {
-    if (hidden() || Date.now() - lastAsked < EVERY) return later();
+    if (hidden()) return later();
     check().finally(later);
   };
   const back = () => {

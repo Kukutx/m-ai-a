@@ -956,7 +956,7 @@ tbody tr td{transition:background-color .1s}
    wide card stays a form's width, texts keep a readable line (about 85 characters), and the editors in categories give
    their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
-  .page{max-width:2400px;margin-inline:auto}
+  .page,.update-slot{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
   .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
   /* The week on the left, the special days and the outside hours on the right: the extra height of a longer column goes
