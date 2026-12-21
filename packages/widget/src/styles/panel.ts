@@ -112,14 +112,6 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-body{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:16px 16px 8px}
 @media (prefers-reduced-motion:reduce){.ga-body{scroll-behavior:auto}}
 
-/* The button to ask for a person: a headset, and its name beside it where the header has room (the expanded panel, not
-   a phone), as messengers label their main header action; the name read out is the button's own (aria-label). */
-.ga-handoff-text{display:none}
-@media (min-width:641px) and (min-height:501px){
-  .ga-expanded .ga-handoff-btn:not([hidden]){width:auto;display:flex;gap:6px;padding-inline:8px 12px;margin-inline-end:4px}
-  .ga-expanded .ga-handoff-text{display:block;font-size:var(--ga-fs-sm);font-weight:500;white-space:nowrap}
-  .ga-expanded .ga-handoff-btn[data-open]::after{inset-inline-end:auto;inset-inline-start:22px}
-}
 .ga-icon-btn[data-open]{position:relative}
 .ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
 .ga-icon-btn[data-open=true]::after{background:#16a34a}

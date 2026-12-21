@@ -360,9 +360,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 238 KB (2026-12-21, 1.0.55; measured 243,535 B, 2,135 B more than 241,400, rounded up to the next 256 B): phone
 // numbers in answers that a tap calls (tel: links, the words that name a number as one in the widget's languages, the
 // shapes of dates, years and prices that never are).
-// App 238.75 KB (2026-12-21, 1.0.55; measured 244,311 B, 776 B more than 243,535, rounded up to the next 256 B): the
-// header's person button as a headset, with its name in words in the expanded panel.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 238.75 * 1024, look: 27.5 * 1024 };
+// App 238.25 KB (2026-12-21, 1.0.55; measured 243,794 B, 259 B more than 243,535, rounded up to the next 256 B): the
+// header's person button as a headset.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 238.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
