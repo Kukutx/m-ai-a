@@ -1,40 +1,61 @@
 // Insights' topics follow the period chosen: the analysis of that period, or the latest one with a line saying which period it covers.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, seed, signIn, test } from "./helpers.js";
+
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
 /** Runs a topic analysis of `days` through the API and waits for it to finish (no model here: grouped by shared words). */
 async function analysis(request, days) {
-  const headers = { authorization: `Bearer ${seed().adminKey}` };
   let res;
   // Another analysis may still be running: one at a time per account.
   await expect(async () => {
-    res = await request.post("/v1/admin/insights/topics", { headers, data: { days } });
+    res = await request.post("/v1/admin/insights/topics", { headers: headers(), data: { days } });
     expect(res.status(), await res.text()).toBe(202);
   }).toPass({ timeout: 30_000 });
   const { id } = await res.json();
   await expect(async () => {
-    const r = await request.get(`/v1/admin/insights/topics/${id}`, { headers });
+    const r = await request.get(`/v1/admin/insights/topics/${id}`, { headers: headers() });
     expect((await r.json()).status).toBe("completed");
   }).toPass({ timeout: 30_000 });
 }
 
+/**
+ * Two periods no analysis the card reads has yet, so that the test does not depend on earlier runs on the same database
+ * (a retry, --repeat-each). The page takes any number of days in its address; analyses go up to 90.
+ */
+async function unusedPeriods(request) {
+  const res = await request.get("/v1/admin/insights/topics", { headers: headers() });
+  expect(res.status()).toBe(200);
+  const used = new Set((await res.json()).items.map((r) => r.days));
+  const free = [];
+  for (let d = 89; d > 30 && free.length < 2; d--) if (!used.has(d)) free.push(d);
+  expect(free).toHaveLength(2);
+  return free;
+}
+
 test("the topics show the analysis of the period chosen, or say which period they cover", async ({ page }) => {
-  await analysis(page.request, 30);
+  const [first, second] = await unusedPeriods(page.request);
+  await analysis(page.request, first);
   await signIn(page);
-  await openPage(page, "insights");
-  const card = page.locator(".card", { has: page.getByRole("heading", { name: "Topics", exact: true }) });
+  const card = page.locator("section.page:not(.pending) .card", { has: page.getByRole("heading", { name: "Topics", exact: true }) });
   const other = card.getByText(/^This analysis covers \d+ days?, not the period chosen\.$/);
   // The analysis' dates and counts, as the line under the heading gives them.
   const range = card.getByText(/ distinct questions · grouped /);
+  const choose = async (days) => {
+    await page.goto(`/admin/#/insights?days=${days}`);
+    await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/insights\\?days=${days}(?:&|$)`));
+    await expect(card.getByRole("button", { name: `Analyze the last ${days} days` })).toBeVisible();
+  };
 
-  // 30 days: the 30-day analysis, nothing to say.
-  await expect(card.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
+  // The period of the analysis just made: that analysis, nothing to say.
+  await choose(first);
+  await expect(range).toBeVisible();
   await expect(other).toHaveCount(0);
-  const thirty = await range.innerText();
+  const firstRange = await range.innerText();
 
-  // 90 days and no analysis of 90: the latest one, said to cover 30 days.
-  await page.getByRole("button", { name: "90 days", exact: true }).click();
-  await expect(card.getByRole("button", { name: "Analyze the last 90 days" })).toBeVisible();
-  await expect(other).toHaveText("This analysis covers 30 days, not the period chosen.");
+  // A period with no analysis: the latest one, said to cover its own number of days.
+  await choose(second);
+  await expect(other).toHaveText(`This analysis covers ${first} days, not the period chosen.`);
+  await expect(range).toHaveText(firstRange);
 
   // On a phone the line stays in view, inside the screen's width.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -46,14 +67,13 @@ test("the topics show the analysis of the period chosen, or say which period the
   await page.setViewportSize({ width: 1366, height: 768 });
 
   // Analysing the period chosen replaces it with that period's analysis, and the line goes.
-  await card.getByRole("button", { name: "Analyze the last 90 days" }).click();
+  await card.getByRole("button", { name: `Analyze the last ${second} days` }).click();
   await expect(other).toHaveCount(0, { timeout: 30_000 });
-  await expect(card.getByRole("button", { name: "Analyze the last 90 days" })).toBeEnabled({ timeout: 30_000 });
-  await expect(range).not.toHaveText(thirty);
+  await expect(card.getByRole("button", { name: `Analyze the last ${second} days` })).toBeEnabled({ timeout: 30_000 });
+  await expect(range).not.toHaveText(firstRange);
 
-  // Back on 30 days: the 30-day analysis again, though the 90-day one is newer.
-  await page.getByRole("button", { name: "30 days", exact: true }).click();
-  await expect(card.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
+  // Back on the first period: its own analysis again, though the other one is newer.
+  await choose(first);
   await expect(other).toHaveCount(0);
-  await expect(range).toHaveText(thirty);
+  await expect(range).toHaveText(firstRange);
 });
