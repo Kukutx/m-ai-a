@@ -123,6 +123,20 @@ The server checks every suggested question against the assistant's sources in th
 
 Under **Suggested questions: also show** the assistant can add, after the typed questions: the items of a **Feed of suggested questions** (a source added under Knowledge, see [Feeds of suggested questions](#feeds-of-suggested-questions)), and **The verified answers people use most** (cited for at least 3 people in the last 30 days, with the question as your team wrote it; only answers in sources anyone may read). Answers saved before version 1.0.43 are not marked as a person's words, even if they were copied from one: before ticking this box, read the first question line of your verified answers, because visitors see it as written. These show only when the sources answer them, up to 6 suggested questions in all. In **What visitors see now**, **Hide** removes one of them for good, also when the feed lists it again; **Show again** brings it back. Hiding a feed's item hides it for every assistant that shows the feed.
 
+### National laws and official websites
+
+When the organization's documents do not answer a question that a national law governs (self-certification, the deadline to report a change of residence, an appeal against a fine), the assistant can read the article's text in force on Normattiva and answer from it, with the article's link. Turn it on in **Edit** → **Knowledge** → **National laws** → **Read the laws on Normattiva**. Only the law and the article number are sent to Normattiva, never what visitors write.
+
+- **Add the starter list for a Comune** adds 16 articles residents often ask about in one click; those already there are not added twice.
+- **Add an article**: in **What people ask** write the topic as a resident would say it; in **Link to the article on Normattiva** paste the article's link (it contains «urn:nir:»). These articles are read first when a question fits; for other questions the assistant finds the article itself.
+- **Articles read per conversation, at most** (default 6) and **per day** (default 300, all conversations together).
+
+An answer names only the laws it read: any other law is taken out before it is shown. A follow-up question gets the articles the previous answer relied on again.
+
+**Official websites** → **Search the official websites** lets the assistant search the public websites listed (ministries, national agencies) when the organization's documents do not answer. **Add the starter list for public administration in Italy** adds 17 websites of national bodies; add your region's own website by hand, one per line. The search words go to the AI provider's web search and each search has a cost: **Searches per conversation, at most** (default 3) and **per day** (default 100) keep it in check. With the **Private** model type it never searches.
+
+When either is turned off, the articles and websites chosen stay saved for when it is turned on again.
+
 ### Try a change before saving
 
 Next to the form, the **Try it** panel answers with the settings in the form, saved or not. Ask what visitors ask and press **Ask**; **Start over** clears it. Nothing is stored and actions do not run, but it uses model tokens. Under each answer you see the sources, and badges such as **Refused** or **Asked for a person**.

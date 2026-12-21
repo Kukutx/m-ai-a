@@ -2,6 +2,8 @@
 
 - **Law texts: a follow-up keeps the law the last answer relied on.** When the latest of the last two answers cited articles read from Normattiva, a follow-up («e se pago dopo?», «e quanto tempo ho?») gets them again among its sources, read as they are in force today, with the commi that answer named (at most three articles): the model answers from the same article instead of from memory, and its sentences pass the answer check without a new read. Texts read in the day come from the server's cache; a read that takes more than 3 seconds is left out (the model can still read the article with the tool). These reads take neither the conversation's nor the day's limit: they were counted when first read. Single answers (previews, quality tests) given a history do the same with the article links in its answers. Details: [tools](docs/tools.md#national-law-texts).
 
+- **Console: national laws and official websites in the assistant form.** Under **Knowledge**, **National laws** and **Official websites** switch `lawSources` and `officialSources` on and off without the API: the starter list (16 articles for a Comune, 17 websites of national bodies) in one click, the articles chosen (what people ask and the article's link on Normattiva, pasted as copied: the form keeps its identifier) or the websites one per line, and how many readings or searches a conversation and a day may use, with the defaults filled in. What a part needs shows while it is on; turned off, its choices are kept. Italian, English and Chinese.
+
 ### Changed
 
 - **Law texts: the starting list for a Comune has 16 articles.** `MUNICIPAL_LAW_ARTICLES` adds the right to environmental information (D.Lgs. 195/2005, art. 3), listed before the general right of access so that it is read first for questions on air, water, waste and pollution.
@@ -28,6 +30,8 @@
 ### Novità
 
 - **Testi di legge: la domanda successiva tiene la norma della risposta precedente.** Se l'ultima risposta si basava su un articolo letto da Normattiva, alla domanda che segue («e se pago dopo?», «e quanto tempo ho?») l'assistente ha di nuovo quell'articolo nel testo in vigore oggi e risponde da lì, senza rileggerlo e senza consumare le letture della conversazione.
+
+- **Console: leggi nazionali e siti ufficiali nella scheda dell'assistente.** In **Assistenti** → **Modifica** → **Base di conoscenza** si accendono e si spengono **Leggi nazionali** (Normattiva) e **Siti ufficiali**: l'elenco di partenza con un clic (16 articoli per un Comune, 17 siti di enti nazionali), gli articoli scelti (che cosa chiedono le persone e il link all'articolo su Normattiva, incollato così come lo si copia) o i siti uno per riga, e quante letture o ricerche può fare una conversazione e un giorno, con i valori predefiniti già inseriti. Spegnendo, le scelte restano salvate.
 
 ### Modifiche
 

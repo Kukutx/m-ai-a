@@ -60,7 +60,8 @@ With `officialSources` on, the model may search official websites the assistant 
 answer such a question (1.0.50), or answer only part of it (1.0.54): a page that tells how to book the identity card
 but not the documents, the cost or the time still leaves those to an official website. A question the organization's
 own sources answer in full, or one about the organization's own offices, hours, services, events, people or local
-fees, opens no search. To turn it on:
+fees, opens no search. To turn it on, in the console: **Assistants** → **Edit** → **Knowledge** → **Official
+websites** (1.0.55: the starter list below in one click, the websites one per line, the limits); or through the API:
 
 ```bash
 curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" -H 'content-type: application/json' -d '{
@@ -160,7 +161,9 @@ from it, with that article's own link, instead of pointing to a site in general 
   (`ref`), or an act named by kind, number and year with the article (`legge 241 1990, art. 10-bis`), with the commi it
   needs. The chosen articles come first in the tool's description, so a usual question finds the right act; the model
   names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 16
-  articles for a Comune (environmental information listed before the general right of access); it applies only when sent as `articles` (the console does not offer it yet). The server finds
+  articles for a Comune (environmental information listed before the general right of access); it applies only when sent as `articles`. The console sets all of it (1.0.55: **Assistants** → **Edit** → **Knowledge** →
+**National laws**): on or off, this list in one click, articles added with what people ask and the article's link as
+copied from normattiva.it (the form keeps the identifier in it), and the two limits. The server finds
   the act (the API's advanced search), then reads the article: from a local copy of Normattiva's collections when one is
   set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the newest version of an act wins, a copy older than 45 days not used),
   else from the open-data API (not for decrees of the President, whose addresses it refuses), else from the article's

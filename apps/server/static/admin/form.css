@@ -93,6 +93,24 @@ fieldset.fm-group .fm-field{font-weight:400}
 /* Model types in the model dialog: the reason a type cannot be ticked sits next to it, in the warning colour. */
 .fm-reason{color:var(--warn)}
 
+/* Rows of two values and a remove button under column headings (an assistant's law articles, assistantSources.js): side
+   by side while the list has room, else one under the other with the button beside the first and no headings, as the
+   start-screen links on a phone. A row's error message goes under the whole row. */
+.fm-pairs{container-type:inline-size;display:grid;gap:8px}
+.fm-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:8px;align-items:start}
+.fm-pair>[data-field-error]{grid-column:1/-1;grid-row:2}.fm-pair>[data-field-error]~[data-field-error]{grid-row:3}
+.fm-pair-head{align-items:end;font-size:.8125rem;font-weight:550}
+@container (max-width:34rem){
+  .fm-pair{grid-template-columns:minmax(0,1fr) auto;padding-bottom:8px;border-bottom:1px solid var(--border)}
+  .fm-pair:last-child{padding-bottom:0;border-bottom:0}
+  .fm-pair>:not(button){grid-column:1}
+  .fm-pair>button{grid-column:2;grid-row:1}
+  .fm-pair>[data-field-error]{grid-row:auto}
+  .fm-pair-head{display:none}
+}
+/* What shows only while its setting is on (assistantSources.js): its parts as far apart as a group's fields. */
+fieldset.fm-when{border:0;padding:0;margin:0;display:grid;gap:var(--space-4)}
+
 /* What is typed and what a placeholder shows read as values, not as labels: weight 400, while a label keeps 550 (Stripe,
    Material, GOV.UK). A control inherits its label's weight otherwise (admin.css: font:inherit). */
 :is(input,select,textarea),:is(input,textarea)::placeholder{font-weight:400}
