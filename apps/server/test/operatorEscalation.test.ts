@@ -52,7 +52,8 @@ function browser(endpoint: string) {
   return { subscription, open };
 }
 
-describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", () => {
+// Each test makes several requests and moves through the API: more than the default time on a busy machine.
+describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", { timeout: 60_000 }, () => {
   let sql: Sql;
   let s: Services;
   let app: ReturnType<typeof createApp>;
@@ -236,12 +237,21 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     expect(back.length).toBe(3);
     expect(back[2]!.payload.teamId).toBe(teams.tributi);
     expect(back[2]!.payload.since).not.toBe(back[0]!.payload.since);
-    // Outside the group's hours nobody is expected to take it: nothing.
+    // The group closed since (today is a closed day, it opens at midnight UTC): nothing.
     const today = new Date().toISOString().slice(0, 10);
     const allDay = [{ from: "00:00", to: "23:59" }];
     const week = { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay, sat: allDay, sun: allDay };
     await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [{ date: today, yearly: false, ranges: [], note: null }] })} WHERE id = ${teams.tributi}`;
     expect(await runDue()).toEqual([]);
+    // A request that comes while it is closed is due the reminder time after it opens.
+    const late = await waiting(teams.anagrafe);
+    await admin("POST", `/conversations/${late.conv}/transfer`, { teamId: teams.tributi });
+    const opens = (Date.parse(`${today}T00:00:00Z`) + 86_400_000 - Date.now()) / 1000;
+    const [, due] = await escalations(late.conv);
+    expect(due!.payload.teamId).toBe(teams.tributi);
+    expect(due!.due_in).toBeGreaterThan(opens + 14 * 60);
+    expect(due!.due_in).toBeLessThanOrEqual(opens + 15 * 60);
+    await admin("POST", `/conversations/${late.conv}/release`, { resolve: true });
     await sql`UPDATE teams SET hours = NULL`;
     await sql`UPDATE jobs SET status = 'queued' WHERE id = ${back[2]!.id}`;
     expect(await runDue()).toEqual(["/olga"]);

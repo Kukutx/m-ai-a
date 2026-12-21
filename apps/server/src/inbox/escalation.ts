@@ -1,9 +1,10 @@
 /**
  * A group's request nobody takes (1.0.55): when a request has waited in a group's queue for the reminder time («Reminder
  * if nobody takes the request», the same value as the office e-mail's reminder; «No reminder»: none) and nobody has
- * taken it, the administrators its request alert did not reach get that alert on their computers. One per request,
- * group and arrival in that group: a request moved to another group starts a new one there, and one queued before the
- * request was taken, closed, handed back or moved sends nothing.
+ * taken it, the administrators its request alert did not reach get that alert on their computers. The time counts within
+ * the group's hours (its own, or the organization's): a request that comes while the group is closed is due that long
+ * after it opens. One per request, group and arrival in that group: a request moved to another group starts a new one
+ * there, and one queued before the request was taken, closed, handed back or moved sends nothing.
  *
  * What it says is the request alert's: «New request» and the site's name, never a visitor's words. Requests in the
  * general queue have none: their alert already reached everyone who may answer them, the administrators too.
@@ -13,7 +14,7 @@ import type { Sql } from "../db/pool.js";
 import { tenantOperatorHours, VISITOR_WAITING } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
-import { hoursStatus } from "../runs/hours.js";
+import { hoursStatus, type HoursState } from "../runs/hours.js";
 import { alertPayload, alertRecipients, liveDevices, pushKeys, pushToDevices, type AlertConversation, type AlertDeps } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { getTeam, hoursForTeam } from "./teams.js";
@@ -27,6 +28,12 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 const ARRIVED =
   "to_char(GREATEST(conversations.handoff_at, (SELECT max(e.created_at) FROM team_events e WHERE e.tenant_id = conversations.tenant_id " +
   "AND e.conversation_id = conversations.id AND e.kind = 'transferred')) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
+
+/** Whether the group's hours (its own, or the organization's) are open now, and when they open; null: always open. */
+async function groupHours(sql: Tx, tenantId: string, teamId: string): Promise<HoursState | null> {
+  const hours = hoursForTeam(await getTeam(sql, tenantId, teamId), await tenantOperatorHours(sql, tenantId));
+  return hours ? hoursStatus(hours, new Date()) : null;
+}
 
 /** What an escalation job carries: the request, the group it waits in and when it came there. */
 export interface EscalationPayload {
@@ -60,6 +67,10 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
   if (!r?.team_id) return;
   const minutes = (await readHandoffMail(tx, conv.tenant_id, false)).reminderMinutes;
   if (minutes === null) return;
+  // While the group is closed, the time counts from its opening (none in sight: none).
+  const hours = await groupHours(tx, conv.tenant_id, r.team_id);
+  if (hours && !hours.open && !hours.opensAt) return;
+  const closedFor = hours && !hours.open ? Math.max(0, (hours.opensAt!.getTime() - Date.now()) / 1000) : 0;
   const payload: EscalationPayload = { conversationId: conv.id, teamId: r.team_id, since: r.since };
   // Two queuing one for the same request take turns, so it is queued once.
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`operator_escalation:${conv.id}`}, 0))`;
@@ -67,7 +78,7 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
     SELECT 1 FROM jobs WHERE tenant_id = ${conv.tenant_id} AND type = 'operator_escalation' AND payload->>'conversationId' = ${payload.conversationId}
       AND payload->>'teamId' = ${payload.teamId} AND payload->>'since' = ${payload.since}
     LIMIT 1`;
-  if (!queued) await enqueueJob(tx, conv.tenant_id, "operator_escalation", { ...payload }, { afterSeconds: minutes * 60 });
+  if (!queued) await enqueueJob(tx, conv.tenant_id, "operator_escalation", { ...payload }, { afterSeconds: closedFor + minutes * 60 });
 }
 
 /**
@@ -84,13 +95,13 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRo
   const [conv] = await sql<(AlertConversation & { site: string; since: string })[]>`
     SELECT c.*, w.name AS site FROM (
       SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, ${sql.unsafe(ARRIVED)} AS since FROM conversations
-      WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}
+      WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId} AND deleted_at IS NULL AND ${sql.unsafe(VISITOR_WAITING)}
     ) c JOIN widgets w ON w.id = c.widget_id`;
   // Taken, closed, handed back (and asked again), or moved: nothing; a move queued its own.
   if (!conv || conv.assignee_id || conv.team_id !== p.teamId || conv.since !== p.since) return 0;
-  // Outside the group's hours nobody is expected to take it.
-  const hours = hoursForTeam(await getTeam(sql, conv.tenant_id, p.teamId), await tenantOperatorHours(sql, conv.tenant_id));
-  if (hours && !hoursStatus(hours, new Date()).open) return 0;
+  // Outside the group's hours (closed again since it was queued) nobody is expected to take it.
+  const hours = await groupHours(sql, conv.tenant_id, p.teamId);
+  if (hours && !hours.open) return 0;
   const users = await escalationRecipients(sql, conv);
   const devices = await liveDevices(sql, conv.tenant_id, users, deps.cfg.CONSOLE_IDLE_MINUTES);
   if (!devices.length) return 0;
