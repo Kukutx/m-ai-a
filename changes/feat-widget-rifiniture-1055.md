@@ -1,4 +1,4 @@
-### Added
+### New
 
 - **Visitors can download their conversation.** The chat's menu has **Download conversation** once there is something to keep: a text file with a heading (the assistant, the site and the time of the download) and the site's AI notice, then each message with who wrote it and when, the files sent with it, an answer's sources under it with the numbers the answer shows, and the notices. Each conversation in **History** has a download button too. The file is made in the visitor's browser: nothing is sent to the server or stored there.
 - **An unseen reply shows in the tab's title.** While a reply waits unseen (the chat closed, or the tab in the background), the tab reads "(1) New reply · <page title>"; the page's own title comes back once the reply is seen.
@@ -29,7 +29,7 @@
 
 ### Novità
 
-- **I visitatori possono scaricare la conversazione.** Nel menu della chat c'è **Scarica la conversazione**: un file di testo con l'assistente, il sito, l'ora e l'avviso sull'IA, poi ogni messaggio con chi l'ha scritto e quando, i file allegati, le fonti sotto le risposte con gli stessi numeri e gli avvisi. Anche ogni conversazione della **Cronologia** ha il suo pulsante. Il file viene creato nel browser del visitatore: nulla viene inviato o salvato sul server.
+- **I visitatori possono scaricare la conversazione.** Nel menu della chat c'è **Scarica conversazione**: un file di testo con l'assistente, il sito, l'ora e l'avviso sull'IA, poi ogni messaggio con chi l'ha scritto e quando, i file allegati, le fonti sotto le risposte con gli stessi numeri e gli avvisi. Anche ogni conversazione della **Cronologia** ha il suo pulsante. Il file viene creato nel browser del visitatore: nulla viene inviato o salvato sul server.
 - **Una risposta non ancora vista compare nel titolo della scheda.** Con la chat chiusa o la scheda in secondo piano, la scheda mostra «(1) Nuova risposta · titolo della pagina»; il titolo della pagina torna appena la risposta è vista.
 
 ### Modifiche
