@@ -143,7 +143,7 @@ test("no allowed websites: a warning under the field; one site: none", async ({ 
     await expect(page.locator(`tr[data-widget="${id}"]`).getByText("none (blocked everywhere)")).toBeVisible();
     await page.goto(`/admin/#/widgets?open=${id}`);
     const dialog = page.locator("dialog[open]");
-    const sites = dialog.getByLabel("Allowed websites (optional)");
+    const sites = dialog.getByLabel("Allowed websites", { exact: true });
     const warning = dialog.locator(".fm-note", { hasText: "Without allowed websites the chat shows on no site." });
     await expect(sites).toHaveValue("");
     await expect(warning).toBeVisible();
@@ -156,20 +156,36 @@ test("no allowed websites: a warning under the field; one site: none", async ({ 
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await expect(dialog).toHaveCount(0);
     await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
-    await expect(dialog.getByLabel("Allowed websites (optional)")).not.toHaveValue("");
+    await expect(dialog.getByLabel("Allowed websites", { exact: true })).not.toHaveValue("");
     await expect(dialog.locator(".fm-note", { hasText: "Without allowed websites" })).toBeHidden();
   } finally {
     await page.request.delete(`/v1/admin/widgets/${id}`, { headers: auth() });
   }
 });
 
+// A new widget starts with this console's address, for the sample page: the editor says that the chat is not on the
+// website yet. The field is not marked optional: empty, the chat shows nowhere.
+test("a new widget's allowed websites: this console's address, and a line that the website's is still needed", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.getByRole("button", { name: "New widget" }).click();
+  const dialog = page.getByRole("dialog", { name: "New widget" });
+  const sites = dialog.getByLabel("Allowed websites", { exact: true });
+  const own = dialog.locator(".fm-note", { hasText: "Only this console's address is allowed: the chat shows on its sample page, not on your website. Add your website's address." });
+  await expect(sites).toHaveValue(new URL(page.url()).origin);
+  await expect(sites).toHaveAccessibleDescription(/^The chat shows only on these sites\. One address per line\./);
+  await expect(own).toBeVisible();
+  await sites.fill(`${new URL(page.url()).origin}\nhttps://www.example.org`);
+  await expect(own).toBeHidden();
+});
+
 // In English and in Italian, whose labels are longer (the row wrapped there first).
 const WORDS = {
-  en: { copy: (name) => `Copy the ID of ${name}`, more: /^More actions for/, test: "Try" },
-  it: { copy: (name) => `Copia l'ID di ${name}`, more: /^Altre azioni per/, test: "Prova" },
+  en: { more: /^More actions for/, test: "Try" },
+  it: { more: /^Altre azioni per/, test: "Prova" },
 };
 for (const [lang, words] of Object.entries(WORDS))
-test(`the widget list at 1366 px (${lang}): each row's actions on one line, the id cut with an ellipsis, with its copy button`, async ({ page, request }) => {
+test(`the widget list at 1366 px (${lang}): each row's actions on one line, the name without the technical id`, async ({ page, request }) => {
   const listed = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const [assistant] = Array.isArray(listed) ? listed : listed.items;
   const long = (
@@ -188,13 +204,9 @@ test(`the widget list at 1366 px (${lang}): each row's actions on one line, the 
       // One line of actions: every visible control of the cell shares its top edge.
       const tops = await row.locator("td.row").evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
       expect(tops, `${id}: actions on one line`).toHaveLength(1);
-      // The id on one line, whole in its tooltip.
-      const shown = row.locator(".mono.ellipsis");
-      await expect(shown).toHaveAttribute("title", id);
-      expect(await shown.evaluate((el) => el.getClientRects().length), `${id}: id on one line`).toBe(1);
-      expect(await shown.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
-      const name = await row.locator("strong").first().innerText();
-      await expect(row.getByRole("button", { name: words.copy(name) })).toBeVisible();
+      // The name column shows the name, not the technical id (it is in Embed, where the site's code uses it).
+      await expect(row.locator("td").first()).not.toContainText(id);
+      await expect(row.locator("td").first().getByRole("button")).toHaveCount(0);
     }
     // The test page is in the row's «⋯» menu.
     await page.locator(`main tr[data-widget="${long.id}"]`).getByRole("button", { name: words.more }).click();
@@ -335,3 +347,26 @@ for (const width of [1024, 768])
       }
     }
   });
+
+// Sentences a visitor reads (the disclaimer, the refusal) are typed on two lines, so a new assistant's default text is
+// read whole, not cut at the end of a one-line field; on a phone with larger text as well.
+for (const [width, height, text] of [[1366, 768, 1], [390, 844, 1.25]]) {
+  test(`a new assistant's disclaimer and refusal are read whole at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
+    await signIn(page);
+    // By address: on a phone the menu is in its drawer.
+    await page.goto("/admin/#/assistants");
+    await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/assistants/);
+    await page.locator("section.page:not(.pending) .content .btn.primary").first().click();
+    const dialog = page.getByRole("dialog", { name: "New assistant" });
+    const tab = (name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+    for (const [category, label] of [["Texts for visitors", "Disclaimer"], ["Guardrails", "Refusal message"]]) {
+      await tab(category);
+      const box = dialog.getByLabel(new RegExp(`^${label}`)).first();
+      await expect(box).toBeVisible();
+      const m = await box.evaluate((el) => ({ tag: el.tagName, filled: el.value.length > 0, cut: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 }));
+      expect(m, `${label}`).toEqual({ tag: "TEXTAREA", filled: true, cut: false });
+    }
+  });
+}

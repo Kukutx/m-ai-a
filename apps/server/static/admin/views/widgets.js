@@ -112,8 +112,8 @@ export async function widgets(main) {
                   h(
                     "td",
                     { "data-label": tx("Name") },
+                    // The name alone: the technical id is in Embed, where the site's code uses it.
                     h("strong", { dir: "auto", text: w.name }),
-                    widgetId(w),
                     w.identitySecretUnreadable ? h("div", { class: "small bad", text: tx("Identity secret not readable: rotate it and give the new one to your site.") }) : null,
                     w.paused ? h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) })) : null,
                   ),
@@ -129,30 +129,14 @@ export async function widgets(main) {
     ),
   );
   // Links from the readiness check and the overview: open the widget (?open=<id>) or its readiness (?readiness=<id>), once.
-  // A link may name the category to open (?open=<id>&section=appearance).
+  // A link may name the category to open (?open=<id>&section=appearance), and the field there (&field=privacyUrl).
   const open = list.find((w) => w.id === hashParam("open"));
   const section = hashParam("section");
+  const fieldName = hashParam("field");
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
-  if (open) opener((e, signal) => edit(open, signal, section), forms)();
+  if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
   else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
-}
-
-/**
- * The widget's id under its name: cut with an ellipsis where the column is narrow (whole in its tooltip), with a button
- * that copies it whole (Stripe's and Vercel's ids in a list).
- */
-function widgetId(w) {
-  const copy = copyButton(w.id);
-  copy.classList.add("small");
-  copy.setAttribute("aria-label", tx("Copy the ID of {0}", w.name));
-  // The id gives the column no width of its own (width 0, then the room left beside Copy): the name decides it.
-  return h(
-    "div",
-    { class: "muted small", style: "display:flex;align-items:center;gap:6px;min-width:0" },
-    h("span", { class: "mono ellipsis", title: w.id, text: w.id, style: "flex:1 1 0;width:0;max-width:none" }),
-    copy,
-  );
 }
 
 /**
@@ -540,7 +524,7 @@ function privacyAckEditor(initial) {
   const row = (lang = "", text = "") => {
     // A row needs its language while the acknowledgement is on (syncShown); its text may stay empty (the built-in one).
     const code = h("input", { value: lang, maxlength: 35, placeholder: tx("e.g. it"), "aria-label": tx("Language"), required: enabled.checked });
-    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "aria-label": tx("Text (optional)") });
+    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "data-placeholder": "default", "aria-label": tx("Text (optional)") });
     // Named after its place in the API, and labelled with its language in error messages.
     const sync = () => {
       const lang = languageOf(code.value);
@@ -675,7 +659,7 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
   const row = (l = {}) => {
     const named = (i) => ({ "aria-labelledby": heads[i].id });
     const label = h("input", { value: l.label ?? "", maxlength: 60, placeholder: tx("e.g. Contacts"), ...named(0), dir: "auto", lang: language ?? undefined, required: true });
-    const url = h("input", { type: "url", value: l.url ?? "", placeholder: "https://…", ...named(1), required: true });
+    const url = h("input", { type: "url", value: l.url ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/contacts"), ...named(1), required: true });
     const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("e.g. Phone numbers and e-mail of the offices"), ...named(2), dir: "auto", lang: language ?? undefined });
     const icon = choice(LINK_ICONS(), l.icon ?? "");
     icon.setAttribute("aria-labelledby", heads[3].id);
@@ -1111,7 +1095,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
     const text = (key, label, mainInput, { max, area = false, address = false, builtIn = null, counts } = {}) => {
       const control = area
         ? h("textarea", { value: s[key] ?? "", maxlength: max, rows: 2 })
-        : h("input", { value: s[key] ?? "", ...(address ? { type: "url", placeholder: "https://…" } : { maxlength: max }) });
+        : h("input", { value: s[key] ?? "", ...(address ? { type: "url", placeholder: mainInput.placeholder } : { maxlength: max }) });
       return versionField(code, {
         label,
         control,
@@ -1229,10 +1213,11 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
     assistantId: h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name }))),
-    origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3 }),
+    // Not marked optional: it may be saved empty, but the chat then shows nowhere (a warning under it says so).
+    origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3, "data-optional-unmarked": "empty: the chat shows on no site" }),
     access: choice([["everyone", tx("All visitors")], ["signed-in", tx("Only people signed in to the site")]], w?.access ?? "everyone"),
-    signInUrl: h("input", { type: "url", value: w?.signInUrl ?? "", placeholder: "https://…" }),
-    signInMessage: h("input", { value: w?.signInMessage ?? "", maxlength: 200, placeholder: tx("To use the assistant, sign in to the site.") }),
+    signInUrl: h("input", { type: "url", value: w?.signInUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/login") }),
+    signInMessage: h("input", { value: w?.signInMessage ?? "", maxlength: 200, placeholder: tx("To use the assistant, sign in to the site."), "data-placeholder": "default" }),
     preset: choice(PRESETS(), t.preset ?? "default"),
     accent: h("input", { type: "color", value: t.accentColor ?? "#2563eb" }),
     mode: choice(Object.entries(THEMES()), t.mode ?? "auto"),
@@ -1247,7 +1232,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       ],
       t.font && t.font !== "preset" ? t.font : "",
     ),
-    fontStack: h("input", { value: t.fontStack ?? "", maxlength: 200, placeholder: "\"Titillium Web\", Arial" }),
+    fontStack: h("input", { value: t.fontStack ?? "", maxlength: 200, placeholder: tx("e.g. {0}", "\"Titillium Web\", Arial") }),
     textSize: choice(
       [
         ["small", tx("Small")],
@@ -1276,7 +1261,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       ["new", "ask", "continue"].includes(t.resumeConversation) ? t.resumeConversation : "",
     ),
     // Empty: the widget's default, 30 minutes.
-    resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
+    resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", "data-placeholder": "default", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
     icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo")], ["url", tx("Image at an address")]], iconChoice(t)),
     launcherShape: choice([AS_STYLE(), ["circle", tx("Round")], ["square", tx("Square")]], t.launcherShape ?? ""),
@@ -1294,10 +1279,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     launcherLabelMode: choice([["", tx("Always")], ["hover", tx("On hover and focus")]], t.launcherLabelMode === "hover" ? "hover" : ""),
     launcherSize: choice([["", tx("Standard (56 px)")], ["64", tx("Large (64 px)")], ["72", tx("Extra large (72 px)")]], t.launcherSize ? String(t.launcherSize) : ""),
-    iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: "https://…/avatar.webp" }),
-    headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: "https://…/mark.svg" }),
-    messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: "https://…/mark-64.png" }),
-    welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: "https://…/welcome-320.png" }),
+    iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/avatar.webp") }),
+    headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/logo.svg") }),
+    messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/logo-64.png") }),
+    welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/welcome-320.png") }),
     teaser: h("input", { value: t.teaser ?? "", maxlength: 140 }),
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8), required: true }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions")]], t.teaserMode === "rotate" ? "rotate" : ""),
@@ -1311,11 +1296,11 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     offsetY: h("input", { type: "number", min: 0, max: 400, value: t.offsetY ?? "" }),
     subtitle: h("input", { value: t.subtitle ?? "", maxlength: 80 }),
     intro: h("textarea", { value: t.intro ?? "", maxlength: 300, rows: 2 }),
-    suggestionsTitle: h("input", { value: t.suggestionsTitle ?? "", maxlength: 60, placeholder: tx("Frequently asked questions") }),
-    linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: tx("Online services") }),
+    suggestionsTitle: h("input", { value: t.suggestionsTitle ?? "", maxlength: 60, placeholder: tx("Frequently asked questions"), "data-placeholder": "default" }),
+    linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: tx("Online services"), "data-placeholder": "default" }),
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
-    noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: "https://…" }),
-    privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: "https://…" }),
+    noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
+    privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
     links: linksEditor(t.links ?? []),
     privacyAck: privacyAckEditor(t.privacyAck),
     // A new widget speaks the installation's language (the API's default stays "auto").
@@ -1326,6 +1311,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       max: MAX_TOKEN_BUDGET,
       step: 1,
       value: w?.dailyTokenBudget ?? "",
+      "data-placeholder": "default",
       placeholder: shared === undefined ? tx("As in Settings") : shared === null ? tx("No daily limit.") : tx("As in Settings: {0}", shared.toLocaleString(LANG)),
     }),
     feedback: h("input", { type: "checkbox", checked: w ? w.features.feedback : true }),
@@ -1664,8 +1650,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   // Pause and Resume act at once, apart from Save: the list behind follows.
   if (w) pauseSlot.append(pauseBox(w, done, showNotice));
+  // A field a link names (the readiness check's, lib/readiness.js WIDGET_FIELDS): its category and language shown, the
+  // field in view with the focus. Any other name in the address is ignored.
+  const LINKED_FIELDS = ["origins", "privacyUrl"];
+  const showField = (name) => {
+    const control = LINKED_FIELDS.includes(name) ? f[name] : null;
+    if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
+  };
   const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
-  return { showNotice };
+  return { showNotice, showField };
 }
 
 /**
@@ -1688,7 +1681,13 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
   accentField.append(...look.warnings);
   // An empty list may be saved (the widget kept, shown nowhere): what it means shows under the field while it is empty.
   const noSites = note(tx("Without allowed websites the chat shows on no site."));
-  const syncNoSites = () => (noSites.hidden = lines(f.origins.value).length > 0);
+  // Only this console's address (a new widget starts with it, for the sample page): the chat is not on the site yet.
+  const consoleOnly = note(tx("Only this console's address is allowed: the chat shows on its sample page, not on your website. Add your website's address."));
+  const syncNoSites = () => {
+    const sites = lines(f.origins.value);
+    noSites.hidden = sites.length > 0;
+    consoleOnly.hidden = !(sites.length === 1 && siteOrigin(sites[0]) === location.origin);
+  };
   f.origins.addEventListener("input", syncNoSites);
   syncNoSites();
   const items = [
@@ -1701,8 +1700,9 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           null,
           null,
           row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
-          field(tx("Allowed websites (optional)"), f.origins, tx("One address per line."), tx("https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
+          field(tx("Allowed websites"), f.origins, tx("The chat shows only on these sites. One address per line."), tx("https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
           noSites,
+          consoleOnly,
         ),
         group(
           tx("Access"),
