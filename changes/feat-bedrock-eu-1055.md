@@ -1,0 +1,20 @@
+### New
+
+- **Claude on AWS Bedrock in the EU, with values only.** *AI models → Connect a model* has the kind **AWS Bedrock (Claude)**. Its address is required and filled in with Bedrock's in `eu-south-1` (`https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`; another Region is typed in its place), and its model is picked among the EU inference profiles of Claude Opus 5.5 (recommended), Sonnet 5.5 and Haiku 5.5, or **Other…** for another profile id. The API takes the same as `provider: "anthropic"` with that `baseUrl` and a Bedrock API key. Streaming, tool calls, prompt caching and token usage work as on Anthropic's API; throttling, `424` and `5xx` move to the next model, and **Test the connection** says what to fix on AWS in its own words (the key, its permissions, a model not enabled yet for the account, the profile id, the Region); without the address it sends nothing. Bedrock lists no models here (`400`, `reason: "no_model_list"`); an address of Bedrock without `/anthropic` is refused with the right one (`reason: "bedrock_address_path"`), and a Bedrock model id or API key without Bedrock's address (`reason: "bedrock_address_required"`), so that the key never goes to Anthropic's API. Bedrock API keys (`ABSK…`, `bedrock-api-key-…`) are hidden in the logs like other keys. [configuration.md](docs/configuration.md#claude-on-aws-bedrock-in-the-eu) has the setup, with a sample IAM policy that allows only the EU profile and denies `global.*` profiles. Signing with AWS credentials (SigV4) is not offered.
+- **Readiness: official websites that cannot be searched.** An assistant that searches official websites, while no model of its aliases has a web search (AWS Bedrock and OpenAI-compatible servers have none; Anthropic's API has one) or while its data is kept private, gets the advice item `official_sources` instead of the search silently missing. The item looks at the models as configured: a search model paused after failures does not open it.
+
+### Changed
+
+- **In the EU is refused where AWS Bedrock may process the data outside it.** `region: "eu"` set on a connection whose AWS Bedrock address and model are outside the EU by default (a Region outside the EU, such as London, Zurich or `us-east-1`, or a `global.`, `us.` or other non-EU inference profile) answers `400` with `reason: "region_outside_eu"` at `region`. A connection saved so keeps working; the next save that sends its provider, address, model or region, as the console's does, asks for a true one. The rule and the address rules are checked on the connection as the save locks it, so a change saved meanwhile by someone else counts. An `eu.` profile called from London or Zurich, where AWS's EU profiles may also run, is now `non_eu` by default (it was `unknown`).
+- **A model name with spaces around it** is saved without them (`model` in `POST`, `PATCH` and `/test` of `/v1/admin/model-connections`), and an address whose host ends in a dot (`bedrock-runtime.eu-south-1.amazonaws.com.`) is known as that host's service and region.
+
+## Per i clienti
+
+### Novità
+
+- **Claude su AWS Bedrock, con i dati nell'UE.** In *Modelli di IA → Collega un modello* c'è il tipo **AWS Bedrock (Claude)**: l'indirizzo è già compilato per la regione `eu-south-1` (si cambia se la chiave è di un'altra regione), il modello si sceglie tra Claude Opus 5.5 (consigliato), Sonnet 5.5 e Haiku 5.5 con il profilo UE, e serve la chiave API di Bedrock. **Prova la connessione** dice in parole semplici cosa correggere su AWS. Chi gestisce l'account AWS prepara prima la chiave e abilita il modello.
+- **Verifica prima della pubblicazione: siti ufficiali che non si possono cercare.** Se un assistente deve cercare nei siti ufficiali ma nessuno dei suoi modelli ha la ricerca web (AWS Bedrock non ce l'ha), la verifica lo segnala.
+
+### Modifiche
+
+- **«Nell'UE» solo dove è vero.** Per un modello su AWS Bedrock che può trattare i dati fuori dall'UE (una regione fuori dall'UE o un profilo `global.`/`us.`), **Nell'UE** in **Dove tratta i dati** non si può più impostare.
