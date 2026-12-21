@@ -131,7 +131,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
             ]),
           )
         : local.languages;
-      const { keep, keepDays, ...features } = widget.features;
+      const { keep, keepDays, keepAsk, ...features } = widget.features;
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -160,8 +160,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(widget.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
-          // local storage (where it is stored but not offered, as the console shows it).
-          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
+          // local storage (where it is stored but not offered, as the console shows it); with it, the question at the
+          // first close (keepAsk, 1.0.55), absent while off.
+          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT, ...(keepAsk === true ? { keepAsk } : {}) } : {}),
           // The leave-a-contact form (1.0.49): only when on, with handoff on (else the config is as before, byte for byte).
           ...(widget.features.contactForm === true && handoff.enabled ? { contactForm: true } : {}),
         },

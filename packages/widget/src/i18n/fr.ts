@@ -182,4 +182,9 @@ export default {
   kept: "Cette conversation reste sur cet appareil jusqu’au {date}, même après la fermeture du navigateur. Toute personne qui utilise ce navigateur peut l’ouvrir.",
   unkept: "Cette conversation n’est plus conservée sur cet appareil : elle disparaîtra à la fermeture de cet onglet.",
   keepServer: "Le serveur la conserve à part, selon les règles de ce site.",
+  keepAsk: "Conserver cette conversation sur cet appareil pendant {n} jours ?",
+  keepAskOne: "Conserver cette conversation sur cet appareil pendant 1 jour ?",
+  keepAskWho: "Toute personne qui utilise ce navigateur pourra l’ouvrir.",
+  keepAskYes: "Oui, conserver",
+  keepAskNo: "Non",
 } satisfies Strings;

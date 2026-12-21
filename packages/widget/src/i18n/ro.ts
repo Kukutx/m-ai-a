@@ -182,4 +182,9 @@ export default {
   kept: "Această conversație rămâne pe acest dispozitiv până {date}, chiar și după ce închideți browserul. Oricine folosește acest browser o poate deschide.",
   unkept: "Această conversație nu mai este păstrată pe acest dispozitiv: va dispărea când închideți această filă.",
   keepServer: "Serverul o păstrează separat, conform regulilor acestui site.",
+  keepAsk: "Păstrați această conversație pe acest dispozitiv {n} zile?",
+  keepAskOne: "Păstrați această conversație pe acest dispozitiv 1 zi?",
+  keepAskWho: "Oricine folosește acest browser o va putea deschide.",
+  keepAskYes: "Da, păstrați",
+  keepAskNo: "Nu",
 } satisfies Strings;

@@ -3,7 +3,7 @@
  * language, every demo site's knowledge answers its own evaluation questions, and
  * installing the gallery twice changes nothing.
  */
-import { AssistantInput } from "@m-ai-a/protocol";
+import { AssistantInput, WidgetInput } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -58,6 +58,22 @@ describe("assistant templates", () => {
     expect(pa.assistant.disclaimer).toMatch(/intelligenza artificiale/);
     expect(pa.assistant.instructions).toMatch(/dai del tu/);
     expect(listTemplates("en").find((t) => t.id === "public-services")!.widget.defaultLocale).toBeUndefined();
+  });
+
+  it("the public services template sets a public body's three values together; the other templates keep the general defaults", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.widget.features, t.id).toBeUndefined();
+          expect(t.widget.theme, t.id).toBeUndefined();
+          continue;
+        }
+        // Tab storage, keeping offered, the question at the first close; a reopened chat starts a new one (one question, not two).
+        expect(t.widget.features).toEqual({ storage: "session", keep: true, keepAsk: true });
+        expect(t.widget.theme).toEqual({ resumeConversation: "new" });
+        // Values the widget API takes as they are.
+        expect(() => WidgetInput.parse({ assistantId: "ast_1", name: "Sito", allowedOrigins: [], theme: { ...t.widget.theme }, features: { ...t.widget.features } })).not.toThrow();
+      }
   });
 
   it("has one demo site per template, with knowledge behind every evaluation question", () => {

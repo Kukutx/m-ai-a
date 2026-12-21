@@ -264,4 +264,14 @@ export interface Strings {
   kept: string;
   unkept: string;
   keepServer: string;
+  /**
+   * The card that asks, at the first close or New conversation (1.0.55, features.keepAsk), whether to keep the
+   * conversation on this device: the question (`{n}` days, 2 or more; `keepAskOne` for 1), the line under it (then
+   * `keepServer`), and its two buttons.
+   */
+  keepAsk: string;
+  keepAskOne: string;
+  keepAskWho: string;
+  keepAskYes: string;
+  keepAskNo: string;
 }

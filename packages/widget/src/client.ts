@@ -117,9 +117,10 @@ function randomId(): string {
 
 /**
  * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
- * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed).
+ * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed); "asked": the
+ * conversations asked about keeping at a close (see Client.keepAsk).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked"];
 
 const DAY = 86_400_000;
 /** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
@@ -223,6 +224,8 @@ export class Client {
   private skew = 0;
   /** Days a conversation may be kept on this device (features.keep, with session storage); 0: not offered. */
   private keepFor = 0;
+  /** Asked at the first close whether to keep the conversation (features.keepAsk, 1.0.55). */
+  private askKeep = false;
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -316,6 +319,24 @@ export class Client {
   /** Days the visitor may keep a conversation here: the setting with session storage, for an anonymous visitor; else 0. */
   get keepDays(): number {
     return this.keepFor && !this.tokenProvider && !this.signedInOnly && (this.get("who") ?? "a")[0] === "a" && storage("local") ? this.keepFor : 0;
+  }
+
+  /**
+   * Whether to ask about keeping conversation `id` at a close or New conversation (1.0.55): only where keeping is
+   * offered (so never a signed-in user, whose conversations follow the account), not kept yet, and once per
+   * conversation in this storage. True also marks it asked.
+   */
+  keepAsk(id: string): boolean {
+    let asked: unknown;
+    try {
+      asked = JSON.parse(this.get("asked") ?? "[]");
+    } catch {
+      /* a damaged record: asked afresh */
+    }
+    const list = Array.isArray(asked) ? asked : [];
+    if (!this.askKeep || !this.keepDays || this.keptUntil(id) !== null || list.includes(id)) return false;
+    this.set("asked", JSON.stringify([...list, id].slice(-KEPT_MAX)));
+    return true;
   }
 
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */
@@ -506,6 +527,7 @@ export class Client {
     // Keeping a conversation on this device: only where the rest is forgotten with the tab.
     const days = cfg.features?.keep === true && this.kind === "session" ? Math.floor(cfg.features.keepDays ?? KEEP_DAYS) : 0;
     this.keepFor = days > 0 ? Math.min(days, KEEP_DAYS_MAX) : 0;
+    this.askKeep = cfg.features?.keepAsk === true;
     this.restoreKept();
     return cfg;
   }

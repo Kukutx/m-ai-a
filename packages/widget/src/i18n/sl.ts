@@ -182,4 +182,9 @@ export default {
   kept: "Ta pogovor ostane shranjen na tej napravi, tudi ko zaprete brskalnik. Rok hrambe: {date}. Odpre ga lahko vsak, ki uporablja ta brskalnik.",
   unkept: "Ta pogovor ni več shranjen na tej napravi: izginil bo, ko zaprete ta zavihek.",
   keepServer: "Strežnik ga hrani ločeno, v skladu s pravili tega spletnega mesta.",
+  keepAsk: "Želite ta pogovor shraniti na tej napravi za {n} dni?",
+  keepAskOne: "Želite ta pogovor shraniti na tej napravi za 1 dan?",
+  keepAskWho: "Odpre ga lahko vsak, ki uporablja ta brskalnik.",
+  keepAskYes: "Da, shrani",
+  keepAskNo: "Ne",
 } satisfies Strings;

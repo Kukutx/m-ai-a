@@ -182,4 +182,9 @@ export default {
   kept: "Esta conversación se conserva en este dispositivo hasta el {date}, incluso después de cerrar el navegador. Cualquier persona que use este navegador podrá abrirla.",
   unkept: "Esta conversación ya no se conserva en este dispositivo: desaparecerá al cerrar esta pestaña.",
   keepServer: "El servidor la conserva aparte, según las normas de este sitio.",
+  keepAsk: "¿Conservar esta conversación en este dispositivo durante {n} días?",
+  keepAskOne: "¿Conservar esta conversación en este dispositivo durante 1 día?",
+  keepAskWho: "Cualquier persona que use este navegador podrá abrirla.",
+  keepAskYes: "Sí, conservar",
+  keepAskNo: "No",
 } satisfies Strings;

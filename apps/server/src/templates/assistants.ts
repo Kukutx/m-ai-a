@@ -9,6 +9,14 @@ import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type WidgetInput } fro
 
 type Locale = "en" | "it" | "zh";
 type WidgetPreset = WidgetInput["theme"]["preset"];
+/**
+ * A sector's widget values, set together when a widget is created from the template (never on widgets that exist):
+ * features and look fields as the API names them.
+ */
+interface WidgetSetup {
+  features?: Partial<Pick<WidgetInput["features"], "storage" | "keep" | "keepDays" | "keepAsk">>;
+  theme?: Partial<Pick<WidgetInput["theme"], "resumeConversation">>;
+}
 
 interface LocalText {
   name: string;
@@ -57,14 +65,14 @@ export interface TemplateDef {
    * off in every template (1.0.50). Visitors' files and pictures are stored and read by the model, so the site owner
    * turns them on when they decide to, never a template.
    */
-  widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset };
+  widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset } & WidgetSetup;
   disclaimer: Record<Locale, string>;
   text: Record<Locale, LocalText>;
 }
 
 /** A template as listed, with the optional settings the protocol type does not name yet. */
 export type ListedTemplate = AssistantTemplate & {
-  widget: AssistantTemplate["widget"] & { preset?: WidgetPreset; defaultLocale?: string };
+  widget: AssistantTemplate["widget"] & { preset?: WidgetPreset; defaultLocale?: string } & WidgetSetup;
 };
 
 /** Audience tag: some visitors may be minors. */
@@ -346,7 +354,16 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the information assistant of a public organisation. Help people find services, opening hours, requirements, fees, deadlines and how to apply. " +
       "Use plain language and give the exact documents, steps and dates from the knowledge. " +
       "You cannot see personal applications or records: point to the right office or online service.",
-    widget: { helpCenter: true, attachments: false, preset: "institutional" },
+    // A public body's widget (1.0.55): the conversation only in the open tab (shared computers at counters and libraries),
+    // keeping it on the device offered, and asked at the first close; a reopened chat starts a new one, the last one a tap
+    // away. One question, at the close, not a second one at the next open.
+    widget: {
+      helpCenter: true,
+      attachments: false,
+      preset: "institutional",
+      features: { storage: "session", keep: true, keepAsk: true },
+      theme: { resumeConversation: "new" },
+    },
     tone: "formal",
     length: "medium",
     handoff: true,

@@ -182,4 +182,9 @@ export default {
   kept: "Diese Unterhaltung bleibt bis {date} auf diesem Gerät, auch wenn Sie den Browser schließen. Wer diesen Browser nutzt, kann sie öffnen.",
   unkept: "Diese Unterhaltung wird nicht mehr auf diesem Gerät aufbewahrt: Sie verschwindet, wenn Sie diesen Tab schließen.",
   keepServer: "Der Server bewahrt sie getrennt davon auf, nach den Regeln dieser Website.",
+  keepAsk: "Diese Unterhaltung {n} Tage auf diesem Gerät aufbewahren?",
+  keepAskOne: "Diese Unterhaltung 1 Tag auf diesem Gerät aufbewahren?",
+  keepAskWho: "Wer diesen Browser nutzt, kann sie öffnen.",
+  keepAskYes: "Ja, aufbewahren",
+  keepAskNo: "Nein",
 } satisfies Strings;

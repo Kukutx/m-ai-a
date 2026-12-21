@@ -20,8 +20,9 @@ import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
-import { I, h, label, retint, themeImage } from "./dom.js";
+import { I, h, label, link, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
+import { webUrl } from "./links.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
 import { StringsStore } from "./i18n/load.js";
@@ -155,6 +156,8 @@ class App {
   private newBtn!: HTMLButtonElement;
   /** Deletes the conversation from this device (1.0.50). */
   private clearBtn!: HTMLButtonElement;
+  /** The card asking whether to keep the conversation on this device, while it shows (features.keepAsk, 1.0.55). */
+  private keepCard: HTMLElement | null = null;
   /**
    * Since the panel last opened, the visitor chose to continue the conversation on this device, or there was nothing to
    * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
@@ -286,7 +289,7 @@ class App {
   readonly handle: AppHandle = {
     open: () => this.open(),
     close: () => this.close(),
-    toggle: () => (this.opened ? this.close() : this.open()),
+    toggle: () => (this.opened ? this.leave(true) : this.open()),
     ask: (q) => {
       this.open();
       void this.ready().then(async () => {
@@ -631,6 +634,7 @@ class App {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
     this.resumed = false;
+    this.keepCard?.remove();
     this.gateSeq++;
     this.decided();
     this.markActive(true);
@@ -703,7 +707,7 @@ class App {
   private readonly onPopState = () => {
     if (!this.historyMark || (history.state as Record<string, unknown> | null)?.[HISTORY_KEY] === this.historyMark) return;
     this.historyMark = null; // the entry is already gone
-    this.close();
+    this.leave(true);
   };
 
   private syncLauncher() {
@@ -953,7 +957,7 @@ class App {
       body,
       chrome: () => this.chrome(),
       banner: (text) => this.showBanner(text),
-      newChat: () => this.newChat(),
+      newChat: () => this.leave(false),
       announce: (text) => this.announce(text),
       ackVersion: () => this.ackVersion(),
       searchAck: this.searchAck,
@@ -1004,10 +1008,10 @@ class App {
     window.addEventListener("popstate", this.onPopState);
     window.addEventListener("storage", this.onStorage);
     document.addEventListener("visibilitychange", this.onVisibility);
-    closeBtn.addEventListener("click", () => this.close());
+    closeBtn.addEventListener("click", () => this.leave(true));
     this.newBtn.addEventListener("click", () => {
       this.closeMenu(false);
-      this.newChat();
+      this.leave(false);
     });
     this.historyBtn.addEventListener("click", () => {
       this.closeMenu(false);
@@ -1048,7 +1052,7 @@ class App {
     this.panel.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !ctx.options.inline) {
         e.stopPropagation();
-        this.close();
+        this.leave(true);
       } else if (e.key === "Tab" && this.mediaFull?.matches && !ctx.options.inline) this.trapFocus(e);
     });
     this.mediaDark?.addEventListener?.("change", this.onDark);
@@ -1585,7 +1589,63 @@ class App {
     this.composer.focus();
   }
 
+  /**
+   * The visitor closes the chat (`close`) or starts a new conversation (1.0.55, features.keepAsk). The first time for a
+   * conversation with a question and its answer, a card in the panel asks whether to keep it on this device: Yes keeps it
+   * (as the menu does), No is Delete conversation (this device only; the server keeps it under the site's rules); either
+   * then goes on. Never while a request for a person waits or a person answers, once kept, or asked before: closing again
+   * without choosing goes on at once. A tab or browser closed asks nothing: the storage setting decides.
+   */
+  private leave(close: boolean) {
+    const { chat, client } = this;
+    const id = chat.conversationId;
+    const go = () => (close ? this.close() : this.newChat());
+    if (
+      !this.opened ||
+      !id ||
+      chat.isHeld ||
+      chat.human.mode === "human" ||
+      chat.human.pending ||
+      // An answer (the assistant's or a person's) means a question before it.
+      !chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && !!v.content) ||
+      !client.keepAsk(id)
+    )
+      return go();
+    const t = this.env.t;
+    const days = client.keepDays;
+    const privacy = webUrl(this.env.cfg?.theme?.privacyUrl);
+    const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.keepAskYes });
+    const no = h("button", { class: "ga-btn", type: "button", text: t.keepAskNo });
+    const card = (this.keepCard = h(
+      "div",
+      { class: "ga-resume ga-keep-ask", role: "group", "aria-labelledby": "ga-keep-q", "aria-describedby": "ga-keep-d" },
+      h("p", { class: "ga-resume-q", id: "ga-keep-q", text: days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", String(days)) }),
+      h("p", { class: "ga-keep-d", id: "ga-keep-d" }, `${t.keepAskWho} ${t.keepServer}`, privacy ? " " : null, privacy ? link(t, privacy, "inline", {}, t.privacy) : null),
+      h("div", { class: "ga-confirm-row" }, yes, no),
+    ));
+    yes.addEventListener("click", () => {
+      // Storage full or blocked meanwhile: said, and the card stays.
+      if (client.keep(id) === null) return void this.showBanner(t.errorGeneric);
+      card.remove();
+      this.syncKeep();
+      go();
+    });
+    no.addEventListener("click", () => {
+      card.remove();
+      if (chat.conversationId === id) this.clearChat();
+      if (close) this.close();
+    });
+    if (this.nav.view !== "chat") this.renderChat();
+    // A banner belongs to its view (chrome): so does the card, gone when the visitor moves on.
+    this.bannerMoves = this.nav.moves;
+    this.bannerSlot.replaceChildren(card);
+    // The phone's Back that asked: the next Back closes.
+    this.pushHistory();
+    yes.focus({ preventScroll: true });
+  }
+
   private newChat() {
+    this.keepCard?.remove();
     this.previous = null;
     if (this.chat.running) void this.chat.stop();
     this.nav.view = "chat";

@@ -1328,6 +1328,12 @@ export const Widget = z.object({
     keep: z.boolean().optional(),
     /** Absent = KEEP_DAYS_DEFAULT (7). */
     keepDays: KeepDays.optional(),
+    /**
+     * With `keep` (1.0.55): the first time the visitor closes the chat or starts a new conversation after a question and
+     * its answer, a card asks whether to keep the conversation on this device (Yes: as `keep`; No: as "Delete
+     * conversation", this device only). Absent = false.
+     */
+    keepAsk: z.boolean().optional(),
   }),
   /** Daily cap of model tokens for this widget; null = tenant default. */
   dailyTokenBudget: z.number().int().positive().nullable(),
@@ -1434,6 +1440,8 @@ const FeaturesInput = z.object({
   keep: z.boolean().optional(),
   /** Absent = KEEP_DAYS_DEFAULT (7). */
   keepDays: KeepDays.optional(),
+  /** With `keep`: ask at the first close whether to keep the conversation on this device (1.0.55). Absent = false. */
+  keepAsk: z.boolean().optional(),
 });
 
 const WidgetFields = {

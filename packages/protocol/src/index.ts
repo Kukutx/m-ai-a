@@ -271,6 +271,11 @@ export const PublicWidgetConfig = z.object({
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),
     /**
+     * With `keep` (1.0.55): ask once, at the first close of the panel or New conversation after a question and its
+     * answer, whether to keep the conversation on this device. Absent while off.
+     */
+    keepAsk: z.boolean().optional(),
+    /**
      * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
