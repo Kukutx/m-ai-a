@@ -51,6 +51,33 @@ test("the audit log names each action in words and what it changed by its name, 
   }
 });
 
+test("the audit log asks again for the names it could not read, and names an object by its current name", async ({ page }) => {
+  const t = tag();
+  const playbook = await post(page, "/playbooks", { name: `renamed-${t}`, title: `Old title ${t}`, description: "When the e2e test needs it.", instructions: "1. Answer." });
+  const renamed = await page.request.patch(`/v1/admin/playbooks/${playbook.id}`, { headers: auth(), data: { title: `New title ${t}`, ...(playbook.revision === undefined ? {} : { revision: playbook.revision }) } });
+  expect(renamed.ok(), await renamed.text()).toBe(true);
+  // The list of playbooks fails once, as the audit log first reads it.
+  let failed = 0;
+  await page.route(/\/v1\/admin\/playbooks(\?|$)/, (route) => {
+    if (route.request().method() === "GET" && page.url().includes("#/audit") && !failed++) return route.fulfill({ status: 500, json: { error: { code: "internal", message: "e2e" } } });
+    return route.continue();
+  });
+  allowConsoleError(page, /status of 500 .*\/v1\/admin\/playbooks/);
+  try {
+    await signIn(page);
+    await openPage(page, "audit");
+    await expect.poll(() => failed).toBe(1);
+    // The next load asks again: the entry made with the old title shows the playbook's name now.
+    await page.getByRole("searchbox", { name: "ID of what was changed" }).fill(playbook.id);
+    const created = page.locator("section.page:not(.pending) tbody tr", { has: page.locator(".badge", { hasText: "Playbook: create" }) });
+    await expect(created).toHaveCount(1);
+    await expect(created).toContainText(`New title ${t}`);
+    expect(failed).toBe(2);
+  } finally {
+    await page.request.delete(`/v1/admin/playbooks/${playbook.id}`, { headers: auth() });
+  }
+});
+
 test("a new playbook's code name is made from its title, and a refused one is marked under Advanced settings, in words", async ({ page }) => {
   await signIn(page);
   await openPage(page, "playbooks");

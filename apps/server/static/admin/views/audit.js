@@ -52,24 +52,29 @@ export async function auditLog(main) {
   let seq = 0;
   /** Names of the objects entries point at, by ID, from the lists read so far. */
   const names = new Map();
-  const read = new Set();
-  /** Reads the lists that name the targets of these entries and are not read yet; a list this role cannot read is skipped. */
+  /** The lists read or being read, by path: a load that needs one waits for the same request; a failed one is asked again next time. */
+  const lists = new Map();
+  /** Reads the lists that name the targets of these entries; a list this role cannot read is skipped. */
   const learnNames = async (entries) => {
     const types = new Set(entries.map((e) => e.target.type));
-    const wanted = Object.entries(NAME_LISTS).filter(([path, kinds]) => !read.has(path) && kinds.some((k) => types.has(k)) && allowed(LIST_PERMS[path] ?? "config:read"));
-    for (const [path] of wanted) read.add(path);
+    const wanted = Object.entries(NAME_LISTS).filter(([path, kinds]) => kinds.some((k) => types.has(k)) && allowed(LIST_PERMS[path] ?? "config:read"));
     await Promise.all(
-      wanted.map(([path]) =>
-        api("GET", path).then(
-          (r) => {
-            for (const x of Array.isArray(r) ? r : (r?.items ?? [])) {
-              const name = x?.title ?? x?.name ?? x?.email;
-              if (typeof x?.id === "string" && typeof name === "string" && name.trim()) names.set(x.id, name);
-            }
-          },
-          () => {},
-        ),
-      ),
+      wanted.map(([path]) => {
+        if (!lists.has(path)) {
+          const reading = api("GET", path).then(
+            (r) => {
+              for (const x of Array.isArray(r) ? r : (r?.items ?? [])) {
+                const name = x?.title ?? x?.name ?? x?.email;
+                if (typeof x?.id === "string" && typeof name === "string" && name.trim()) names.set(x.id, name);
+              }
+            },
+            // Without its names the entries show their kind; the next load asks again.
+            () => lists.delete(path),
+          );
+          lists.set(path, reading);
+        }
+        return lists.get(path);
+      }),
     );
   };
 
