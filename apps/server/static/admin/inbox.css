@@ -412,3 +412,13 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .rp-tools{grid-column:1;grid-row:auto;flex-wrap:wrap;gap:4px}
   .rp-tools .btn{padding:6px 10px}
 }
+
+/* Alerts on this computer (1.0.55): the bell in the list's title row, and the offer above the list until they are on. */
+.ib-listtitle>.btn~.btn{margin-left:0}
+.ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
+.ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
+.ib-bell .icon{width:18px;height:18px}
+.ib-alerts-offer{display:flex;align-items:flex-start;gap:8px;margin:8px 0 0}
+.ib-alerts-offer>.alerts-panel{flex:1;min-width:0}
+.ib-alerts-offer>.ib-x{opacity:1;flex:none;width:32px;height:32px}
+@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px;justify-content:center}}

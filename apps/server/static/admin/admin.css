@@ -977,3 +977,8 @@ tbody tr td{transition:background-color .1s}
   .hint-more::after{content:"";position:absolute;inset:-9px -13px}
   .mobilebar{padding-block:2px}
 }
+
+/* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
+.alerts-panel>p{margin:0 0 var(--space-2)}
+.alerts-panel>.row{margin-bottom:var(--space-2)}
+.alerts-panel>p[role=status]:empty{display:none}

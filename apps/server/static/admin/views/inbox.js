@@ -7,6 +7,7 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
+import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
@@ -221,44 +222,60 @@ function storeViews(list) {
   try { localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, 30))); } catch {}
 }
 
-/** Sound and browser notification for new requests, chosen per browser; both off at first. In a dialog, behind a click. */
+/** Alerts on this computer and the sound, in a dialog behind a click (1.0.55: the notification is the person's, per computer). */
 function alertsBox() {
   return h("button", { class: "ib-foot-link", type: "button", text: tx("Alerts"), onclick: () => modal(tx("Alerts"), alertsBody()) });
 }
 
 function alertsBody() {
-  const s = alertSettings();
-  const supported = "Notification" in window;
-  const note = h("span", { class: "small muted", "aria-live": "polite" });
-  const sound = h("input", { type: "checkbox", checked: s.sound });
-  const notify = h("input", { type: "checkbox", checked: s.notify && supported && Notification.permission === "granted", disabled: !supported });
+  const sound = h("input", { type: "checkbox", checked: alertSettings().sound });
   sound.onchange = () => {
     saveAlertSettings({ sound: sound.checked });
     // A sample now, which also lets the browser play sounds later.
     if (sound.checked) chime();
   };
-  notify.onchange = async () => {
-    note.textContent = "";
-    if (!notify.checked) return saveAlertSettings({ notify: false });
-    // The browser asks the person only now, after their click.
-    const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-    if (permission !== "granted") {
-      notify.checked = false;
-      saveAlertSettings({ notify: false });
-      note.textContent = tx("The browser blocks notifications for this site: allow them in the browser's site settings, then turn this on again.");
-      return;
-    }
-    saveAlertSettings({ notify: true });
-  };
-  if (!supported) note.textContent = tx("This browser cannot show notifications.");
   return h(
-      "div",
-      { class: "ib-more-body" },
-      h("label", { class: "check" }, sound, tx("Sound when someone starts waiting")),
-      h("label", { class: "check" }, notify, tx("Browser notification when someone starts waiting")),
-      h("span", { class: "muted small", text: tx("Only in this browser, while the console is open in a tab.") }),
-      note,
+    "div",
+    { class: "ib-more-body" },
+    answers() ? alertsPanel({ onChange: () => checkWaitingNow() }) : null,
+    h("label", { class: "check" }, sound, tx("Sound when a request comes, while the console is open")),
   );
+}
+
+/** In the list's title row, for people who answer: a bell that says whether alerts are on here and opens them. */
+function alertsButton() {
+  if (!answers()) return null;
+  const on = alertsOn();
+  const label = on ? tx("Alerts: on for this computer") : tx("Alerts: off for this computer");
+  return h("button", { class: `btn ghost ib-bell${on ? " on" : ""}`, type: "button", "aria-label": label, title: label, onclick: () => modal(tx("Alerts"), alertsBody()) }, icon(on ? "bell" : "belloff"));
+}
+
+const OFFER_CLOSED = () => `m-ai-a-admin-alerts-offer:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+/**
+ * Above the list, for people who answer, until they turn alerts on here or close it: what alerts do, and the button
+ * that turns them on (the browser asks only after that click).
+ */
+function alertsOffer() {
+  if (!answers() || !notificationsSupported() || alertsOn() || Notification.permission === "denied") return null;
+  try {
+    if (localStorage.getItem(OFFER_CLOSED())) return null;
+  } catch {}
+  const box = h("div", { class: "notice ib-alerts-offer", role: "region", "aria-label": tx("Alerts") });
+  const close = h("button", {
+    class: "ib-x",
+    type: "button",
+    "aria-label": tx("Close"),
+    title: tx("Close"),
+    text: "×",
+    onclick: () => {
+      try {
+        localStorage.setItem(OFFER_CLOSED(), "1");
+      } catch {}
+      box.remove();
+    },
+  });
+  box.append(alertsPanel({ onChange: () => alertsOn() && box.remove() }), close);
+  return box;
 }
 
 /** When a request counts as unanswered: the organization's setting, for those who may change it. */
@@ -482,8 +499,8 @@ export async function inbox(main) {
         const failed = [];
         for (const id of list) {
           try {
-            await fn(id);
-            ok++;
+            // false: left out on purpose (not counted, not a failure).
+            if ((await fn(id)) !== false) ok++;
           } catch (err) {
             failed.push(errorText(err));
           }
@@ -511,14 +528,25 @@ export async function inbox(main) {
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
-              // Read again after the question (1.0.55): one a colleague took over while it was open is theirs to close.
-              const was = new Map(items.map((c) => [c.id, c.mode]));
+              // Who handled each one when the question opened (1.0.55): the server closes only those still so, under the
+              // request's lock, so one a colleague took over meanwhile stays theirs (409 already_handled) and is named.
+              const seen = new Map(items.map((c) => [c.id, c]));
               if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
-              const now = await Promise.all(ids.map((id) => api("GET", `/conversations/${encodeURIComponent(id)}`).catch(() => null)));
-              const taken = now.filter((c) => c?.mode === "human" && was.get(c.id) !== "human");
-              if (taken.length) bulkSkipped = taken.map((c) => `«${titleText(c)}»`);
-              const keep = new Set(taken.map((c) => c.id));
-              each(b, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true }), (n) => tx("{0} closed.", fmtNumber(n)), ids.filter((id) => !keep.has(id)));
+              const taken = [];
+              const close = async (id) => {
+                const c = seen.get(id);
+                // Nobody (null), the person seen; one an API key handles has no id to check.
+                const handler = !c ? undefined : c.mode === "human" ? (c.assignee?.id ?? undefined) : null;
+                try {
+                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ...(handler !== undefined ? { ifHandledBy: handler } : {}) });
+                } catch (err) {
+                  if (err?.details?.reason !== "already_handled") throw err;
+                  taken.push(c ?? { id });
+                  bulkSkipped = taken.map((x) => `«${titleText(x)}»`);
+                  return false;
+                }
+              };
+              each(b, close, (n) => tx("{0} closed.", fmtNumber(n)), ids);
             },
           })
         : null,
@@ -741,11 +769,12 @@ export async function inbox(main) {
     h(
       "div",
       { class: "ib-listhead" },
-      h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), listCount, filtersButton),
+      h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), listCount, filtersButton, alertsButton()),
       chip,
       search,
       filters,
       ...present(outsideHoursBanner(hoursView)),
+      alertsOffer(),
       bulkBar,
       resolvedBox,
       skipped ? h("div", { class: "notice warn ib-skipped", role: "status" }, tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.join(", "))) : null,
