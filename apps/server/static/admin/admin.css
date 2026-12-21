@@ -829,6 +829,9 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
 .hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .hours-range input[type=time]{width:auto}
+/* A time typed to the minute in place of the list (timeSelect); a range's error on its own line under it. */
+.hours-range .hours-typed{width:6.5ch;min-width:0;box-sizing:content-box}
+.hours-ranges>[data-field-error]{flex-basis:100%;margin-top:-2px}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
 @container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}}

@@ -56,7 +56,10 @@ test("Operator hours: times in the 24-hour clock with midnight as 24:00, and the
   await expect(times).toHaveCount(4);
   const shown = await times.evaluateAll((els) => els.map((el) => el.selectedOptions[0]?.textContent));
   expect(shown).toEqual(["08:50", "13:00", "14:00", "24:00"]);
-  const options = await times.nth(1).locator("option").allTextContents();
+  // The times, then «Other time…» for one to the minute.
+  const [other, ...options] = (await times.nth(1).locator("option").allTextContents()).reverse();
+  options.reverse();
+  expect(other).toBe("Other time…");
   for (const t of options) expect(t).toMatch(/^([01]\d|2[0-4]):[0-5]\d$/);
   expect(options.at(-1)).toBe("24:00");
   expect(options).toContain("17:45");
@@ -96,6 +99,69 @@ test("Operator hours: a new schedule starts at 09:00–17:00, a new range asks f
   // A special day's note may be left empty, and says so.
   await shownPage(page).getByRole("button", { name: "Add a special day" }).click();
   expect.soft(await audit(shownPage(page).locator("form").first(), { only: "fields" })).toEqual([]);
+});
+
+test("Operator hours: a time to the minute, the next range proposed, and a range to fix said under it", async ({ page }) => {
+  const saved = [];
+  await stubHours(page, { timeZone: "Europe/Rome", weekly: WEEK, exceptions: [], outsideHours: "contact", message: null }, (b) => saved.push(b));
+  await signIn(page);
+  await openPage(page, "hours");
+  // On a phone with larger text, where the times have the least room.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  const day = (i) => shownPage(page).locator(".hours-day").nth(i);
+  const shown = (i) => day(i).getByRole("combobox").evaluateAll((els) => els.map((el) => el.selectedOptions[0]?.textContent));
+  // «Add a range» proposes the next free hours, never an empty «--:--»: after 09:00–17:00 the two hours after it.
+  await day(1).getByRole("button", { name: "Add a range to Tuesday" }).click();
+  await day(1).getByRole("button", { name: "Add a range to Tuesday" }).click();
+  expect(await shown(1)).toEqual(["09:00", "17:00", "17:00", "19:00", "19:00", "21:00"]);
+  await expect(day(1).getByRole("combobox").nth(4)).toBeFocused();
+  // A closed day gets the morning; a day that ends at 24:00 has no room, and says so.
+  await day(2).getByRole("button", { name: "Add a range to Wednesday" }).click();
+  expect(await shown(2)).toEqual(["09:00", "13:00"]);
+  await day(0).getByRole("button", { name: "Add a range to Monday" }).click();
+  await expect(day(0).getByRole("status")).toHaveText("No room for another range: the last one ends at 24:00.");
+  await expect(day(0).getByRole("combobox")).toHaveCount(4);
+
+  // A time to the minute: «Other time…» opens a field in the list's place; typed and Enter, it joins the list.
+  const end = day(1).getByRole("combobox", { name: "Tuesday, range 2: to" });
+  await end.selectOption("Other time…");
+  const typed = day(1).getByRole("textbox", { name: "Tuesday, range 2: to" });
+  await expect(typed).toBeFocused();
+  await expect(typed).toHaveAttribute("placeholder", "e.g. 17:55");
+  await typed.fill("18.55");
+  await typed.press("Enter");
+  await expect(typed).toHaveCount(0);
+  await expect(end).toBeVisible();
+  await expect(end).toBeFocused();
+  await expect(end.locator("option:checked")).toHaveText("18:55");
+  // Esc puts the list back as it was.
+  const start = day(1).getByRole("combobox", { name: "Tuesday, range 3: from" });
+  await start.selectOption("Other time…");
+  await day(1).getByRole("textbox", { name: "Tuesday, range 3: from" }).fill("7");
+  await day(1).getByRole("textbox", { name: "Tuesday, range 3: from" }).press("Escape");
+  await expect(start.locator("option:checked")).toHaveText("19:00");
+  // A time that is none: Save sends nothing and says what to type under its range, with the field focused.
+  await start.selectOption("Other time…");
+  const wrong = day(1).getByRole("textbox", { name: "Tuesday, range 3: from" });
+  await wrong.fill("25:70");
+  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  const error = day(1).locator("[data-field-error]");
+  await expect(error).toHaveText("Type a time from 00:00 to 23:59, for example 08:55.");
+  await expect(wrong).toBeFocused();
+  await expect(wrong).toHaveAccessibleDescription("Type a time from 00:00 to 23:59, for example 08:55.");
+  expect(saved).toHaveLength(0);
+  // The range and its error fit the phone's width.
+  const over = await day(1).evaluate((el) => [...el.querySelectorAll(".hours-range, .hours-range *, [data-field-error]")].filter((x) => x.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((x) => x.outerHTML.slice(0, 60)));
+  expect(over).toEqual([]);
+  await wrong.fill("19:05");
+  await wrong.press("Enter");
+  await expect(error).toHaveCount(0);
+  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0].hours.weekly.tue).toEqual([{ from: "09:00", to: "17:00" }, { from: "17:00", to: "18:55" }, { from: "19:05", to: "21:00" }]);
+  expect(saved[0].hours.weekly.wed).toEqual([{ from: "09:00", to: "13:00" }]);
+  expect(saved[0].hours.weekly.mon).toEqual(WEEK.mon);
 });
 
 test("Knowledge: Test search has labels, and an optional field is said so in its label", async ({ page }) => {

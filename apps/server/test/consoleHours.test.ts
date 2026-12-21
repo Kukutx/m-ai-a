@@ -76,6 +76,9 @@ let whenText: (iso: string, timeZone: string, now?: Date) => string;
 let stateOf: (hours: Record<string, unknown> | null) => Record<string, unknown> & { weekly: Record<string, { from: string; to: string }[]>; timeZone: string; always: boolean };
 let inputOf: (state: unknown) => { hours: Record<string, unknown> | null };
 let outsideHoursBanner: (view: View | null, now?: Date) => El | null;
+type Range = { from: string; to: string };
+let nextRange: (ranges: Range[]) => { range?: Range; incomplete?: number; room?: false };
+let typedTime: (text: string, end?: boolean) => string | null;
 let pages: { GROUPS: () => [string | null, string[]][]; VIEWS: Record<string, { perm: string | null }> };
 
 beforeAll(async () => {
@@ -115,7 +118,7 @@ beforeAll(async () => {
   const auth = await import("../static/admin/lib/auth.js");
   await auth.signedIn();
   // @ts-expect-error plain browser module without types
-  ({ statusText, whenText, stateOf, inputOf, outsideHoursBanner } = await import("../static/admin/views/hours.js"));
+  ({ statusText, whenText, stateOf, inputOf, outsideHoursBanner, nextRange, typedTime } = await import("../static/admin/views/hours.js"));
   // @ts-expect-error plain browser module without types
   pages = await import("../static/admin/lib/pages.js");
 });
@@ -186,6 +189,30 @@ describe("console: the form's state and the API", () => {
     expect(out.message).toBeNull();
     expect(out.outsideHours).toBe("contact");
     expect((out.exceptions as { note: unknown }[])[0]!.note).toBeNull();
+  });
+});
+
+describe("console: a day's ranges", () => {
+  it("proposes the next free hours for a new range, never one without its times", () => {
+    expect(nextRange([])).toEqual({ range: { from: "09:00", to: "13:00" } });
+    expect(nextRange([{ from: "08:30", to: "12:45" }])).toEqual({ range: { from: "14:00", to: "17:00" } });
+    expect(nextRange([{ from: "09:00", to: "17:00" }])).toEqual({ range: { from: "17:00", to: "19:00" } });
+    // From the latest end, whatever the order; up to midnight (00:00 in the form's state).
+    expect(nextRange([{ from: "18:00", to: "23:10" }, { from: "09:00", to: "13:00" }])).toEqual({ range: { from: "23:10", to: "00:00" } });
+    expect(nextRange([{ from: "14:00", to: "00:00" }])).toEqual({ room: false });
+    expect(nextRange([{ from: "09:00", to: "13:00" }, { from: "", to: "" }])).toEqual({ incomplete: 1 });
+  });
+
+  it("reads a time typed to the minute as people write it, an end up to 24:00", () => {
+    expect(typedTime("8:55")).toBe("08:55");
+    expect(typedTime(" 08.55 ")).toBe("08:55");
+    expect(typedTime("0855")).toBe("08:55");
+    expect(typedTime("17")).toBe("17:00");
+    expect(typedTime("23:59")).toBe("23:59");
+    expect(typedTime("24:00")).toBeNull();
+    expect(typedTime("24:00", true)).toBe("00:00");
+    expect(typedTime("24:01", true)).toBeNull();
+    for (const wrong of ["", "25:00", "12:60", "8:5", "noon", "12:30:00"]) expect(typedTime(wrong, true)).toBeNull();
   });
 });
 

@@ -3042,5 +3042,10 @@
 "e.g. {0}": "例如 {0}",
 "The saved key stays with the server it was saved for: enter the key for this one.": "已保存的密钥只用于保存时的服务器：请输入此服务器的密钥。",
 "The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.": "已保存的密钥只用于保存时的服务器，保存时将被移除：如果此服务器需要密钥，请输入。",
-"Empty: Anthropic's own API.": "留空：使用 Anthropic 自己的 API。"
+"Empty: Anthropic's own API.": "留空：使用 Anthropic 自己的 API。",
+"Other time…": "其他时间…",
+"Type a time from 00:01 to 24:00, for example 17:55.": "请输入 00:01 至 24:00 之间的时间，例如 17:55。",
+"Type a time from 00:00 to 23:59, for example 08:55.": "请输入 00:00 至 23:59 之间的时间，例如 08:55。",
+"Choose the start and the end of this range.": "请选择此时段的开始和结束时间。",
+"No room for another range: the last one ends at 24:00.": "无法再添加时段：最后一个时段在 24:00 结束。"
 }
