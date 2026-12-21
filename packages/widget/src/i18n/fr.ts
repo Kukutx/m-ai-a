@@ -29,6 +29,7 @@ export default {
   noConversations: "Aucune conversation pour l'instant.",
   deleteConversation: "Supprimer la conversation",
   errorGeneric: "Une erreur s'est produite.",
+  errorTryAgain: "Une erreur s'est produite. Veuillez réessayer.",
   errorRateLimited: "Vous envoyez des messages trop vite. Patientez un instant.",
   errorBusy: "L'assistant est très sollicité en ce moment. Réessayez dans quelques secondes.",
   maskedData: "donnée masquée",

@@ -661,6 +661,24 @@ describe("views", () => {
     await until(() => w.$(".ga-banner"));
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.value).toBe("Orari dell'anagrafe");
     expect(w.$<HTMLButtonElement>(".ga-send")!.disabled).toBe(false);
+    // No Retry beside a banner: its text says what to do next (1.0.55).
+    expect(w.$(".ga-banner-text")!.textContent).toBe(IT.errorTryAgain);
+  });
+
+  it("an error beside Retry says what happened in one sentence; a banner with no Retry says to try again (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path, method) =>
+      path === "/v1/conversations/conv_1/runs" && method === "POST" ? json({ error: { code: "internal_error", message: "x" } }, 500) : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-error .ga-link-btn"));
+    expect([w.$(".ga-error span")!.textContent, w.$(".ga-error .ga-link-btn")!.textContent]).toEqual([IT.errorGeneric, IT.retry]);
+    for (const [lang, t] of Object.entries(STRINGS)) {
+      expect(t.errorTryAgain, lang).not.toBe(t.errorGeneric);
+      expect(t.errorTryAgain.length, lang).toBeGreaterThan(t.errorGeneric.length);
+    }
+    expect(STRINGS.en.errorTryAgain).toBe("Something went wrong. Please try again.");
   });
 
   it("while a person answers the input says to write a message, without their name (the header has it) or a preposition", async () => {

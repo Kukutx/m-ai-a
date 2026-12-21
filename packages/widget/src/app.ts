@@ -1221,7 +1221,7 @@ class App {
       const current = () => this.chat.conversationId === id && this.helped() === was;
       const until = await client.keep(id, current);
       if (!current()) return;
-      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorGeneric)); // or storage full or blocked meanwhile
+      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorTryAgain)); // or storage full or blocked meanwhile
       said = t.kept.replace("{date}", this.untilText(until)) + (replaces ? ` ${this.replacesText()}` : "");
     }
     this.syncKeep();
@@ -1828,7 +1828,7 @@ class App {
         if (!current()) return;
         // Owned with others now, or storage full or blocked meanwhile: said, and the card stays under it.
         if (until === null) {
-          this.showBanner(t.errorGeneric);
+          this.showBanner(t.errorTryAgain);
           this.bannerSlot.append(card);
           this.keepCard = card;
           return void yes.focus({ preventScroll: true });
@@ -1875,7 +1875,7 @@ class App {
     this.composer.discard();
     this.newChat();
     if (gone) this.announce(this.env.t.chatCleared);
-    else this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
+    else this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
   }
 
   /**

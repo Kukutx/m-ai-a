@@ -29,6 +29,7 @@ export default {
   noConversations: "Noch keine Unterhaltungen.",
   deleteConversation: "Unterhaltung löschen",
   errorGeneric: "Etwas ist schiefgelaufen.",
+  errorTryAgain: "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
   errorRateLimited: "Sie senden zu schnell. Bitte warten Sie kurz.",
   errorBusy: "Der Assistent ist gerade stark ausgelastet. Bitte versuchen Sie es in ein paar Sekunden erneut.",
   maskedData: "ausgeblendet",
