@@ -46,9 +46,14 @@ describe("questions without an answer (unit)", () => {
     expect(unansweredAnswer(facts({ refused: true }))).toBe(false);
   });
   it("never counts a message that is only a greeting, a thank-you or a goodbye, whatever the search found", () => {
-    for (const text of ["ciao", "Ciao!", "grazie mille", "Buongiorno", "ok, grazie", "Thank you very much!", "hello", "Merci beaucoup", "¡Hola!", "Danke schön", "Mulțumesc", "Дякую", "شكرا", "ありがとうございます", "谢谢"])
+    for (const text of [
+      "ciao", "Ciao!", "grazie mille", "Buongiorno", "buon pomeriggio", "ok, grazie", "A presto!", "Tutto chiaro", "Thank you very much!", "hello", "Good afternoon",
+      "Merci beaucoup", "Au revoir", "¡Hola!", "Buenas tardes", "Danke schön", "Guten Morgen", "Muito obrigado", "Bom dia", "Boa tarde", "Mulțumesc", "Bună ziua",
+      "La revedere", "Hvala lepa", "Dober dan", "Faleminderit", "Mirëdita", "Tung", "Дякую", "Добрий день", "شكرا", "السلام عليكم", "ありがとうございます", "谢谢",
+    ])
       expect(onlyCourtesy(text), text).toBe(true);
-    for (const text of ["ciao, come si rinnova la carta d'identità?", "grazie, e gli orari dell'anagrafe?", "casd", "chi è batman", "orari", "", "   "])
+    // A word that is courtesy only beside a greeting or a thank-you asks something on its own.
+    for (const text of ["ciao, come si rinnova la carta d'identità?", "grazie, e gli orari dell'anagrafe?", "casd", "chi è batman", "orari", "", "   ", "Morgen?", "Tarde?", "afternoon?", "presto?", "dan?", "giorno?", "Noite?", "Вечір?"])
       expect(onlyCourtesy(text), text).toBe(false);
     expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: true }))).toBe(false);
     expect(unansweredAnswer(facts({ courtesy: true }))).toBe(false);
