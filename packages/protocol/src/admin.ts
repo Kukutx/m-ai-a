@@ -2717,6 +2717,11 @@ export const AdminConversation = z.object({
    * who may). The console's own sound and notification follow it; the count of waiting requests does not.
    */
   alertMe: z.boolean().optional(),
+  /**
+   * 1.0.55: true when the request has a group history (GET …/teams): proposed, chosen or moved, kept also after its group,
+   * or every group, was deleted. Absent: none.
+   */
+  hasTeamHistory: z.boolean().optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
