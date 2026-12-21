@@ -6,12 +6,12 @@
  * Every replica loads the connections into its ModelRegistry at start, after each change it
  * makes, and every SYNC_MS (so changes made on another replica arrive within that time).
  */
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { DataLocation, ModelConnection, ModelConnectionInput, ModelConnectionPatch, ModelConnectionProbe, Region } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { guardedFetch, refusedBeforeLookup } from "../knowledge/safeFetch.js";
-import { decrypt, encrypt, safeEqual, sha256 } from "../lib/crypto.js";
+import { decrypt, encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { AnthropicChat } from "./anthropic.js";
@@ -123,7 +123,8 @@ export function keyVersion(enc: string | null): string | null {
 
 /**
  * Whether a change's `apiKey` is the key stored already (or `null` with none stored): then the key does not change.
- * Compared in constant time; a stored key that cannot be read counts as another.
+ * Compared byte for byte in constant time over the longer of the two (no hash of either); a stored key that cannot be
+ * read counts as another.
  */
 export function sameKey(key: Buffer, enc: string | null, apiKey: string | null): boolean {
   if (apiKey === null || enc === null) return apiKey === null && enc === null;
@@ -133,7 +134,14 @@ export function sameKey(key: Buffer, enc: string | null, apiKey: string | null):
   } catch {
     return false;
   }
-  return safeEqual(sha256(stored), sha256(apiKey));
+  const a = Buffer.from(stored, "utf8");
+  const b = Buffer.from(apiKey, "utf8");
+  const n = Math.max(a.length, b.length);
+  const pa = Buffer.alloc(n);
+  const pb = Buffer.alloc(n);
+  a.copy(pa);
+  b.copy(pb);
+  return timingSafeEqual(pa, pb) && a.length === b.length;
 }
 
 export async function listConnections(sql: Sql, tenantId: string): Promise<ModelConnectionRow[]> {

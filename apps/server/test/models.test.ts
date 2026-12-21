@@ -14,7 +14,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
-import { ConnectionSync, connectionLocation, testConnection, trustAfter, updateConnection } from "../src/models/connections.js";
+import { ConnectionSync, connectionLocation, keyVersion, sameKey, testConnection, trustAfter, updateConnection } from "../src/models/connections.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { auxAlias } from "../src/runs/assist.js";
 import { draftReply } from "../src/runs/draft.js";
@@ -113,6 +113,26 @@ describe("model registry per tenant", () => {
     expect(r.error).not.toMatch(/INGEST/);
     const byName = await testConnection({ id: "t", provider: "openai-compatible", baseUrl: "http://localhost:59999/v1", model: "m", apiKey: null }, false);
     expect(byName.error).toMatch(/OUTBOUND_ALLOW_PRIVATE_NETWORKS/);
+  });
+
+  it("tells the key stored from another one sent, and versions it by its encryption", () => {
+    const secret = Buffer.alloc(32, 7);
+    const enc = encrypt(secret, KEY);
+    expect(sameKey(secret, enc, KEY)).toBe(true);
+    // A key that begins as the stored one, one it begins with, another of the same length, none: another key.
+    expect(sameKey(secret, enc, `${KEY}0`)).toBe(false);
+    expect(sameKey(secret, enc, KEY.slice(0, -1))).toBe(false);
+    expect(sameKey(secret, enc, `${KEY.slice(0, -1)}e`)).toBe(false);
+    expect(sameKey(secret, enc, `${KEY}\0`)).toBe(false);
+    expect(sameKey(secret, enc, null)).toBe(false);
+    expect(sameKey(secret, null, null)).toBe(true);
+    expect(sameKey(secret, null, KEY)).toBe(false);
+    // Unreadable with this server's key: another.
+    expect(sameKey(Buffer.alloc(32, 8), enc, KEY)).toBe(false);
+    // The same key saved again is another version; nothing of the key is in it.
+    expect(keyVersion(encrypt(secret, KEY))).not.toBe(keyVersion(enc));
+    expect(keyVersion(enc)).toBe(enc.split(".")[1]);
+    expect(keyVersion(null)).toBeNull();
   });
 
   it("keeps the approval for confidential data with its provider and origin", () => {
