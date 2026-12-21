@@ -847,9 +847,13 @@ test.describe("the form pattern", () => {
         await connection.getByRole("button", { name: "Close" }).first().click();
         await expect(connection).toHaveCount(0);
 
-        // Forms on a page: Settings (with the vendor, the console's name and look), Team, Hours, Quick replies.
+        // Forms on a page: Settings (with the vendor, the console's name, look and frame), Team, Hours, Quick replies.
         await goTo(page, "settings");
-        await holds(shownPage(page), "Settings", { folded: true });
+        // Settings is several forms: each one with «Advanced settings» has one, closed (the sign-in page's, the frame's).
+        const folding = shownPage(page).locator("form").filter({ has: page.locator("details.fm-more:visible") });
+        await expect(folding.first()).toBeVisible();
+        for (const form of await folding.all()) await expectFolded(form);
+        await holds(shownPage(page), "Settings");
         for (const view of ["team", "hours", "replies"]) {
           await goTo(page, view);
           await holds(shownPage(page), view);
