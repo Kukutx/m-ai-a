@@ -366,6 +366,8 @@ test("on a wide monitor a short conversation sits on the reply box, with no empt
 test("bulk «Segna come risolta» leaves out a request a colleague took over while its question was open, and says so", async ({ page }) => {
   const w = made.widgets[2];
   const ids = [await request(w, 50 * MIN, "Da chiudere insieme 1", [Q, A]), await request(w, 51 * MIN, "Presa da un collega", [Q, A])];
+  // The server refuses to close the one taken meanwhile (409); the browser logs that answer.
+  allowConsoleError(page, /status of 409 .*\/release/);
   try {
     await signedIn(page, { width: 1366, height: 768 });
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}`);

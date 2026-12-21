@@ -164,7 +164,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       };
       try {
         const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
-        let last = Number.isFinite(header) && header >= 0 ? header : await s.bus.lastConversationEventId(conv.id);
+        // Never past the conversation's newest event (a database restored from before it would leave the stream silent).
+        const newest = await s.bus.lastConversationEventId(conv.id);
+        let last = Number.isFinite(header) && header >= 0 ? Math.min(header, newest) : newest;
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         return streamSSE(c, async (stream) => {

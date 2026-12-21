@@ -22,15 +22,27 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
       const tabs = await consoleTabs();
-      // A console tab in front already says it (its own stream): no second alert on top of it. A test always shows.
-      if (p.kind !== "test" && tabs.some((t) => t.focused)) return;
+      const kind = ["request", "message", "test"].includes(p.kind) ? p.kind : "request";
+      // A console tab in front already says it (its own stream): no second alert on top of it. Chromium asks for no
+      // notification while a tab of the site is in view; other browsers may end a subscription whose pushes show none,
+      // so they get one that goes at once, without a sound. A test always shows.
+      if (kind !== "test" && tabs.some((t) => t.focused)) {
+        if (self.navigator.userAgentData) return;
+        await self.registration.showNotification(p.title, { tag: "m-ai-a-quiet", silent: true });
+        for (const n of await self.registration.getNotifications({ tag: "m-ai-a-quiet" })) n.close();
+        return;
+      }
       const id = typeof p.conversationId === "string" ? p.conversationId : "";
+      // One notification per request: a newer one replaces it and alerts again; the same one already shown by the
+      // console's tab in the background (same tag, same kind, within 20 s) is replaced without a second sound.
+      const tag = id ? `m-ai-a-${id}` : "m-ai-a-test";
+      const shown = kind !== "test" && (await self.registration.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
       await self.registration.showNotification(p.title, {
         body: typeof p.body === "string" ? p.body : "",
-        // One notification per request: a newer one replaces it and alerts again.
-        tag: id ? `m-ai-a-${id}` : "m-ai-a-test",
-        renotify: true,
-        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting" },
+        tag,
+        renotify: !shown,
+        silent: shown,
+        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now() },
       });
     })(),
   );

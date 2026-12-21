@@ -982,3 +982,5 @@ tbody tr td{transition:background-color .1s}
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}
 .alerts-panel>p[role=status]:empty{display:none}
+.alerts-panel>p.alerts-device:empty{display:none}
+.alerts-panel>p.alerts-device.warn{color:var(--warn);background:var(--warn-soft);padding:var(--space-2) var(--space-3);border-radius:var(--radius-small)}

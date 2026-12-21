@@ -237,7 +237,7 @@ function alertsBody() {
   return h(
     "div",
     { class: "ib-more-body" },
-    answers() ? alertsPanel({ onChange: () => checkWaitingNow() }) : null,
+    answers() ? alertsPanel({ onChange: () => (checkWaitingNow(), drawBells()) }) : null,
     h("label", { class: "check" }, sound, tx("Sound when a request comes, while the console is open")),
   );
 }
@@ -245,9 +245,22 @@ function alertsBody() {
 /** In the list's title row, for people who answer: a bell that says whether alerts are on here and opens them. */
 function alertsButton() {
   if (!answers()) return null;
+  const b = h("button", { class: "btn ghost ib-bell", type: "button", onclick: () => modal(tx("Alerts"), alertsBody()) });
+  drawBell(b);
+  return b;
+}
+function drawBell(b) {
   const on = alertsOn();
   const label = on ? tx("Alerts: on for this computer") : tx("Alerts: off for this computer");
-  return h("button", { class: `btn ghost ib-bell${on ? " on" : ""}`, type: "button", "aria-label": label, title: label, onclick: () => modal(tx("Alerts"), alertsBody()) }, icon(on ? "bell" : "belloff"));
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.replaceChildren(icon(on ? "bell" : "belloff"));
+}
+/** After alerts were turned on or off here: the bells on screen say so, and the offer goes once they are on. */
+function drawBells() {
+  document.querySelectorAll(".ib-bell").forEach(drawBell);
+  if (alertsOn()) document.querySelectorAll(".ib-alerts-offer").forEach((o) => o.remove());
 }
 
 const OFFER_CLOSED = () => `m-ai-a-admin-alerts-offer:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
@@ -274,7 +287,7 @@ function alertsOffer() {
       box.remove();
     },
   });
-  box.append(alertsPanel({ onChange: () => alertsOn() && box.remove() }), close);
+  box.append(alertsPanel({ onChange: drawBells }), close);
   return box;
 }
 
@@ -1499,12 +1512,14 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // The buttons for the request's state; the first is its main action (on a phone the only one beside the title).
   // The reply box takes the focus at once, before the server answers: what is typed meanwhile goes there and stays with
   // its cursor when the request is drawn again (redraw).
+  // Resolved: taken over again only to reopen it, not the step it waits for, and said so.
+  const reopens = !!state?.handoffResolvedAt && !human;
   const takeButton = () =>
     h("button", {
-      // Resolved: taken over again only to reopen it, not the step it waits for.
-      class: state?.handoffResolvedAt && !human ? "btn" : "btn primary",
+      class: reopens ? "btn" : "btn primary",
       type: "button",
-      text: tx("Take over"),
+      text: reopens ? tx("Reopen") : tx("Take over"),
+      title: reopens ? tx("The request opens again, handled by you.") : undefined,
       onclick: (e) => {
         if (form && !e.currentTarget.hasAttribute("aria-busy")) input.focus({ preventScroll: true });
         return busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply"))));
@@ -1572,7 +1587,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (had && had !== document.activeElement && header.contains(had)) had.focus({ preventScroll: true });
   };
   placeHead();
-  const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
+  const input = h("textarea", { class: "ib-input", placeholder: !human ? (state?.handoffResolvedAt ? tx("Replying reopens the request…") : tx("Replying takes the conversation over from the assistant…")) : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
   let revision = 0;

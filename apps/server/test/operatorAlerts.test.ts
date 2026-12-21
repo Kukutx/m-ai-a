@@ -16,7 +16,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { alertPayload, alertRecipients, deliverOperatorAlert, forgetPushKeys, pushEndpointAllowed, pushKeys, pushSubject, type AlertDeps } from "../src/inbox/alerts.js";
+import { alertPayload, alertRecipients, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, type AlertDeps } from "../src/inbox/alerts.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
@@ -199,7 +199,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org" });
+    // The fake push service listens on this machine: a private address, allowed here as a setting allows it.
+    const cfg = loadConfig({ SECRET_KEY, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" });
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     models.register(new QuietModel(), ["standard"]);
     const log = createLogger("warn", new Writable({ write: (chunk, _e, done) => (logged.push(String(chunk)), done()) }));
@@ -208,6 +209,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     app = createApp(s);
     deps = { sql, log, cfg, key: s.secretsKey };
     forgetPushKeys();
+    // As the server does at start-up (main.ts): the pair is made there, never by a read.
+    await pushKeys(deps, { make: true });
     tenantId = await createTenant(sql, "Alerts");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "bridge", k.hash, k.prefix);
@@ -263,7 +266,9 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(await json(req("GET", "/v1/admin/me/alerts", { token: edo.token }), 200)).toMatchObject({ answers: false, publicKey: null });
     // Not for those who do not answer, nor for API keys.
     const b = browser(`${pushUrl}/send/anna`);
-    expect((await json(req("PUT", "/v1/admin/me/alerts/device", { token: edo.token, body: { subscription: b.subscription } }), 403)).error.details.reason).toBe("cannot_answer");
+    // Refused for the role before the request is read, as every route a role may not call.
+    expect((await json(req("PUT", "/v1/admin/me/alerts/device", { token: edo.token, body: { subscription: b.subscription } }), 403)).error.details).toMatchObject({ permission: "conversations:reply", role: "editor" });
+    expect((await json(req("PUT", "/v1/admin/me/alerts/device", { token: edo.token, body: {} }), 403)).error.details).toMatchObject({ role: "editor" });
     expect((await json(req("PUT", "/v1/admin/me/alerts/device", { token: adminKey, body: { subscription: b.subscription } }), 403)).error.details.reason).toBe("console_user_only");
     expect(await register(anna.token, b.subscription)).toMatchObject({ device: true });
     const [row] = await sql<{ subscription: string; language: string }[]>`SELECT subscription, language FROM operator_push_devices WHERE user_id = ${anna.id}`;
@@ -373,14 +378,86 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await sql`SELECT 1 FROM jobs WHERE type = 'operator_alert'`).length).toBe(0);
   });
 
-  it("sends a test to this computer only", async () => {
+  it("sends a test to this computer only, and says when it did not reach it", async () => {
     const anna = await person("anna6@shop.example", "agent");
     const a = browser(`${pushUrl}/send/anna6`);
-    expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: anna.token }), 200)).toEqual({ sent: false });
+    expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: anna.token }), 200)).toEqual({ sent: false, reason: "no_device" });
     await register(anna.token, a.subscription, "it");
+    expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ device: true, lastSentAt: null, failures: 0 });
     received.length = 0;
     expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: anna.token }), 200)).toEqual({ sent: true });
     expect(a.open(received[0]!.body)).toMatchObject({ kind: "test", title: "Notifica di prova", conversationId: "" });
+    const sentAt = (await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).lastSentAt;
+    expect(Date.now() - Date.parse(sentAt)).toBeLessThan(60_000);
+    // The push service does not take it: said so, and counted for the console to show.
+    answer = 503;
+    try {
+      expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: anna.token }), 200)).toEqual({ sent: false, reason: "push_failed" });
+    } finally {
+      answer = 201;
+    }
+    expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ device: true, lastSentAt: sentAt, failures: 1 });
+  });
+
+  it("reads the key pair without writing, and replaces one it cannot read only when a computer registers, saying so", async () => {
+    const anna = await person("anna12@shop.example", "agent");
+    const bruno = await person("bruno12@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna12`).subscription);
+    await register(bruno.token, browser(`${pushUrl}/send/bruno12`).subscription);
+    const kept = async () => (await sql<{ value: { publicKey: string; privateKey: string } }[]>`SELECT value FROM instance_settings WHERE key = 'web-push'`)[0]!.value;
+    const before = await kept();
+    // Kept under another SECRET_KEY (a backup restored elsewhere).
+    await sql`UPDATE instance_settings SET value = jsonb_set(value, '{privateKey}', '"unreadable"') WHERE key = 'web-push'`;
+    forgetPushKeys();
+    logged.length = 0;
+    // A read changes nothing: no alerts while it cannot be read, the computers and the pair stay.
+    expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ push: false, publicKey: null, device: true });
+    expect((await sql`SELECT 1 FROM operator_push_devices WHERE user_id IN ${sql([anna.id, bruno.id])}`).length).toBe(2);
+    expect((await kept()).privateKey).toBe("unreadable");
+    expect(logged.join("")).not.toMatch(/key pair/);
+    // A computer registering replaces it: those registered with the old pair are forgotten, and the log says so.
+    await register(anna.token, browser(`${pushUrl}/send/anna12b`).subscription);
+    const after = await kept();
+    expect(after.publicKey).not.toBe(before.publicKey);
+    expect((await sql`SELECT user_id FROM operator_push_devices WHERE user_id IN ${sql([anna.id, bruno.id])}`).map((r) => r.user_id)).toEqual([anna.id]);
+    expect(logged.join("")).toMatch(/could not be read with this SECRET_KEY/);
+    expect(logged.join("")).not.toContain(after.privateKey);
+  });
+
+  it("sends to a private address only where the server's outgoing calls may reach one", async () => {
+    const anna = await person("anna10@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna10`).subscription);
+    const devices = await liveDevices(sql, tenantId, [anna.id], 60);
+    const keys = (await pushKeys(deps))!;
+    received.length = 0;
+    const closed = { ...deps, cfg: { ...deps.cfg, OUTBOUND_ALLOW_PRIVATE_NETWORKS: false } };
+    expect(await pushToDevices(closed, keys, devices, (l) => alertPayload("test", l, ""))).toBe(0);
+    expect(received).toEqual([]);
+    expect(await pushToDevices(deps, keys, devices, (l) => alertPayload("test", l, ""))).toBe(1);
+    expect(received.map((x) => x.path)).toEqual(["/send/anna10"]);
+  });
+
+  it("waits for an event written before another but seen after it, so the inbox misses none", async () => {
+    const anna = await person("anna11@shop.example", "agent");
+    const r = await request();
+    const res = await req("GET", "/v1/admin/conversations/events", { token: anna.token });
+    expect(res.status).toBe(200);
+    let commit!: () => void;
+    let first = 0;
+    const written = new Promise<void>((ok) => {
+      void sql.begin(async (tx) => {
+        first = Number((await tx<{ id: string }[]>`INSERT INTO conversation_events (conversation_id, type, data) VALUES (${r.id}, 'conversation.updated', '{}') RETURNING id`)[0]!.id);
+        ok();
+        await new Promise<void>((done) => (commit = done));
+      });
+    });
+    await written;
+    const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
+    expect(second).toBeGreaterThan(first);
+    // The later one is held while the earlier one is not visible, then both come in order.
+    setTimeout(() => commit(), 1200);
+    const events = await readEvents<{ id: number }>(res, (e) => e.filter((x) => x.event === "changed").length >= 2, 6000);
+    expect(events.filter((x) => x.event === "changed").map((x) => x.data!.id)).toEqual([first, second]);
   });
 
   it("tells an open inbox at once what changed, only for the conversations its person may see", async () => {

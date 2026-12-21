@@ -20,7 +20,8 @@ import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { VISITOR_WAITING } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
-import { decrypt, encrypt } from "../lib/crypto.js";
+import { guardedFetch } from "../knowledge/safeFetch.js";
+import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -90,42 +91,50 @@ export function pushSubject(cfg: PushConfig): string {
 }
 
 const KEYS_SETTING = "web-push";
-let keysOnce: { key: string; keys: Promise<PushKeys | null> } | null = null;
+/** The kept pair once read by this process (per SECRET_KEY, for tests that run several). */
+let keysRead: { key: string; keys: Omit<PushKeys, "subject"> } | null = null;
 
 /**
- * The key pair: from the configuration, else the one kept in the database (made at the first need, its private half
- * encrypted with SECRET_KEY). One kept under another SECRET_KEY (a backup restored elsewhere) cannot be read: a new pair
- * replaces it and every computer's alerts end until its person opens the console there again. null with WEB_PUSH off.
- * Never logged.
+ * The key pair: from the configuration, else the one kept in the database, its private half encrypted with SECRET_KEY.
+ * Only read: null with WEB_PUSH off, and while none is kept or the one kept cannot be read (another SECRET_KEY).
+ * `make`: made when none is kept, and replaced when it cannot be read (makePushKeys), at start-up and when a computer
+ * registers, never on a read. Never logged.
  */
-export function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; log: Pick<Logger, "warn"> }): Promise<PushKeys | null> {
+export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; log: Pick<Logger, "warn"> }, opts: { make?: boolean } = {}): Promise<PushKeys | null> {
   const { cfg } = deps;
-  if (!cfg.WEB_PUSH) return Promise.resolve(null);
+  if (!cfg.WEB_PUSH) return null;
   const subject = pushSubject(cfg);
-  if (cfg.WEB_PUSH_PUBLIC_KEY && cfg.WEB_PUSH_PRIVATE_KEY) return Promise.resolve({ publicKey: cfg.WEB_PUSH_PUBLIC_KEY, privateKey: cfg.WEB_PUSH_PRIVATE_KEY, subject });
-  // One read per server (and per key, for tests that run several).
+  if (cfg.WEB_PUSH_PUBLIC_KEY && cfg.WEB_PUSH_PRIVATE_KEY) return { publicKey: cfg.WEB_PUSH_PUBLIC_KEY, privateKey: cfg.WEB_PUSH_PRIVATE_KEY, subject };
   const id = deps.key.toString("base64url").slice(0, 12);
-  if (keysOnce?.key !== id) {
-    const keys = storedKeys(deps).then((k) => (k ? { ...k, subject } : null));
-    keysOnce = { key: id, keys };
-    keys.catch(() => {
-      if (keysOnce?.keys === keys) keysOnce = null;
-    });
+  if (keysRead?.key !== id) {
+    const keys = opts.make ? await makePushKeys(deps) : openKeys(deps.key, await readKeys(deps.sql));
+    if (!keys) return null;
+    keysRead = { key: id, keys };
   }
-  return keysOnce.keys;
+  return { ...keysRead.keys, subject };
 }
 
-async function storedKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "warn"> }): Promise<Omit<PushKeys, "subject">> {
+type KeptKeys = { publicKey?: string; privateKey?: string };
+const readKeys = async (sql: Sql): Promise<KeptKeys | null> =>
+  (await sql<{ value: KeptKeys }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING}`)[0]?.value ?? null;
+function openKeys(key: Buffer, v: KeptKeys | null): Omit<PushKeys, "subject"> | null {
+  if (!v?.publicKey || !v.privateKey) return null;
+  try {
+    return { publicKey: v.publicKey, privateKey: decrypt(key, v.privateKey) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Makes the pair when none is kept, and replaces one kept under another SECRET_KEY (a backup restored elsewhere): the
+ * computers registered with it can no longer be reached, so they are forgotten, and said so in the log; each person's
+ * console registers its computer again when it is next opened.
+ */
+async function makePushKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "warn"> }): Promise<Omit<PushKeys, "subject">> {
   const { sql, key } = deps;
-  const read = async () => (await sql<{ value: { publicKey?: string; privateKey?: string } }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING}`)[0]?.value ?? null;
-  const open = (v: { publicKey?: string; privateKey?: string } | null) => {
-    if (!v?.publicKey || !v.privateKey) return null;
-    try {
-      return { publicKey: v.publicKey, privateKey: decrypt(key, v.privateKey) };
-    } catch {
-      return null;
-    }
-  };
+  const read = () => readKeys(sql);
+  const open = (v: KeptKeys | null) => openKeys(key, v);
   const made = () => {
     const pair = generateVAPIDKeys();
     return { publicKey: pair.publicKey, privateKey: pair.privateKey, value: { publicKey: pair.publicKey, privateKey: encrypt(key, pair.privateKey) } };
@@ -139,19 +148,64 @@ async function storedKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "warn
   }
   const opened = open(stored);
   if (opened) return opened;
-  // Kept under another SECRET_KEY: replaced, and the computers subscribed with the old key are forgotten.
+  // Kept under another SECRET_KEY: replaced, and the computers subscribed with the old key are forgotten. Only the
+  // value read is replaced: instances starting together all end with the first new pair written.
   const pair = made();
-  await sql.begin(async (tx) => {
-    await tx`UPDATE instance_settings SET value = ${tx.json(pair.value)}, updated_at = now() WHERE key = ${KEYS_SETTING}`;
-    await tx`DELETE FROM operator_push_devices`;
+  const replaced = await sql.begin(async (tx) => {
+    const rows = await tx`UPDATE instance_settings SET value = ${tx.json(pair.value)}, updated_at = now() WHERE key = ${KEYS_SETTING} AND value = ${tx.json(stored as never)} RETURNING 1`;
+    if (rows.length) await tx`DELETE FROM operator_push_devices`;
+    return rows.length > 0;
   });
-  deps.log.warn("the key pair of operator alerts could not be read with this SECRET_KEY: a new one was made, and each person turns alerts on again by opening the console");
-  return { publicKey: pair.publicKey, privateKey: pair.privateKey };
+  if (replaced) deps.log.warn("the key pair of operator alerts could not be read with this SECRET_KEY: a new one was made, and the computers registered with the old one were forgotten (each registers again when its person opens the console)");
+  const now = open(await read());
+  if (!now) throw new Error("the key pair of operator alerts could not be read after it was replaced");
+  return now;
+}
+
+/**
+ * With the secrets' rotation (cli/rotateSecrets.ts): the computers' push addresses and the kept private key encrypted
+ * again with the current SECRET_KEY. Values no configured key reads are left as they are: an address is forgotten at
+ * its next alert, and the pair is replaced at the next start (each person's console registers again on its own).
+ */
+export async function rotateAlertSecrets(sql: Sql, key: Buffer, opts: { dryRun?: boolean } = {}): Promise<{ table: string; column: string; total: number; rotated: number; unreadable: number }[]> {
+  const again = (value: string): string | null | undefined => {
+    if (isCurrent(key, value)) return undefined;
+    try {
+      return encrypt(key, decrypt(key, value));
+    } catch {
+      return null;
+    }
+  };
+  const devices = { table: "operator_push_devices", column: "subscription", total: 0, rotated: 0, unreadable: 0 };
+  const pair = { table: "instance_settings", column: `value (${KEYS_SETTING})`, total: 0, rotated: 0, unreadable: 0 };
+  await sql.begin(async (tx) => {
+    const rows = await tx<{ id: string; subscription: string }[]>`SELECT id, subscription FROM operator_push_devices ORDER BY id FOR UPDATE`;
+    devices.total = rows.length;
+    for (const r of rows) {
+      const v = again(r.subscription);
+      if (v === null) devices.unreadable++;
+      else if (v) {
+        devices.rotated++;
+        if (!opts.dryRun) await tx`UPDATE operator_push_devices SET subscription = ${v} WHERE id = ${r.id}`;
+      }
+    }
+    const [kept] = await tx<{ value: { publicKey?: string; privateKey?: string } }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING} FOR UPDATE`;
+    if (kept?.value.privateKey) {
+      pair.total = 1;
+      const v = again(kept.value.privateKey);
+      if (v === null) pair.unreadable++;
+      else if (v) {
+        pair.rotated++;
+        if (!opts.dryRun) await tx`UPDATE instance_settings SET value = ${tx.json({ ...kept.value, privateKey: v })}, updated_at = now() WHERE key = ${KEYS_SETTING}`;
+      }
+    }
+  });
+  return [devices, pair];
 }
 
 /** Forget the kept pair read by this process (tests). */
 export const forgetPushKeys = (): void => {
-  keysOnce = null;
+  keysRead = null;
 };
 
 // ------------------------------------------------------------------ where alerts may go
@@ -220,13 +274,22 @@ export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, 
 
 export type PushSender = (subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys) => Promise<number>;
 
+/** How long one push service may take to answer: an alert to many computers is not held up by a slow one. */
+const SEND_TIMEOUT_MS = 5_000;
+
 /**
  * Sends one notification: encrypted for the browser (aes128gcm), signed with the server's pair, kept by the push
  * service for 5 minutes at most (an alert later than that helps nobody), one per request at a time (`Topic`). The
  * push service's status, or 0 when it could not be reached. No redirect is followed; nothing of the address or the
  * answer is logged.
  */
-export const sendPush: PushSender = async (subscription, payload, keys) => {
+export const pushSender = (allowPrivate: boolean): PushSender => {
+  // The same address checks as the server's other outgoing calls (private networks refused unless allowed), at connect time.
+  const fetchGuarded = guardedFetch(allowPrivate);
+  return (subscription, payload, keys) => sendPush(subscription, payload, keys, fetchGuarded);
+};
+
+async function sendPush(subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys, fetchGuarded: typeof fetch): Promise<number> {
   try {
     const details = generateRequestDetails(subscription, JSON.stringify(payload), {
       vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
@@ -234,19 +297,19 @@ export const sendPush: PushSender = async (subscription, payload, keys) => {
       urgency: "high",
       ...(payload.conversationId ? { topic: payload.conversationId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) } : {}),
     });
-    const res = await fetch(details.endpoint, {
+    const res = await fetchGuarded(details.endpoint, {
       method: "POST",
       redirect: "error",
       headers: details.headers as Record<string, string>,
       body: details.body ? new Uint8Array(details.body) : null,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     await res.body?.cancel().catch(() => {});
     return res.status;
   } catch {
     return 0;
   }
-};
+}
 
 /** A device's stored subscription, or null when it cannot be read (another SECRET_KEY) or is malformed. */
 export function openSubscription(key: Buffer, stored: string): BrowserSubscription | null {
@@ -269,7 +332,7 @@ const lastMessageAlert = new Map<string, number>();
 export interface AlertDeps {
   sql: Sql;
   log: Pick<Logger, "warn">;
-  cfg: PushConfig & Pick<Config, "NODE_ENV" | "WEB_PUSH_HOSTS" | "CONSOLE_IDLE_MINUTES">;
+  cfg: PushConfig & Pick<Config, "NODE_ENV" | "WEB_PUSH_HOSTS" | "CONSOLE_IDLE_MINUTES" | "OUTBOUND_ALLOW_PRIVATE_NETWORKS">;
   key: Buffer;
   send?: PushSender;
 }
@@ -287,7 +350,7 @@ export interface DeviceRow {
  */
 export async function pushToDevices(deps: AlertDeps, keys: PushKeys, devices: DeviceRow[], payloadOf: (language: AlertLanguage) => AlertPayload): Promise<number> {
   const { sql } = deps;
-  const send = deps.send ?? sendPush;
+  const send = deps.send ?? pushSender(deps.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS);
   let sent = 0;
   const queue = [...devices];
   const work = async () => {
@@ -310,7 +373,7 @@ export async function pushToDevices(deps: AlertDeps, keys: PushKeys, devices: De
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, devices.length) }, work));
+  await Promise.all(Array.from({ length: Math.min(8, devices.length) }, work));
   return sent;
 }
 

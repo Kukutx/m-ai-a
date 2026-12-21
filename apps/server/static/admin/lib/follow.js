@@ -76,7 +76,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
   };
   (async () => {
     while (!stopper.signal.aborted) {
-      let res = null;
+      let res;
       try {
         res = await fetch(`/v1/admin${path}`, {
           headers: { ...authHeaders(), accept: "text/event-stream", ...(last !== null ? { "last-event-id": String(last) } : {}) },

@@ -2612,6 +2612,10 @@ export const MyAlerts = z.object({
   publicKey: z.string().nullable(),
   /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
   device: z.boolean(),
+  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  lastSentAt: Timestamp.nullable(),
+  /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
+  failures: z.number().int(),
   /** Whether this person may answer requests (alerts are only for them). */
   answers: z.boolean(),
 });

@@ -13,7 +13,7 @@ import { purgeSessions } from "./auth/console.js";
 import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
-import { deliverOperatorAlert } from "./inbox/alerts.js";
+import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
 import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
@@ -70,6 +70,9 @@ worker?.start();
 if (cfg.RUN_WORKER) s.channels?.start();
 // Secrets saved under another SECRET_KEY (a backup restored here, say): one warning each, at start.
 void logUnreadableSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+// The key pair of operator alerts (1.0.55): made, or replaced when it cannot be read, here and when a computer registers;
+// reading the alerts' state never writes. Tried again by the next registration when it fails here.
+void pushKeys({ sql, cfg, key: s.secretsKey, log }, { make: true }).catch((err: unknown) => log.warn({ err }, "the key pair of operator alerts could not be prepared"));
 /**
  * A periodic task that runs on one instance at a time: with several replicas, the one that
  * takes the task's advisory lock runs it and the others skip that round.

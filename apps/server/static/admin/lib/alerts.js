@@ -1,13 +1,14 @@
 // ------------------------------------------------------------------ alerts on this computer (1.0.55)
 // For people who answer requests: a notification on this computer when a request comes, or a visitor writes in a
 // request they handle. Off until the person turns it on here (the browser asks for permission only after that click).
-// While a console tab is open it says so itself (waiting.js); with push (where the server and the browser offer it) the
-// browser's worker (alerts/sw.js) says it also while every console tab is closed, for as long as this sign-in lasts.
+// A console tab in the background says so itself (waiting.js), so an alert never depends on the push service alone;
+// with push (where the server and the browser offer it) the browser's worker (alerts/sw.js) says it also while every
+// console tab is closed, for as long as this sign-in lasts. Both show one notification per request (the same tag).
 // Opening the console again on another day registers the computer again with the new sign-in, without asking.
 import { allowed, me } from "./auth.js";
 import { LANG, tx } from "./i18n.js";
 import { onIdentityChange } from "./session.js";
-import { api, h } from "./ui.js";
+import { api, fmtDate, h } from "./ui.js";
 
 const WORKER = "/admin/alerts/sw.js";
 const SCOPE = "/admin/alerts/";
@@ -19,7 +20,8 @@ const ownerId = () => `${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 /** Whether this person may get alerts: a console user who answers requests. */
 export const answers = () => me?.type === "user" && allowed("conversations:reply");
 export const notificationsSupported = () => "Notification" in window;
-const pushSupported = () => window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && notificationsSupported();
+const workerSupported = () => window.isSecureContext && "serviceWorker" in navigator && notificationsSupported();
+const pushSupported = () => workerSupported() && "PushManager" in window;
 
 /** Turned on in this browser by this person, and still allowed by the browser. */
 export function alertsOn() {
@@ -38,11 +40,13 @@ function setOn(on) {
 
 let pushing = false;
 let connecting = null;
-/** Whether the browser's worker shows the alerts here (push registered with this sign-in): the page then shows none itself. */
+let checkedAt = 0;
+/** Whether push is registered here with this sign-in, as last checked (the server may forget it since: see refreshPush). */
 export const pushActive = () => pushing && alertsOn();
 onIdentityChange(() => {
   pushing = false;
   connecting = null;
+  checkedAt = 0;
 });
 
 const keyBytes = (key) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(key.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
@@ -83,30 +87,75 @@ async function dropSubscription() {
   } catch {}
 }
 
-/** Registers this browser with this sign-in, when the server and the browser offer push; else alerts stay in the open tab. */
+/**
+ * Registers this browser with this sign-in, when the server and the browser offer push; else alerts stay in the open
+ * tab. The worker is registered either way: the tab shows its notifications through it, so a push and the tab's own
+ * notification of the same request make one.
+ */
 function connectPush() {
   return (connecting ??= (async () => {
-    pushing = false;
-    if (!pushSupported()) return;
-    const state = await api("GET", "/me/alerts").catch(() => null);
-    if (!state?.push || !state.publicKey || !alertsOn()) return;
+    checkedAt = Date.now();
+    if (!workerSupported() || !alertsOn()) return (pushing = false);
     try {
       const reg = await worker();
+      const state = pushSupported() ? await api("GET", "/me/alerts").catch(() => null) : null;
+      if (!state?.push || !state.publicKey || !alertsOn()) return (pushing = false);
       let sub = await reg.pushManager.getSubscription();
       // Made with another key (the server's pair changed): made again.
       if (sub && !sameKey(sub, state.publicKey)) {
         await sub.unsubscribe();
         sub = null;
       }
+      const had = !!sub && state.device;
       sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(state.publicKey) });
-      if (!alertsOn()) return;
-      await api("PUT", "/me/alerts/device", { subscription: sub.toJSON(), language: LANG });
+      if (!alertsOn()) return (pushing = false);
+      if (!had) await api("PUT", "/me/alerts/device", { subscription: sub.toJSON(), language: LANG });
       localStorage.setItem(OWNER, ownerId());
       pushing = true;
     } catch {
       pushing = false;
     }
   })().finally(() => (connecting = null)));
+}
+
+/**
+ * Checks again, at most every 5 minutes (when the tab goes to the background), that the server still has this
+ * computer: it forgets one its push service refused or could not reach many times in a row, and registers it again.
+ */
+export function refreshPush() {
+  if (!alertsOn() || Date.now() - checkedAt < 5 * 60_000) return;
+  void connectPush();
+}
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
+
+/**
+ * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
+ * same request shows once whichever comes first (a second one of the same kind within 20 s is left out); else as a
+ * notification of this page. A click opens the request. Never with what anyone wrote: `title` and `body` are fixed
+ * words and a site's name.
+ */
+export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request" } = {}) {
+  const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
+  const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
+  try {
+    const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
+    if (reg?.active) {
+      const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
+      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now() } });
+      return true;
+    }
+  } catch {}
+  try {
+    const n = new Notification(title, { body, tag });
+    n.onclick = () => {
+      window.focus();
+      location.hash = hash;
+      n.close();
+    };
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -150,20 +199,26 @@ export async function alertsSignedOut() {
   await dropSubscription();
 }
 
-/** A test notification: through push when registered, else shown by this page. */
+/**
+ * A test notification, as alerts come: through the push service when this computer is registered for it, else shown by
+ * this page. `{ ok, via: "push" | "page" }`, or `{ ok: false, reason }`: `push_failed` when the push service did not
+ * take it (the server cannot reach it, or it refused), `failed` when nothing could be shown. Never a page notification
+ * passed off as a push.
+ */
 export async function testAlert() {
+  if (!alertsOn()) return { ok: false, reason: "failed" };
   if (pushActive()) {
-    const r = await api("POST", "/me/alerts/test").catch(() => null);
-    if (r?.sent) return true;
+    let r = await api("POST", "/me/alerts/test").catch(() => null);
+    // Forgotten by the server meanwhile: registered again, then tried once more.
+    if (r?.reason === "no_device") {
+      checkedAt = 0;
+      await connectPush();
+      if (pushActive()) r = await api("POST", "/me/alerts/test").catch(() => null);
+    }
+    if (r?.sent) return { ok: true, via: "push" };
+    if (pushActive()) return { ok: false, reason: "push_failed" };
   }
-  if (!alertsOn()) return false;
-  try {
-    const n = new Notification(tx("Test notification"), { body: tx("Alerts reach this computer."), tag: "m-ai-a-test" });
-    setTimeout(() => n.close(), 8000);
-    return true;
-  } catch {
-    return false;
-  }
+  return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this computer.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
 }
 
 // A click on a notification shown by the worker, with a console tab open: that tab goes to the request.
@@ -205,9 +260,19 @@ export function alertsPanel({ onChange = () => {} } = {}) {
             type: "button",
             text: tx("Send a test"),
             onclick: async (e) => {
-              e.currentTarget.disabled = true;
-              note.textContent = (await testAlert()) ? tx("Test sent: it shows among this computer's notifications.") : tx("The test could not be sent. Try again.");
-              e.currentTarget.disabled = false;
+              const b = e.currentTarget;
+              b.disabled = true;
+              note.textContent = "";
+              const r = await testAlert();
+              note.textContent = r.ok
+                ? r.via === "push"
+                  ? tx("Test sent: it shows among this computer's notifications.")
+                  : tx("Test shown. Without push on this computer, alerts come only while the console is open in a tab.")
+                : r.reason === "push_failed"
+                  ? tx("The test did not reach this computer: the server could not hand it to the browser's notification service (its network may block it). Until that is solved, alerts come only while the console is open in a tab.")
+                  : tx("The test could not be shown. Check that this browser and the system allow notifications from this site.");
+              b.disabled = false;
+              void showDevice();
             },
           }),
           h("button", {
@@ -242,7 +307,23 @@ export function alertsPanel({ onChange = () => {} } = {}) {
             },
           }),
         );
-    box.replaceChildren(status, ...(blocked && !on ? [h("p", { class: "small", text: blocked })] : []), buttons, note);
+    box.replaceChildren(status, ...(on ? [device] : []), ...(blocked && !on ? [h("p", { class: "small", text: blocked })] : []), buttons, note);
+    if (on) void showDevice();
+  };
+  // What the server knows of this computer: the last alert its push service took, or the ones it did not.
+  const device = h("p", { class: "small muted alerts-device" });
+  const showDevice = async () => {
+    device.textContent = "";
+    device.classList.remove("warn");
+    if (!pushActive()) return;
+    const s = await api("GET", "/me/alerts").catch(() => null);
+    if (!s?.device) return;
+    if (s.failures >= 3) {
+      device.classList.add("warn");
+      device.textContent = tx("The last alerts did not reach this computer: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.");
+    } else if (s.lastSentAt) {
+      device.textContent = tx("Last alert sent to this computer: {0}", fmtDate(s.lastSentAt));
+    }
   };
   draw();
   return box;

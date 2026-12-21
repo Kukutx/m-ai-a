@@ -21,6 +21,10 @@ import type { AppEnv, Services } from "../env.js";
 const STREAM_MAX_MS = 60_000;
 const STREAM_KEEPALIVE_MS = 15_000;
 const STREAM_CHECK_MS = 5_000;
+/** At most one read per stream in this time: events of every organization wake every stream. */
+const STREAM_MIN_GAP_MS = 1_000;
+/** An event id not visible yet (written by a transaction still open) holds the stream this long, then is passed over. */
+const STREAM_GAP_WAIT_MS = 3_000;
 /** Open inbox streams per console user or API key at once (tabs left open add up); more answer 429. */
 const STREAMS_PER_ACTOR = 12;
 
@@ -43,15 +47,19 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     const token = c.get("consoleToken");
     const answers = actor.type === "user" && !!token && can(actor.role, "conversations:reply");
     const keys = answers ? await pushKeys(deps) : null;
-    const [d] = answers ? await sql`SELECT 1 FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}` : [];
-    return { push: !!keys, publicKey: keys?.publicKey ?? null, device: !!d, answers };
+    const [d] = answers
+      ? await sql<{ last_sent_at: Date | null; failures: number }[]>`
+          SELECT last_sent_at, failures FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}`
+      : [];
+    return { push: !!keys, publicKey: keys?.publicKey ?? null, device: !!d, lastSentAt: d?.last_sent_at?.toISOString() ?? null, failures: d?.failures ?? 0, answers };
   };
 
   route(app, {
       method: "get", path: "/v1/admin/me/alerts", tag: ME, summary: "Alerts on this computer",
       description:
         "1.0.55. Whether the server sends alerts while the console is closed (`push`, with its `publicKey` for the browser's PushManager), whether this " +
-        "sign-in has a computer registered (`device`), and whether the caller answers requests (`answers`: alerts are only for console users who may).",
+        "sign-in has a computer registered (`device`), when its push service last accepted an alert for it (`lastSentAt`) and how many in a row it did not " +
+        "(`failures`), and whether the caller answers requests (`answers`: alerts are only for console users who may).",
       auth: "admin", response: { status: 200, schema: MyAlerts },
     },
     async (c) => c.json(await state(c)));
@@ -68,12 +76,14 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const { actor, hash } = person(c);
       await s.limiter.hit(`alerts-device:${actor.id}`, 20, 60);
-      if (!(await pushKeys(deps))) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
+      if (!(await pushKeys(deps, { make: true }))) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
       const sub = body.subscription;
       if (!pushEndpointAllowed(sub.endpoint, cfg)) throw badRequest("the address is not one of a browser's push service", { reason: "push_service" });
       const endpointHash = sha256(sub.endpoint);
       const stored = encrypt(s.secretsKey, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }));
       await sql.begin(async (tx) => {
+        // One registration of a sign-in at a time (tabs restored together each register).
+        await tx`SELECT 1 FROM console_sessions WHERE token_hash = ${hash} FOR UPDATE`;
         // One computer per sign-in, one sign-in per computer: the newest registration wins both.
         await tx`DELETE FROM operator_push_devices WHERE session_hash = ${hash} OR endpoint_hash = ${endpointHash}`;
         await tx`
@@ -96,18 +106,21 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/me/alerts/test", tag: ME, summary: "Send a test alert to this computer",
-      description: "1.0.55. A notification «Test notification» to the computer registered with this sign-in; `sent` false when none is, or the push service refused it.",
-      auth: "admin", response: { status: 200, schema: z.object({ sent: z.boolean() }) },
+      description:
+        "1.0.55. A notification «Test notification» to the computer registered with this sign-in. `sent` false with `reason`: `no_device` when none is " +
+        "registered (or its sign-in ended), `push_failed` when its push service did not accept it (unreachable from the server, or refused).",
+      auth: "admin", response: { status: 200, schema: z.object({ sent: z.boolean(), reason: z.enum(["no_device", "push_failed"]).optional() }) },
     },
     async (c) => {
       const { actor, hash } = person(c);
       await s.limiter.hit(`alerts-test:${actor.id}`, 5, 60);
       const keys = await pushKeys(deps);
-      if (!keys) return c.json({ sent: false });
+      if (!keys) return c.json({ sent: false, reason: "no_device" as const });
       const [mine] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE session_hash = ${hash} AND user_id = ${actor.id}`;
       const device = (await liveDevices(sql, actor.tenantId, [actor.id], cfg.CONSOLE_IDLE_MINUTES)).find((d) => d.id === mine?.id);
-      if (!device) return c.json({ sent: false });
-      return c.json({ sent: (await pushToDevices(deps, keys, [device], (language) => alertPayload("test", language, ""))) > 0 });
+      if (!device) return c.json({ sent: false, reason: "no_device" as const });
+      const sent = (await pushToDevices(deps, keys, [device], (language) => alertPayload("test", language, ""))) > 0;
+      return c.json(sent ? { sent } : { sent, reason: "push_failed" as const });
     });
 
   // ------------------------------------------------------------------ the inbox's stream
@@ -140,9 +153,10 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       try {
         const top = async () => Number((await sql<{ id: string | null }[]>`SELECT max(id) AS id FROM conversation_events`)[0]?.id ?? 0);
         const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
-        // Resumed from an id read before, never further back than the last 500 events (a stale or made-up id).
+        // Resumed from an id read before, never further back than the last 500 events (a stale or made-up id), nor past
+        // the newest (a database restored from before it).
         const newest = await top();
-        let last = Number.isFinite(header) && header >= 0 ? Math.max(header, newest - 500) : newest;
+        let last = Number.isFinite(header) && header >= 0 ? Math.min(newest, Math.max(header, newest - 500)) : newest;
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         return streamSSE(c, async (stream) => {
@@ -159,11 +173,34 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
           });
           const started = Date.now();
           let lastWrite = Date.now();
+          let lastRead = 0;
+          let gap: { id: number; since: number } | null = null;
+          /**
+           * How far every event is visible: ids are taken when events are written and become visible when their
+           * transaction commits, so a later one can show first. The stream waits at the first id missing, for
+           * STREAM_GAP_WAIT_MS at most (an id of a transaction rolled back never shows). `held`: waiting at one.
+           */
+          const settled = async (to: number): Promise<{ upTo: number; held: boolean }> => {
+            const ids = await sql<{ id: string }[]>`SELECT id FROM conversation_events WHERE id > ${last} AND id <= ${to} ORDER BY id LIMIT 1000`;
+            let upTo = last;
+            for (const { id } of ids) {
+              const n = Number(id);
+              if (n !== upTo + 1) {
+                if (gap?.id !== upTo + 1) gap = { id: upTo + 1, since: Date.now() };
+                if (Date.now() - gap.since < STREAM_GAP_WAIT_MS) return { upTo, held: true };
+              }
+              upTo = n;
+            }
+            return { upTo, held: false };
+          };
           try {
             await stream.write(`: ready\nid: ${last}\n\n`);
             while (!closed && Date.now() - started < STREAM_MAX_MS) {
               dirty = false;
-              const upTo = await top();
+              const pause = lastRead + STREAM_MIN_GAP_MS - Date.now();
+              if (pause > 0) await new Promise((r) => setTimeout(r, pause));
+              lastRead = Date.now();
+              const { upTo, held } = await settled(await top());
               if (upTo > last) {
                 const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id,
@@ -187,7 +224,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               }
               if (dirty || closed) continue;
               await new Promise<void>((resolve) => {
-                const t = setTimeout(resolve, Math.min(STREAM_CHECK_MS, Math.max(0, STREAM_MAX_MS - (Date.now() - started))));
+                const t = setTimeout(resolve, Math.min(held ? 250 : STREAM_CHECK_MS, Math.max(0, STREAM_MAX_MS - (Date.now() - started))));
                 wake = () => {
                   clearTimeout(t);
                   resolve();

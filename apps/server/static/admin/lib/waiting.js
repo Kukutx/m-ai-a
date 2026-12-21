@@ -2,10 +2,11 @@
 // Their number in the tab title and on the Inbox menu item, for whoever can read conversations, at once through the
 // inbox's stream (1.0.55; checked every 25 s besides). For people who answer: a sound when turned on in this browser,
 // and a notification when they turned alerts on for this computer (alerts.js) and the tab is not in front, for a new
-// request and for a visitor's message in a request they handle; never with what the visitor wrote. Where the browser's
-// worker shows them (push), the page shows none itself. Open tabs share one check: the last answer is kept in
-// localStorage, and a tab asks the server only when it is old.
-import { alertsOn, answers, pushActive } from "./alerts.js";
+// request and for a visitor's message in a request they handle; never with what the visitor wrote. The page shows it
+// even where the browser's worker shows the same by push, with the same tag (one notification), so an alert never
+// depends on the push service alone. Open tabs share one check: the last answer is kept in localStorage, and a tab
+// asks the server only when it is old.
+import { alertsOn, answers, showAlert } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { followEvents } from "./follow.js";
@@ -112,8 +113,8 @@ function firstToAlert(key) {
 
 /**
  * Says that a request came (`request`) or that a visitor wrote in one the person handles (`message`): the sound when on;
- * a notification when alerts are on here and this tab is not in front (unless the browser's worker shows them); words
- * for a screen reader otherwise. No visitor text: notifications can show on a locked or shared screen.
+ * a notification when alerts are on here and this tab is not in front; words for a screen reader otherwise. No visitor
+ * text: notifications can show on a locked or shared screen.
  */
 async function alertHere(kind, conversationId, widgetId, key) {
   if (!answers() || !firstToAlert(key)) return;
@@ -121,18 +122,11 @@ async function alertHere(kind, conversationId, widgetId, key) {
   const title = kind === "message" ? tx("New message in a request") : tx("New request");
   const site = widgetId ? await siteName(widgetId) : "";
   const front = document.visibilityState === "visible" && document.hasFocus();
-  if (front || !alertsOn() || pushActive()) {
+  if (front || !alertsOn()) {
     if (front) announce([title, site].filter(Boolean).join(": "));
     return;
   }
-  try {
-    const n = new Notification(title, { body: site, tag: `m-ai-a-${conversationId}`, renotify: true });
-    n.onclick = () => {
-      window.focus();
-      location.hash = `#/inbox?tab=${kind === "message" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}`;
-      n.close();
-    };
-  } catch {}
+  await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind });
 }
 
 function announceNew(fresh) {
@@ -185,15 +179,44 @@ async function runCheck(force) {
 // ------------------------------------------------------------------ the inbox's stream (1.0.55)
 let stream = null;
 let soon = null;
-/** A change: the count asked again shortly (changes come in bursts); a visitor's message to this person said at once. */
-function changed(e) {
+/**
+ * A change: the count asked again shortly (changes come in bursts) by the tab that follows the stream, and read from
+ * what it keeps by the others (`told`); a visitor's message to this person said at once.
+ */
+function changed(e, told = false) {
   if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.conversationId}:${e.id ?? Date.now()}`);
   clearTimeout(soon);
-  soon = setTimeout(() => check(true), 400);
+  soon = setTimeout(() => check(!told), told ? 1500 : 400);
 }
+/**
+ * One tab of this person follows the stream and tells the others (BroadcastChannel): a browser opens only a few
+ * connections to one server over HTTP/1.1, and a stream per tab would use them up. When that tab closes, another takes
+ * over (Web Locks). `live()`: followed here, or heard from the tab that follows it within the last 90 s.
+ */
 function follow() {
   if (stream || !watching()) return;
-  stream = followEvents("/conversations/events", { onOpen: () => changed(null), onEvent: changed });
+  const name = `m-ai-a-admin-inbox:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+  const shared = "BroadcastChannel" in window && navigator.locks ? new BroadcastChannel(name) : null;
+  const stopper = new AbortController();
+  let own = null;
+  let heard = 0;
+  shared?.addEventListener("message", (m) => {
+    heard = Date.now();
+    changed(m.data, true);
+  });
+  const lead = () => {
+    own = followEvents("/conversations/events", {
+      onOpen: () => (changed(null), shared?.postMessage(null)),
+      onEvent: (e) => (changed(e), shared?.postMessage(e)),
+    });
+    return new Promise((resolve) => stopper.signal.addEventListener("abort", () => (own.stop(), resolve()), { once: true }));
+  };
+  if (shared) navigator.locks.request(name, { signal: stopper.signal }, lead).catch(() => {});
+  else void lead();
+  stream = {
+    stop: () => (stopper.abort(), shared?.close()),
+    live: () => (own ? own.live() : Date.now() - heard < 90_000),
+  };
 }
 
 /** Starts (or, after the menu was drawn again, shows again) the count. Safe to call many times. */
