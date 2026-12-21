@@ -1,0 +1,21 @@
+### Before you upgrade
+
+- **Migration 070 adds a customer's lifecycle**: on `tenants`, the suspension's reason, the scheduled deletion (when, asked by whom, why) and the daily token ceiling, all empty for every existing customer; and the table `tenant_recoveries`. Nothing is rewritten. Going back to 1.0.54 leaves them unused.
+- **`DELETE /v1/platform/tenants/{id}` no longer deletes at once.** It schedules the deletion of a suspended customer `TENANT_DELETION_DAYS` ahead (7 by default, 7 at least), takes `{ confirmName, reason }` and answers `202`; the server deletes it once due, if it is still suspended. A script that deleted with the shared token now sends the customer's exact name and a reason, and the deletion happens days later. `DELETE /v1/platform/tenants/{id}/deletion` cancels it.
+- **Suspending is confirmed again.** An operator's session suspends an active customer only with a code of their authenticator app (`x-m-ai-a-code`, action `platform.tenant-suspend`); renaming, relabelling and reactivating never ask. Platform keys and the shared token are not asked.
+
+### New
+
+- **A customer's lifecycle in the provider console.** On a customer's page an operator suspends it with a reason (payment missing, contract ended, asked by the customer, security, misuse, other) and a note the customer reads, reactivates it, schedules its deletion with its exact name, a reason and a code, or cancels the deletion. Each button follows the operator's role; a notice under the customer's name says when it is suspended or its deletion is scheduled. Suspended, its answers and quality-test runs in progress end and its queued jobs wait until it is reactivated. Each step is in the platform log and in the customer's audit log; the customer's owners are told by e-mail of a deletion scheduled or cancelled ([provider console](docs/provider-console.md#a-customers-lifecycle)).
+- **A daily token ceiling for a whole organisation.** Set on the customer's Usage tab (`PUT /v1/platform/tenants/{id}/token-ceiling`, `platform:limits.write`): every site together, counted as the sites' daily budgets are. Past it, until midnight UTC, the organisation's answers are quotes from its sources. None by default; the customer reads it with `GET /v1/admin/usage/ceiling`.
+- **Recovery of access** when none of a customer's owners can sign in. An operator with `platform:recovery` starts it on the customer's People tab, with a reason, a ticket and a code, for an owner on record, or for a new address the customer asked for in writing, which a second operator approves. The link to set a password goes by e-mail only, after `TENANT_RECOVERY_WAIT_HOURS` (24 by default, 24 at least). The owners are told at once, and an owner or admin cancels it in Settings, «Recovery of access», until the link goes.
+- **New settings**: `TENANT_DELETION_DAYS` and `TENANT_RECOVERY_WAIT_HOURS` ([configuration](docs/configuration.md)).
+
+## Per i clienti
+
+### Novità
+
+- **Se nessun proprietario riesce più ad accedere, possiamo aiutarvi a rientrare.** Su vostra richiesta inviamo un link per impostare una nuova password, solo per e-mail e solo dopo un'attesa di almeno 24 ore. I vostri proprietari ricevono subito un'e-mail. Finché il link non parte, un proprietario o un amministratore può annullare il recupero in **Impostazioni**, «Recupero dell'accesso». Un nuovo indirizzo, mai registrato prima, lo usiamo solo con una vostra richiesta scritta e con l'approvazione di una seconda persona del nostro team.
+- **Una sospensione ha sempre un motivo, e lo vedete.** Se il servizio viene sospeso, nel vostro registro attività trovate il motivo e la nota che lo accompagna. I vostri dati restano conservati e tutto riprende come prima alla riattivazione.
+- **Nessuna eliminazione improvvisa.** L'eliminazione di un'organizzazione si programma con almeno 7 giorni di anticipo, solo per un'organizzazione già sospesa. I vostri proprietari ricevono un'e-mail con la data e il motivo. Fino a quel giorno si può annullare.
+- **Un tetto giornaliero per l'intera organizzazione**, se lo concordiamo con voi. Superato il tetto, fino alla mezzanotte UTC l'assistente risponde citando le vostre fonti, come già fa un sito che ha esaurito il suo limite giornaliero.

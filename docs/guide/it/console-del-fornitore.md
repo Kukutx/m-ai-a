@@ -47,7 +47,7 @@ Apri un cliente dal suo nome. Le schede:
 - **Panoramica**: come seguiamo il cliente (gestito da noi o solo stato), cosa controllare, i numeri principali e
   l'ultima attività.
 - **Persone**: quante persone possono accedere, i proprietari, i proprietari ancora senza verifica in due passaggi.
-  Solo numeri.
+  Solo numeri. Sotto, il recupero dell'accesso (vedi sotto).
 - **Siti**: ogni sito web o canale di messaggistica, la sua verifica (pronto, oppure quanti punti bloccanti e consigli
   restano, come li mostra la Panoramica del cliente) e i token di oggi rispetto al limite giornaliero.
 - **Consumi**: token e conversazioni degli ultimi 30 giorni e di oggi, e il tetto giornaliero dell'intera
@@ -56,8 +56,26 @@ Apri un cliente dal suo nome. Le schede:
   i ruoli che leggono il registro della piattaforma).
 - **Accesso di assistenza**: ogni volta che qualcuno del fornitore ha chiesto di entrare nella console di questo
   cliente.
-- **Impostazioni**: nome, il tuo identificativo, etichette, stato, eliminazione e la regola di accesso del cliente,
-  entro il minimo valido per tutti i clienti.
+- **Impostazioni**: nome, il tuo identificativo, etichette, stato (con Sospendi, Riattiva e Programma l'eliminazione)
+  e la regola di accesso del cliente, entro il minimo valido per tutti i clienti.
+
+## Sospendere, eliminare e recuperare l'accesso
+
+Ogni pulsante compare solo se il tuo ruolo lo consente.
+
+- **Sospendi** (Impostazioni, Stato): scegli il motivo, aggiungi una nota se serve (il cliente la legge nel suo
+  registro attività) e scrivi il codice della tua app di autenticazione. I suoi siti smettono subito di rispondere, le
+  sue persone non possono accedere, le sue chiavi smettono di funzionare. I dati vengono conservati. **Riattiva**
+  annulla la sospensione.
+- **Programma l'eliminazione** (proprietari della piattaforma, solo per un cliente sospeso): scrivi esattamente il nome
+  del cliente, il motivo e il tuo codice. Il cliente viene eliminato definitivamente dopo almeno 7 giorni; fino ad
+  allora **Annulla l'eliminazione** la ferma. I suoi proprietari ricevono un'e-mail in entrambi i casi.
+- **Tetto giornaliero** (Consumi, **Modifica**): token al giorno per tutta l'organizzazione. Oltre il tetto, fino alla
+  mezzanotte UTC, le sue risposte sono citazioni delle sue fonti.
+- **Recupero dell'accesso** (Persone): quando nessuno dei suoi proprietari riesce ad accedere. Indica l'indirizzo del
+  proprietario, oppure un nuovo indirizzo chiesto per iscritto dall'organizzazione (lo approva un secondo operatore),
+  con motivo, ticket e il tuo codice. Il link parte solo per e-mail, dopo almeno 24 ore; i proprietari vengono avvisati
+  subito e possono annullarlo nelle loro Impostazioni.
 
 ## Gestito da noi o solo stato
 

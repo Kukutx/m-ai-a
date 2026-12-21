@@ -44,15 +44,32 @@ Open a customer by its name. The tabs:
 
 - **Overview**: how we look after the customer (managed by us or status only), what needs a look, the main figures and
   the latest activity.
-- **People**: how many people can sign in, owners, owners still without two-step verification. Numbers only.
+- **People**: how many people can sign in, owners, owners still without two-step verification. Numbers only. Below,
+  the recovery of access (see below).
 - **Sites**: each website or messaging channel, its readiness (ready, or how many blocking steps and pieces of
   advice are open, as the customer's own Overview shows them) and today's tokens against its daily budget.
 - **Usage**: tokens and conversations of the last 30 days and today, and the daily ceiling of the whole
   organisation, if set.
 - **Log**: what operators, platform keys and the shared token did to this customer (roles with the platform log).
 - **Support access**: every time someone of the provider asked to enter this customer's console.
-- **Settings**: name, your own identifier, labels, state, deletion, and the customer's sign-in rule within the floor
-  every customer has.
+- **Settings**: name, your own identifier, labels, state (with Suspend, Reactivate and Schedule deletion), and the
+  customer's sign-in rule within the floor every customer has.
+
+## Suspending, deleting and recovering access
+
+Each button appears only if your role allows it.
+
+- **Suspend** (Settings, State): pick the reason, add a note if useful (the customer reads it in its audit log), and
+  type the code from your authenticator app. Its sites stop answering at once, its people cannot sign in, its keys
+  stop working. Its data is kept. **Reactivate** undoes it.
+- **Schedule deletion** (platform owners, a suspended customer only): type the customer's name exactly, the reason and
+  your code. The customer is deleted for good after at least 7 days; until then **Cancel the deletion** stops it. Its
+  owners are told by e-mail both times.
+- **Daily ceiling** (Usage, **Change**): tokens a day for the whole organisation. Past it, until midnight UTC, its
+  answers are quotes from its sources.
+- **Recovery of access** (People): when none of its owners can sign in. Give the owner's address, or a new address the
+  organisation asked for in writing (a second operator approves it), with a reason, a ticket and your code. The link
+  goes by e-mail only, after at least 24 hours; the owners are told at once and can cancel it in their Settings.
 
 ## Managed by us or status only
 

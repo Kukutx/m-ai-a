@@ -662,9 +662,11 @@ environments), fully isolated in every query. The provider's staff, the
 | `POST /v1/platform/tenants` `{ name, externalId?, metadata?, adminKeyName? }` | Create a tenant; returns its first admin key once. |
 | `GET /v1/platform/tenants?limit=&cursor=&status=&externalId=&q=` | List with 30-day usage: conversations stored, and tokens of the last 30 UTC days from the usage ledger (deleted conversations included). |
 | `GET /v1/platform/tenants/{id}` | One tenant. |
-| `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status? }` | Rename, relabel, `suspended` or `active`. |
+| `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status?, suspensionReason? }` | Rename, relabel, `suspended` (with a reason; an operator confirms it with a code) or `active`. |
 | `POST /v1/platform/tenants/{id}/keys` `{ name }` | Recovery admin key for a tenant locked out of its console. |
-| `DELETE /v1/platform/tenants/{id}` | Delete the tenant and all its data. Only after suspending it. |
+| `DELETE /v1/platform/tenants/{id}` `{ confirmName, reason }` | Schedule the deletion of a suspended tenant and all its data, `TENANT_DELETION_DAYS` ahead (an operator confirms it with a code); `DELETE /v1/platform/tenants/{id}/deletion` cancels it. The server deletes it once due, if still suspended (1.0.55). |
+| `PUT /v1/platform/tenants/{id}/token-ceiling` `{ dailyTokenCeiling }` | Tokens a day for the whole tenant, every site together; past it its answers are quotes from its sources until midnight UTC. `null`: none (1.0.55). |
+| `GET`, `POST /v1/platform/tenants/{id}/recoveries`, `POST /v1/platform/recoveries/{id}/approve`, `/cancel` | Recovery of access when no owner can sign in: a set-password link e-mailed after `TENANT_RECOVERY_WAIT_HOURS`, which the tenant's owners can cancel (1.0.55; [provider console](provider-console.md#a-customers-lifecycle)). |
 | `GET`, `PATCH /v1/platform/vendor` | The vendor settings of the installation (1.0.45): who supplies and runs it, shown to every tenant. With the platform API on, or more than one tenant, only the operator changes them, here; each change is in every tenant's audit log ([API](api.md#vendor-settings)). |
 | `GET`, `PATCH /v1/platform/sign-in-page`, `/v1/platform/console-theme` | The console's sign-in page (texts, images, who provides the service) and the consoles' theme (1.0.51), by the same rules as the vendor settings ([API](api.md#sign-in-page-and-console-theme)). |
 | `GET /v1/platform/tenants?health=true`, `GET /v1/platform/tenants/{id}` | `GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health). |
@@ -709,7 +711,8 @@ it); `PLATFORM_API=off` turns the whole API off (`404`) whatever is set.
 
 A **suspended** tenant keeps its data, but its widgets disappear (within
 5 seconds), and its admin keys, MCP keys, console sessions and single sign-on
-stop working until it is reactivated. Scheduled crawls pause. Every platform
+stop working until it is reactivated. Its answers and quality-test runs in
+progress end, its queued jobs wait and scheduled crawls pause. Every platform
 action is written to the platform log and, when it is about a customer, to
 that customer's own audit log too: as the operator (actor type `operator`,
 their address, or a platform key's name), or as `platform operator` for the

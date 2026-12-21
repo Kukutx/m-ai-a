@@ -23,15 +23,31 @@ checks every call against the role as well.
 | Page | What it shows | Permission | Roles |
 | --- | --- | --- | --- |
 | Customers | Every organisation, 50 at a time, as cards in a column per [management](#how-we-look-after-each-customer) (the default) or as a list, searchable by name and filtered by state and management, with its [health](#health) | `platform:tenants.read` | all |
-| A customer | Tabs: Overview (with how we look after it: the mode, changing it with `platform:tenants.write`, entering its console with `platform:support`), People, Sites, Usage, Log, Support access, Settings (its labels, state, deletion and sign-in rule) | `platform:tenants.read`; Log `platform:log.read`; Support access `platform:support` | all; Log: owner, operations; Support access: owner, operations, support |
+| A customer | Tabs: Overview (with how we look after it: the mode, changing it with `platform:tenants.write`, entering its console with `platform:support`), People (with [recovery of access](#a-customers-lifecycle), `platform:recovery`), Sites, Usage (with its [daily token ceiling](#a-customers-lifecycle)), Log, Support access, Settings (its labels, its [state, suspension and deletion](#a-customers-lifecycle), sign-in rule) | `platform:tenants.read`; Log `platform:log.read`; Support access `platform:support` | all; Log: owner, operations; Support access: owner, operations, support |
 | Support access | Each time an operator asked to enter a customer's console: the customer's answer, the scope, how long | `platform:support` | owner, operations, support |
 | Operators | The provider's staff, their roles, two-step verification and how they sign in; what each role may do | `platform:operators.read` | all |
 | Platform log | What every operator, platform key and the shared token did, newest first, by kind or customer | `platform:log.read` | owner, operations |
 | Provider settings | The vendor details every customer sees (changed with `platform:vendor.write`), the sign-in floor under every customer, and the platform keys (with `platform:keys.manage`) | `platform:vendor.read` | all |
 
-The console reads in this release, except the vendor details and the management of each customer (and entering a
-managed one). Suspending or deleting a customer, its limits, inviting operators and platform keys go through the
+The console reads in this release, except the vendor details, the management of each customer (and entering a
+managed one) and a customer's [lifecycle](#a-customers-lifecycle). Inviting operators and platform keys go through the
 platform API ([api.md](api.md#platform-api)).
+
+## A customer's lifecycle
+
+A customer is active, suspended, or suspended with its deletion scheduled. Each step is a button on the customer's
+page, offered only to the roles that may take it, and the server checks it again. Every step is in the platform log
+and in the customer's audit log (the deletion itself in the platform log only).
+
+| Step | Where | Permission | What happens |
+| --- | --- | --- | --- |
+| Suspend | Settings, State | `platform:tenants.write` | With a reason (payment missing, contract ended, asked by the customer, security, misuse, other), an optional note the customer reads, and the operator's authenticator code. Its widgets stop answering, its answers and quality-test runs in progress end, its people cannot sign in, its keys stop working and its queued jobs wait. Its data is kept. |
+| Reactivate | Settings, State; the notice under its name | `platform:tenants.write` | Everything works again; the reason is cleared. Refused while a deletion is scheduled. |
+| Schedule deletion | Settings, State | `platform:tenants.delete` | Only for a suspended customer: its exact name typed again, a reason, and the operator's authenticator code. Deleted for good `TENANT_DELETION_DAYS` later (7 at least), by the server's own job, only if it is still suspended and scheduled. Its owners are told by e-mail. |
+| Cancel the deletion | Settings, State; the notice under its name | `platform:tenants.write` | Nothing is deleted; it stays suspended until reactivated. Its owners are told by e-mail. |
+| Daily token ceiling | Usage | `platform:limits.write` | Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Past it, until midnight UTC, its answers are quotes from its sources. None by default: each site keeps its own daily budget. The customer sees it. |
+| Recovery of access | People | `platform:recovery` | When none of its owners can sign in. With a reason, a ticket and the operator's code, to an owner on record, or to a new address the customer asked for in writing, which a second operator approves. The link to set a password goes by e-mail only, after `TENANT_RECOVERY_WAIT_HOURS` (24 at least); the owners are told at once and an owner or admin can cancel it until then, in the classic console's Settings. |
+
 
 ## How we look after each customer
 
