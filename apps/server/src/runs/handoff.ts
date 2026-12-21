@@ -13,7 +13,7 @@ import { handoffShown, messages as texts, ownVersion, visitorLanguage, type Visi
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
-import { contactsOfTeam, getTeam, hoursForTeam, logTeamEvent, onlineByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
+import { contactsOfTeam, getTeam, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -72,16 +72,17 @@ export interface TeamNow {
 
 /**
  * Whether someone from the team can answer now (1.0.49) and whether a request made now reaches the team (1.0.54): the
- * same for the public config, the run (its prompt and offer) and the request. Null without operator hours.
+ * same for the public config, the run (its prompt and offer) and the request. Null without operator hours. With a group
+ * (1.0.55), `widgetId` is the request's site: only people who may answer it there count (eligible.ts).
  */
-export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamRow | null): Promise<TeamNow | null> {
+export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamRow | null, widgetId: string | null = null): Promise<TeamNow | null> {
   const general = await tenantOperatorHours(sql, tenantId);
-  // A group (1.0.55): its hours or the organization's, and its members online (a group with none: anyone of the team).
+  // A group (1.0.55): its hours or the organization's, and its members online (a group with none who may: anyone who may).
   if (team) {
     const hours = hoursForTeam(team, general);
     if (!hours) return null;
-    const online = team.member_ids.length ? ((await onlineByTeam(sql, tenantId)).get(team.id) ?? 0) : 0;
-    const s = teamState(hours, team.member_ids.length, online, team.member_ids.length ? false : await operatorOnline(sql, tenantId), now)!;
+    const p = (await presenceByTeam(sql, tenantId, widgetId)).get(team.id) ?? { members: 0, online: 0 };
+    const s = teamState(hours, p.members, p.online, p.members ? false : await operatorOnline(sql, tenantId, widgetId), now)!;
     return { hours, scheduled: s.scheduled, status: s.status, recorded: s.scheduled.open || hours.outsideHours !== "contact" };
   }
   const hours = general;
@@ -91,20 +92,20 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamR
   return { hours, scheduled, status, recorded: scheduled.open || hours.outsideHours !== "contact" };
 }
 
+/** A group the assistant does not offer (1.0.55): nothing is recorded, and the visitor is asked again. */
+export const teamNotOffered = () => conflictBecause("the group chosen is not offered now: choose again", "team_not_offered");
+
 /**
- * The group a request goes to (1.0.55): the visitor's choice when it is one of the organization's groups; for a contact
- * left after a card, the group chosen on it within the last hour (its hours said nobody could answer). Null: the
- * general queue.
+ * The group a request goes to (1.0.55): the visitor's choice on the card, also with a contact left after it (the card
+ * sends it with the form). Only a group the assistant offers: one of the organization's while it asks first (the card
+ * shows groups only then); another id, or a group deleted meanwhile, is refused (teamNotOffered). Null: the general
+ * queue; nothing is ever guessed from earlier choices.
  */
 async function chosenTeam(sql: Tx, p: HandoffParams): Promise<TeamRow | null> {
-  if (p.teamId) return getTeam(sql, p.tenantId, p.teamId);
-  if (p.teamId === undefined && p.contact) {
-    const [e] = await sql<{ team_id: string | null }[]>`
-      SELECT team_id FROM team_events WHERE tenant_id = ${p.tenantId} AND conversation_id = ${p.conversationId} AND kind = 'chosen'
-        AND created_at > now() - interval '1 hour' ORDER BY created_at DESC LIMIT 1`;
-    return e?.team_id ? getTeam(sql, p.tenantId, e.team_id) : null;
-  }
-  return null;
+  if (!p.teamId) return null;
+  const team = handoffOf(p.assistant.handoff).confirm ? await getTeam(sql, p.tenantId, p.teamId) : null;
+  if (!team) throw teamNotOffered();
+  return team;
 }
 
 
@@ -140,7 +141,9 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const now = new Date();
   // The group chosen (1.0.55): its hours and its members decide whether someone can answer; none, the organization's.
   const group = await chosenTeam(sql, p);
-  const team = await teamNow(sql, p.tenantId, now, group);
+  // Its people on the request's site (eligible.ts).
+  const [site] = group ? await sql<{ widget_id: string }[]>`SELECT widget_id FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}` : [];
+  const team = await teamNow(sql, p.tenantId, now, group, site?.widget_id ?? null);
   const hours = team?.hours ?? null;
   const status = team?.scheduled ?? null;
   const outside = !!status && !status.open;

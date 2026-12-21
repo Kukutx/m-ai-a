@@ -77,6 +77,7 @@ export default {
       stopped: "今後ここからメッセージは届きません。必要なときはいつでもまた書いてください。",
       stopWords: ["stop", "停止", "配信停止"],
       chooseNumber: "選んだ番号で返信してください。",
+      teamGone: "選択した項目は現在ご利用いただけません。",
       sources: "出典",
       ackRequired: "最初の質問の前に、プライバシーポリシーを読んだことを確認してください。",
       ackButton: "読みました",

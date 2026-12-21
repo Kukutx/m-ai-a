@@ -796,7 +796,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "1.0.47: `proposalId` accepts the assistant's offer of a person (a message with `handoffProposed`; 400 for any other message): " +
         "the request takes its reason. A new wait (a new request, or back in the queue) ends at `expiresAt` unless a person joins, and " +
         "every open tab gets `conversation.updated`. 1.0.55: `teamId`, the group chosen on the card (null: the general queue): its hours and its " +
-        "members decide whether someone can answer, and when nobody can, the result carries its `contacts`.",
+        "members decide whether someone can answer, and when nobody can, the result carries its `contacts`; a group the assistant does " +
+        "not offer is 409 `team_not_offered` (nothing is recorded).",
       auth: "session",
       body: HandoffRequest,
       response: { status: 200, schema: HandoffResult },
@@ -870,7 +871,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "`handoff.requested` webhook as `contact`; it is deleted with the conversation. Needs the privacy acknowledgement " +
         "like a question (428 `privacy_ack_required`). When a person already joined, nothing is stored (409 `handoff_taken`): " +
         "the visitor writes to them in the chat. Limits (429): 3 contacts per conversation and `CONTACTS_PER_HOUR_IP` per client " +
-        "IP per hour, besides the visitor's requests for a person.",
+        "IP per hour, besides the visitor's requests for a person. 1.0.55: `teamId`, the group chosen on the card the form follows " +
+        "(null: the general queue): a new request goes to it, with its contacts in the result. A group the assistant does not offer " +
+        "(deleted meanwhile, or not asking first) is 409 `team_not_offered`: nothing is stored, and the widget asks again.",
       auth: "session",
       body: HandoffContactRequest,
       response: { status: 200, schema: HandoffResult },
@@ -905,6 +908,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
             message: body.message ? (assistant.redact_pii ? redactPii(body.message) : body.message) : null,
             at: new Date().toISOString(),
           },
+          // The group chosen on the card the form follows (1.0.55); absent: no card with groups.
+          teamId: body.teamId,
         },
       );
       return c.json(result);

@@ -79,6 +79,7 @@ export default {
       stopped: "Non riceverai altri messaggi qui. Scrivi di nuovo quando ti serve.",
       stopWords: ["stop", "disiscrivimi"],
       chooseNumber: "Rispondi con il numero della tua scelta.",
+      teamGone: "L'opzione scelta non è più disponibile.",
       sources: "Fonti",
       ackRequired: "Prima della prima domanda, conferma di aver letto l'informativa privacy.",
       ackButton: "Ho letto",
