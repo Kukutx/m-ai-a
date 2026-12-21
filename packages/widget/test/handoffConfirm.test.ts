@@ -1371,10 +1371,19 @@ describe("operator hours (1.0.49)", () => {
     for (const handle of mounted.splice(0)) handle.destroy();
   };
 
-  it("the start screen leaves whether someone answers now to the person button (1.0.50): no line of its own", async () => {
-    const cases: [Json, { open: string; text: string } | null][] = [
-      [closed(), { open: "false", text: BACK }],
-      [config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }), { open: "true", text: OPEN }],
+  /** The start screen's way to a person with the team's state (1.0.55): its dot, name and state, or null without one. */
+  const row = (w: Tab) => {
+    const r = w.$<HTMLButtonElement>(".ga-team");
+    return r && !r.hidden ? { open: r.dataset.open, name: r.querySelector("b")!.textContent, state: r.querySelector(".ga-team-text > span")!.textContent } : null;
+  };
+
+  it("the start screen says whether someone answers now, and when the team is back, under the way to a person (1.0.55)", async () => {
+    const cases: [Json, { open: string; name: string; state: string } | null][] = [
+      [closed(), { open: "false", name: IT.talkToHuman, state: BACK }],
+      [config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }), { open: "true", name: IT.talkToHuman, state: OPEN }],
+      // The button's own name, as the assistant's settings give it.
+      [config({ label: "Scrivi all'URP", availability: { open: false, opensAt: iso(3600_000) } }, { availability: BACK }), { open: "false", name: "Scrivi all'URP", state: BACK }],
+      // Without operator hours, as before: no state to say, no row.
       [config(), null],
       // Handoff off: the server sends neither; nothing either way.
       [config({ enabled: false, availability: { open: false, opensAt: iso(3600_000) } }, { availability: BACK }), null],
@@ -1383,12 +1392,78 @@ describe("operator hours (1.0.49)", () => {
       server({ config: cfg });
       const w = tab();
       await until(() => w.$(".ga-suggestion"));
-      expect(w.$(".ga-avail")).toBeNull();
-      const p = w.person()!;
+      expect(row(w)).toEqual(want);
+      // The header's person button says the same: its dot, and its name with the state.
+      const p = w.$<HTMLButtonElement>(`.ga-icon-btn[aria-label^="${want?.name ?? IT.talkToHuman}"]`)!;
       expect(p.dataset.open ?? null).toBe(want?.open ?? null);
-      if (want) expect(p.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${want.text}`);
+      if (want) expect(p.getAttribute("aria-label")).toBe(`${want.name}. ${want.state}`);
+      // Read before the questions: under the greeting, above the suggestions; a button, named by what it shows.
+      if (want) {
+        const start = w.$(".ga-welcome")!;
+        const team = w.$(".ga-team")!;
+        expect(team.tagName).toBe("BUTTON");
+        expect(team.textContent).toBe(`${want.name}${want.state}`);
+        expect(start.querySelector(".ga-greet")!.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(team.compareDocumentPosition(start.querySelector(".ga-suggestions")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
       unmount();
     }
+  });
+
+  it("the start screen's row asks for a person as the header's button does, and goes while the request is open", async () => {
+    // Asked first: the card in the conversation.
+    server({ config: closed() });
+    const w = tab();
+    await until(() => row(w));
+    w.$<HTMLButtonElement>(".ga-team")!.click();
+    await until(() => w.card());
+    unmount();
+    // Not asked first: the request is sent, and nothing of the start screen's row is left.
+    const s = server({ config: config({ confirm: false, availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }) });
+    const v = tab();
+    await until(() => row(v));
+    v.$<HTMLButtonElement>(".ga-team")!.click();
+    await until(() => s.handoffs().length === 1);
+    await until(() => v.person()?.getAttribute("aria-disabled") === "true");
+    expect(row(v)).toBeNull();
+  });
+
+  it("the start screen's row follows the settings read again: the team's opening passed, it says someone answers now", async () => {
+    let cfg = closed(300);
+    server({ route: (path) => (path.endsWith("/config") ? json(cfg) : undefined) });
+    const w = tab();
+    await until(() => row(w)?.open === "false");
+    cfg = config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN });
+    await tick(350);
+    // Opened again after the opening it said: the settings are read again, and the row says what they say now.
+    w.handle.close();
+    w.handle.open();
+    await until(() => row(w)?.open === "true");
+    expect(row(w)).toEqual({ open: "true", name: IT.talkToHuman, state: OPEN });
+  });
+
+  it("with the help center's tabs: the row on Home, after the way into the chat, not in the empty chat too", async () => {
+    server({ config: { ...closed(), features: { feedback: true, sources: true, history: true, helpCenter: true } } });
+    const w = tab();
+    await until(() => w.$(".ga-ask"));
+    expect(row(w)).toEqual({ open: "false", name: IT.talkToHuman, state: BACK });
+    expect(w.$(".ga-ask")!.nextElementSibling).toBe(w.$(".ga-team"));
+    w.$<HTMLButtonElement>(".ga-ask")!.click();
+    await until(() => !w.$(".ga-ask"));
+    expect(w.$(".ga-team")).toBeNull();
+  });
+
+  it("on Home, a request made in another tab: the row goes, as the header's button says it is asked", async () => {
+    const tabs = { features: { feedback: true, sources: true, history: true, helpCenter: true } };
+    const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const s = server({ config: { ...closed(), ...tabs }, messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const w = tab();
+    await until(() => s.follows.length === 1 && w.$(".ga-ask") && row(w));
+    s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: iso(179_000) });
+    await until(() => w.person()?.getAttribute("aria-disabled") === "true");
+    expect(w.$(".ga-ask")).not.toBeNull();
+    expect(row(w)).toBeNull();
   });
 
   it("the person button: a dot for open or closed and, in its name, the team's availability; as before without hours", async () => {

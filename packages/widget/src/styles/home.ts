@@ -93,4 +93,21 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 @media (pointer:coarse){:host .ga-start .ga-suggestion,.ga-followup{min-height:44px}}
 /* Sections under the greeting (the links): compact cards, the heading quiet. */
 .ga-start .ga-section{margin-top:4px}
+/* The way to a person with whether someone answers now (1.0.55, views/availability.ts): a card as the links', its state
+   in words under its name, the dot of the header's person button at its icon's corner (green: someone answers now). */
+.ga-team{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:10px 12px;font:inherit;text-align:start;color:var(--ga-fg);
+  background:var(--ga-card-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);box-shadow:0 1px 2px rgba(16,24,40,.05);cursor:pointer}
+@media (hover:hover){.ga-team:hover{background:var(--ga-surface-2);border-color:var(--ga-faint)}}
+.ga-team-icon{position:relative;flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ga-tint);color:var(--ga-accent-link)}
+.ga-team-icon::after{content:"";position:absolute;inset-block-end:0;inset-inline-end:0;width:10px;height:10px;border-radius:50%;background:var(--ga-faint);
+  box-shadow:0 0 0 2px var(--ga-card-bg)}
+.ga-team[data-open=true] .ga-team-icon::after{background:#16a34a}
+.ga-team-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.ga-team-text b{font-weight:600;line-height:1.35}
+.ga-team-text span{color:var(--ga-muted);font-size:var(--ga-fs-sm);line-height:1.4}
+.ga-team-go{flex:none;display:flex;color:var(--ga-faint)}
+.ga-greet.ga-with-icon~.ga-team{margin-inline-start:38px;width:calc(100% - 38px)}
+.ga-panel[dir=rtl] .ga-team svg.ga-dir{transform:scaleX(-1)}
+:host([data-ga-preset=institutional]) .ga-team{background:var(--ga-bg);box-shadow:none}
+@media (forced-colors: active){.ga-team{border:1px solid CanvasText}}
 `;

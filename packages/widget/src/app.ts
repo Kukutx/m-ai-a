@@ -49,6 +49,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
+import { syncTeamRows } from "./views/availability.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -995,6 +996,8 @@ class App {
         this.previous = null;
         void chat.load(id);
       },
+      askPerson: () => void this.requestHandoff(),
+      personAsked: () => chat.human.pending || chat.human.mode === "human",
     });
     this.list = new MessageView(body, {
       env,
@@ -1314,6 +1317,8 @@ class App {
       this.handoffBtn.setAttribute("aria-disabled", "true");
       this.failed?.remove();
     } else this.handoffBtn.removeAttribute("aria-disabled");
+    // The start screen's row says the same (1.0.55), from the settings last read.
+    syncTeamRows(this.body, this.env, requested);
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();
