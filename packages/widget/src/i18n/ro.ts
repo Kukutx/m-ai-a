@@ -153,6 +153,7 @@ export default {
   handoffReleasedPaused: "Asistentul virtual este suspendat momentan. Solicitarea dumneavoastră rămâne în așteptare: un operator vă poate răspunde în continuare aici.",
   handoffMoved: "Cererea dumneavoastră a fost transmisă către: {team}. Veți primi un răspuns aici cât mai curând.",
   handoffMovedQueue: "Cererea dumneavoastră a fost transmisă altei persoane din echipă. Veți primi un răspuns aici cât mai curând.",
+  teamGone: "Opțiunea aleasă nu mai este disponibilă.",
   handoffLeft: "Operatorul a părăsit conversația.",
   handoffClosedPaused: "Solicitarea dumneavoastră a fost închisă.",
   handoffMeanwhile: "Între timp puteți scrie asistentului: răspunsul operatorului va apărea aici.",

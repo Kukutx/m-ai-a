@@ -205,7 +205,7 @@ class App {
     // after the view that made it has handled its own error.
     client.onSignInRequired = () => setTimeout(() => this.nav.view !== "signin" && this.showSignIn());
     this.chat = new ChatController(
-      { client, ctx, env: this.env, ready: () => this.ready().then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
+      { client, ctx, env: this.env, ready: (fresh) => (fresh ? this.freshSettings() : this.ready()).then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
       ctx.initial.context,
     );
     // The browser's state was someone else's (see Client.own): nothing of it is shown, or still loading. A
@@ -388,7 +388,7 @@ class App {
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.
       readPaused: () =>
-        Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]).then(() => {
+        this.freshSettings().then(() => {
           this.syncPaused();
           // The paused text with the focus (moved there from the input it replaced) is read as such: not again.
           return this.raw?.paused ? (this.nav.view === "paused" && this.ctx.root.activeElement?.id !== "ga-paused-text" ? this.pausedText() : "") : null;
@@ -487,6 +487,11 @@ class App {
       throw err;
     });
     return this.configPromise;
+  }
+
+  /** The settings read again now, beside those in use; not waited for longer than a notice waits, and never rejects. */
+  private freshSettings(): Promise<unknown> {
+    return Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
   }
 
   /** Reads the settings and applies them. */
@@ -1808,7 +1813,7 @@ class App {
     await this.ready().catch(() => {});
     // With operator hours (1.0.54): whether someone of the team can answer, read again now (it changes at any time), for
     // what the card offers; not waited for longer than a notice waits.
-    if (this.raw?.handoff?.availability) await Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
+    if (this.raw?.handoff?.availability) await this.freshSettings();
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.
     if (human.confirming()) {
       if (this.nav.view !== "chat") this.renderChat();

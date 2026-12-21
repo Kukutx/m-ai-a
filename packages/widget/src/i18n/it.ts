@@ -153,6 +153,7 @@ export default {
   handoffReleasedPaused: "L'assistente virtuale è sospeso per il momento. La tua richiesta resta in coda: un operatore può ancora risponderti qui.",
   handoffMoved: "La tua richiesta è stata passata a: {team}. Ti risponderanno qui appena possibile.",
   handoffMovedQueue: "La tua richiesta è stata passata a un'altra persona del team. Ti risponderanno qui appena possibile.",
+  teamGone: "L'opzione scelta non è più disponibile.",
   handoffLeft: "L'operatore ha lasciato la conversazione.",
   handoffClosedPaused: "La tua richiesta è stata chiusa.",
   handoffMeanwhile: "Intanto puoi scrivere all'assistente: la risposta dell'operatore comparirà qui.",

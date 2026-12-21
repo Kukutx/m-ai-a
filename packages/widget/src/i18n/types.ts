@@ -218,6 +218,8 @@ export interface Strings {
   /** A request a person had taken, moved by them to another group (1.0.55): `{team}`, the group's name; `handoffMovedQueue` without one. */
   handoffMoved: string;
   handoffMovedQueue: string;
+  /** On the card again: the group chosen on it is no longer offered (1.0.55); the groups of now follow. */
+  teamGone: string;
   /** Handed back while the widget is paused: only what happened (the paused text under it says the rest). */
   handoffLeft: string;
   /** The same for a request closed while the widget is paused (handoffClosed invites questions the widget would refuse). */

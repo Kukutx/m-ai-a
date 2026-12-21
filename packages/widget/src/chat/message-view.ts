@@ -303,7 +303,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (vm.role === "notice") {
     if (vm.proposal) wrap.appendChild(proposalCard(d, vm, kept));
     else if (vm.handoff) wrap.appendChild(handoffBox(env, vm.handoff));
-    else if (vm.contacts) wrap.appendChild(busyBox(env, vm.content));
+    else if (vm.contacts) wrap.appendChild(busyBox(env, vm.content, requestOf(d, vm)));
     else if (vm.content) wrap.appendChild(h("div", { class: "ga-system", text: vm.content }));
     // Where only the office's contacts are offered, or nobody from the team can answer now (1.0.54), the leave-a-contact
     // form follows (1.0.49, when the widget has it on).
@@ -474,7 +474,7 @@ function handoffBox(env: Env, ho: Handoff, linkOnly?: boolean): HTMLElement {
   // Not passed on, or passed on while nobody could answer (1.0.54): the office's contacts follow, as on the card and at
   // the limit of a wait (one look).
   if (formAfter(ho)) {
-    const cards = contactCards(env, ho.url, names);
+    const cards = contactCards(env, ho.url, names, ho.contacts);
     if (cards) box.appendChild(Object.assign(cards, inLang(l)));
     return box;
   }
@@ -537,30 +537,33 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   if (!p.open) return h("div", { class: "ga-propose", ...inLang(x.lang) }, icon, h("div", { class: "ga-propose-body" }, q, line, cards, said ? h("p", { class: "ga-propose-line ga-propose-note", ...inLang(l), text: said }) : null));
   // Nobody can answer, from an older card: that line under the question, in the card's language.
   const back = x.back && !away ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, text: x.back }) : null;
+  // The group chosen before is no longer offered (1.0.55): said first, in the widget's words in the card's language.
+  const gone = p.gone ? h("p", { class: "ga-propose-line", id: `ga-pg-${vm.key}`, ...(l !== x.lang ? inLang(l) : {}), text: t.teamGone }) : null;
   // What leaving the request leads to, a small note under the buttons (they come first on a small screen): if it is left,
   // the team answers here once someone is there.
   const note = away?.note ? h("p", { class: "ga-propose-line ga-propose-note", id: `ga-pn-${vm.key}`, text: away.note }) : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
-  const button = (text: string, k: string, primary?: boolean, mark?: string | false) =>
-    h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...(mark ? [" ", h("small", { text: mark })] : []));
-  // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No.
+  const button = (text: string, k: string, primary?: boolean, marks: (string | false)[] = []) =>
+    h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...marks.flatMap((m) => (m ? [" ", h("small", { text: m })] : [])));
+  // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No. A
+  // group nobody of which can answer now says so, the proposed one too.
   const g = x.groups;
   const pick = g ? h("p", { class: "ga-propose-line ga-team-pick", id: `ga-pp-${vm.key}`, text: g.words.pick }) : null;
   const choices = g
     ? [...g.list].sort((a, b) => +(b.id === g.proposed) - +(a.id === g.proposed)).map((team) => {
-        const b = button(team.name, `t:${team.id}`, team.id === g.proposed, team.id === g.proposed ? g.words.suggested : !team.open && g.words.unavailable);
+        const b = button(team.name, `t:${team.id}`, team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
         b.addEventListener("click", () => d.answer(vm, true, team.id));
         return b;
       })
     : [];
   const yes = button(g ? g.words.any : (away?.leave ?? x.yes), "yes", !g);
   const no = button(away?.stay ?? x.no, "no");
-  const described = [line?.id, back?.id, pick?.id, note?.id].filter(Boolean).join(" ");
+  const described = [gone?.id, line?.id, back?.id, pick?.id, note?.id].filter(Boolean).join(" ");
   const card = h(
     "div",
     { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", ...inLang(x.lang), "aria-labelledby": q.id, "aria-describedby": described || undefined, "data-k": "card" },
     icon,
-    h("div", { class: "ga-propose-body" }, q, line, back, cards, pick, h("div", { class: g ? "ga-confirm-row ga-teams" : "ga-confirm-row" }, ...choices, yes, no), note),
+    h("div", { class: "ga-propose-body" }, q, gone, line, back, cards, pick, h("div", { class: g ? "ga-confirm-row ga-teams" : "ga-confirm-row" }, ...choices, yes, no), note),
   );
   yes.addEventListener("click", () => d.answer(vm, true, g ? null : undefined));
   no.addEventListener("click", () => d.answer(vm, false));
@@ -590,14 +593,26 @@ function appendForm(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const given = d.chat.human.contactGiven ? vm === [...d.chat.messages].reverse().find((m) => m.contacts || formAfter(m.handoff)) : undefined;
   // In the request's language (1.0.54), as its notice; at the limit of a wait, the interface's, as its line.
   const [t, lang] = d.env.in(langOf(vm.handoff));
-  const form = contactForm({ env: { ...d.env, t }, lang, client: d.client, chat: d.chat, announce: (text) => d.announce(text) }, vm, given);
+  // To the group chosen on the card that led here (1.0.55), when one did.
+  const team = requestOf(d, vm)?.team;
+  const form = contactForm({ env: { ...d.env, t }, lang, client: d.client, chat: d.chat, announce: (text) => d.announce(text), ...(team !== undefined ? { team } : {}) }, vm, given);
   if (form) wrap.appendChild(form);
 }
 
-/** The text when nobody joined within the limit, and the office's contacts from the settings (1.0.47), each a button. */
-function busyBox(env: Env, text: string): HTMLElement {
+/**
+ * The request a notice follows: its own, else the latest before it (1.0.55: the group it was asked for, and that group's
+ * contacts while nobody of it could answer).
+ */
+const requestOf = (d: MessageDeps, vm: ViewMessage): Handoff | null =>
+  vm.handoff ?? d.chat.messages.slice(0, d.chat.messages.indexOf(vm)).reverse().find((m) => m.handoff)?.handoff ?? null;
+
+/**
+ * The text when nobody joined within the limit, and the office's contacts from the settings (1.0.47), each a button; the
+ * chosen group's, when the request `ho` brought them (1.0.55).
+ */
+function busyBox(env: Env, text: string, ho: Handoff | null): HTMLElement {
   const box = h("div", { class: "ga-handoff ga-busy" }, h("span", { text }));
-  const cards = env.cfg?.handoff?.afterWait === "contacts" ? contactCards(env) : null;
+  const cards = env.cfg?.handoff?.afterWait === "contacts" ? (ho?.contacts ? contactCards(env, ho.url, undefined, ho.contacts) : contactCards(env)) : null;
   if (cards) box.appendChild(cards);
   return box;
 }
@@ -605,17 +620,19 @@ function busyBox(env: Env, text: string): HTMLElement {
 /**
  * The office's contacts from the settings, each a button: its page (`url`, else the settings'), phone, e-mail; null without
  * any. One look wherever they show (a notice, the card while nobody can answer). `names`: in the card's language (1.0.54),
- * else in the interface's.
+ * else in the interface's. `own`: the chosen group's phone and e-mail (1.0.55), each one it lacks the settings'.
  */
-function contactCards(env: Env, url?: string | null, names = namesIn(env, env.t, env.lang)): HTMLElement | null {
+function contactCards(env: Env, url?: string | null, names = namesIn(env, env.t, env.lang), own?: Handoff["contacts"]): HTMLElement | null {
   const ho = env.cfg?.handoff;
   const items: [icon: string, label: string, detail: (Node | string)[], href: string][] = [];
   const page = webUrl(url ?? ho?.url);
+  const phone = own?.phone || ho?.phone;
+  const email = own?.email || ho?.email;
   // The page by its site's name: a long path would take lines.
   if (page) items.push(["link", names.page, site(page), page]);
   // Phone and e-mail as the server checked them when they were saved.
-  if (ho?.phone) items.push(["phone", names.call, [ho.phone], `tel:${ho.phone.replace(/[^\d+]/g, "")}`]);
-  if (ho?.email) items.push(["mail", names.mail, breakable(ho.email), `mailto:${ho.email}`]);
+  if (phone) items.push(["phone", names.call, [phone], `tel:${phone.replace(/[^\d+]/g, "")}`]);
+  if (email) items.push(["mail", names.mail, breakable(email), `mailto:${email}`]);
   if (!items.length) return null;
   const list = h("div", { class: "ga-links ga-contacts" });
   for (const [icon, label, detail, href] of items) {
