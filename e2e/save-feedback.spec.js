@@ -696,3 +696,151 @@ test("a menu taller than a short screen scrolls to the item the keyboard reaches
     await adminApi(page, "DELETE", `/users/${user.id}`);
   }
 });
+
+/** Requests to `pattern` with `method` held until `answer()`; `bodies` gets what each sent. */
+async function holdRequests(page, pattern, method, reply = (route) => route.fallback()) {
+  const waiting = [];
+  const bodies = [];
+  await page.route(pattern, async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    bodies.push(route.request().postDataJSON());
+    await new Promise((resolve) => waiting.push(resolve));
+    return reply(route);
+  });
+  return { bodies, answer: () => waiting.shift()?.(), release: () => waiting.splice(0).forEach((go) => go()) };
+}
+
+test("the name people see, changed while it saves on My account, keeps what was typed since, to save", async ({ page }) => {
+  const held = await holdRequests(page, "**/v1/admin/me/public-name", "PUT", (route) => {
+    const { publicName } = route.request().postDataJSON();
+    return route.fulfill({ json: { publicName, visitorName: publicName } });
+  });
+  try {
+    await signIn(page);
+    await page.evaluate(() => (location.hash = "#/account"));
+    await expect(shown(page)).toHaveAttribute("data-route", /^#\/account/);
+    const form = shown(page).locator("form", { has: page.locator('input[name="publicName"]') });
+    const input = form.locator('input[name="publicName"]');
+    await input.fill("Anna");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => held.bodies.length).toBe(1);
+    await input.fill("Anna Bianchi");
+    held.answer();
+    await expect(toast(page)).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    // Not drawn again with the name saved: what was typed since stays, and leaving asks.
+    await expect(input).toHaveValue("Anna Bianchi");
+    expect(held.bodies).toEqual([{ publicName: "Anna" }]);
+    await page.locator('.nav [data-view="team"]').click();
+    const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Leave without saving" }).click();
+  } finally {
+    held.release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+test("a logo removed while the console look saves stays to save, and the next save sends it", async ({ page }) => {
+  const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const before = (await adminApi(page, "GET", "/settings")).brand;
+  await adminApi(page, "PATCH", "/settings", { brand: { logo } });
+  const held = await holdRequests(page, "**/v1/admin/settings", "PATCH");
+  try {
+    await signIn(page);
+    await openPage(page, "settings");
+    const look = shown(page).locator("form.brand-form");
+    const status = look.locator(".save-bar .save-status");
+    await look.locator('input[name="brand.name"]').fill(`Sportello ${unique()}`);
+    await look.locator('.save-bar button[type="submit"]').click();
+    await expect.poll(() => held.bodies.length).toBe(1);
+    await look.getByRole("button", { name: "Remove logo" }).click();
+    held.answer();
+    await expect(toast(page)).toHaveText("Saved. The console now uses this look. Changes made since are not saved yet.");
+    await expect(status).toHaveText("Unsaved changes");
+    expect(held.bodies[0].brand).not.toHaveProperty("logo");
+    // The logo removed meanwhile goes with the next save.
+    await look.locator('.save-bar button[type="submit"]').click();
+    await expect.poll(() => held.bodies.length).toBe(2);
+    held.answer();
+    await expect(status).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    expect(held.bodies[1].brand.logo).toBeNull();
+  } finally {
+    held.release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await adminApi(page, "PATCH", "/settings", { brand: { name: before.name ?? null, subtitle: before.subtitle ?? null, logo: before.logo ?? null } });
+  }
+});
+
+test("the Passwords card keeps a box changed while it saves: the card is not drawn again over it", async ({ page }) => {
+  let off = false;
+  let readAfter = 0;
+  // Single sign-on set up and its owner linked, so passwords may be turned off; the server is not asked to.
+  await page.route("**/v1/admin/sso", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const json = await response.json();
+    return route.fulfill({ response, json: { ...json, enabled: true, ownerLinked: true, updatedAt: json.updatedAt ?? new Date().toISOString() } });
+  });
+  const held = await holdRequests(page, "**/v1/admin/settings", "PATCH", (route) => ((off = true), route.fulfill({ json: {} })));
+  await page.route("**/v1/admin/settings", async (route) => {
+    if (route.request().method() !== "GET" || !off) return route.fallback();
+    readAfter++;
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), localPasswords: false } });
+  });
+  try {
+    await signIn(page);
+    await openPage(page, "team");
+    const card = shown(page).locator(".card", { has: page.getByRole("heading", { name: "Passwords" }) });
+    const allow = card.getByRole("checkbox", { name: "Allow passwords in this organization" });
+    await expect(allow).toBeChecked();
+    await allow.uncheck();
+    await card.locator('.save-bar button[type="submit"]').click();
+    await page.locator("dialog[open]", { hasText: "Turn passwords off?" }).getByRole("button", { name: "Turn off" }).click();
+    await expect.poll(() => held.bodies.length).toBe(1);
+    // Ticked again while it saves: that stays, unsaved, and the page is not read again over it.
+    await allow.check();
+    held.answer();
+    await expect(toast(page)).toHaveText("Passwords are off.");
+    await page.waitForTimeout(1500);
+    expect(readAfter).toBe(0);
+    await expect(allow).toBeChecked();
+    await expect(card.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
+    expect(held.bodies).toEqual([{ localPasswords: false }]);
+  } finally {
+    held.release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+test("the answers editor, changed while it saves, is compared with what was saved: typed back to it, nothing is left", async ({ page }) => {
+  const source = await adminApi(page, "POST", "/sources", { name: `Editor answers ${unique()}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  const question = `Come si rinnova la tessera ${unique()}?`;
+  await adminApi(page, "PUT", `/sources/${source.id}/answers`, { question, answer: "The first answer." });
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await page.locator("tr", { hasText: source.name }).first().getByRole("button", { name: "Answers", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: new RegExp(`Verified answers: ${source.name}`) });
+    await dlg.locator("tr", { hasText: question }).getByRole("button", { name: "Edit" }).click();
+    const held = await holdRequests(page, `**/v1/admin/sources/${source.id}/answers`, "PUT");
+    const text = dlg.locator('[name="answer"]');
+    const status = dlg.locator(".save-bar .save-status");
+    await text.fill("Saved once here.");
+    await dlg.getByRole("button", { name: "Save answer" }).click();
+    await expect.poll(() => held.bodies.length).toBe(1);
+    await text.fill("Typed meanwhile.");
+    held.answer();
+    await expect(toast(page)).toHaveText(/^Verified answer saved/);
+    await expect(status).toHaveText("Unsaved changes");
+    // Back to what was saved: nothing left to save. Back to the text as opened: that is a change now.
+    await text.fill("Saved once here.");
+    await expect(status).not.toHaveText("Unsaved changes");
+    await text.fill("The first answer.");
+    await expect(status).toHaveText("Unsaved changes");
+    held.release();
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
