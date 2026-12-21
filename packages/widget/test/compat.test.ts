@@ -11,6 +11,8 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSy
 type Found = { name: string; line: number; since: string; kind: string; key: string };
 /** As build.mjs checks it: through esbuild for the supported browsers, minified. */
 const shipped = (code: string) => transformSync(code, { target: TARGETS, minify: true, format: "esm" }).code;
+/** Reading every source file takes seconds on a busy machine (the first test also loads ESLint). */
+const ALL_SOURCES = 60_000;
 
 describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 15)", () => {
   it("no built-in newer than them in the widget's code (build.mjs checks the bundles too)", () => {
@@ -19,7 +21,7 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       (newerApis(transformSync(readFileSync(f, "utf8"), { loader: "ts", target: "esnext" }).code, { ecmaVersion: "latest" }) as Found[]).map((x) => `${relative(SRC, f)}: ${x.name} (${x.since})`),
     );
     expect(found).toEqual([]);
-  });
+  }, ALL_SOURCES);
 
   it("finds each of them as esbuild ships it, however it is reached", () => {
     const samples = [
@@ -156,7 +158,7 @@ describe("eslint-plugin-compat on the same browsers (1.0.55)", () => {
       (unsupportedApis(transformSync(readFileSync(f, "utf8"), { loader: "ts", target: "esnext" }).code) as Lacking[]).map((x) => `${relative(SRC, f)}: ${x.name}`),
     );
     expect(found).toEqual([]);
-  });
+  }, ALL_SOURCES);
 
   it("finds the Web APIs Safari 15 and Firefox 90 lack, and new built-ins, as esbuild ships them", () => {
     const samples = [
