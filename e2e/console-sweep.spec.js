@@ -173,9 +173,14 @@ test("the verified answers dialog: one title with the source under it, plain wor
     await signIn(page);
     await openPage(page, "knowledge");
     const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers checked by the registry office ${t}` });
-    // On a phone the row's «⋯» holds Answers.
-    await row.locator("button.row-more").locator("visible=true").first().click();
-    await page.getByRole("menuitem", { name: "Answers", exact: true }).click();
+    await expect(row.first()).toBeVisible();
+    // On a phone Answers is in the row, or behind its «⋯».
+    const answersButton = row.getByRole("button", { name: "Answers", exact: true }).locator("visible=true");
+    if (await answersButton.count()) await answersButton.first().click();
+    else {
+      await row.locator("button.row-more").locator("visible=true").first().click();
+      await page.getByRole("menuitem", { name: "Answers", exact: true }).click();
+    }
     const dlg = page.getByRole("dialog", { name: `Verified answers: ${longName}` });
     await expect(dlg).toBeVisible();
     await expect(dlg.locator(".top h2")).toHaveText("Verified answers");
