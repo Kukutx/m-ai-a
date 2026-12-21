@@ -536,6 +536,21 @@ In fondo a **Orari degli operatori**, **E-mail all'ufficio** avvisa la casella d
 
 Se la pagina dice che il server non invia e-mail, gli indirizzi vengono salvati ma non parte nulla finché chi gestisce il server non configura l'invio. Solo proprietari e amministratori possono cambiare l'impostazione; ogni modifica e ogni prova restano nel **Registro delle attività**.
 
+### Uffici e gruppi
+
+**Uffici** (o **Gruppi**, in **Attività**) divide le richieste all'operatore tra gli uffici della tua organizzazione. Finché non ne crei uno, tutto funziona come prima: una sola coda per tutti. Il nome della pagina si sceglie in fondo (**Chiamali**: **Uffici** per un ente pubblico, **Gruppi** per ogni altro team); l'impostazione rapida con il modello per i servizi pubblici sceglie **Uffici**.
+
+Per ogni ufficio (**Nuovo ufficio**):
+
+- **Nome**, come lo vedono i visitatori, e **Di cosa si occupa**: una frase (per esempio «TARI, IMU e tasse locali») con cui l'assistente suggerisce l'ufficio giusto; i visitatori non la vedono;
+- **Utenti**: chi ne fa parte, tra le persone che possono rispondere ai visitatori. Ricevono gli avvisi delle sue richieste; senza membri, gli avvisi vanno a tutti. In questa versione **tutti continuano a vedere tutte le richieste**;
+- **Orari**: **Come gli orari generali** oppure **Orari propri**, con fuso orario e fasce settimanali; i giorni particolari degli orari generali valgono anche qui. Con almeno un ufficio, **Orari degli operatori** diventa **Orari generali**: vale per le richieste senza ufficio e per gli uffici senza orari propri;
+- **Contatti quando nessuno può rispondere**: pagina, telefono ed e-mail mostrati a chi ha scelto l'ufficio quando nessuno dei suoi è collegato o è fuori dai suoi orari (vuoti: quelli dell'assistente). Se l'[e-mail all'ufficio](#e-mail-allufficio) è attiva, le e-mail sulle sue richieste vanno a questo indirizzo invece che a quelli generali, e «nessuno collegato» si legge tra i suoi membri.
+
+Quando un visitatore chiede un operatore, la scheda chiede «A chi vuoi scrivere?» con gli uffici, quello suggerito per primo con **Consigliato** e quelli senza nessuno disponibile con **Non disponibile ora**; **Non so** manda la richiesta nella coda generale. L'assistente non sceglie mai l'ufficio da solo. Sui canali di messaggistica gli uffici sono scelte numerate. Ogni suggerimento, scelta e trasferimento resta nella storia della richiesta, così si vede quanto spesso il suggerimento era giusto.
+
+**↑** e **↓** decidono l'ordine nella scheda. Eliminare un ufficio rimanda le sue richieste nella coda generale. Solo proprietari e amministratori cambiano gli uffici; ogni modifica resta nel **Registro delle attività**.
+
 ## Test di qualità
 
 **A che cosa serve.** Serie di test con domande reali e ciò che una buona risposta deve contenere. Eseguile dopo ogni modifica di istruzioni, contenuti o modello, per capire se la qualità è migliorata o peggiorata prima che se ne accorgano i visitatori. L'elenco mostra **Serie di test**, **Assistente**, **Domande**, **Ultima esecuzione** e **Punteggio**, con il pulsante **Apri**.

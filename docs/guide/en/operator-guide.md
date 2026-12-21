@@ -64,6 +64,14 @@ Write in the box, pick one of the [quick replies](#quick-replies), or press **Dr
 
 **Hand back to assistant** also lets the assistant answer again (the visitor reads "The assistant is answering again. Your request is still in the queue: a person can still reply here."), but the request goes back to **Waiting**, so that a colleague can pick it up later; the visitor no longer waits and can ask for a person again. Use it only when someone else must follow up. The Inbox reminds you of the difference under the buttons.
 
+## Groups: where a request goes and how to pass it on
+
+If your organization has set up **Groups** (or **Offices**), the visitor chooses which one to write to, and each request shows its name, in the list and in its details. Everyone sees every request; you get the alerts of your groups' requests.
+
+- **My groups**, in the left column, shows only your groups' requests and those in the general queue; **All groups** shows them all.
+- **Transfer to…** passes a waiting request, or one you took over, to another group (or to the general queue). Write a **Note** for the people who get it, for example what you already checked: your colleagues in the other group read it at the top of the request, the visitor never does. A request you had taken over is no longer yours and waits in the other group's queue, with no time limit; the visitor reads that their request was passed to that group. The other group's members get the alert.
+- **Group history**, under the details, lists the assistant's suggestion, the visitor's choice and every transfer, with who made it and the note.
+
 ## The AI draft
 
 **Draft with AI** writes a reply for you to check, edit and send.

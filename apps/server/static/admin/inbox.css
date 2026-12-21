@@ -396,3 +396,16 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .rp-tools{grid-column:1;grid-row:auto;flex-wrap:wrap;gap:4px}
   .rp-tools .btn{padding:6px 10px}
 }
+
+/* Groups (1.0.55): a request's group on its row, its latest note and its history in the header or the details; the
+   groups page reuses the quick replies' list. The note is for the people who get the request: the console's notice. */
+.ib-line3 .ib-team{color:var(--fg);background:var(--fill-active)}
+.ib-team-history{grid-column:1/-1;display:grid;gap:6px;margin-top:4px;font-size:.8125rem;min-width:0}
+.ib-team-history:empty{display:none}
+.ib-details .ib-team-history{margin-top:12px}
+.ib-team-note{padding:6px 10px;border-radius:8px;background:var(--code);overflow-wrap:anywhere;white-space:pre-line}
+.ib-team-events>summary{cursor:pointer;color:var(--muted);width:fit-content}
+.ib-team-events ol{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:4px}
+.ib-team-events q{display:block;color:var(--muted);overflow-wrap:anywhere}
+.tm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:2px 12px}
+@media (max-width:900px){.ib-team-events>summary{min-height:44px;display:flex;align-items:center}}

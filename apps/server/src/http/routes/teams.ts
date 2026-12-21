@@ -5,6 +5,7 @@
  */
 import type { Context, Hono } from "hono";
 import { MAX_TEAMS, Team, TeamInput, TeamList, TeamOrder, TeamSettingsInput } from "@m-ai-a/protocol";
+import { can } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { REPLY_ROLES } from "../../db/store.js";
 import { getTeam, listTeams, teamLabel, teamsNow, toTeam, type TeamRow } from "../../inbox/teams.js";
@@ -26,7 +27,13 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
   async function view(c: Context<AppEnv>): Promise<TeamList> {
     const rows = await listTeams(sql, tid(c));
     const now = await teamsNow(sql, tid(c), rows);
-    return { label: await teamLabel(sql, tid(c)), teams: rows.map((r) => toTeam(r, now.get(r.id)!)) };
+    // Who may be a member, for those who change groups only: the others need no list of their colleagues' addresses.
+    const people = can(c.get("actor").role, "config:write")
+      ? await sql<{ id: string; name: string }[]>`
+          SELECT id, coalesce(nullif(name, ''), email) AS name FROM console_users
+          WHERE tenant_id = ${tid(c)} AND NOT disabled AND role = ANY(${REPLY_ROLES}) ORDER BY lower(coalesce(nullif(name, ''), email)), id`
+      : undefined;
+    return { label: await teamLabel(sql, tid(c)), teams: rows.map((r) => toTeam(r, now.get(r.id)!)), ...(people ? { people } : {}) };
   }
 
   async function one(tenantId: string, id: string): Promise<Team> {
@@ -57,7 +64,7 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. The word the console uses for them (`label`: `groups` or `offices`) and the groups in their order, each with its members, its hours " +
         "(null: the organization's operator hours), its contacts for when nobody of it can answer (null: the assistant's) and whether someone of it can answer now. " +
-        "No group: every request is in the general queue, as before.",
+        "No group: every request is in the general queue, as before. `people` (for those who may change groups): who may be a member.",
       auth: "admin", response: { status: 200, schema: TeamList },
     },
     async (c) => c.json(await view(c)));

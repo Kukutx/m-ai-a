@@ -64,6 +64,14 @@ Scrivi nel campo di risposta, scegli una delle [risposte rapide](#risposte-rapid
 
 Anche **Restituisci all'assistente** fa tornare a rispondere l'assistente (il visitatore legge «Ora ti risponde di nuovo l'assistente virtuale. La tua richiesta resta in coda: un operatore può ancora risponderti qui.»), ma la richiesta torna in **In attesa**, perché un collega possa riprenderla più tardi; il visitatore non aspetta più e può chiedere di nuovo un operatore. Usalo solo quando qualcun altro deve proseguire. Sotto i pulsanti, la pagina ricorda la differenza.
 
+## Uffici: a chi va la richiesta e come passarla
+
+Se la tua organizzazione ha creato degli **Uffici** (o **Gruppi**), il visitatore sceglie a quale scrivere e ogni richiesta ne mostra il nome, nell'elenco e nei dettagli. Tutti vedono tutte le richieste; ricevi gli avvisi di quelle dei tuoi uffici.
+
+- **I miei uffici**, nella colonna di sinistra, mostra solo le richieste dei tuoi uffici e quelle della coda generale; **Tutti gli uffici** le mostra tutte.
+- **Trasferisci a…** passa a un altro ufficio (o alla coda generale) una richiesta in attesa o una che hai preso in carico. Scrivi una **Nota** per chi la riceve, per esempio che cosa hai già verificato: la leggono i colleghi dell'altro ufficio, in cima alla richiesta, mai il visitatore. Una richiesta che avevi preso in carico non è più tua e torna in attesa nella coda dell'altro ufficio, senza limite di tempo; il visitatore legge che la sua richiesta è stata passata a quell'ufficio. I membri dell'altro ufficio ricevono l'avviso.
+- **Storico dell'ufficio**, sotto i dettagli, elenca il suggerimento dell'assistente, la scelta del visitatore e ogni trasferimento, con chi l'ha fatto e la nota.
+
 ## La bozza con l'IA
 
 **Bozza con l'IA** scrive una risposta che tu controlli, modifichi e invii.

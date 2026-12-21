@@ -10,6 +10,7 @@ import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
+import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { onIdentityChange } from "../lib/session.js";
@@ -316,13 +317,15 @@ export async function inbox(main) {
   const site = params.get("site") ?? "";
   const assistant = params.get("assistant") ?? "";
   const q = params.get("q") ?? "";
+  // 1.0.55: «mine», the caller's groups and the general queue (only with groups).
+  const team = me?.teams?.count ? (params.get("team") ?? "") : "";
   const filtered = !!(site || assistant || q);
-  const state = { tab, c: openId, site, assistant, q };
+  const state = { tab, c: openId, site, assistant, q, team };
   const go = (next, quiet = false) => {
     const s = { ...state, ...next };
     const p = new URLSearchParams();
     p.set("tab", s.tab);
-    for (const k of ["site", "assistant", "q", "c"]) if (s[k]) p.set(k, s[k]);
+    for (const k of ["site", "assistant", "q", "team", "c"]) if (s[k]) p.set(k, s[k]);
     const hash = `#/inbox?${p}`;
     // After one's own action the address follows without asking about leaving what is written: the page drawn again
     // keeps it (act).
@@ -334,6 +337,7 @@ export async function inbox(main) {
     if (site) p.set("widgetId", site);
     if (assistant) p.set("assistantId", assistant);
     if (q) p.set("q", q);
+    if (team) p.set("team", team);
     return p.toString();
   };
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
@@ -356,7 +360,7 @@ export async function inbox(main) {
   const first = await fetchPage();
   let conv = null;
   // The request open keeps its row where it was (openRow), with what it is now; the others as the server gives them.
-  const listKey = JSON.stringify([view.id, site, assistant, q]);
+  const listKey = JSON.stringify([view.id, site, assistant, q, team]);
   const keepOpen = (fresh) => {
     if (!openId || openRow?.id !== openId || openRow.key !== listKey || fresh.some((c) => c.id === openId)) return fresh;
     const out = [...fresh];
@@ -376,7 +380,7 @@ export async function inbox(main) {
       "a",
       {
         class: `ib-view${current ? " current" : ""}${v.warn && n ? " warn" : ""}${v.urgent && n ? " urgent" : ""}`,
-        href: `#/inbox?${new URLSearchParams({ tab: v.id, ...(site ? { site } : {}), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
+        href: `#/inbox?${new URLSearchParams({ tab: v.id, ...(site ? { site } : {}), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}), ...(team ? { team } : {}) })}`,
         "aria-current": current ? "page" : "false",
         "data-view": v.id,
         title: v.hint ?? "",
@@ -406,7 +410,7 @@ export async function inbox(main) {
       "a",
       {
         class: `ib-view ib-site${w.id === site ? " current" : ""}`,
-        href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
+        href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}), ...(team ? { team } : {}) })}`,
         "aria-current": w.id === site ? "true" : "false",
         "data-site": w.id,
         title: w.id === site ? `${w.name} · ${tx("Show every channel")}` : tx("Only {0}", w.name),
@@ -431,6 +435,27 @@ export async function inbox(main) {
     "nav",
     { class: "ib-rail", "aria-label": tx("Inbox views") },
     h("div", { class: "ib-views" }, views.map((v) => viewLink(v))),
+    // With groups (1.0.55): everything, or only the caller's groups and the general queue. Everyone still sees all.
+    me?.teams?.count
+      ? h(
+          "div",
+          { class: "ib-rail-group ib-teams" },
+          h("div", { class: "ib-rail-label", text: teamWords().title }),
+          h(
+            "div",
+            { class: "ib-views" },
+            [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
+              h("a", {
+                class: `ib-view${team === v ? " current" : ""}`,
+                href: `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team: v }).filter(([, x]) => x))}`,
+                "aria-current": team === v ? "true" : "false",
+                "data-team": v || "all",
+                text: label,
+              }),
+            ),
+          ),
+        )
+      : null,
     widgets.length > 1
       ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Channels") }), h("div", { class: "ib-views" }, chans.shown.map((w) => siteLink(w))), moreSites)
       : null,
@@ -541,7 +566,7 @@ export async function inbox(main) {
       nodes.set(c.id, el);
     }
     const open = el.querySelector(".ib-open");
-    open.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, c: c.id }).filter(([, x]) => x))}`;
+    open.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team, c: c.id }).filter(([, x]) => x))}`;
     el.classList.toggle("current", c.id === openId);
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
@@ -563,7 +588,7 @@ export async function inbox(main) {
     // The reason for the request, unless it only repeats the title above it: then who asked.
     const reason = c.handoffReason && !repeats(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
     const second = reason ?? (person ? titleText(c) : subjectText(c));
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null]);
+    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -587,6 +612,8 @@ export async function inbox(main) {
         // The channel, its mark and name as one, on a line of its own (the assistant is in its tip and in the
         // conversation's header); who handles it, how it ended and the wait go below.
         chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName })) : null,
+        // Its group (1.0.55), when it has one.
+        c.team ? h("span", { class: "badge ib-team", title: `${teamWords().one}: ${c.team.name}`, dir: "auto", text: c.team.name }) : null,
         // Who handles it; not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
         // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
@@ -840,7 +867,7 @@ export async function inbox(main) {
   const oldestSlot = h("p", { class: "ib-oldest" }, oldestLink);
   const drawOldest = () => {
     const oldest = !openId && (view.id === "waiting" || view.id === "unanswered") ? items[0] : null;
-    if (oldest) oldestLink.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, c: oldest.id }).filter(([, x]) => x))}`;
+    if (oldest) oldestLink.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team, c: oldest.id }).filter(([, x]) => x))}`;
     oldestSlot.hidden = !oldest;
   };
   if (!openId) {
@@ -1419,6 +1446,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // the title, the buttons and the name. Each line only when there is something to say.
   const siteLabel = ctx.src.siteName.get(state?.widgetId);
   const asstLabel = ctx.src.assistantName.get(state?.assistantId);
+  // With groups (1.0.55): what happened to its group, read once for the header and the details.
+  const teamEvents = me?.teams?.count || state?.team ? teamEventsOf(id) : null;
   const detail = (label, ...value) => (value.some(Boolean) ? [h("dt", { text: label }), h("dd", { dir: "auto" }, ...value)] : []);
   const details = h(
     "aside",
@@ -1431,9 +1460,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       ...detail(tx("Channel"), siteLabel ? siteDot(state.widgetId) : null, siteLabel),
       ...detail(tx("Assistant"), asstLabel),
       ...detail(tx("Status"), waitState(state)),
+      ...(me?.teams?.count || state?.team ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
       ...detail(tx("Reason"), state?.handoffReason ? maskedText(state.handoffReason) : null),
     ),
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
+    teamEvents ? teamHistory(teamEvents) : null,
   );
   // The buttons for the request's state; the first is its main action (on a phone the only one beside the title).
   // The reply box takes the focus at once, before the server answers: what is typed meanwhile goes there and stays with
@@ -1460,7 +1491,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     });
   // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
   // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
-  const [mainButton, ...others] = !canReply ? [] : human ? [resolveButton(), handBackButton()] : [takeButton(), ...(state?.handoffResolvedAt ? [] : [resolveButton()])];
+  // To another group (1.0.55), with a note: a request waiting, or one a person handles (as the caller sees it now).
+  const openRequest = human || (!!state?.waitingSince && !state?.handoffResolvedAt);
+  const transferButton = () =>
+    h("button", {
+      class: "btn",
+      type: "button",
+      text: teamWords().transfer,
+      onclick: (e) => busy(e.currentTarget, () => transferDialog(state, () => act(() => true, "waiting"))),
+    });
+  const moves = canReply && openRequest && me?.teams?.count ? [transferButton()] : [];
+  const [mainButton, ...others] = !canReply ? [] : human ? [resolveButton(), handBackButton(), ...moves] : [takeButton(), ...(state?.handoffResolvedAt ? [] : [resolveButton()]), ...moves];
   // In the order a laptop shows them: Take over, Resolve; Hand back, Resolve.
   const allButtons = human ? [...others, mainButton] : [mainButton, ...others];
   const buttons = canReply ? h("div", { class: "ib-buttons" }, ...allButtons) : null;
@@ -1485,7 +1526,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     rest,
     // Who asks, where from, the wait and the reason, the contact left: here, or in «Details» beside the conversation
     // when the pane is wide enough for both (inbox.css).
-    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null),
+    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null, teamEvents ? teamHistory(teamEvents, state?.team ?? null) : null),
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );

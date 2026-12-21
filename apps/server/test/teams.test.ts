@@ -15,7 +15,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { alertRecipients } from "../src/inbox/alerts.js";
-import { proposeTeam } from "../src/inbox/teams.js";
+import { hoursForTeam, proposeTeam } from "../src/inbox/teams.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -39,6 +39,16 @@ describe("the group a visitor's words point to (no database)", () => {
     expect(proposeTeam(teams, ["Mi serve un certificato di residenza"])).toBe("team_a");
     expect(proposeTeam(teams, ["Ho perso la CARTA D'IDENTITA"])).toBe("team_a");
     expect(proposeTeam(teams, ["", "Vorrei un contributo per la mia famiglia"])).toBe("team_s");
+  });
+
+  it("a group's own week keeps the organization's special days, except a day it sets itself", () => {
+    const week = { mon: [{ from: "09:00", to: "12:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
+    const general = { timeZone: "Europe/Rome", weekly: week, exceptions: [{ date: "2026-12-25", yearly: true, ranges: [], note: null }, { date: "2026-08-14", yearly: false, ranges: [], note: null }], outsideHours: "message" as const, message: "Torniamo presto" };
+    const own = { timeZone: "Europe/Rome", weekly: week, exceptions: [{ date: "2026-08-14", yearly: false, ranges: [{ from: "09:00", to: "10:00" }], note: null }] };
+    const h = hoursForTeam({ hours: own }, general as never)!;
+    expect(h.exceptions.map((e) => [e.date, e.ranges.length])).toEqual([["2026-08-14", 1], ["2026-12-25", 0]]);
+    expect([h.outsideHours, h.message]).toEqual(["message", "Torniamo presto"]);
+    expect(hoursForTeam({ hours: null }, general as never)).toBe(general);
   });
 
   it("proposes nothing when no group clearly fits: no subject, a tie, or no groups", () => {
@@ -161,7 +171,9 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
   });
 
   it("without groups everything is as before: no choice in the config or on the card, requests in the one queue", async () => {
-    expect(await admin("GET", "/teams", undefined, 200)).toEqual({ label: "groups", teams: [] });
+    expect(await admin("GET", "/teams", undefined, 200)).toMatchObject({ label: "groups", teams: [] });
+    // The console learns from /me whether to show groups at all.
+    expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "groups", count: 0 });
     const cfg = await config("main");
     expect(cfg.handoff).not.toHaveProperty("teams");
     expect(cfg.languages.it.handoff).not.toHaveProperty("teams");
@@ -199,6 +211,13 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect((await admin("GET", "/teams", undefined, 200)).teams.map((x: { name: string }) => x.name)).toEqual(["Anagrafe", "Ufficio tributi"]);
       await admin("PUT", "/team-settings", { label: "offices" }, 200);
       expect((await admin("GET", "/teams", undefined, 200)).label).toBe("offices");
+      expect((await admin("GET", "/me", undefined, 200, people.tributi.token)).teams).toEqual({ label: "offices", count: 2 });
+      // Who may be a member (those who may reply, by name), for those who change groups only.
+      expect((await admin("GET", "/teams", undefined, 200)).people.map((p: { name: string }) => p.name)).toEqual(["Aldo", "Tina"]);
+      expect(await admin("GET", "/teams", undefined, 200, people.tributi.token)).not.toHaveProperty("people");
+      // The public-services template names them offices (Quick setup sets it while there are none); the others do not.
+      const templates = await admin("GET", "/assistant-templates", undefined, 200);
+      expect(templates.filter((x: { teams?: unknown }) => x.teams).map((x: { id: string; teams: unknown }) => [x.id, x.teams])).toEqual([["public-services", { label: "offices" }]]);
       await admin("PUT", "/team-settings", { label: "groups" }, 200);
       // Everyone reads them; only those who change settings change them.
       expect((await admin("GET", "/teams", undefined, 200, people.tributi.token)).teams).toHaveLength(2);

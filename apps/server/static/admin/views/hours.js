@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ operator hours (when people answer requests for a person)
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
-import { allowed } from "../lib/auth.js";
+import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
 import { field, narrow, row } from "../lib/form.js";
@@ -8,7 +8,7 @@ import { field, narrow, row } from "../lib/form.js";
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
 const MAX_EXCEPTIONS = 200;
-const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 /** Week day names in the console's language, Monday first (1 January 2024 was a Monday). */
 const dayName = (i) => {
@@ -63,6 +63,8 @@ export function outsideHoursBanner(view, now = new Date()) {
 /** An end at midnight: the server's "24:00", "00:00" in the form's state (its list shows it as 24:00, timeSelect). */
 const shownEnd = (to) => (to === "24:00" ? "00:00" : to);
 const savedEnd = (to) => (to === "00:00" ? "24:00" : to);
+/** A day's ranges as the API takes them (1.0.55: also a group's own week). */
+export const savedRanges = (list) => list.map((r) => ({ from: r.from, to: savedEnd(r.to) }));
 const copyRanges = (ranges) => ranges.map((r) => ({ from: r.from, to: r.to }));
 
 /** The day's times in quarter hours, 00:00 to 23:45. */
@@ -150,21 +152,11 @@ export function inputOf(s) {
   };
 }
 
-export async function hours(main) {
-  const [view, mail] = await Promise.all([api("GET", "/operator-hours"), api("GET", "/handoff-mail")]);
-  // The schedule redraws its own box after a save; the e-mail to the office is a form of its own below it.
-  const box = h("div");
-  main.append(box, mailCard(mail));
-  draw(box, view);
-}
-
-function draw(main, view, savedNotice = false) {
-  const write = allowed("config:write");
-  const s = stateOf(view.hours);
-  const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
-  // Adding or removing a range is a change too (no input event): the form is made below, before any click.
-  const changed = () => markUnsaved(form);
-
+/**
+ * The week's ranges (operator hours, and a group's own, 1.0.55): `s.weekly` changes in place, `changed` after each
+ * change. `rangesBox` draws one day's ranges (also a special day's).
+ */
+export function weekBox(s, { write, changed }) {
   /** A day's ranges (week day or special day): times, Remove, Add a range; "Closed" when none. */
   const rangesBox = (ranges, name, label) => {
     const box = h("div", { class: "hours-ranges" });
@@ -251,6 +243,25 @@ function draw(main, view, savedNotice = false) {
       : null,
     h("p", { class: "muted small", style: "margin:0", text: tx("To stay open past midnight, end the day at 24:00 and start the next day at 00:00.") }),
   );
+  return { el: days, rangesBox };
+}
+
+export async function hours(main) {
+  const [view, mail] = await Promise.all([api("GET", "/operator-hours"), api("GET", "/handoff-mail")]);
+  // The schedule redraws its own box after a save; the e-mail to the office is a form of its own below it.
+  const box = h("div");
+  main.append(box, mailCard(mail));
+  draw(box, view);
+}
+
+function draw(main, view, savedNotice = false) {
+  const write = allowed("config:write");
+  const s = stateOf(view.hours);
+  const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
+  // Adding or removing a range is a change too (no input event): the form is made below, before any click.
+  const changed = () => markUnsaved(form);
+
+  const { el: days, rangesBox } = weekBox(s, { write, changed });
 
   // Special days (holidays, days with other hours).
   const exceptionList = h("div");
@@ -409,6 +420,8 @@ function draw(main, view, savedNotice = false) {
       "div",
       { class: "card" },
       helpLine(tx("When your team answers requests."), tx("For every assistant with handoff to a person on. The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
+      // With groups (1.0.55): these are the general hours, for the general queue and every group without its own.
+      me?.teams?.count ? h("p", { class: "muted small", text: tx("These are the general hours: for requests in no group, and for groups that do not have their own. A group's own hours are set on its page.") }) : null,
       view.status ? h("p", { class: `notice${view.status.open ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }) : null,
       write ? null : h("p", { class: "muted small", text: tx("Your role can see the operator hours but not change them.") }),
       form,

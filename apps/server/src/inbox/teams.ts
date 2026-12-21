@@ -93,7 +93,11 @@ export async function teamLabel(sql: Tx, tenantId: string): Promise<TeamLabel> {
 export function hoursForTeam(team: Pick<TeamRow, "hours"> | null, general: OperatorHours | null): OperatorHours | null {
   const own = team ? hoursOfTeam(team) : null;
   if (!own) return general;
-  return { ...own, outsideHours: general?.outsideHours ?? "contact", message: general?.message ?? null, ...(general?.messages ? { messages: general.messages } : {}) };
+  // The organization's special days (holidays) hold for a group with its own week too, except on a day the group sets.
+  const day = (e: { date: string; yearly?: boolean }) => (e.yearly ? `y${e.date.slice(5)}` : e.date);
+  const set = new Set(own.exceptions.map(day));
+  const exceptions = [...own.exceptions, ...(general?.exceptions ?? []).filter((e) => !set.has(day(e)))];
+  return { ...own, exceptions, outsideHours: general?.outsideHours ?? "contact", message: general?.message ?? null, ...(general?.messages ? { messages: general.messages } : {}) };
 }
 
 /** How many members of each group have the console open now (the same presence as the widget's dot). */

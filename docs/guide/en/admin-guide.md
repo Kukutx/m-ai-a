@@ -536,6 +536,21 @@ At the bottom of **Operator hours**, **E-mail to the office** tells your office'
 
 When the page says this server does not send e-mail, the addresses are saved but nothing goes out until whoever runs the server sets up e-mail. Only owners and admins can change it; each change and each test is in the **Audit log**.
 
+### Offices and groups
+
+**Groups** (or **Offices**, under **Activity**) splits requests for a person between the teams of your organization. Until you add one, everything works as before: one queue for everyone. The page's name is chosen at its bottom (**Call them**: **Offices** for a public body, **Groups** for any other team); Quick setup with the public services template chooses **Offices**.
+
+For each group (**New group**):
+
+- **Name**, as visitors see it, and **What it handles**: one sentence (for example "local taxes and payments") the assistant uses to suggest the right group; visitors do not see it;
+- **People**: who is in it, among those who may reply to visitors. They get its requests' alerts; with no members, everyone gets them. In this version **everyone still sees every request**;
+- **Hours**: **Same as the general hours** or **Its own hours**, with a time zone and weekly ranges; the special days of the general hours hold here too. With at least one group, **Operator hours** become **General hours**: they hold for requests in no group and for groups without hours of their own;
+- **Contacts when nobody can answer**: a page, phone and e-mail shown to people who chose the group while nobody of it is online or it is outside its hours (empty: the assistant's). When [E-mail to the office](#e-mail-to-the-office) is on, the e-mails about its requests go to this address instead of the general ones, and "nobody online" is read among its members.
+
+When a visitor asks for a person, the card asks "Who would you like to write to?" with the groups: the suggested one first, marked **Suggested**, and those with nobody available marked **Not available now**; **Not sure** sends the request to the general queue. The assistant never picks a group on its own. On messaging channels the groups are numbered choices. Every suggestion, choice and transfer stays in the request's history, so you can see how often the suggestion was right.
+
+**↑** and **↓** set the order on the card. Deleting a group sends its requests back to the general queue. Only owners and admins change groups; each change is in the **Audit log**.
+
 ## Quality tests
 
 **What it is for.** Test sets of real questions with what a good answer must contain. Run them after every change of instructions, knowledge or model, to see whether quality went up or down before visitors notice. The list shows **Test set**, **Assistant**, **Questions**, **Last run** and **Score**, with **Open**.

@@ -535,8 +535,11 @@ export const Team = z.object({
 });
 export type Team = z.infer<typeof Team>;
 
-/** GET /v1/admin/teams: the word for groups and the groups, in their order. */
-export const TeamList = z.object({ label: TeamLabel, teams: z.array(Team) });
+/**
+ * GET /v1/admin/teams: the word for groups and the groups, in their order; `people`, for those who may change groups,
+ * who may be a member (the people of the organization who may reply to visitors, enabled), by the name the console shows.
+ */
+export const TeamList = z.object({ label: TeamLabel, teams: z.array(Team), people: z.array(z.object({ id: Id, name: z.string() })).optional() });
 export type TeamList = z.infer<typeof TeamList>;
 
 /**
@@ -4163,6 +4166,8 @@ export const Me = z.object({
    * `page.logoName`) where the organization set none.
    */
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional() }),
+  /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
+  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -4769,6 +4774,8 @@ export const AssistantTemplate = z.object({
   /** Suggested widget texts. */
   /** Suggested widget settings: the hint message, the help center tabs, attachments (images and files). */
   widget: z.object({ teaser: z.string().nullable(), helpCenter: z.boolean(), attachments: z.boolean() }),
+  /** 1.0.55: the word for groups that Quick setup sets while the organization has none (`offices` for public services). */
+  teams: z.object({ label: TeamLabel }).optional(),
 });
 export type AssistantTemplate = z.infer<typeof AssistantTemplate>;
 
