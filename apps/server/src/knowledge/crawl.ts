@@ -28,7 +28,7 @@ export interface Robots {
 
 /**
  * The rules of the most specific group that applies to us: our User-Agent's name (FETCH_USER_AGENT),
- * else `m-ai-a` (or its old name), else `*`. Groups naming the same of these are combined (RFC 9309); groups
+ * else `m-ai-a`, else `*`. Groups naming the same of these are combined (RFC 9309); groups
  * naming different ones are not, so a site's rules for this server are not narrowed by those for
  * every m-ai-a.
  */

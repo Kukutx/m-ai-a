@@ -20,8 +20,12 @@ import { fileURLToPath } from "node:url";
  */
 export const OLD = /[Ee][Mm][Bb][Ee][Dd][-_. ]?[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt]|(?<![A-Za-z0-9_])(?:[Ee][Aa](?=[-_])|ea(?=[A-Z]))/g;
 
-/** The leftover of an alias: its comment names the release that was to remove it. */
-export const ALIAS_MARK = /alias until 1\.0\.\d+/g;
+/**
+ * The leftover of an alias, which no rename removes: a comment that names the release that was to remove it (1.0.48
+ * for every one of them), or a name of the alias code removed in 1.0.56.
+ */
+export const ALIAS_MARK =
+  /\b[Aa]lias(?:es)? until 1\.0\.\d+|\b[Uu]ntil 1\.0\.48\b|\b1\.0\.48 at the earliest\b|\b(?:withOldTokens|movePrefix|OLD_SALT|oldSaltKey|isOldSalt|OLD_ISSUER|OLD_AUDIENCE|OLD_STATE_COOKIE|OLD_CRAWLER_AGENT|OLD_DIGESTS_LOCK|OLD_LOCK_PREFIX|OLD_CHANNEL|OLD_CONV_CHANNEL|old_payload|olderServers|secretSaltMover|moveSecretsSalt)\b/g;
 
 /** Today's name for each spelling the rules know; any other spelling is listed for a hand fix. */
 const RENAMES = new Map([
@@ -40,14 +44,17 @@ const RENAMES = new Map([
 /** Names of other products that only look like an old name: neither renamed nor listed. */
 export const IGNORED = [{ re: /(?<![A-Za-z0-9_])ea-nodejs\d*/g, why: "cPanel's EasyApache Node.js package" }];
 
-/** Files that may still write an old name, and why. Paths from the repository's root, with /. */
+/**
+ * Files that may still write an old name, and why. Paths from the repository's root, with /. A string allows the whole
+ * file; { why, lines } allows old names only on the lines `lines` matches (an alias's leftover is listed anywhere).
+ */
 export const ALLOWED = {
   "CHANGELOG.md": "history: the entries of past versions",
   "apps/server/migrations/001_init.sql": "history: a migration already applied is never edited",
   "changes/chore-nomi-vecchi-1055.md": "the release note of this removal, which names what it removes (folded into CHANGELOG.md at release)",
-  "docs/guide/en/website-integration.md": "the table that says what replaces each old name in a page",
-  "docs/guide/it/integrazione-sito.md": "the same table, in Italian",
-  "docs/theming.md": "what the tokens and attributes were before 1.0.45",
+  "docs/guide/en/website-integration.md": { why: "the rows of the table that says what replaces each old name in a page", lines: /^\| / },
+  "docs/guide/it/integrazione-sito.md": { why: "the same table, in Italian", lines: /^\| / },
+  "docs/theming.md": { why: "the lines that say what the tokens and attributes were before 1.0.45", lines: /1\.0\.45/ },
   "apps/server/test/wireNames.test.ts": "tests that the old names are refused or no longer sent",
   "apps/server/test/sso.test.ts": "tests that the old keys, sessions and sign-in state are refused",
   "apps/server/test/smoke.test.ts": "tests that the old type declarations address answers 404",
@@ -71,14 +78,17 @@ export function renameText(text) {
   return m.unmask(m.text.replace(OLD, (name) => RENAMES.get(name) ?? name));
 }
 
-/** Each old name in a text (or an alias's leftover comment), with its line number and the line. */
-export function findInText(text) {
+/**
+ * Each old name in a text, and each alias's leftover, with its line number and the line. Old names on the lines
+ * `allowed` matches are not listed.
+ */
+export function findInText(text, allowed) {
   const { text: t } = mask(text);
+  const original = text.split("\n");
   const out = [];
-  const lines = t.split("\n");
-  lines.forEach((line, i) => {
-    for (const re of [OLD, ALIAS_MARK]) {
-      for (const m of line.matchAll(re)) out.push({ line: i + 1, name: m[0], text: text.split("\n")[i].trim() });
+  t.split("\n").forEach((line, i) => {
+    for (const re of allowed?.test(line) ? [ALIAS_MARK] : [OLD, ALIAS_MARK]) {
+      for (const m of line.matchAll(re)) out.push({ line: i + 1, name: m[0], text: original[i].trim() });
     }
   });
   return out;
@@ -99,10 +109,11 @@ const read = (root, path) => {
 export function scanRepo(root) {
   const found = [];
   for (const path of repoFiles(root)) {
-    if (path in ALLOWED) continue;
+    const allowed = ALLOWED[path];
+    if (typeof allowed === "string") continue;
     const text = read(root, path);
     if (text === null) continue;
-    for (const f of findInText(text)) found.push({ path, ...f });
+    for (const f of findInText(text, allowed?.lines)) found.push({ path, ...f });
   }
   return found;
 }
@@ -111,10 +122,11 @@ export function scanRepo(root) {
 export function renameRepo(root, { dryRun = false } = {}) {
   const changed = [];
   for (const path of repoFiles(root)) {
-    if (path in ALLOWED) continue;
+    const allowed = ALLOWED[path];
+    if (typeof allowed === "string") continue;
     const text = read(root, path);
     if (text === null) continue;
-    const next = renameText(text);
+    const next = allowed ? text.split("\n").map((l) => (allowed.lines.test(l) ? l : renameText(l))).join("\n") : renameText(text);
     if (next === text) continue;
     changed.push(path);
     if (!dryRun) writeFileSync(join(root, path), next);

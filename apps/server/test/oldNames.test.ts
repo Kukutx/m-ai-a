@@ -17,10 +17,18 @@ describe("names of before 1.0.45", () => {
   });
 
   it("are listed only for files that exist, each with its reason", () => {
-    for (const [path, why] of Object.entries(ALLOWED)) {
+    for (const [path, entry] of Object.entries(ALLOWED as Record<string, string | { why: string; lines: RegExp }>)) {
       expect(existsSync(join(REPO, path)), path).toBe(true);
-      expect(why, path).toMatch(/\w{3,}/);
+      expect(typeof entry === "string" ? entry : entry.why, path).toMatch(/\w{3,}/);
     }
+  });
+
+  it("are allowed in a document only on the lines its entry names", () => {
+    const table = "| `window.EmbedAssistant` | `window.MAiA` |";
+    expect(findInText(`Pages\n${table}`, /^\| /)).toEqual([]);
+    expect(findInText(`Pages use window.EmbedAssistant\n${table}`, /^\| /).map((f: { line: number; name: string }) => `${f.line}:${f.name}`)).toEqual(["1:EmbedAssistant"]);
+    // An alias's leftover is listed on any line.
+    expect(findInText("| Until 1.0.48 the old ones still work |", /^\| /).map((f: { name: string }) => f.name)).toEqual(["Until 1.0.48"]);
   });
 
   it("are found in each spelling, and not in words that only contain the letters", () => {
@@ -67,5 +75,17 @@ describe("names of before 1.0.45", () => {
     const left = "headers[`ga-${k}`] = headers[`ga-${k}`]; // alias until 1.0.48";
     expect([...left.matchAll(ALIAS_MARK)].length).toBe(1);
     expect(findInText(left).map((f: { name: string }) => f.name)).toEqual(["alias until 1.0.48"]);
+    // Also as a comment block opens it, or says when the aliases end.
+    expect(findInText(" * Alias until 1.0.48: what the widget kept in this browser").map((f: { name: string }) => f.name)).toEqual(["Alias until 1.0.48"]);
+    expect(findInText("// until 1.0.48 at the earliest the old ones are aliases").map((f: { name: string }) => f.name)).toEqual(["until 1.0.48"]);
+    expect(findInText("<!-- aliases until 1.0.50 -->").map((f: { name: string }) => f.name)).toEqual(["aliases until 1.0.50"]);
+    // And the alias code's own names, which a merge could bring back without its comment.
+    for (const name of ["withOldTokens", "movePrefix", "OLD_SALT", "oldSaltKey", "OLD_CHANNEL", "OLD_LOCK_PREFIX", "secretSaltMover"]) {
+      expect(findInText(`const x = ${name}(y);`).map((f: { name: string }) => f.name), name).toEqual([name]);
+    }
+    expect(findInText("/** The old page API: removed in 1.0.48 at the earliest. */").map((f: { name: string }) => f.name)).toEqual(["1.0.48 at the earliest"]);
+    // Other mentions of a version are not.
+    expect(findInText("1: until 1.0.45 (not in the hash)")).toEqual([]);
+    expect(findInText("/** Styles of the floating button (1.0.48): see launcherStyle. */")).toEqual([]);
   });
 });
