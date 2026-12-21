@@ -19,6 +19,11 @@ async function templateName(page, radio) {
   }
   throw new Error(`no template ${id}`);
 }
+/** The names of the widgets of one assistant. */
+async function widgetNames(page, assistantId) {
+  const widgets = await (await page.request.get("/v1/admin/widgets", { headers: auth() })).json();
+  return widgets.filter((w) => w.assistantId === assistantId).map((w) => w.name);
+}
 /** The first free «name (n)» from 2, as the suggestion counts. */
 const nextFree = (stem, names) => {
   let n = 2;
@@ -102,6 +107,8 @@ test("Quick setup names a second assistant of one template apart, and «Fine-tun
     expect(createdRes.request().postDataJSON()).toMatchObject({ name: stem, nameIsSuggestion: true });
     expect((await createdRes.json()).name).toBe(second);
     await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+    // Without a website its widget has the assistant's name as the server gave it, number included.
+    expect(await widgetNames(page, (await createdRes.json()).id)).toEqual([second]);
     // «Fine-tune the assistant» opens the assistant just made, not the list behind the dialog.
     await dialog.getByRole("link", { name: "Fine-tune the assistant" }).click();
     await expect(page.getByRole("dialog", { name: `Edit ${second}` })).toBeVisible();
@@ -154,6 +161,7 @@ test("Quick setup creates at once with a suggestion the server makes free, also 
     expect(made.name).toBe(fresh);
     await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
     await expect(dialog).toContainText(`Assistant "${fresh}"`);
+    expect(await widgetNames(page, made.id)).toEqual([fresh]);
   } finally {
     const widgets = await (await page.request.get("/v1/admin/widgets", { headers })).json();
     for (const w of widgets.filter((x) => ours.includes(x.assistantId))) await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers });

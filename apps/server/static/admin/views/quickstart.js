@@ -221,7 +221,8 @@ async function create(t, s, name, made, templateLanguage, suggested = false) {
   const origins = [...new Set([...(s ? [s.origin] : []), location.origin])];
   const widget = await api("POST", "/widgets", {
     assistantId: assistant.id,
-    name: (s ? s.host : name).slice(0, 100),
+    // The name the server gave the assistant: a suggestion it numbered names the widget the same way.
+    name: (s ? s.host : assistant.name).slice(0, 100),
     allowedOrigins: origins,
     // A template's own choice, else the language of the assistant's texts (the installation's without a template):
     // a template without texts in the installation's language gives an English widget, not mixed languages.
