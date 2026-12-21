@@ -42,16 +42,31 @@ interface Candidate {
   /** From an `answers` source: a verified answer written by the team. */
   verified: boolean;
   /**
-   * Of a short page that may be given whole (see WHOLE_PAGE_MAX): all its passages the caller may read, as one text.
-   * The candidate keeps its own passage while passages are picked, so copies are judged by the section matched.
+   * Of a short page that may be given whole (see WHOLE_PAGE_MAX), shared by its candidates. The candidate keeps its own
+   * passage while passages are picked, so copies are judged by the section matched.
    */
-  whole?: string;
-  /** Of a short page that may be given whole: the next passage matched in it, when the search matched more than one. */
-  alsoMatched?: { heading: string | null; content: string };
-  /** Of a short page with `alsoMatched`: the two passages as one text, in the page's order (what the cap of two gave), and the other's id. */
-  pair?: { text: string; id: string };
+  page?: ShortPage;
   /** Cosine distance to the question (vector search only). */
   distance?: number;
+}
+
+/** A short page among the candidates. */
+interface ShortPage {
+  /** Its passages the caller may read and this answer has not given yet, as one text. */
+  whole: string;
+  /** The passages named, as one text in the page's order, each section's heading written once (as in `whole`). */
+  text: (ids: string[]) => string;
+  /** Its passages the search found, best first. */
+  found: Candidate[];
+}
+
+/** What a picked passage of a short page gives instead of its own text: two of its passages, or the page whole. */
+interface PageGiven {
+  text: string;
+  /** What a later search in this answer leaves out for it (SourcePassage.given). */
+  given: string[];
+  /** The other passage the search matched in the page, when it matched more than one. */
+  alsoMatched?: { heading: string | null; content: string };
 }
 
 const RRF_K = 60;
@@ -515,8 +530,8 @@ export async function retrieve(
   };
   // Candidates past the limit are still read: a fuller copy of a picked passage can replace it.
   const consider = (c: Candidate) => {
-    // Up to two passages of a document; one of a verified answer (it carries the whole answer) or a short page.
-    if ((perDoc.get(c.document_id) ?? 0) >= (c.verified || c.whole !== undefined ? 1 : 2)) return;
+    // Up to two passages of a document; one of a verified answer (it carries the whole answer).
+    if ((perDoc.get(c.document_id) ?? 0) >= (c.verified ? 1 : 2)) return;
     const runs = shingles(c.content);
     // The same text often appears on several pages (a listing or home page repeats an article's
     // summary). Keep one copy: the page the copy links to if there is one, else the fuller passage,
@@ -554,16 +569,56 @@ export async function retrieve(
     const seen = new Set(picked.map((x) => x.c.id));
     for (const c of ranked) if (!seen.has(c.id) && picked.length < limit) consider(c);
   }
-  // Short pages are given whole in the order of their passages while all the text stays within the room of `limit`
-  // full passages (what the model got before short pages were given whole); past it, the two passages the search matched
-  // in the page (what the cap of two gave), else the one.
-  let room = limit * PASSAGE_MAX - picked.reduce((n, x) => n + x.c.content.length, 0);
-  const pageText = new Map<string, string>();
-  for (const { c } of picked) {
-    const text = [c.whole, c.pair?.text].find((t) => t !== undefined && t.length - c.content.length <= room);
-    if (text === undefined) continue;
-    room -= text.length - c.content.length;
-    pageText.set(c.id, text);
+  // Short pages, from what was picked as above (never less): a page's two passages share one slot; then, while all the
+  // text stays within the room of `limit` full passages (what the model got before short pages were given whole), the
+  // pages with one passage get the next one matched in them, then pages are given whole, in the order of their passages,
+  // then the slots left go to the next passages of other documents.
+  const pageText = new Map<string, PageGiven>();
+  const textOf = (x: Copy) => pageText.get(x.c.id)?.text ?? x.c.content;
+  const room = () => limit * PASSAGE_MAX - picked.reduce((n, x) => n + textOf(x).length, 0);
+  // Read in a second statement: a page cut again meanwhile has other passages, and its text is not the one matched.
+  const holds = (text: string, ...cs: { content: string }[]) => text !== "" && cs.every((c) => text.includes(c.content.trim()));
+  const ofPage = (x: Copy) => picked.filter((o) => o.c.document_id === x.c.document_id);
+  const join = (x: Copy, others: Copy[]) => {
+    for (const o of others) {
+      x.alike.push(...o.alike);
+      picked.splice(picked.indexOf(o), 1);
+    }
+  };
+  for (const x of [...picked]) {
+    const mine = ofPage(x);
+    if (!x.c.page || mine.length !== 2 || mine[0] !== x) continue;
+    const other = mine[1]!.c;
+    const text = x.c.page.text([x.c.id, other.id]);
+    if (!holds(text, x.c, other)) continue;
+    pageText.set(x.c.id, { text, given: [x.c.id, other.id], alsoMatched: { heading: other.heading, content: other.content } });
+    join(x, [mine[1]!]);
+  }
+  for (const x of picked) {
+    if (!x.c.page || pageText.has(x.c.id) || ofPage(x).length > 1) continue;
+    const other = x.c.page.found.find((o) => o.id !== x.c.id);
+    if (!other) continue;
+    const text = x.c.page.text([x.c.id, other.id]);
+    if (!holds(text, x.c, other) || text.length - x.c.content.length > room()) continue;
+    pageText.set(x.c.id, { text, given: [x.c.id, other.id], alsoMatched: { heading: other.heading, content: other.content } });
+  }
+  for (const x of [...picked]) {
+    const mine = ofPage(x);
+    if (!x.c.page || mine[0] !== x) continue;
+    const { whole } = x.c.page;
+    const other = pageText.get(x.c.id)?.alsoMatched ?? x.c.page.found.find((o) => o.id !== x.c.id);
+    if (!holds(whole, ...mine.map((o) => o.c), ...(other ? [other] : [])) || whole.length - mine.reduce((n, o) => n + textOf(o).length, 0) > room()) continue;
+    pageText.set(x.c.id, { text: whole, given: [x.c.id, x.c.document_id], ...(other ? { alsoMatched: { heading: other.heading, content: other.content } } : {}) });
+    join(x, mine.slice(1));
+  }
+  // Not a copy set aside for a passage now given with its page's, nor another passage of a page given.
+  if (picked.length < limit) {
+    const seen = new Set(picked.map((x) => x.c.id));
+    for (const c of ranked) {
+      if (picked.length >= limit) break;
+      if (seen.has(c.id) || held.has(c.id) || (c.page && picked.some((x) => x.c.document_id === c.document_id)) || c.content.length > room()) continue;
+      consider(c);
+    }
   }
   // How close each vector hit is to the question (answers that only quote passages use it).
   const similarity = new Map(vector.map((c) => [c.id, 1 - Number(c.distance)]));
@@ -575,7 +630,7 @@ export async function retrieve(
     title: c.title,
     url: c.url,
     heading: pageText.has(c.id) ? null : c.heading,
-    content: pageText.get(c.id) ?? c.content,
+    content: pageText.get(c.id)?.text ?? c.content,
     published: c.published_at,
     modified: c.modified_at,
     ...(c.event_start ? { eventStart: c.event_start, eventEnd: c.event_end } : {}),
@@ -583,8 +638,8 @@ export async function retrieve(
     ...(pageText.has(c.id)
       ? {
           matched: { heading: c.heading, content: c.content },
-          ...(c.alsoMatched ? { alsoMatched: c.alsoMatched } : {}),
-          given: [c.id, pageText.get(c.id) === c.whole ? c.document_id : c.pair!.id],
+          ...(pageText.get(c.id)!.alsoMatched ? { alsoMatched: pageText.get(c.id)!.alsoMatched } : {}),
+          given: pageText.get(c.id)!.given,
         }
       : {}),
     ...(similarity.has(c.id) ? { similarity: similarity.get(c.id)! } : {}),
@@ -598,10 +653,11 @@ export async function retrieve(
 }
 
 /**
- * The candidates with the text of each short page they are from (see WHOLE_PAGE_MAX): its passages the caller may read,
- * in order, each section's heading written once (as a page read whole); given in its passage's place when it fits.
- * Only a page of three passages or more (two the cap gives already), not a verified answer (whole already), nor a PDF
- * (a citation names the page it is on). A short page this answer was given whole already is left out.
+ * The candidates, each of a short page (see WHOLE_PAGE_MAX) with that page: its passages the caller may read, in order,
+ * each section's heading written once (as a page read whole); given in its passage's place when it fits. Only a page of
+ * three passages or more (two the cap gives already), not a verified answer (whole already), nor a PDF (a citation names
+ * the page it is on). A short page this answer was given whole already is left out; a passage of one given already
+ * (a later search leaves it out) is not in its text again.
  */
 async function wholeShortPages(sql: Sql, p: RetrieveParams, ranked: Candidate[]): Promise<Candidate[]> {
   const ids = [...new Set(ranked.filter((c) => !c.verified).map((c) => c.document_id))];
@@ -616,32 +672,33 @@ async function wholeShortPages(sql: Sql, p: RetrieveParams, ranked: Candidate[])
     WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds}) AND c.access && ${p.access}
     ORDER BY c.document_id, c.ord`;
   if (!rows.length) return ranked;
+  const given = new Set(excluded(p));
   const pages = new Map<string, Row[]>();
   for (const r of rows) pages.set(r.document_id, [...(pages.get(r.document_id) ?? []), r]);
-  const given = new Set(excluded(p));
   const titles = new Map(ranked.map((c) => [c.document_id, c.title]));
   // A section's heading under the page's title, which the passage carries already.
   const own = (heading: string | null, title = "") => (heading === title ? null : heading?.startsWith(`${title} › `) ? heading.slice(title.length + 3) : heading);
   const text = (doc: string, list: Row[]) => pageParts(list.map((r) => ({ heading: own(r.heading, titles.get(doc)), content: r.content })), PAGE_TEXT_MAX)[0] ?? "";
-  const whole = new Map<string, string>();
+  const short = new Map<string, ShortPage>();
   const gone = new Set<string>();
   for (const [doc, list] of pages) {
     if (list.some((r) => pdfPageOf(r.heading) !== null)) continue;
-    if (given.has(doc)) gone.add(doc);
-    else whole.set(doc, text(doc, list));
+    if (given.has(doc)) {
+      gone.add(doc);
+      continue;
+    }
+    const left = list.filter((r) => !given.has(r.id));
+    const whole = text(doc, left);
+    if (whole) short.set(doc, { whole, text: (named) => text(doc, left.filter((r) => named.includes(r.id))), found: [] });
   }
-  // The passages the search matched in each short page, best first: the first two are what the cap of two gave.
-  const found = new Map<string, Candidate[]>();
-  for (const c of ranked) if (!c.verified && whole.has(c.document_id)) found.set(c.document_id, [...(found.get(c.document_id) ?? []), c]);
   return ranked.flatMap((c) => {
     if (c.verified) return [c];
     if (gone.has(c.document_id)) return [];
-    const all = whole.get(c.document_id);
-    if (!all) return [c];
-    const next = found.get(c.document_id)!.find((x) => x.id !== c.id);
-    if (!next) return [{ ...c, whole: all }];
-    const pair = text(c.document_id, pages.get(c.document_id)!.filter((r) => r.id === c.id || r.id === next.id));
-    return [{ ...c, whole: all, alsoMatched: { heading: next.heading, content: next.content }, pair: { text: pair, id: next.id } }];
+    const page = short.get(c.document_id);
+    if (!page) return [c];
+    const x = { ...c, page };
+    page.found.push(x);
+    return [x];
   });
 }
 

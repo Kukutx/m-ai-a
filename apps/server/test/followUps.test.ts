@@ -69,6 +69,39 @@ describe("short follow-ups (unit)", () => {
     expect(r.sources.filter((x) => x.documentId === "doc_mensa")).toHaveLength(1);
   });
 
+  it("keeps a short page given whole in place of a passage of it the other search gave, in either order", async () => {
+    // One search gives the page whole, the other one passage of it (the whole did not fit there): the whole page, once.
+    const page = "## Costi\n\nUn pasto costa 4 euro il lunedì.\n\n## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)";
+    const whole = passage("prenota", page, { documentId: "doc_mensa", matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" }, given: ["prenota", "doc_mensa"] });
+    const single = passage("costi", "Un pasto costa 4 euro il lunedì.", { documentId: "doc_mensa", heading: "Mensa › Costi" });
+    const other = passage("orari", "Orari dell'anagrafe: lunedì 8:30-12:30.", { documentId: "doc_registry" });
+    for (const [own, earlier] of [
+      [[whole, other], [single]],
+      [[single, other], [whole]],
+    ]) {
+      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier! });
+      const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
+      const mensa = r.sources.filter((x) => x.documentId === "doc_mensa");
+      expect(mensa.map((x) => x.chunkId)).toEqual(["prenota"]);
+      expect(r.sources.map((x) => x.index)).toEqual(r.sources.map((_, i) => i + 1));
+      expect(r.sources.map((x) => x.chunkId)).toContain("orari");
+    }
+    // Given by two other passages of it (the whole did not fit): a passage of it that they do not hold stays too.
+    const pair = passage("prenota", "## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)\n\n## Menù\n\nIl menù del lunedì è sul sito.", {
+      documentId: "doc_mensa",
+      matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" },
+      given: ["prenota", "menu"],
+    });
+    for (const [own, earlier] of [
+      [[pair, other], [single]],
+      [[single, other], [pair]],
+    ]) {
+      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier! });
+      const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
+      expect(r.sources.filter((x) => x.documentId === "doc_mensa").map((x) => x.chunkId).sort()).toEqual(["costi", "prenota"]);
+    }
+  });
+
   it("puts the earlier topic's passages with the follow-up's words first, then the two searches in turn, each passage once", async () => {
     const hours = passage("hours", "Orari dell'anagrafe: lunedì 8:30-12:30, martedì 8:30-12:30.", { documentId: "doc_registry" });
     const intro = passage("intro", "L'anagrafe rilascia certificati di residenza.", { documentId: "doc_registry" });
