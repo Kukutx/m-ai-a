@@ -5,9 +5,7 @@
  */
 import * as React from "react";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { FieldDescription } from "@m-ai-a/ui/components/field";
-import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Check, Copy, Eye } from "lucide-react";
@@ -127,21 +125,6 @@ export function GeneratedValue({ label, hint, reveal, hideKey }: { label: string
         </FieldDescription>
       ) : null}
       {failed ? <ErrorNotice error={failed} /> : null}
-    </div>
-  );
-}
-
-/** A tick box with its name, and a line of help under it read with it. */
-export function CheckRow({ id, label, hint, checked, onChange, disabled }: { id: string; label: React.ReactNode; hint?: React.ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <div className="flex items-start gap-3">
-      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v === true)} aria-describedby={hint ? `${id}-hint` : undefined} className="mt-0.5" />
-      <div className="flex min-w-0 flex-col gap-1">
-        <Label variant="option" htmlFor={id}>
-          {label}
-        </Label>
-        {hint ? <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription> : null}
-      </div>
     </div>
   );
 }

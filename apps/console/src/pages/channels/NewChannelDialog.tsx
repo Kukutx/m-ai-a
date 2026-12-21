@@ -1,6 +1,7 @@
 /**
- * A new channel (views/channels.js newChannel): its name, assistant, language and service. It starts off; the
- * connection's details follow in the channel's own dialog, which opens next at its first field to fill in.
+ * A new channel (views/channels.js newChannel): the channel first, whole, with what it is under it; then its name and
+ * assistant side by side, and its language. It starts off; the connection's details follow in the channel's own
+ * dialog, which opens next at its first field to fill in.
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,8 +15,9 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
+import { FORM_STACK, FormRow } from "../../shell/form";
 import { focusRefused, refusedOf, SelectField, TextField } from "../../shell/formFields";
-import { adapterTitle } from "./channelWords";
+import { adapterName, adapterNote, nameExample } from "./channelWords";
 import { NOT_SIGN_IN } from "./parts";
 
 const FORM = "new-channel";
@@ -82,12 +84,25 @@ export function NewChannelDialog({
             <DialogTitle>{t("New channel")}</DialogTitle>
             <DialogDescription>{t("The channel starts off: switch it on once it is set up.")}</DialogDescription>
           </DialogHeader>
-          <form id={FORM} ref={content} className="flex flex-col gap-5" onSubmit={(e) => void submit(e)}>
-            <TextField form={FORM} path="name" label={t("Name")} {...NOT_SIGN_IN} spellCheck required maxLength={100} placeholder={t("e.g. Telegram help desk")} value={name} onChange={setName} refused={refused} autoFocus />
-            <SelectField form={FORM} path="assistantId" label={t("Assistant")} value={assistantId} onChange={setAssistantId} options={assistants.map((a) => [a.id, a.name] as const)} refused={refused} />
+          <form id={FORM} ref={content} className={FORM_STACK} onSubmit={(e) => void submit(e)}>
+            <SelectField
+              form={FORM}
+              path="provider"
+              label={t("Channel")}
+              hint={adapterNote(t, adapters.find((a) => a.id === provider))}
+              value={provider}
+              onChange={setProvider}
+              options={adapters.map((a) => [a.id, adapterName(t, a)] as const)}
+              refused={refused}
+            />
+            <FormRow whole={assistants.map((a) => a.name)}>
+              <TextField form={FORM} path="name" label={t("Name")} {...NOT_SIGN_IN} spellCheck required maxLength={100} placeholder={nameExample(t, provider)} value={name} onChange={setName} refused={refused} autoFocus />
+              <SelectField form={FORM} path="assistantId" label={t("Assistant")} value={assistantId} onChange={setAssistantId} options={assistants.map((a) => [a.id, a.name] as const)} refused={refused} />
+            </FormRow>
             <SelectField
               form={FORM}
               path="defaultLocale"
+              narrow
               label={t("Language")}
               hint={t("The language of automatic messages.")}
               value={locale}
@@ -96,7 +111,6 @@ export function NewChannelDialog({
               disabled={installation.isPending}
               refused={refused}
             />
-            <SelectField form={FORM} path="provider" label={t("Channel")} value={provider} onChange={setProvider} options={adapters.map((a) => [a.id, adapterTitle(t, a)] as const)} refused={refused} />
             {refusal ? <ErrorNotice error={refusal} labels={labels} /> : null}
             {installation.isError ? <ErrorNotice error={installation.error} retry={() => void installation.refetch()} /> : null}
           </form>
