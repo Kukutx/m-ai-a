@@ -3032,5 +3032,6 @@
 "optional": "可选",
 "Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）",
 "Headers": "请求头",
-"Context window": "上下文窗口"
+"Context window": "上下文窗口",
+"e.g. {0}": "例如 {0}"
 }

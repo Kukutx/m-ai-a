@@ -450,7 +450,7 @@ function modelForm(x, names, markings, first, taken = []) {
     pick: h("select", {}),
     model: h("input", { ...NOT_SIGN_IN, name: "model", value: "", maxlength: 200, spellcheck: "false", autocapitalize: "off" }),
     name: h("input", { ...NOT_SIGN_IN, name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
-    baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: "https://…/v1" }),
+    baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: tx("e.g. {0}", "https://…/v1") }),
     apiKey: secretInput({ name: "apiKey", maxlength: 4096, value: "" }),
     vision: h("input", { type: "checkbox", checked: x?.vision ?? false }),
     contextTokens: h("input", { name: "contextTokens", type: "number", min: MIN_CONTEXT, max: MAX_CONTEXT, step: 1, value: x?.contextTokens ?? "" }),
@@ -484,7 +484,7 @@ function modelForm(x, names, markings, first, taken = []) {
     f.pick.hidden = !choices.length;
     f.model.hidden = !typed();
     f.model.required = typed();
-    f.model.placeholder = preset.example ?? "";
+    f.model.placeholder = preset.example ? tx("e.g. {0}", preset.example) : "";
     modelField.htmlFor = choices.length ? f.pick.id : f.model.id;
     if (choices.length) {
       f.model.removeAttribute("aria-labelledby");
