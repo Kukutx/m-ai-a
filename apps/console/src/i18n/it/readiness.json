@@ -28,7 +28,7 @@
   "Choose the language of the main texts: widgets need it to show the texts in their language.": "Scegli la lingua dei testi principali: serve ai widget per mostrare i testi nella loro lingua.",
   "Confirm": "Conferma",
   "Confirm as intended…": "Conferma che è voluto…",
-  "Confirm: {0}": "Conferma: {0}",
+  "Confirm: {0}": "Conferma «{0}»",
   "Confirm…": "Conferma…",
   "Confirmed": "Confermato",
   "Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.": "Confermato da {0} il {1}, ma da allora è cambiato ciò che la conferma riguardava: conferma di nuovo.",
@@ -123,7 +123,6 @@
   "While answers are only quotes, each language keeps suggested questions the sources answer.": "Quando le risposte sono solo citazioni, ogni lingua mantiene domande suggerite a cui rispondono le fonti.",
   "While answers are only quotes, no suggested question is left in {0}: the sources do not answer them with quotes, also when searching by words alone. Add their answers to the knowledge, for example as verified answers.": "Quando le risposte sono solo citazioni, in {0} non resta nessuna domanda suggerita: le fonti non vi rispondono con citazioni, anche cercando soltanto per parole. Aggiungi le loro risposte alla base di conoscenza, ad esempio come risposte verificate.",
   "While answers are only quotes, no suggested question shows yet in {0}: they have not been checked against the sources yet. The check runs in the background after each change: open this list again in a minute.": "Quando le risposte sono solo citazioni, in {0} non si vede ancora nessuna domanda suggerita: non sono ancora state verificate sulle fonti. La verifica avviene in background dopo ogni modifica: riapri questo elenco tra un minuto.",
-  "Who decided, and on which document. Your name and today's date are recorded.": "Chi ha deciso e in base a quale documento. Vengono registrati il tuo nome e la data di oggi.",
   "Withdraw": "Annulla la conferma",
   "Channel connected and on": "Canale collegato e acceso",
   "Simulator": "Simulatore",
@@ -143,5 +142,7 @@
   "Security contact published": "Contatto per la sicurezza pubblicato",
   "No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.": "Non c'è un contatto per la sicurezza: il server non pubblica il file security.txt e la pagina /security non indica a chi scrivere. Impostalo in Impostazioni, Dati del fornitore; su un server condiviso da più organizzazioni lo imposta il gestore del server.",
   "The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).": "L'indirizzo pubblico del server non è https: il suo security.txt non può indicare il proprio indirizzo né la pagina /security con le regole. Chi gestisce il server imposta il suo indirizzo https (PUBLIC_BASE_URL).",
-  "Published in security.txt and on the page /security.": "Pubblicato nel file security.txt e nella pagina /security."
+  "Published in security.txt and on the page /security.": "Pubblicato nel file security.txt e nella pagina /security.",
+  "Who decided, and on which document.": "Chi ha deciso e in base a quale documento.",
+  "Your name and today's date are recorded with the confirmation and shown in the list.": "Con la conferma vengono registrati il tuo nome e la data di oggi, che compaiono nell'elenco."
 }

@@ -85,5 +85,9 @@
   "Download the conversations of the last 30 days, with every message.": "Scarica le conversazioni degli ultimi 30 giorni, con tutti i messaggi.",
   "Format": "Formato",
   "One row per message, for a spreadsheet.": "Una riga per messaggio, per un foglio di calcolo.",
-  "(opens in a new tab)": "(si apre in una nuova scheda)"
+  "(opens in a new tab)": "(si apre in una nuova scheda)",
+  "Filters": "Filtri",
+  "Filters ({0})": "Filtri ({0})",
+  "Filters on": "Filtri attivi",
+  "Remove the filter «{0}»": "Rimuovi il filtro «{0}»"
 }

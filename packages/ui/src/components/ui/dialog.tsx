@@ -9,6 +9,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { Button } from "./button"
 import { usePortalContainer } from "../../lib/portal"
 import { useReturnFocus } from "../../lib/return-focus"
+import { focusOnOpen } from "../../lib/open-focus"
 
 function Dialog({
   ...props
@@ -55,10 +56,17 @@ function DialogContent({
   children,
   showCloseButton = true,
   size = "default",
+  onOpenAutoFocus,
   onCloseAutoFocus,
+  opensOn = "field",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /**
+   * m-ai-a: where it opens (lib/open-focus.ts): on its first field, or, for a dialog opened to read a list that has a
+   * form under it, on its title. A list whose first field is its filter opens on its title without saying so.
+   */
+  opensOn?: "field" | "title"
   /**
    * m-ai-a: "screen" covers the whole screen, a page of its own over the one below (signing in again); "reader", for a
    * long read (a conversation) or a long form, is the whole screen on a phone, its header at the start beside the close
@@ -85,9 +93,10 @@ function DialogContent({
             ? "inset-0"
             : size === "reader"
               ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 *:data-[slot=dialog-header]:pe-8 *:data-[slot=dialog-header]:text-start [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-full sm:max-w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
-              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg *:data-[slot=dialog-header]:pe-8 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
+        onOpenAutoFocus={focusOnOpen(onOpenAutoFocus, opensOn)} // m-ai-a: lib/open-focus.ts
         onCloseAutoFocus={returnFocus}
         {...props}
       >
@@ -109,11 +118,9 @@ function DialogContent({
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
-      data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
-      {...props}
-    />
+    // m-ai-a: read from the start of each line at every width (Material 3's dialogs, GOV.UK): centred on a phone, as the
+    // kit has it, sibling dialogs differed with the length of their text, its language and the text size.
+    <div data-slot="dialog-header" className={cn("flex flex-col gap-2 text-start", className)} {...props} />
   )
 }
 
@@ -160,7 +167,9 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-heading text-lg leading-tight font-semibold text-heading", className)}
+      // m-ai-a: balanced lines (text-wrap: balance), so a title that wraps never leaves one word alone on its last line
+      // («Aggiungi a una serie di / test» on a phone with large text).
+      className={cn("font-heading text-lg leading-tight font-semibold text-balance text-heading", className)}
       {...props}
     />
   )

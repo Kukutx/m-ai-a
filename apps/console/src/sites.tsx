@@ -6,6 +6,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
+import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { useI18n } from "@m-ai-a/ui/i18n";
@@ -43,47 +44,84 @@ export const fromText = (src: Sources, c: { widgetId: string; assistantId: strin
   [src.siteName.get(c.widgetId), src.assistantName.get(c.assistantId)].filter(Boolean).join(" · ");
 
 /**
+ * A filter of a toolbar that folds its filters under «Filters» on a narrow page (the toolbar is `@container/filters`):
+ * in the open panel its name is above it, as GitHub's and Gmail's filter panels on a phone; in the toolbar's row, where
+ * each select shows what it holds, the name is for screen readers only.
+ */
+export function FilterField({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
+  const id = React.useId();
+  return (
+    <div className="flex flex-col gap-1.5 @lg/filters:contents">
+      <Label htmlFor={id} className="@lg/filters:sr-only">
+        {label}
+      </Label>
+      {children(id)}
+    </div>
+  );
+}
+
+/**
  * The site and assistant filters, each only when there is more than one to choose from; a place kept for them while
  * they load, so the row does not jump. A long name is cut in the field, as wide as the classic one, and whole in the
- * list and in the field's tooltip.
+ * list and in the field's tooltip. `folds`: in a toolbar that folds them (FilterField): each with its name, across the
+ * open panel; at middle width they share the filters' row in equal parts, across it (at least 10rem each, so a long
+ * name never pushes the row wider); wide, each as wide as it needs up to the classic one's width.
  */
-export function SourceFilters({ sources, site, assistant, onChange }: { sources: Sources; site: string; assistant: string; onChange: (change: { site?: string; assistant?: string }) => void }) {
+export function SourceFilters({
+  sources,
+  site,
+  assistant,
+  onChange,
+  folds = false,
+}: {
+  sources: Sources;
+  site: string;
+  assistant: string;
+  onChange: (change: { site?: string; assistant?: string }) => void;
+  folds?: boolean;
+}) {
   const { t } = useI18n();
-  if (sources.loading) return <Skeleton aria-hidden="true" className="h-9 w-full sm:w-56" />;
+  if (sources.loading) return folds ? <Skeleton aria-hidden="true" className="h-9 w-full @lg/filters:w-56" /> : <Skeleton aria-hidden="true" className="h-9 w-full sm:w-56" />;
+  const named = (label: string, select: (name: { id?: string; "aria-label"?: string }) => React.ReactNode) =>
+    folds ? <FilterField label={label}>{(id) => select({ id })}</FilterField> : select({ "aria-label": label });
   return (
     <>
-      {sources.widgets.length > 1 ? (
-        <NativeSelect
-          aria-label={t("Site")}
-          title={sources.siteName.get(site) ?? t("All sites")}
-          value={site}
-          onChange={(e) => onChange({ site: e.target.value })}
-          className="w-full sm:w-auto sm:max-w-56"
-        >
-          <NativeSelectOption value="">{t("All sites")}</NativeSelectOption>
-          {sources.widgets.map((w) => (
-            <NativeSelectOption key={w.id} value={w.id}>
-              {w.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      ) : null}
-      {sources.assistants.length > 1 ? (
-        <NativeSelect
-          aria-label={t("Assistant")}
-          title={sources.assistantName.get(assistant) ?? t("All assistants")}
-          value={assistant}
-          onChange={(e) => onChange({ assistant: e.target.value })}
-          className="w-full sm:w-auto sm:max-w-56"
-        >
-          <NativeSelectOption value="">{t("All assistants")}</NativeSelectOption>
-          {sources.assistants.map((a) => (
-            <NativeSelectOption key={a.id} value={a.id}>
-              {a.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      ) : null}
+      {sources.widgets.length > 1
+        ? named(t("Site"), (name) => (
+            <NativeSelect
+              {...name}
+              title={sources.siteName.get(site) ?? t("All sites")}
+              value={site}
+              onChange={(e) => onChange({ site: e.target.value })}
+              className={folds ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
+            >
+              <NativeSelectOption value="">{t("All sites")}</NativeSelectOption>
+              {sources.widgets.map((w) => (
+                <NativeSelectOption key={w.id} value={w.id}>
+                  {w.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          ))
+        : null}
+      {sources.assistants.length > 1
+        ? named(t("Assistant"), (name) => (
+            <NativeSelect
+              {...name}
+              title={sources.assistantName.get(assistant) ?? t("All assistants")}
+              value={assistant}
+              onChange={(e) => onChange({ assistant: e.target.value })}
+              className={folds ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
+            >
+              <NativeSelectOption value="">{t("All assistants")}</NativeSelectOption>
+              {sources.assistants.map((a) => (
+                <NativeSelectOption key={a.id} value={a.id}>
+                  {a.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          ))
+        : null}
     </>
   );
 }
