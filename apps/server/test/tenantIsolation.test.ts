@@ -684,7 +684,10 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
         if (k) query = { ...(query ?? {}), [f.name]: idOf(B, k) };
       }
       for (const cred of creds) {
-        const res = await send(A, cred, r.method, path, { body, query });
+        // Each call from an address of its own: the platform API slows down an address after a few refused
+        // credentials, and its 429 would hide whether the credential was refused.
+        const ip = `198.18.${Math.floor(calls / 250)}.${(calls % 250) + 1}`;
+        const res = await send(A, cred, r.method, path, { body, query, headers: { "x-forwarded-for": ip } });
         calls++;
         const label = `${r.key} (${cred.name})`;
         report(`platform\t${res.status}\t${label}`);
