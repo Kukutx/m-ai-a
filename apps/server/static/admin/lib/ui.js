@@ -464,6 +464,15 @@ export function notCalledText(code) {
   return code === "placeholder_in_host" || code === "secret_origin_changed" ? REASONS.placeholder_in_host(pathLabel("url")) : null;
 }
 
+/** The arguments at fault in a test call refused as `invalid_arguments` (its `details`), one line each, named as typed. */
+export function argumentProblems(details) {
+  return (Array.isArray(details) ? details : []).flatMap((d) =>
+    d.code === "unrecognized_keys" && Array.isArray(d.keys)
+      ? d.keys.map((k) => tx("{0}: the action has no parameter with this name.", String(k)))
+      : [issueText(d, d.path || null) ?? `${d.path || tx("A value")}: ${d.message}`],
+  );
+}
+
 /** One validation problem in words, or null when its kind is unknown. */
 function issueText(d, label) {
   const f = label ?? tx("A value");

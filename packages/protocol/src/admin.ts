@@ -2763,6 +2763,11 @@ export const ActionTestResult = z.object({
    * (1.0.55), the arguments do not match its parameters, as an assistant's run checks them.
    */
   code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed", "invalid_arguments"]).optional(),
+  /**
+   * With `invalid_arguments` (1.0.55): each argument at fault, as a 400's `details` name fields (`path`, `message`, the
+   * zod issue `code` and its limits), and for names the parameters do not have (`unrecognized_keys`) those names, `keys`.
+   */
+  details: z.array(z.looseObject({ path: z.string(), message: z.string(), code: z.string(), keys: z.array(z.string()).optional() })).optional(),
 });
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, argumentProblems, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { check, field, row } from "../lib/form.js";
 
@@ -131,7 +131,9 @@ export function actionTest(x) {
             const r = await api("POST", `/actions/${x.id}/test`, { arguments: parseJson(args.value || "{}", args) });
             // Not called: its saved headers cannot be read, or its address or the arguments would send it elsewhere.
             const notCalled = notCalledText(r.code);
-            if (notCalled) return out.replaceChildren(h("div", { class: "notice error", role: "alert", text: notCalled }));
+            // Arguments refused: which ones, so the person knows what to fill in or take out.
+            const problems = argumentProblems(r.details);
+            if (notCalled) return out.replaceChildren(h("div", { class: "notice error lines", role: "alert" }, h("p", { text: notCalled }), problems.length ? h("ul", {}, problems.map((p) => h("li", { text: p }))) : null));
             out.replaceChildren(h("p", {}, h("span", { class: `badge ${r.isError ? "bad" : "ok"}`, text: `HTTP ${r.status}` }), ` ${fmtDuration(r.durationMs)}`), h("pre", { text: r.output }));
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));

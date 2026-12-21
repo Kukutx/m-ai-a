@@ -74,6 +74,7 @@ describe.skipIf(!DB)("an action without arguments, called (postgres)", () => {
   let actionId: string;
   let widgetId: string;
   let key: string;
+  let base: string;
   const hits: string[] = [];
 
   const req = (method: string, path: string, body?: unknown, token?: string, origin: string | null = ORIGIN) =>
@@ -127,7 +128,7 @@ describe.skipIf(!DB)("an action without arguments, called (postgres)", () => {
     const k = generateAdminKey();
     await insertAdminKey(sql, tenant, "test", k.hash, k.prefix);
     key = k.key;
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     actionId = (await json(admin("POST", "/actions", { name: "queue_length", title: "Queue", description: "How many people are waiting.", method: "GET", url: `${base}/queue`, parameters: saved }), 201)).id;
     const assistant = await json(admin("POST", "/assistants", { name: "Front desk", modelAlias: "calling", actionIds: [actionId], groundedOnly: false, queryRewrite: false, followUps: false }), 201);
     widgetId = (await json(admin("POST", "/widgets", { assistantId: assistant.id, name: "Site", allowedOrigins: [ORIGIN] }), 201)).widget.id;
@@ -154,5 +155,25 @@ describe.skipIf(!DB)("an action without arguments, called (postgres)", () => {
     expect(hits).toEqual([]);
     expect(await json(admin("POST", `/actions/${actionId}/test`, { arguments: {} }), 200)).toMatchObject({ status: 200, isError: false });
     expect(hits).toEqual(["/queue"]);
+  });
+
+  it("in the console's test call: the refusal names each argument at fault, so the person knows what to fill in", async () => {
+    hits.length = 0;
+    // A name the action has no parameter for: that name.
+    const madeUp = await json(admin("POST", `/actions/${actionId}/test`, { arguments: { requestId: "123" } }), 200);
+    expect(madeUp.details).toEqual([expect.objectContaining({ path: "", code: "unrecognized_keys", keys: ["requestId"] })]);
+    // A required parameter left out: its path, with the code a 400 would give.
+    const order = await json(admin("POST", "/actions", {
+      name: "order_status", title: "Order", description: "The status of an order.", method: "GET", url: `${base}/order`,
+      parameters: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"], additionalProperties: false },
+    }), 201);
+    const missing = await json(admin("POST", `/actions/${order.id}/test`, { arguments: {} }), 200);
+    expect(missing).toMatchObject({ status: 0, code: "invalid_arguments", details: [{ path: "orderId", code: "invalid_type" }] });
+    expect(hits).toEqual([]);
+    // Matching arguments: called, and no details.
+    const called = await json(admin("POST", `/actions/${order.id}/test`, { arguments: { orderId: "A1" } }), 200);
+    expect(called).toMatchObject({ status: 200, isError: false });
+    expect(called.details).toBeUndefined();
+    expect(hits).toEqual(["/order?orderId=A1"]);
   });
 });
