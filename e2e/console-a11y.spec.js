@@ -78,13 +78,16 @@ test("a busy button keeps the keyboard focus, after a save and when the dialog i
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu");
   await expect(more).toHaveAttribute("aria-expanded", "true");
-  await expect(menu.getByRole("menuitem", { name: "Rotate secret" })).toBeFocused();
+  await expect(menu.getByRole("menuitem").first()).toHaveText("Try");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu.getByRole("menuitem").last()).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
   await expect(more).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Rotate secret" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -453,7 +456,7 @@ test("a page that redraws itself keeps what was being typed in its search box", 
   });
   await openPage(page, "overview");
   await openPage(page, "knowledge");
-  const query = page.getByRole("searchbox", { name: "Query" });
+  const query = page.getByRole("searchbox", { name: "Question", exact: true });
   const before = await query.elementHandle();
   await query.click();
   await page.keyboard.type("office ho");
