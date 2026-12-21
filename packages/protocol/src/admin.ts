@@ -2711,6 +2711,12 @@ export const AdminConversation = z.object({
   channel: ChannelMark.nullable().optional(),
   /** The request's group (1.0.55); null: the general queue. */
   team: z.object({ id: Id, name: z.string() }).nullable().optional(),
+  /**
+   * 1.0.55, only in the list of waiting requests (`handoff=waiting`) read by a console user: whether the server's alert
+   * about this request goes to the caller (the push alerts' rule: the group's members who may answer it, else everyone
+   * who may). The console's own sound and notification follow it; the count of waiting requests does not.
+   */
+  alertMe: z.boolean().optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

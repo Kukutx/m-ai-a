@@ -399,6 +399,26 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("the waiting list says whom the server alerts (alertMe), by the push alerts' rule; an admin key gets no such field", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    try {
+      const inGroup = await waiting("main", tributi.id);
+      const general = await waiting("main", null);
+      const marks = async (token: string) =>
+        Object.fromEntries(
+          (await admin("GET", "/conversations?handoff=waiting", undefined, 200, token)).items
+            .filter((i: { id: string }) => [inGroup.conv, general.conv].includes(i.id))
+            .map((i: { id: string; alertMe?: boolean }) => [i.id === inGroup.conv ? "group" : "general", i.alertMe]),
+        );
+      expect(await marks(people.tributi.token)).toEqual({ group: true, general: true });
+      expect(await marks(people.anagrafe.token)).toEqual({ group: false, general: true });
+      expect(await marks(adminKey)).toEqual({ group: undefined, general: undefined });
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
   it("two moves from the same view: the first stands, the stale one is 409 changed with where the request is now", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
