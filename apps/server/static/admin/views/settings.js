@@ -137,7 +137,7 @@ function keysCard(keys) {
       {},
       h(
         "td",
-        {},
+        { "data-label": tx("Name") },
         h("strong", { dir: "auto", text: k.name }),
         // «In use», and the whole sentence for screen readers and on hover.
         inUse(k) ? h("span", { class: "badge ok", style: "margin-inline-start:6px", title: tx("This is the key you are signed in with.") }, h("span", { "aria-hidden": "true", text: tx("In use") }), h("span", { class: "visually-hidden", text: tx("This is the key you are signed in with.") })) : null,
@@ -145,11 +145,11 @@ function keysCard(keys) {
       ),
       h(
         "td",
-        {},
+        { "data-label": tx("Scope") },
         k.scopes.map((x) => h("span", { class: "badge", text: SCOPES()[x] ?? x })),
         k.scopes.includes("mcp") ? h("div", { class: "small muted", text: tx("access: {0}", k.access.map(accessLabel).join(", ")) }) : null,
       ),
-      h("td", { class: "small", text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
+      h("td", { class: "small", "data-label": tx("Last used"), text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
       ownerOnly(k.scopes)
         ? h("td", { class: "small muted", text: tx("Only an Owner can change this key.") })
         : h(
@@ -173,7 +173,7 @@ function keysCard(keys) {
     );
   draw(keys);
   const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
-  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
 }
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */

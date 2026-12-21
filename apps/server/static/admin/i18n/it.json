@@ -147,6 +147,8 @@
 "Allow your website": "Autorizza il tuo sito",
 "Allowed websites": "Siti autorizzati",
 "Analyze the last {0} days": "Analizza gli ultimi {0} giorni",
+"This analysis covers 1 day, not the period chosen.": "Questa analisi copre 1 giorno, non il periodo scelto.",
+"This analysis covers {0} days, not the period chosen.": "Questa analisi copre {0} giorni, non il periodo scelto.",
 "Analyzing…": "Analisi in corso…",
 "Analyst: conversations, exports and insights": "Analista: conversazioni, esportazioni e analisi",
 "Answer contained a blocked term (replaced)": "La risposta conteneva un termine bloccato (sostituita)",
@@ -3036,5 +3038,6 @@
 "optional": "facoltativo",
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
-"Context window": "Finestra di contesto"
+"Context window": "Finestra di contesto",
+"e.g. {0}": "es. {0}"
 }
