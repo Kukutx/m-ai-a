@@ -277,12 +277,13 @@ export const PublicWidgetConfig = z.object({
     contactForm: z.boolean().optional(),
     /**
      * Larger text (1.0.55): the chat's menu offers a larger text size, which the widget keeps on the visitor's device.
-     * Absent or false: no such choice.
+     * As saved; absent while not saved: offered with the institutional design in use (the embed's `data-preset`, else
+     * `theme.preset`), not with the others.
      */
     largerText: z.boolean().optional(),
     /**
      * Answers read aloud (1.0.55): a speaker button under each answer, read by a voice installed on the device (the
-     * browser's speech synthesis; nothing is sent anywhere). Absent or false: no button.
+     * browser's speech synthesis; nothing is sent anywhere). As saved; absent while not saved: as `largerText`.
      */
     readAloud: z.boolean().optional(),
   }),
@@ -823,6 +824,11 @@ export const RunEvent = z.discriminatedUnion("type", [
        * handed over at once). A client's start screen follows it; null changes nothing. Absent on older servers.
        */
       answerMode: z.enum(["quotes", "model"]).nullable().optional(),
+      /**
+       * The language the server took the question to be in, and wrote its own texts of this answer in (1.0.55): a client
+       * reads the answer aloud with a voice of that language and marks it so for screen readers. Absent on older servers.
+       */
+      lang: z.string().optional(),
     }),
   }),
   z.object({

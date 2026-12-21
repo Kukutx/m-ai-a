@@ -18,6 +18,7 @@ import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
+import { presetName } from "./presets.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
@@ -1151,6 +1152,9 @@ class App {
     const items = this.menuItems();
     if (!items.length) return;
     this.menu.hidden = false;
+    // Within the panel: what does not fit under the header scrolls (the panel cuts off what overflows it).
+    const room = this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top - 8;
+    this.menu.style.maxHeight = room > 0 ? `${room}px` : "";
     this.menuBtn.setAttribute("aria-expanded", "true");
     this.syncLatest();
     items[last ? items.length - 1 : 0]!.focus();
@@ -1228,18 +1232,22 @@ class App {
    * one of them, and started again after each change of settings or language (it names its parts in the language in use).
    */
   private readingAids() {
-    const f = this.env.cfg?.features;
-    if (!f?.largerText && !f?.readAloud && !this.aids) return;
+    const cfg = this.env.cfg;
+    if (!cfg) return;
     const o = this.ctx.options;
+    // Not saved: offered with the institutional style in use (the embed's data-preset, else the saved style).
+    const institutional = presetName(o.preset ?? cfg.theme.preset) === "institutional";
+    const on = { largerText: cfg.features.largerText ?? institutional, readAloud: cfg.features.readAloud ?? institutional };
+    if (!on.largerText && !on.readAloud && !this.aids) return;
     this.aids ??=
-      typeof window.__mAiAAccess == "function"
+      window.__mAiAAccess
         ? Promise.resolve()
         : new Promise<void>((done) => {
             const s = h("script", { src: `${HOME ?? `${o.apiBase}/widget/`}${__ACCESS_FILE__}`, crossorigin: "anonymous", nonce: o.nonce });
             s.onload = s.onerror = () => done();
             document.head.appendChild(s);
           });
-    void this.aids.then(() => window.__mAiAAccess?.(this.ctx.root, this.env, this.client));
+    void this.aids.then(() => window.__mAiAAccess?.start(this.ctx.root, this.env, this.client, on));
   }
 
   /**

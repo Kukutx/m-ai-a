@@ -52,6 +52,8 @@ export interface ViewMessage {
   tools: ToolChip[];
   confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; busy: boolean } | null;
   handoff: Handoff | null;
+  /** The language of an answer, as the server took the question (message.completed, 1.0.55); absent: the panel's. */
+  lang?: string | undefined;
   /** Name of the person on the team who wrote this message (null = the AI assistant). */
   author?: string | null;
   /** Images and files on a user message: local (just sent) or stored attachments loaded on demand. */

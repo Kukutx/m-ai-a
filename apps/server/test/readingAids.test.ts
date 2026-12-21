@@ -1,11 +1,10 @@
 /**
- * Larger text and answers read aloud (1.0.55): the widget settings in the admin API and the public config. Not saved,
- * they follow the design: on with the institutional one, off with the others; saved, the setting decides. Off, the
- * public config says nothing of them (configs read as before). Needs TEST_DATABASE_URL (the schema is dropped and
- * recreated); skipped otherwise.
+ * Larger text and answers read aloud (1.0.55): the widget settings in the admin API and the public config. Saved, both
+ * carry them as saved; not saved, neither does (configs read as before), and the widget offers them with the
+ * institutional style it shows (app.ts readingAids, as an embed may choose the style). Needs TEST_DATABASE_URL (the
+ * schema is dropped and recreated); skipped otherwise.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readingAidOn } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -20,14 +19,6 @@ import { createServices } from "../src/services.js";
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
 
-describe("reading aids: the default follows the design", () => {
-  it("not saved: on with the institutional design only; saved: the setting", () => {
-    expect(readingAidOn(undefined, "institutional")).toBe(true);
-    for (const preset of ["default", "minimal", "rounded", undefined]) expect(readingAidOn(undefined, preset), String(preset)).toBe(false);
-    expect(readingAidOn(false, "institutional")).toBe(false);
-    expect(readingAidOn(true, "default")).toBe(true);
-  });
-});
 
 describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
   let sql: Sql;
@@ -85,32 +76,28 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
     }
   });
 
-  it("not saved: off with the generic design, nothing of them in the config; on with the institutional one", async () => {
-    const plain = await widget({ preset: "default" });
-    expect(plain.features).not.toHaveProperty("largerText");
-    expect(plain.features).not.toHaveProperty("readAloud");
-    const f = await publicFeatures(plain.id);
-    expect(f).not.toHaveProperty("largerText");
-    expect(f).not.toHaveProperty("readAloud");
-
-    const pa = await widget({ preset: "institutional" });
-    expect(await publicFeatures(pa.id)).toMatchObject({ largerText: true, readAloud: true });
+  it("not saved: nothing of them in the admin API or the public config, whatever the design", async () => {
+    for (const preset of ["default", "institutional"]) {
+      const w = await widget({ preset });
+      expect(w.features, preset).not.toHaveProperty("largerText");
+      expect(w.features, preset).not.toHaveProperty("readAloud");
+      const f = await publicFeatures(w.id);
+      expect(f, preset).not.toHaveProperty("largerText");
+      expect(f, preset).not.toHaveProperty("readAloud");
+    }
   });
 
   it("saved: the setting decides, whatever the design, and reads back from the admin API", async () => {
     const pa = await widget({ preset: "institutional" }, { largerText: false, readAloud: true });
     expect(pa.features).toMatchObject({ largerText: false, readAloud: true });
-    const f = await publicFeatures(pa.id);
-    expect(f).not.toHaveProperty("largerText");
-    expect(f.readAloud).toBe(true);
+    expect(await publicFeatures(pa.id)).toMatchObject({ largerText: false, readAloud: true });
 
     const plain = await widget({ preset: "default" }, { largerText: true });
     expect(await publicFeatures(plain.id)).toMatchObject({ largerText: true });
     expect(await publicFeatures(plain.id)).not.toHaveProperty("readAloud");
     const saved = await admin("PATCH", `/widgets/${plain.id}`, { features: { ...plain.features, largerText: false, readAloud: true } }, 200);
     expect(saved.features).toMatchObject({ largerText: false, readAloud: true });
-    expect(await publicFeatures(plain.id)).toMatchObject({ readAloud: true });
-    expect(await publicFeatures(plain.id)).not.toHaveProperty("largerText");
+    expect(await publicFeatures(plain.id)).toMatchObject({ largerText: false, readAloud: true });
   });
 
   it("refuses a value that is not true or false, marked where it is", async () => {

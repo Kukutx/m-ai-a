@@ -1,15 +1,18 @@
 /**
  * Reading aids (1.0.55), in a file of their own (access.<hash>.js) that the chat UI fetches only for a widget that offers
  * one of them, so the others carry none of it:
- *   larger text   features.largerText: three text sizes in the header menu. The choice is kept on the visitor's device,
+ *   larger text   features.largerText: three text sizes in the header menu, before the languages. The choice is kept on
+ *                 the visitor's device (in memory too, where the page may not store anything),
  *                 with the widget's other data, and sizes every text of the panel (not its title, nor the button on the
  *                 page).
  *   read aloud    features.readAloud: a speaker button beside each answer's copy button reads the answer with a voice
  *                 installed on the device (the browser's speech synthesis, voices with `localService` only, so the text
- *                 is not sent anywhere); pressed again, or once the chat closes, it stops. Where the device has no voice
- *                 for the language in use, there is no button.
- * It works on the panel as drawn (the menu, the row of buttons under each answer), so the chat UI only starts it again
- * with each change of its settings or language (app.ts readingAids). Its styles: STYLES below, by its own classes.
+ *                 is not sent anywhere), in the answer's language; pressed again, once the chat closes, the page is left
+ *                 or dictation starts (composer.ts), it stops. Where the device has no voice for that language, there is
+ *                 no button.
+ * A widget that has not saved them offers both with the institutional style in use (app.ts readingAids, which says
+ * what is offered). It works on the panel as drawn (the menu, the row of buttons under each answer), so the chat UI only
+ * starts it again with each change of its settings or language. Its styles: STYLES below, by its own classes.
  */
 import type { Client } from "./client.js";
 import { CHECK, h, svg } from "./element.js";
@@ -20,8 +23,8 @@ declare global {
   /** This file's name, for the chat UI that fetches it (build.mjs). */
   const __ACCESS_FILE__: string;
   interface Window {
-    /** Starts the aids on a chat's panel, and again after a change of its settings or language. */
-    __mAiAAccess?: typeof start;
+    /** `start`: the aids on a chat's panel, again after a change of its settings or language; `stop`: the reading. */
+    __mAiAAccess?: { start: typeof start; stop: typeof stopReading };
   }
 }
 
@@ -47,17 +50,24 @@ const STYLES =
   /* css */ `
 :host([data-ga-text]){--ga-fs:calc(var(--ga-font-size) * var(--ga-text-scale) * var(--ga-reader));--ga-fs-sm:calc(var(--ga-font-size-sm) * var(--ga-text-scale) * var(--ga-reader));
   --ga-fs-xs:calc(var(--ga-font-size-xs) * var(--ga-text-scale) * var(--ga-reader));--ga-fs-heading:calc(var(--ga-heading-size) * var(--ga-text-scale) * var(--ga-reader))}
-.ga-menu-group:not([hidden])~.ga-text-group{margin-top:4px;padding-top:4px;border-top:1px solid var(--ga-border)}
+.ga-text-group~.ga-menu-group{margin-top:4px;padding-top:4px;border-top:1px solid var(--ga-border)}
 .ga-actions .ga-speak.ga-on{color:var(--ga-accent-link);background:var(--ga-surface)}
 :host([data-ga-meta-show=hover]) .ga-msg.ga-reading>.ga-actions{opacity:1;pointer-events:auto}
 `;
 
 /** What the chat UI gives: its texts and settings, and where the widget keeps the visitor's data. */
 type Store = Pick<Client, "get" | "set">;
+/** What the widget offers: its saved settings, else the institutional style in use (app.ts readingAids). */
+export interface Offered {
+  largerText: boolean;
+  readAloud: boolean;
+}
 interface Aids {
   root: ShadowRoot;
   env: Env;
   store: Store;
+  /** The size chosen on this page: kept here too, where the page may not store anything. */
+  size?: TextSize | undefined;
   /** The text sizes in the menu, while the widget offers them. */
   group?: HTMLElement | undefined;
   /** Adds the speaker buttons to answers as they are drawn, while the widget offers them. */
@@ -67,19 +77,19 @@ interface Aids {
 const started = new Map<ShadowRoot, Aids>();
 
 /** Starts the aids the settings offer on a chat's panel, or again after a change (settings, language): see the top. */
-export function start(root: ShadowRoot, env: Env, store: Store): void {
+export function start(root: ShadowRoot, env: Env, store: Store, on: Offered): void {
   const a = started.get(root) ?? { root, env, store };
   started.set(root, Object.assign(a, { env, store }));
   setStyle(root, "access", STYLES);
-  sizes(a, env.cfg?.features.largerText === true);
-  speech(a, env.cfg?.features.readAloud === true);
+  sizes(a, on.largerText);
+  speech(a, on.readAloud);
 }
 
 // ---------------------------------------------------------------- larger text
 
-/** The size the visitor chose on this device; "normal" when none (or one this version does not know). */
-export const chosenSize = (store: Store): TextSize => {
-  const v = store.get(KEY);
+/** The size the visitor chose on this page, else on this device; "normal" when none (or one this version does not know). */
+const chosenSize = (a: Aids): TextSize => {
+  const v = a.size ?? a.store.get(KEY);
   return v && v in TEXT_SIZES ? (v as TextSize) : "normal";
 };
 
@@ -103,13 +113,15 @@ function sizes(a: Aids, on: boolean) {
         const b = h("button", { class: "ga-menu-item", type: "button", role: "menuitemradio", tabindex: "-1", "data-size": size, html: svg(CHECK) }, h("span"));
         // The menu stays open: the change shows at once, and another size is one more press.
         b.addEventListener("click", () => {
+          a.size = size;
           a.store.set(KEY, size === "normal" ? null : size);
           showSize(a);
         });
         return b;
       }),
     );
-    menu.append(a.group);
+    // Before the languages, a list that can be long: one look finds it at the top.
+    menu.insertBefore(a.group, menu.querySelector(":scope>.ga-menu-group"));
     // The menu has something to offer on every screen now (app.ts hides its button while it has nothing).
     const button = a.root.querySelector<HTMLElement>("[aria-controls=ga-menu]");
     if (button) button.hidden = false;
@@ -126,7 +138,7 @@ function sizes(a: Aids, on: boolean) {
 
 /** The chosen size on the panel and in the menu. */
 function showSize(a: Aids) {
-  const size = chosenSize(a.store);
+  const size = chosenSize(a);
   if (size === "normal") a.root.host.removeAttribute("data-ga-text");
   else a.root.host.setAttribute("data-ga-text", size);
   for (const b of a.group?.querySelectorAll<HTMLElement>("[data-size]") ?? []) b.setAttribute("aria-checked", String(b.dataset.size === size));
@@ -184,8 +196,9 @@ export function parts(text: string, max = 220): string[] {
   return out;
 }
 
-/** The language the panel is in (its texts and its answers by default). */
-const langOf = (a: Aids) => a.root.querySelector<HTMLElement>(".ga-panel")?.lang || a.env.lang;
+/** The language an answer is in: its own, as the server said it (message-view.ts), else the panel's. */
+const langOf = (a: Aids, msg: Element | null) =>
+  msg?.querySelector(".ga-content")?.closest<HTMLElement>("[lang]")?.lang || a.root.querySelector<HTMLElement>(".ga-panel")?.lang || a.env.lang;
 
 function speech(a: Aids, on: boolean) {
   if (!on) {
@@ -219,7 +232,7 @@ function decorate(a: Aids) {
     b.addEventListener("click", () => {
       const msg = b.closest(".ga-msg")!;
       if (reading?.msg === msg) stopReading();
-      else read(msg, langOf(a));
+      else read(msg, langOf(a, msg));
     });
     const copy = row.querySelector(".ga-copy");
     if (!copy) row.prepend(b);
@@ -240,9 +253,9 @@ function paintAll() {
       continue;
     }
     const t = a.env.t;
-    const voice = !!deviceVoice(langOf(a));
     for (const b of a.root.querySelectorAll<HTMLButtonElement>(".ga-speak")) {
       const msg = b.closest(".ga-msg");
+      const voice = !!deviceVoice(langOf(a, msg));
       const on = !!msg && reading?.msg === msg;
       const name = on ? t.stopReading : t.readAloud;
       if (b.title !== name) {
@@ -293,4 +306,6 @@ export function stopReading() {
   paintAll();
 }
 
-window.__mAiAAccess = start;
+// Leaving the page (or into the back-forward cache) stops the reading.
+addEventListener("pagehide", () => stopReading());
+window.__mAiAAccess = { start, stop: stopReading };

@@ -17,10 +17,10 @@ const ANSWER = "L'anagrafe è aperta dal lunedì al venerdì.\n\n- Mattina: 9-12
 const json = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: "", headers: new Headers(), json: async () => body, blob: async () => new Blob() }) as unknown as Response;
 
-function sse(text: string): Response {
+function sse(text: string, lang?: string): Response {
   const events: [string, Json][] = [
     ["message.started", { messageId: "msg_a" }],
-    ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: text, citations: [], status: "complete", feedback: null, createdAt: OLD } }],
+    ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: text, citations: [], status: "complete", feedback: null, createdAt: OLD }, lang }],
     ["run.completed", { usage: null }],
   ];
   const body = events.map(([type, data], i) => `id: ${i + 1}\nevent: ${type}\ndata: ${JSON.stringify({ seq: i + 1, runId: "run_1", ts: OLD, type, data })}\n\n`).join("");
@@ -33,7 +33,7 @@ function sse(text: string): Response {
   return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
 }
 
-function server(features: Json) {
+function server(features: Json, { theme = {}, lang }: { theme?: Json; lang?: string } = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -46,7 +46,7 @@ function server(features: Json) {
         return json({
           widgetId: "wgt_1",
           assistant: { name: "Assistente", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: "Risposte automatiche." },
-          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16 },
+          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, ...theme },
           defaultLocale: "it",
           features,
           protocolVersion: "1",
@@ -63,7 +63,7 @@ function server(features: Json) {
           userMessage: { id: "msg_u", conversationId: "conv_1", role: "user", content, citations: [], status: "complete", feedback: null, createdAt: OLD },
         });
       }
-      if (path === "/v1/runs/run_1/events") return sse(ANSWER);
+      if (path === "/v1/runs/run_1/events") return sse(ANSWER, lang);
       return json({ error: { code: "not_found", message: "no" } }, 404);
     }),
   );
@@ -112,13 +112,13 @@ async function until(test: () => unknown, ms = 3000) {
 }
 
 const mounted: { destroy(): void }[] = [];
-function mount(nonce?: string) {
+function mount(nonce?: string, embed: Json = {}) {
   const host = document.createElement("div");
   host.setAttribute("data-m-ai-a", "wgt_1");
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
   const handle = window.__mAiAMount!({
-    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale: "it", launcher: false, open: false, pageContext: false, nonce } as never,
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale: "it", launcher: false, open: false, pageContext: false, nonce, ...embed } as never,
     root,
     host,
     launcher: null,
@@ -158,7 +158,7 @@ afterEach(() => {
   for (const h of mounted.splice(0)) h.destroy();
   document.body.innerHTML = "";
   document.head.querySelectorAll("script").forEach((s) => s.remove());
-  window.__mAiAAccess = start;
+  window.__mAiAAccess = { start, stop: stopReading };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -207,6 +207,67 @@ describe("larger text", () => {
     await until(() => sizeItems(again).length);
     expect(again.host.getAttribute("data-ga-text")).toBe("large");
     expect(sizeItems(again)[1]!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("the sizes come before the languages, and work where the page may not store anything", async () => {
+    // As a browser that blocks the site's data: reading either storage throws.
+    const kinds = ["localStorage", "sessionStorage"] as const;
+    const saved = kinds.map((k) => Object.getOwnPropertyDescriptor(window, k));
+    for (const k of kinds)
+      Object.defineProperty(window, k, {
+        configurable: true,
+        get() {
+          throw new DOMException("blocked", "SecurityError");
+        },
+      });
+    try {
+      server({ ...BOTH, readAloud: false });
+      const w = mount();
+      w.handle.open();
+      await until(() => sizeItems(w).length);
+      const group = w.$(".ga-text-group")!;
+      const languages = w.$("#ga-menu > .ga-menu-group:not(.ga-text-group)")!;
+      expect(group.compareDocumentPosition(languages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      sizeItems(w)[2]!.click();
+      expect(w.host.getAttribute("data-ga-text")).toBe("larger");
+      expect(sizeItems(w).map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+    } finally {
+      kinds.forEach((k, i) => (saved[i] ? Object.defineProperty(window, k, saved[i]) : delete (window as unknown as Record<string, unknown>)[k]));
+    }
+  });
+
+  it("not saved: offered with the institutional style in use, the embed's or else the saved one", async () => {
+    const cases: [Json, Json, boolean][] = [
+      [{ preset: "institutional" }, {}, true],
+      [{}, { preset: "institutional" }, true],
+      [{ preset: "institutional" }, { preset: "default" }, false],
+      [{}, {}, false],
+    ];
+    for (const [theme, embed, offered] of cases) {
+      server({ feedback: true, sources: true, history: true }, { theme });
+      const w = mount(undefined, embed);
+      w.handle.open();
+      await ask(w);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(!!w.$(".ga-text-group"), JSON.stringify([theme, embed])).toBe(offered);
+      expect(!!w.$(".ga-speak"), JSON.stringify([theme, embed])).toBe(offered);
+      w.handle.destroy();
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("on its own, the menu's button shows as the sizes join the menu", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<div class="ga-panel"><button aria-controls="ga-menu" hidden></button><div id="ga-menu" role="menu"></div></div>';
+    const store = new Map<string, string>();
+    start(root, { t: IT, lang: "it", cfg: null } as never, { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string | null) => void (v === null ? store.delete(k) : store.set(k, v)) } as never, {
+      largerText: true,
+      readAloud: false,
+    });
+    expect(root.querySelector<HTMLElement>("[aria-controls=ga-menu]")!.hidden).toBe(false);
+    expect(root.querySelectorAll(".ga-text-group [role=menuitemradio]")).toHaveLength(3);
   });
 
   it("the menu offers them also where it had nothing else (the start screen with tabs)", async () => {
@@ -266,6 +327,65 @@ describe("answers read aloud", () => {
     expect(speakBtn(w).getAttribute("aria-label")).toBe(IT.readAloud);
   });
 
+  it("in the answer's own language, as the server says it, with that language's voice", async () => {
+    const ENGLISH = { lang: "en-GB", name: "Kate", localService: true, default: false };
+    const tts = speech([ITALIAN, ENGLISH]);
+    server(BOTH, { lang: "en" });
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    await until(() => speakBtn(w));
+    expect(w.$(".ga-msg-assistant .ga-content")!.getAttribute("lang")).toBe("en");
+    speakBtn(w).click();
+    expect(tts.said.every((u) => u.voice === ENGLISH && u.lang === "en-GB")).toBe(true);
+  });
+
+  it("stops when the answer leaves the screen, the page is left, or dictation starts", async () => {
+    const tts = speech([ITALIAN]);
+    let recognizing = 0;
+    vi.stubGlobal(
+      "SpeechRecognition",
+      class {
+        start() {
+          recognizing++;
+        }
+        stop() {}
+        abort() {}
+      },
+    );
+    server({ ...BOTH, voice: true });
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    await until(() => speakBtn(w));
+
+    speakBtn(w).click();
+    let before = tts.synth.cancels;
+    w.$(".ga-msg-assistant")!.remove();
+    await until(() => tts.synth.cancels > before);
+
+    w.handle.destroy();
+    server({ ...BOTH, voice: true });
+    const again = mount();
+    again.handle.open();
+    await ask(again);
+    await until(() => speakBtn(again));
+    speakBtn(again).click();
+    before = tts.synth.cancels;
+    window.dispatchEvent(new Event("pagehide"));
+    expect(tts.synth.cancels).toBeGreaterThan(before);
+    expect(speakBtn(again).getAttribute("aria-label")).toBe(IT.readAloud);
+
+    speakBtn(again).click();
+    before = tts.synth.cancels;
+    const mic = again.$<HTMLButtonElement>(".ga-mic")!;
+    expect(mic.hidden).toBe(false);
+    mic.click();
+    expect(recognizing).toBe(1);
+    expect(tts.synth.cancels).toBeGreaterThan(before);
+    expect(speakBtn(again).getAttribute("aria-label")).toBe(IT.readAloud);
+  });
+
   it("no button while the device has no voice for the language; it shows once the browser lists one", async () => {
     const tts = speech([{ lang: "it-IT", name: "Online", localService: false }]);
     server(BOTH);
@@ -307,7 +427,7 @@ describe("only for the widgets that offer them, in a file of their own", () => {
     expect(s.getAttribute("nonce")).toBe("n0nce");
     expect(s.getAttribute("crossorigin")).toBe("anonymous");
     expect(w.$(".ga-text-group")).toBeNull();
-    window.__mAiAAccess = start;
+    window.__mAiAAccess = { start, stop: stopReading };
     s.onload!(new Event("load"));
     await until(() => sizeItems(w).length === 3);
   });
@@ -317,7 +437,7 @@ describe("what is read", () => {
   it("the words as shown, without source numbers, a line per paragraph, item or table row", () => {
     const c = document.createElement("div");
     c.innerHTML =
-      '<p>Serve la carta d’identità <a class="ga-cite" href="#">1</a> e il codice fiscale.</p><ul><li>Online</li><li>Allo sportello <button class="ga-cite">2</button></li></ul>' +
+      '<p>Serve la carta d’identità <a class="ga-cite" href="#">1</a> e il codice fiscale.</p><ul><li><a href="#">Online</a><span class="ga-sr"> (si apre in una nuova scheda)</span></li><li>Allo sportello <button class="ga-cite">2</button></li></ul>' +
       "<table><tr><th>Giorno</th><th>Orario</th></tr><tr><td>Lunedì</td><td>9-12</td></tr></table>";
     expect(parts(spokenText(c))).toEqual(["Serve la carta d’identità e il codice fiscale.", "Online", "Allo sportello", "Giorno, Orario", "Lunedì, 9-12"]);
     expect(spokenText(null)).toBe("");

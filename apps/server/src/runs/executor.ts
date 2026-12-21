@@ -636,7 +636,7 @@ export class RunExecutor {
         const answer = toMessage(await finishMessage(sql, job.tenantId, assistantMsg.id, "", [], "complete", null, offer.proposal && { ...offer.proposal, only: true }));
         answered = true;
         // No model was asked (answerMode null): the client's start screen stays as it is.
-        await send("message.completed", { message: answer, answerMode: null });
+        await send("message.completed", { message: answer, answerMode: null, lang: language });
         stopHeartbeat();
         this.finishTimings(job, timings, builtin, firstTokenMs, started);
         // Only the summary written for the team, if any, used tokens (none for an offer). A request for a person is no
@@ -1076,7 +1076,7 @@ export class RunExecutor {
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
-      await send("message.completed", { message: answer, answerMode });
+      await send("message.completed", { message: answer, answerMode, lang: language });
 
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {

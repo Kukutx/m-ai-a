@@ -949,11 +949,6 @@ export const WidgetIconChoice = z.enum([...WidgetIcon.options, "brand"]);
 export const BRAND_ICON_FALLBACK = "chat";
 /** Widget design: default; institutional (public administration, Bootstrap Italia look, the site's brand colour); minimal; rounded. */
 export const WidgetPreset = z.enum(["default", "institutional", "minimal", "rounded"]);
-/**
- * Whether larger text and answers read aloud are on for a widget (1.0.55): its own setting (`features.largerText`,
- * `features.readAloud`) when saved, else on with the institutional design and off with the others.
- */
-export const readingAidOn = (saved: boolean | undefined, preset: string | undefined): boolean => saved ?? preset === "institutional";
 /** Icon of a start-screen link. */
 export const LinkIcon = z.enum(["link", "doc", "calendar", "user", "alert", "phone", "mail", "pin"]);
 /** Where the widget keeps the visitor's conversation and session: `session` forgets them when the tab closes (shared PCs). */
@@ -1341,7 +1336,7 @@ export const Widget = z.object({
     keepDays: KeepDays.optional(),
     /**
      * Larger text (1.0.55): the chat's menu offers visitors a larger text size, kept on their device. Absent = on with the
-     * institutional design, off with the others (readingAidOn).
+     * institutional design in use (the embed's `data-preset`, else `theme.preset`), off with the others.
      */
     largerText: z.boolean().optional(),
     /**

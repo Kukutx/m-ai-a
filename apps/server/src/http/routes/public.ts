@@ -9,7 +9,6 @@ import {
   PROTOCOL_VERSION,
   PublicWidgetConfig,
   Session,
-  readingAidOn,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
@@ -51,10 +50,11 @@ const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["priv
   };
 
 /**
- * The widget's stored features for the public config; the leave-a-contact form, files to a person (1.0.50), larger text
- * and answers read aloud (1.0.55) are set apart (only when on, so other configs stay as they were).
+ * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set
+ * apart (only when on, so other configs stay as they were). Larger text and answers read aloud (1.0.55) go as saved:
+ * absent while not saved, when the widget offers them with the institutional style it shows (its embed may choose one).
  */
-const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, largerText: _text, readAloud: _read, ...rest }: WidgetRow["features"]) => rest;
+const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
 
 export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   /** Whether each widget's daily token budget was used up, as last checked (per process). */
@@ -165,9 +165,6 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
           // The leave-a-contact form (1.0.49): only when on, with handoff on (else the config is as before, byte for byte).
           ...(widget.features.contactForm === true && handoff.enabled ? { contactForm: true } : {}),
-          // Larger text and answers read aloud (1.0.55): the widget's own setting, else on with the institutional design.
-          ...(readingAidOn(widget.features.largerText, widget.theme.preset) ? { largerText: true } : {}),
-          ...(readingAidOn(widget.features.readAloud, widget.theme.preset) ? { readAloud: true } : {}),
         },
         access: widget.access,
         signInUrl: widget.sign_in_url,

@@ -1031,6 +1031,7 @@ export class ChatController {
       case "message.completed": {
         const m = e.data.message;
         Object.assign(vm, { id: m.id, content: m.content, citations: m.citations, status: m.status, phase: null, createdAt: m.createdAt, quotes: quotesOnly(m) });
+        if (e.data.lang) vm.lang = e.data.lang;
         // An offer of a person (1.0.47), also one whose event this page did not see: open while it is the conversation's
         // latest and nobody was asked for since it began (by the server's times, known now; not while the visitor waits).
         if (m.handoffProposed) vm.proposal ??= { open: true };

@@ -1,4 +1,4 @@
-import { expect, expectAccessible, seed, test } from "./helpers.js";
+import { expect, expectAccessible, openCategory, seed, signIn, test } from "./helpers.js";
 
 // The reading aids (1.0.55) as a visitor meets them on a website (the demo page, in Italian): the text size in the
 // chat's menu and answers read aloud. A browser here has no voice installed, so the page gets a speech synthesis with
@@ -44,9 +44,10 @@ function scriptedVoice() {
 
 /**
  * An Italian assistant whose suggested question its own manual source answers, and a widget of it with `theme`;
- * `another(features)` makes a second one, `remove()` deletes them all.
+ * `texts`: its versions in other languages (the chat's menu lists them). `another(features)` makes a second widget,
+ * `call(method, path, body)` calls the admin API, `remove()` deletes them all.
  */
-async function italianAssistant(request, theme) {
+async function italianAssistant(request, theme, texts = undefined) {
   const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const call = async (method, path, data) => {
@@ -60,7 +61,7 @@ async function italianAssistant(request, theme) {
     title: "Come si rinnova la carta d'identità",
     content: "Per rinnovare la carta d'identità prenota un appuntamento allo sportello. Porta una fototessera recente e la carta scaduta.",
   });
-  const assistant = await call("POST", "/assistants", { name: `Assistente ${Date.now()}`, suggestions: ["Come rinnovo la carta d'identità?"], mainLanguage: "it", sourceIds: [source.id] });
+  const assistant = await call("POST", "/assistants", { name: `Assistente ${Date.now()}`, suggestions: ["Come rinnovo la carta d'identità?"], mainLanguage: "it", sourceIds: [source.id], texts });
   const ready = async () => (await call("GET", `/assistants/${assistant.id}/suggestions`)).lists.flatMap((l) => l.items.map((i) => i.quotesReady));
   await expect.poll(ready, { timeout: 20_000 }).toEqual([true]);
   const ids = [];
@@ -72,6 +73,7 @@ async function italianAssistant(request, theme) {
   return {
     widget: await make({ theme }),
     another: (features) => make({ features }),
+    call,
     remove: async () => {
       for (const id of ids) await call("DELETE", `/widgets/${id}`);
       await call("DELETE", `/assistants/${assistant.id}`);
@@ -207,6 +209,106 @@ test("default style: no text sizes, no speaker and no extra file until the widge
     await panel.locator(".ga-welcome .ga-suggestion").first().click();
     await expect(panel.locator(".ga-msg-assistant").last().getByRole("button", { name: "Leggi ad alta voce" })).toBeVisible();
     expect(loaded.filter((p) => /\/access\.[0-9a-f]+\.js$/.test(p))).toHaveLength(1);
+  } finally {
+    await w.remove();
+  }
+});
+
+/** The chat's name and greeting in seven more languages: with Italian, the eight a public service's widget may offer. */
+const EIGHT = Object.fromEntries(
+  [
+    ["en", "Virtual assistant", "Hello, how can I help?"],
+    ["fr", "Assistant virtuel", "Bonjour, comment puis-je vous aider ?"],
+    ["es", "Asistente virtual", "Hola, ¿en qué puedo ayudarte?"],
+    ["ar", "المساعد الافتراضي", "مرحبا، كيف يمكنني مساعدتك؟"],
+    ["uk", "Віртуальний помічник", "Вітаю, чим можу допомогти?"],
+    ["sq", "Asistenti virtual", "Përshëndetje, si mund t'ju ndihmoj?"],
+    ["ro", "Asistent virtual", "Bună ziua, cu ce vă pot ajuta?"],
+  ].map(([lang, name, greeting]) => [lang, { name, greeting }]),
+);
+
+test("eight languages at Extra large: the menu stays inside the chat and scrolls, every item reachable by keyboard", async ({ page, request }) => {
+  const w = await italianAssistant(request, { preset: "institutional" }, EIGHT);
+  try {
+    for (const [width, height, textScale] of [
+      [1366, 768, 1],
+      [390, 844, 1.25],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * textScale), fixed: Math.round(13 * textScale) } });
+      const panel = await open(page, w.widget.id);
+      // In a conversation, where the menu has the most to offer.
+      await panel.locator(".ga-welcome .ga-suggestion").first().click();
+      await expect(panel.locator(".ga-msg-assistant > .ga-actions").last()).toBeVisible();
+      const more = panel.getByRole("button", { name: "Altre azioni" });
+      await more.click();
+      await panel.getByRole("menuitemradio", { name: "Molto grande" }).click();
+      await page.keyboard.press("Escape");
+      await more.focus();
+      await page.keyboard.press("Enter");
+      const menu = panel.locator("#ga-menu");
+      await expect(menu).toBeVisible();
+      // Eight languages and three sizes, larger: taller than the room, so it scrolls within the panel.
+      await expect(menu.locator(".ga-menu-group:not(.ga-text-group) [role=menuitemradio]")).toHaveCount(8);
+      const [box, room] = await Promise.all([menu.boundingBox(), panel.boundingBox()]);
+      expect(box.y + box.height, `${width}px`).toBeLessThanOrEqual(room.y + room.height + 1);
+      expect(await menu.evaluate((m) => m.scrollHeight > m.clientHeight)).toBe(true);
+      const inView = async () => {
+        const item = await page.evaluateHandle(() => document.querySelector("[data-m-ai-a]").shadowRoot.activeElement);
+        return item.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const m = el.closest("#ga-menu").getBoundingClientRect();
+          return r.top >= m.top - 1 && r.bottom <= m.bottom + 1;
+        });
+      };
+      // The last language and, back at the top, the sizes: each in view once focused.
+      await page.keyboard.press("End");
+      expect(await inView(), `${width}px, last language`).toBe(true);
+      await page.keyboard.press("Home");
+      expect(await inView(), `${width}px, first item`).toBe(true);
+      const normal = panel.getByRole("menuitemradio", { name: "Normale" });
+      await normal.focus();
+      expect(await inView(), `${width}px, Normale`).toBe(true);
+      await page.keyboard.press("Enter");
+      await expect(normal).toHaveAttribute("aria-checked", "true");
+      await cdp.detach();
+    }
+  } finally {
+    await w.remove();
+  }
+});
+
+test("console: the reading aids follow the style chosen until changed there, and are saved as ticked", async ({ page, request }) => {
+  const w = await italianAssistant(request, undefined);
+  try {
+    await signIn(page);
+    await page.goto(`/admin/#/widgets?open=${w.widget.id}`);
+    const dialog = page.locator("dialog[open]");
+    const larger = dialog.getByRole("checkbox", { name: /^Larger text \(A\+\)/ });
+    const aloud = dialog.getByRole("checkbox", { name: /^Read answers aloud/ });
+    const style = async (value) => {
+      await openCategory(page, "Appearance");
+      await dialog.getByLabel("Style", { exact: true }).selectOption(value);
+      await openCategory(page, "Messages");
+    };
+    await openCategory(page, "Messages");
+    await expect(larger).not.toBeChecked();
+    await expect(aloud).not.toBeChecked();
+    await style("institutional");
+    await expect(larger).toBeChecked();
+    await expect(aloud).toBeChecked();
+    // Changed here: it stays as ticked, the other one goes on following the style.
+    await aloud.uncheck();
+    await style("default");
+    await expect(larger).not.toBeChecked();
+    await expect(aloud).not.toBeChecked();
+    await style("institutional");
+    await expect(larger).toBeChecked();
+    await expect(aloud).not.toBeChecked();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await w.call("GET", `/widgets/${w.widget.id}`)).features).toMatchObject({ largerText: true, readAloud: false });
   } finally {
     await w.remove();
   }
