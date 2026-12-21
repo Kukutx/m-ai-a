@@ -2,7 +2,8 @@
  * The channel adapter interface. An adapter is the only part of the server that knows a messaging provider: it
  * checks that a call comes from the provider (verify), turns the call into incoming messages (parse), sends one text
  * (send) and says what the channel can carry (capabilities). The core (core.ts) knows none of them by name: a new
- * provider is one more file in adapters/ and a line in adapters/index.ts.
+ * provider is one more file in adapters/ and a line in adapters/index.ts. Settings every channel has whatever its
+ * provider (CHANNEL_FIELDS) are added to each adapter's own there.
  */
 import type { ChannelCapabilities, ChannelEvidence, ChannelField } from "@m-ai-a/protocol";
 
@@ -33,7 +34,10 @@ export interface Connection {
   hosts?: readonly string[] | null;
 }
 
-/** Kinds of message the first version does not read: each gets one polite line per conversation. */
+/**
+ * Kinds of message that are not words. Each gets one polite line per conversation, except a photo or a document sent
+ * to the person of the team handling the chat where the widget lets files reach a person (1.0.55).
+ */
 export const UNREAD_KINDS = ["image", "audio", "video", "file", "location", "contact", "sticker", "other"] as const;
 export type UnreadKind = (typeof UNREAD_KINDS)[number];
 
@@ -56,6 +60,24 @@ export interface InboundMessage {
   sentAt: Date;
   /** The language of the person's app, when the provider says it (Telegram's language_code): as a browser's language. */
   locale?: string | null | undefined;
+  /** A photo or document: how the provider names it, to fetch it later (fetchMedia); `text` is its caption, if any (1.0.55). */
+  media?: InboundMedia | undefined;
+}
+
+/** A file the person sent, as the provider names it: an id, or an address of the provider's. */
+export interface InboundMedia {
+  ref: string;
+  /** The type the provider says (image/jpeg, application/pdf…); checked again on the bytes. */
+  mime: string | null;
+  /** The file's name, for a document. */
+  name: string | null;
+}
+
+/** A file fetched from the provider. */
+export interface FetchedMedia {
+  data: Uint8Array;
+  /** The type the provider's answer says; the bytes decide. */
+  mime: string | null;
 }
 
 export interface ParseResult {
@@ -120,14 +142,57 @@ export interface ChannelAdapter {
   unregister?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
   /** Who the secrets act as at the provider (a Telegram bot's id): another one is another account, whose address comes off. */
   account?(conn: Pick<Connection, "secrets" | "settings">): string | null;
-  /** Show the person that an answer is being written (where `capabilities().typing`); failures are ignored. */
-  typing?(conn: Connection, address: string, signal: AbortSignal): Promise<void>;
+  /**
+   * Show the person that an answer is being written (where `capabilities().typing`); failures are ignored. `replyTo`:
+   * the provider's id of the person's latest message (WhatsApp shows the sign on it).
+   */
+  typing?(conn: Connection, address: string, signal: AbortSignal, replyTo?: string | null): Promise<void>;
+  /** How often the sign is shown again while the answer is written (ms; default 4,500: Telegram shows it for 5 s). */
+  readonly typingRepeatMs?: number;
+  /** Take the buttons off a message once the person pressed one, so old options cannot be pressed again (1.0.55). */
+  clearChoices?(conn: Connection, address: string, messageId: string, signal: AbortSignal): Promise<void>;
+  /**
+   * Reopen the chat after the reply window closed (where `capabilities().reopen`): a message the provider lets a
+   * business send then (WhatsApp: an approved template, billed). The kept replies go once the person answers (1.0.55).
+   */
+  reopen?(conn: Connection, address: string, signal: AbortSignal): Promise<SendResult>;
+  /** Fetch a photo or document the person sent (where `capabilities().media`), at most `maxBytes`; null when the provider has it no more. */
+  fetchMedia?(conn: Connection, media: InboundMedia, maxBytes: number, signal: AbortSignal): Promise<FetchedMedia | null>;
   /** The adapter's test record: one entry for each of EVIDENCE_TOPICS (channelText.test.ts checks it). */
   readonly evidence: readonly ChannelEvidence[];
 }
 
 /** What every adapter's test record covers. */
-export const EVIDENCE_TOPICS = ["verify", "receive", "send", "markup", "split", "choices", "retry", "opt_out", "reply_window", "register", "check", "typing"] as const;
+export const EVIDENCE_TOPICS = ["verify", "receive", "send", "markup", "split", "choices", "retry", "opt_out", "reply_window", "register", "check", "typing", "media", "reopen"] as const;
+
+/**
+ * Settings every channel has, whatever its provider (1.0.55), drawn in the same form after the adapter's own:
+ * - `handoffWait`: how long a request for a person waits. `limit` (the default, as on the website): the assistant's
+ *   wait limit, then the person is told the team is busy, with the office's contacts. `queue`: it stays in the Inbox
+ *   until someone of the team answers, and the person is told the answer comes in this chat, so they may close the app:
+ *   someone on a messaging app is not watching a page.
+ * - `dataCommands`: the person may ask in the chat for a copy of their conversations or erase them (after a
+ *   confirmation), as the website chat lets a visitor delete a conversation.
+ */
+export const CHANNEL_FIELDS: readonly ChannelField[] = [
+  {
+    name: "handoffWait",
+    kind: "choice",
+    label: "Waiting for a person",
+    required: true,
+    default: "limit",
+    options: ["limit", "queue"],
+    help: "limit: after the assistant's wait limit the person is told the team is busy, with the office's contacts. queue: the request stays in the Inbox until someone answers, and the person is told the answer comes in this chat.",
+  },
+  {
+    name: "dataCommands",
+    kind: "boolean",
+    label: "Copy and erasure by chat command",
+    required: false,
+    default: true,
+    help: "The person may write «export» for a copy of their conversations, or «delete my data» to erase them after a confirmation.",
+  },
+];
 
 /** Retryable HTTP statuses of a provider: limited, or failing for now. */
 export const retryableStatus = (status: number) => status === 408 || status === 425 || status === 429 || status >= 500;
