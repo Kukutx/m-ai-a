@@ -4,7 +4,41 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Italiano",
   englishName: "Italian",
-  address: { default: "informal", formal: { takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?" } },
+  address: {
+    default: "informal",
+    formal: {
+      takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?",
+      // A channel's lines in the polite form (Lei); the options the person presses stay in their own words.
+      channel: {
+        failed: "Non è stato possibile completare la risposta. Invii di nuovo la sua domanda.",
+        busy: "In questo momento arrivano troppe domande. Riprovi tra qualche minuto.",
+        unread: {
+          audio: "Non posso ancora ascoltare i messaggi vocali: scriva la sua domanda.",
+          image: "Non posso ancora vedere immagini o video: descriva a parole ciò che le serve.",
+          file: "Non posso ancora aprire i file: scriva la sua domanda.",
+          other: "Per ora leggo solo i messaggi scritti: scriva la sua domanda.",
+        },
+        stopped: "Non riceverà altri messaggi qui. Scriva di nuovo quando le serve.",
+        more: {
+          queued: "Le risponderà una persona dell'ufficio qui, in questa chat, appena possibile. Può chiudere l'app: la risposta arriverà qui.",
+          exportHeader: "Copia delle sue conversazioni ({count} messaggi):",
+          you: "Lei",
+          eraseConfirm: "Vuole cancellare le sue conversazioni e il suo contatto da questo servizio? Non si potranno recuperare.",
+          erased: "Fatto: le sue conversazioni e il suo contatto sono stati cancellati. Se scrive di nuovo, si ricomincia da capo.",
+          captionOnly: "Non riesco ancora ad aprire gli allegati: rispondo alle parole che ha scritto.",
+          privateOnly: "Per i suoi dati, mi scriva in una chat privata.",
+        },
+        chooseNumber: "Risponda con il numero della sua scelta.",
+        ackRequired: "Prima della prima domanda, confermi di aver letto l'informativa privacy.",
+        joined: "Le risponde {name}",
+        closed: "La sua richiesta è stata chiusa. Può continuare a fare domande all'assistente virtuale.",
+        released: "Ora le risponde di nuovo l'assistente virtuale. La sua richiesta resta in coda: un operatore può ancora risponderle qui.",
+        cancelled: "Ha annullato la richiesta.",
+        offerNo: "Ha scelto di continuare con l'assistente.",
+        leaveRequestSent: "Grazie: un operatore le risponderà qui il prima possibile.",
+      },
+    },
+  },
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:

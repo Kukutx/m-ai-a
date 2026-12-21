@@ -203,11 +203,16 @@ export type AddressForm = "formal" | "informal";
  * The form of address of a language's `messages` (1.0.47), and its texts in the other form where they differ (only the
  * keys that change). An assistant set to a form the language has no texts in gets `messages` as they are.
  */
+/** A language's texts in another form of address: only those that change; a channel's lines key by key (1.0.55). */
+export type AddressedMessages = Partial<Omit<Messages, "channel">> & {
+  channel?: Partial<Omit<ChannelMessages, "unread" | "more">> & { unread?: Partial<ChannelMessages["unread"]>; more?: Partial<ChannelMessages["more"]> };
+};
+
 export interface LanguageAddress {
   /** The form `messages` use; absent: the language has only one (English). */
   default?: AddressForm;
-  formal?: Partial<Messages>;
-  informal?: Partial<Messages>;
+  formal?: AddressedMessages;
+  informal?: AddressedMessages;
 }
 
 export interface ServerLanguage {

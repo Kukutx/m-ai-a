@@ -33,7 +33,7 @@ import {
   type WidgetRow,
 } from "../db/store.js";
 import type { Services } from "../http/env.js";
-import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { addressOf, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
 import { publicTextsOf } from "../i18n/versions.js";
@@ -559,7 +559,12 @@ export class ChannelService {
   }
 
   private async texts(ctx: Ctx) {
-    return messages(await this.language(ctx));
+    return this.textsIn(ctx, await this.language(ctx));
+  }
+
+  /** The server's texts in `lang`, in the assistant's form of address (the Italian «Lei» where it is set). */
+  private textsIn(ctx: Ctx, lang: string) {
+    return messages(lang, addressOf(ctx.assistant));
   }
 
   private plain(ctx: Ctx): (x: string) => string {
@@ -833,7 +838,7 @@ export class ChannelService {
     const ack = ctx.ack!;
     const lang = await this.language(ctx);
     const version = ackVersion(ack, lang);
-    const t = messages(lang).channel;
+    const t = this.textsIn(ctx, lang).channel;
     const notice = ackNotice(ack, lang, ctx.widget.default_locale);
     const links = notice.links.map((l) => `${l.label.charAt(0).toLocaleUpperCase(lang)}${l.label.slice(1)}: ${l.url}`);
     // The option says what the widget's line says ("I have read the privacy notice"), when it is short enough for a button.
@@ -983,7 +988,7 @@ export class ChannelService {
       if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
         // Waiting until someone answers (1.0.55): the answer comes in this chat, so the person may close the app.
         if (ctx.queued) parts.push({ text: t.more.queued, convert: this.plain(ctx) });
-        choices = [{ id: choiceId(), label: messages(await this.language(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
+        choices = [{ id: choiceId(), label: (await this.texts(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
       }
       if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
     }
@@ -1119,14 +1124,14 @@ export class ChannelService {
     const lang = await this.language(ctx);
     const notice = (await this.assistantTexts(ctx)).disclaimer?.trim() || LANGUAGE_FILES[lang].newAssistant.disclaimer;
     const url = privacy && !ctx.ack ? ctx.widget.theme.privacyUrl : null;
-    const line = url ? messages(lang).channel.privacy.replace("{url}", url) : null;
+    const line = url ? this.textsIn(ctx, lang).channel.privacy.replace("{url}", url) : null;
     return [{ text: line ? `${notice}\n${line}` : notice, convert: this.plain(ctx) }];
   }
 
   /** The card offering a person (1.0.47), as text with its two options; outside operator hours, when the team is back. */
   private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
-    const c = data ?? messages(lang).handoffCard;
+    const c = data ?? this.textsIn(ctx, lang).handoffCard;
     const hours = await tenantOperatorHours(this.s.sql, ctx.t.tenant_id);
     const now = new Date();
     const scheduled = hours ? hoursStatus(hours, now) : null;
@@ -1151,7 +1156,7 @@ export class ChannelService {
   private async exportData(ctx: Ctx, inboundId: string): Promise<void> {
     const { sql } = this.s;
     const lang = await this.language(ctx);
-    const t = messages(lang).channel.more;
+    const t = this.textsIn(ctx, lang).channel.more;
     const rows = await sql<{ role: string; content: string; author_name: string | null; attachments: Attachment[] | null; created_at: Date }[]>`
       SELECT * FROM (
         SELECT m.role, m.content, m.author_name, m.attachments, m.created_at, m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
@@ -1514,8 +1519,9 @@ export class ChannelService {
     const conv = ctx.conv;
     if (!conv || conv.mode !== "human" || !conv.assigned_at) return;
     const lang = await this.language(ctx);
-    const name = conv.assignee_name?.trim() || messages(lang).teamName;
-    await this.queue(ctx, { source: `joined:${conv.id}:${conv.assigned_at.getTime()}`, kind: "note", parts: [{ text: messages(lang).channel.joined.replace("{name}", name), convert: this.plain(ctx) }] });
+    const t = this.textsIn(ctx, lang);
+    const name = conv.assignee_name?.trim() || t.teamName;
+    await this.queue(ctx, { source: `joined:${conv.id}:${conv.assigned_at.getTime()}`, kind: "note", parts: [{ text: t.channel.joined.replace("{name}", name), convert: this.plain(ctx) }] });
   }
 
   /**
@@ -1549,7 +1555,7 @@ export class ChannelService {
     if (ended === "expired") {
       // Nobody joined within the limit: the busy line and the office's contacts, as the widget (and the option to leave
       // the request to the team, with the leave-a-contact form on).
-      const busy = messages(await this.language(ctx)).handoffCard.busy;
+      const busy = (await this.texts(ctx)).handoffCard.busy;
       await this.handoffText(ctx, source, { message: busy, url: null, recorded: false }, [], "ended");
     } else {
       const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;

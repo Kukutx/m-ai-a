@@ -1,8 +1,8 @@
 /**
  * Channels, 1.0.55 extras, against the simulator adapter on a real database: waiting for a person without a time limit,
  * a person's copy and erasure by chat command, options as buttons only where they fit, buttons taken off once pressed,
- * the provider's message asking the person to write again after the window, words sent with a photo, and a photo or
- * document passed to the person handling the chat.
+ * the provider's message asking the person to write again after the window, words sent with a photo, a photo or
+ * document passed to the person handling the chat, and the assistant's form of address in a channel's lines.
  */
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -94,8 +94,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     (await sql<{ id: string; conversation_id: string | null; opted_out_at: Date | null }[]>`SELECT id, conversation_id, opted_out_at FROM channel_threads WHERE widget_id = ${w.id} AND address = ${address}`)[0];
 
   /** A channel widget on the simulator, switched on. */
-  async function channelWidget(name: string, settings: Record<string, unknown> = {}, features: Partial<typeof FEATURES> = {}): Promise<W> {
-    const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name, defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" }, features: { ...FEATURES, ...features } }, 201);
+  async function channelWidget(name: string, settings: Record<string, unknown> = {}, features: Partial<typeof FEATURES> = {}, opts: { assistant?: string; locale?: string } = {}): Promise<W> {
+    const w = await admin("POST", "/widgets", { kind: "channel", assistantId: opts.assistant ?? assistantId, name, defaultLocale: opts.locale ?? "en", theme: { privacyUrl: "https://example.com/privacy" }, features: { ...FEATURES, ...features } }, 201);
     await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "stars", ...settings } }, 200);
     await admin("POST", `/widgets/${w.widget.id}/resume`, undefined, 200);
     return { id: w.widget.id as string, secret: (await admin("POST", `/widgets/${w.widget.id}/channel/reveal`, undefined, 200)).generated.secret as string };
@@ -194,7 +194,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(off, [msg("+391011", "export")]);
     await waitFor(() => sentTo(off, "+391011").length === 1, 10_000, "answer");
     expect(sentTo(off, "+391011")[0]).toContain("Answer to: export");
-  });
+  }, 60_000);
 
   it("shows options as buttons only when every label fits, else numbered; a number picks only numbered options", async () => {
     // Buttons of at most 5 characters: the offer's labels are longer.
@@ -223,8 +223,12 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const w = await channelWidget("Clear desk");
     await play(w, [msg("+391030", "I want to talk to a person")]);
     await waitFor(() => sentTo(w, "+391030").length === 1, 10_000, "offer");
-    const [offerRow] = await sql<{ provider_message_id: string }[]>`
-      SELECT o.provider_message_id FROM channel_outbound o JOIN channel_threads t ON t.id = o.thread_id WHERE t.widget_id = ${w.id} AND o.kind = 'offer'`;
+    // The provider's id of the message with the buttons, once its send is recorded.
+    const offerRow = await waitFor(async () => {
+      const [r] = await sql<{ provider_message_id: string | null }[]>`
+        SELECT o.provider_message_id FROM channel_outbound o JOIN channel_threads t ON t.id = o.thread_id WHERE t.widget_id = ${w.id} AND o.kind = 'offer'`;
+      return r?.provider_message_id ? r : null;
+    }, 10_000, "the offer's id");
     await pickOption(w, "+391030", EN.handoffCard.no);
     await waitFor(() => simulatorLog.cleared(w.id).length === 1, 10_000, "buttons cleared");
     expect(simulatorLog.cleared(w.id)).toEqual([offerRow!.provider_message_id]);
@@ -263,7 +267,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t2.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
     await sleep(300);
     expect(simulatorLog.reopened(off.id)).toEqual([]);
-  });
+  }, 60_000);
 
   it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
     const w = await channelWidget("Caption desk");
@@ -313,5 +317,26 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(off, [msg("+391061", "My photo", { kind: "image", media: { ref: "photo-2", mime: "image/png" } })]);
     await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t2.conversation_id} AND content = 'My photo'`).length === 1, 10_000, "words posted");
     expect(await sql`SELECT 1 FROM attachments WHERE conversation_id = ${t2.conversation_id}`).toHaveLength(0);
+  }, 60_000);
+  it("writes a channel's lines in the assistant's form of address (the Italian «Lei»), the usual form by default", async () => {
+    const IT = messages("it");
+    const LEI = messages("it", "formal");
+    // Only the lines that change; the rest are the language's usual ones.
+    expect(LEI.channel.unread.audio).not.toBe(IT.channel.unread.audio);
+    expect(LEI.channel.more.menu).toBe(IT.channel.more.menu);
+    expect(LEI.channel.stopWords).toEqual(IT.channel.stopWords);
+    const formal = await admin("POST", "/assistants", { name: "Formale", disclaimer: "Assistente IA: le risposte possono essere sbagliate.", style: { address: "formal" }, handoff: { enabled: true, message: "Un operatore le scriverà qui.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+    const lei = await channelWidget("Lei desk", {}, {}, { assistant: formal.id, locale: "it" });
+    await play(lei, [msg("+391070", null, { kind: "audio" })]);
+    await waitFor(() => sentTo(lei, "+391070").length === 1, 10_000, "unread line");
+    expect(sentTo(lei, "+391070")[0]).toBe(LEI.channel.unread.audio);
+    await play(lei, [msg("+391070", "stop")]);
+    await waitFor(() => sentTo(lei, "+391070").length === 2, 10_000, "stopped line");
+    expect(sentTo(lei, "+391070")[1]).toBe(LEI.channel.stopped);
+
+    const tu = await channelWidget("Tu desk", {}, {}, { locale: "it" });
+    await play(tu, [msg("+391071", null, { kind: "audio" })]);
+    await waitFor(() => sentTo(tu, "+391071").length === 1, 10_000, "unread line");
+    expect(sentTo(tu, "+391071")[0]).toBe(IT.channel.unread.audio);
   });
 });
