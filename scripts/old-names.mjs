@@ -58,10 +58,11 @@ export const ALLOWED = {
   "scripts/old-names.mjs": "this script",
 };
 
+/** IGNORED names hidden behind placeholders (private-use characters, which no file here holds), and the way back. */
 const mask = (text) => {
   const kept = [];
-  for (const { re } of IGNORED) text = text.replace(re, (m) => `\u0000${kept.push(m) - 1}\u0000`);
-  return { text, unmask: (t) => t.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]) };
+  for (const { re } of IGNORED) text = text.replace(re, (m) => `\uE000${kept.push(m) - 1}\uE001`);
+  return { text, unmask: (t) => t.replace(/\uE000(\d+)\uE001/g, (_, i) => kept[Number(i)]) };
 };
 
 /** The text with every old name the rules know renamed; names of other products (IGNORED) are left as they are. */
