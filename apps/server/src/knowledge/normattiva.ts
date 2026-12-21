@@ -52,6 +52,9 @@ export const NORMATTIVA_LIMITS = {
   localFileBytes: 64 * 1024 * 1024,
 } as const;
 
+/** Kinds of act whose URNs the article API refuses (400), checked on 17 December 2026: DPR 445/2000, DPCM 194/2014. */
+const API_REFUSES = new Set<NormattivaKind>(["dpr", "dpcm"]);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Names, URNs, links
 
@@ -102,6 +105,23 @@ export function parseArticleUrn(ref: string): (LawArticleRequest & { date: strin
   if (!kind) return null;
   const article = m[7]!.toLowerCase().replace(/^(\d+)([a-z]+)$/, "$1-$2");
   return { act: { kind, number: m[5]!.toLowerCase(), year: Number(m[2]) }, article, annex: m[6] ? Number(m[6]) : null, commi: [], date: `${m[2]}-${m[3]}-${m[4]}` };
+}
+
+/** The act and article a link to the site opens («…/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2!vig=…»);
+ * article null for the act's link; null for any other address. */
+export function linkedArticle(url: string): { actKey: string; article: string | null } | null {
+  let u = url;
+  try {
+    u = decodeURIComponent(url);
+  } catch {
+    // Not encoded as an address should be: read as written.
+  }
+  if (!/^https?:\/\/(?:www\.)?normattiva\.it\//i.test(u)) return null;
+  const urn = /urn:nir:[^!@\s()[\]]+/i.exec(u)?.[0];
+  if (!urn) return null;
+  const whole = !/~art/i.test(urn);
+  const p = parseArticleUrn(whole ? `${urn}~art1` : urn);
+  return p ? { actKey: actKeyOf(p.act.kind, p.act.number, p.act.year), article: whole ? null : p.article } : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -572,8 +592,9 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     }
     let lastFailure = "Normattiva did not answer";
     // 2. The API.
-    // The API refuses the URNs of decrees of the President (400, «urn non valido»): their page is read at once.
-    if (kind !== "dpr" && Date.now() >= apiPausedUntil) {
+    // The API refuses the URNs of decrees of the President of the Republic and of the President of the Council of
+    // Ministers (400, «urn assente o non valido»): their page is read at once.
+    if (!API_REFUSES.has(kind) && Date.now() >= apiPausedUntil) {
       const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal });
       if (r.status === 200) {
         let parsed: unknown = null;
@@ -623,6 +644,7 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     read,
     references: italianLawReferences,
     parseRef: (ref) => parseArticleUrn(ref),
+    linkRef: linkedArticle,
   };
 }
 
@@ -638,6 +660,9 @@ const KIND_WORDS: [NormattivaKind, string][] = [
   ["regio.decreto", String.raw`r\.?\s?d\.?|regio\s+decreto`],
   ["legge.costituzionale", String.raw`legge\s+costituzionale`],
   ["legge", String.raw`legge|l\.`],
+  // «decreto 36/2023» without its kind (legislative, law-decree, presidential): the answer check matches it against
+  // the acts the run read.
+  ["decreto" as NormattivaKind, String.raw`decreto`],
 ];
 /** Acts usually named by their name (an apostrophe may be typographic). */
 const NAMED_ACTS: [RegExp, string][] = [
@@ -696,10 +721,14 @@ export function italianLawReferences(text: string): LawReference[] {
     if (act) used.add(acts.indexOf(act));
     // «Il comma 9 dell'art. 3»: the comma written before the article.
     const back = m[2] ? null : /(?:comm[ai]|co\.)\s+(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies))?)\s*,?\s*(?:dell['’]|dello\s|del\s|della\s)\s*$/i.exec(text.slice(Math.max(0, start - 40), start));
-    // «art. 3 dello Statuto del contribuente», «art. 7 del regolamento»: an act this reader does not know.
-    const unknownAct = !act && /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell['’])(?!(?:stess|medesim|citat|predett|suddett|present)\w*)\S/i.test(text.slice(end, end + 40));
+    // «art. 3 dello Statuto del contribuente», «art. 7 del regolamento»: an act this reader does not know (its name kept).
+    // «della stessa legge», «della legge,» with no name: the act the text speaks of, not another.
+    const unknown = act
+      ? null
+      : /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell['’])(?!(?:stess|medesim|citat|predett|suddett|present)\w*|legge(?=\s*(?:[,.;:)\]]|$|\s+(?:e|ed|o|che|con|per|in|nel|nei|a|al|ai)\b)))([^\s.,;:()\[\]]+(?:\s+[^\s.,;:()\[\]]+){0,4})/i.exec(text.slice(end, end + 60));
+    const unknownAct = !!unknown;
     const from = back ? start - back[0].length : start;
-    out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : back ? articleKey(back[1]!) : null, ...(unknownAct ? { unknownAct } : {}), start: Math.min(from, act?.start ?? from), end: Math.max(end, act?.end ?? end) });
+    out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : back ? articleKey(back[1]!) : null, ...(unknown ? { unknownAct, actName: unknown[1]! } : {}), start: Math.min(from, act?.start ?? from), end: Math.max(end, act?.end ?? end) });
   }
   acts.forEach((a, i) => {
     if (!used.has(i)) out.push({ actKey: a.key, article: null, comma: null, start: a.start, end: a.end });

@@ -87,6 +87,8 @@ export interface LawReference {
   comma: string | null;
   /** An article of an act the reader does not know («art. 3 dello Statuto del contribuente»): it matches no act read. */
   unknownAct?: boolean;
+  /** The words naming that unknown act («Statuto del contribuente»), to compare with the title of an article read. */
+  actName?: string;
   /** Where it is in the text. */
   start: number;
   end: number;
@@ -110,6 +112,8 @@ export interface LawProvider {
   references(text: string): LawReference[];
   /** An act's key from an article reference the configuration holds (`ref`), or null when it cannot be read. */
   parseRef(ref: string): LawArticleRequest | null;
+  /** The act and article a link to the site opens (article null for the whole act), or null when it opens neither. */
+  linkRef(url: string): { actKey: string; article: string | null } | null;
 }
 
 /** Today's date (YYYY-MM-DD) in a time zone; the laws' own country decides the day in force. */

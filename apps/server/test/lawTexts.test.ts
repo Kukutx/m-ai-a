@@ -16,12 +16,12 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { Spacing } from "../src/knowledge/lawTexts.js";
-import { articleFromAkn, articleFromHtml, italianLawReferences, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
+import { articleFromAkn, articleFromHtml, italianLawReferences, linkedArticle, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
 import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
-import { LAW_TOOL, lawPassage, lawPassageWhole, useLawProvider } from "../src/runs/lawArticles.js";
+import { LAW_TOOL, lawPassage, lawPassageWhole, lawToolDef, useLawProvider } from "../src/runs/lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "../src/runs/lawCheck.js";
 import { createServices } from "../src/services.js";
 
@@ -142,6 +142,16 @@ describe("reading an article from Normattiva", () => {
     SEARCH["DECRETO DEL PRESIDENTE DELLA REPUBBLICA:445:2000"] = searchFor("DECRETO DEL PRESIDENTE DELLA REPUBBLICA", 445, "2000-12-28");
     const f = fakeNormattiva({ pages: { [page]: fx("page-l241-1990-art3.html").replace(/Art\. 3/g, "Art. 46").replace(/id="art_3"/g, 'id="art_46"') } });
     await provider(f).read(ask(dpr), { today: TODAY });
+    expect(f.calls.some((c) => c.url.endsWith("/dettaglio-atto-urn"))).toBe(false);
+    expect(f.calls.some((c) => c.url === page)).toBe(true);
+  });
+
+  it("reads a decree of the President of the Council of Ministers from its page too: the API refuses its address", async () => {
+    const dpcm = "urn:nir:presidente.consiglio.ministri:decreto:2014-11-10;194~art1";
+    const page = `https://www.normattiva.it/uri-res/N2Ls?${dpcm}!vig=${TODAY}`;
+    SEARCH["DECRETO DEL PRESIDENTE DEL CONSIGLIO DEI MINISTRI:194:2014"] = searchFor("DECRETO DEL PRESIDENTE DEL CONSIGLIO DEI MINISTRI", 194, "2014-11-10");
+    const f = fakeNormattiva({ pages: { [page]: fx("page-l241-1990-art3.html").replace(/Art\. 3/g, "Art. 1").replace(/id="art_3"/g, 'id="art_1"') } });
+    await provider(f).read(ask(dpcm), { today: TODAY });
     expect(f.calls.some((c) => c.url.endsWith("/dettaglio-atto-urn"))).toBe(false);
     expect(f.calls.some((c) => c.url === page)).toBe(true);
   });
@@ -273,6 +283,14 @@ describe("the setting", () => {
     expect(DEFAULT_LAW_SOURCES).toMatchObject({ enabled: false, provider: "normattiva" });
     for (const a of MUNICIPAL_LAW_ARTICLES) expect(parseArticleUrn(a.ref), a.ref).not.toBeNull();
   });
+  it("lists the law on environmental information before the general right of access, so that it is read first", () => {
+    const refs = MUNICIPAL_LAW_ARTICLES.map((a) => a.ref);
+    const environment = refs.indexOf("urn:nir:stato:decreto.legislativo:2005-08-19;195~art3");
+    expect(environment).toBeGreaterThanOrEqual(0);
+    expect(environment).toBeLessThan(refs.indexOf("urn:nir:stato:decreto.legislativo:2013-03-14;33~art5"));
+    const tool = lawToolDef(normattivaProvider({ fetch: async () => { throw new Error("no call"); } }), MUNICIPAL_LAW_ARTICLES).description;
+    expect(tool.indexOf("195~art3")).toBeLessThan(tool.indexOf("33~art5"));
+  });
 });
 
 describe("what an article read covers", () => {
@@ -340,7 +358,7 @@ describe("references to acts in a text", () => {
 // ---------------------------------------------------------------------------------------------------------------
 // The check
 
-const site = { references: italianLawReferences, site: "normattiva.it" };
+const site = { references: italianLawReferences, site: "normattiva.it", linkRef: linkedArticle };
 const law = (index: number, actKey: string, article: string, commi: string[], content: string, url = `https://www.normattiva.it/uri-res/N2Ls?x~art${article}`): SourcePassage => ({
   index,
   documentId: `law:${url}`,
@@ -427,9 +445,62 @@ describe("the check of an answer that relies on law texts", () => {
     expect(check("Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Rivolgiti all'Ufficio Protocollo.", [OWN_OFFICE]).text).toBe("Rivolgiti all'Ufficio Protocollo.");
   });
 
+  it("reads no reference or number in a link: an article cited by its link, and the «taken from» line with it", () => {
+    const url = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2000-08-18;267~art43!vig=2026-12-17";
+    const art43 = law(7, "decreto.legislativo:267:2000", "43", ["1", "2"], "1. I consiglieri comunali hanno diritto di iniziativa.\n2. I consiglieri comunali hanno diritto di ottenere dagli uffici del comune tutte le notizie e le informazioni in loro possesso, utili all'espletamento del proprio mandato.", url);
+    const text =
+      `Secondo l'art. 43 del TUEL i consiglieri hanno diritto alle informazioni utili al mandato [7]. Il diritto riguarda le informazioni necessarie al mandato, non un accesso illimitato a ogni atto ([7](${url})).\n\n` +
+      `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([${url}](${url})).`;
+    expect(check(text, [OWN_OFFICE, art43])).toEqual({ text, dropped: [] });
+  });
+
+  it("keeps a pointer to the site when no law is left: only the «taken from» line goes", () => {
+    const r = check("Secondo l'art. 20 della legge 241/1990 il silenzio vale come accoglimento. Puoi verificare la regola sul [Normattiva](https://www.normattiva.it), tenendo presente che fa fede la Gazzetta Ufficiale.", [OWN_OFFICE]);
+    expect(r.dropped).toEqual(["Secondo l'art. 20 della legge 241/1990 il silenzio vale come accoglimento."]);
+    expect(r.text).toContain("Puoi verificare la regola sul [Normattiva](https://www.normattiva.it)");
+  });
+
   it("leaves an answer with nothing to take out exactly as it was", () => {
     const text = "Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].";
     expect(check(text)).toEqual({ text, dropped: [] });
+  });
+
+  it("never takes a comma's number, a reference inside the article or «una» for a number the article states", () => {
+    const art = {
+      ...law(2, "legge:241:1990", "10-bis", ["1", "2-bis"], "1. Il responsabile comunica i motivi che ostano all'accoglimento di una domanda.\n2-bis. Le osservazioni sono presentate ai sensi dell'articolo 7, comma 3, salvo quanto previsto dal decreto legislativo 30 giugno 2003, n. 196.\n(Note, not the rule: comma modificato dall'art. 12 della legge 120/2020, entro 45 giorni.)"),
+      title: "LEGGE 7 agosto 1990, n. 241 (GU n.192 del 18-8-1990), art. 10-bis (Preavviso entro il termine di 90 giorni)",
+    };
+    for (const wrong of ["hai 1 giorno per rispondere", "hai 2 giorni per rispondere", "hai 7 giorni per rispondere", "hai 45 giorni per rispondere", "hai 12 giorni per rispondere", "hai 30 giorni per rispondere", "hai 18 giorni per rispondere"])
+      expect(check(`Secondo l'art. 10-bis della legge 241/1990 ${wrong} [2].`, [OWN_OFFICE, art]).dropped, wrong).toHaveLength(1);
+    // What the article does state still backs the sentence.
+    const text = "Secondo l'art. 10-bis della legge 241/1990 il responsabile comunica i motivi del rifiuto [2].";
+    expect(check(text, [OWN_OFFICE, art])).toEqual({ text, dropped: [] });
+    // The article's heading is part of it.
+    const heading = "Secondo l'art. 10-bis della legge 241/1990 il preavviso ha un termine di 90 giorni [2].";
+    expect(check(heading, [OWN_OFFICE, art])).toEqual({ text: heading, dropped: [] });
+    expect(check("Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].").dropped).toEqual([]);
+  });
+
+  it("never takes for a stated number the shapes that are always references: «2016/679», «22 gennaio 2008, n. 37», a regional law's number", () => {
+    const art = law(1, "legge:99:2009", "18", ["1"], "1. Gli impianti sono realizzati secondo il decreto ministeriale 22 gennaio 2008, n. 37, nel rispetto del regolamento (UE) 2016/679, della direttiva 2019/1152, della legge regionale 12 del 2015, della circolare n. 15 del 2016 e del D.M. 44/2011.");
+    for (const wrong of ["Hai 22 giorni per l'impianto [1].", "Puoi farlo a gennaio [1].", "Costa 679 euro [1].", "Hai 12 giorni per l'impianto [1].", "Hai 44 giorni per l'impianto [1].", "Costa 1152 euro [1].", "Dal 2016 serve il certificato [1]."]) expect(check(wrong, [art]).dropped, wrong).toEqual([wrong]);
+    const right = "Gli impianti seguono il decreto ministeriale 22 gennaio 2008, n. 37, e il regolamento (UE) 2016/679 [1].";
+    expect(check(right, [art])).toEqual({ text: right, dropped: [] });
+  });
+
+  it("takes «un anno» in an article for 1, and an act's own date after its name for no claim", () => {
+    const year = law(1, "legge:99:2009", "5", ["1"], "1. La domanda si presenta entro un anno dal fatto.");
+    const ok = "Hai tempo entro 1 anno [1].";
+    expect(check(ok, [year])).toEqual({ text: ok, dropped: [] });
+    const art13 = { ...law(1, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche sono rese nel termine di venti giorni dalla data in cui si sono verificati i fatti."), title: "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 30 maggio 1989, n. 223, art. 13 (Dichiarazioni anagrafiche)" };
+    for (const right of ["Il regolamento anagrafico del 1989 prevede venti giorni [1].", "Il decreto del Presidente della Repubblica del 30 maggio 1989 prevede venti giorni [1]."]) expect(check(right, [art13]), right).toEqual({ text: right, dropped: [] });
+    for (const wrong of ["Dal 1989 hai venti giorni [1].", "Il regolamento anagrafico del 1990 prevede venti giorni [1].", "Il decreto del 30 aprile 1989 prevede venti giorni [1]."]) expect(check(wrong, [art13]).dropped, wrong).toEqual([wrong]);
+  });
+
+  it("takes no month from a reference the article makes", () => {
+    const art = law(1, "legge:99:2009", "5", ["1"], "1. I dati sono trattati secondo il decreto legislativo 30 giugno 2003, n. 196.");
+    const wrong = "Devi presentarla entro giugno [1].";
+    expect(check(wrong, [art]).dropped).toEqual([wrong]);
   });
 
   it("keeps the date the article is in force since, as the answer states it; not another date, nor the day it was read for", () => {
@@ -468,6 +539,198 @@ describe("the check of an answer that relies on law texts", () => {
       "Chiunque può chiedere i documenti secondo l'art. 5 del decreto trasparenza [3].",
     ].join(" ");
     expect(check(text, sources)).toEqual({ text, dropped: [] });
+  });
+});
+
+// Articles as Normattiva gives them (public texts, cut to the commi used).
+const titled = (p: SourcePassage, title: string): SourcePassage => ({ ...p, title });
+const ART47 = titled(
+  law(2, "dpr:445:2000", "47", ["1", "2", "3"], "1. L'atto di notorietà concernente stati, qualità personali o fatti che siano a diretta conoscenza dell'interessato è sostituito da dichiarazione resa e sottoscritta dal medesimo con la osservanza delle modalità di cui all'articolo 38. (R)\n2. La dichiarazione resa nell'interesse proprio del dichiarante può riguardare anche stati, qualità personali e fatti relativi ad altri soggetti di cui egli abbia diretta conoscenza. (R)\n3. Fatte salve le eccezioni espressamente previste per legge, nei rapporti con la pubblica amministrazione e con i concessionari di pubblici servizi, tutti gli stati, le qualità personali e i fatti non espressamente indicati nell'articolo 46 sono comprovati dall'interessato mediante la dichiarazione sostitutiva di atto di notorietà. (R)"),
+  "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 28 dicembre 2000, n. 445, art. 47 (Dichiarazioni sostitutive dell'atto di notorietà)",
+);
+const ART22 = titled(
+  law(6, "legge:241:1990", "22", ["1", "3"], "1. Ai fini del presente capo si intende:\nb) per \"interessati\", tutti i soggetti privati, compresi quelli portatori di interessi pubblici o diffusi, che abbiano un interesse diretto, concreto e attuale, corrispondente ad una situazione giuridicamente tutelata e collegata al documento al quale è chiesto l'accesso;\n3. Tutti i documenti amministrativi sono accessibili, ad eccezione di quelli indicati all'articolo 24, commi 1, 2, 3, 5 e 6."),
+  "LEGGE 7 agosto 1990, n. 241, art. 22 (Definizioni e principi in materia di accesso)",
+);
+const ART25 = titled(
+  law(7, "legge:241:1990", "25", ["1", "2", "3"], "1. Il diritto di accesso si esercita mediante esame ed estrazione di copia dei documenti amministrativi, nei modi e con i limiti indicati dalla presente legge. L'esame dei documenti è gratuito.\n2. La richiesta di accesso ai documenti deve essere motivata. Essa deve essere rivolta all'amministrazione che ha formato il documento o che lo detiene stabilmente.\n3. Il rifiuto, il differimento e la limitazione dell'accesso sono ammessi nei casi e nei limiti stabiliti dall'articolo 24 e debbono essere motivati."),
+  "LEGGE 7 agosto 1990, n. 241, art. 25 (Modalità di esercizio del diritto di accesso e ricorsi)",
+);
+const ART10 = titled(
+  law(14, "dpr:380:2001", "10", ["1"], "1. Costituiscono interventi di trasformazione urbanistica ed edilizia del territorio e sono subordinati a permesso di costruire:\na) gli interventi di nuova costruzione;\nc) gli interventi di ristrutturazione edilizia che portino ad un organismo edilizio in tutto o in parte diverso dal precedente, nonché gli interventi che comportino modificazioni della sagoma o della volumetria complessiva degli edifici o dei prospetti di immobili sottoposti a tutela ai sensi del Codice dei beni culturali e del paesaggio di cui al decreto legislativo 22 gennaio 2004, n. 42 , e, inoltre, gli interventi di ristrutturazione edilizia che comportino la demolizione e ricostruzione di edifici situati in aree tutelate ai sensi degli articoli 136, comma 1, lettere c) e d), e 142 del medesimo codice di cui al decreto legislativo 22 gennaio 2004, n. 42 , o il ripristino di edifici, crollati o demoliti, situati nelle medesime aree, in entrambi i casi ove siano previste modifiche della sagoma o dei prospetti o del sedime o delle caratteristiche planivolumetriche e tipologiche dell'edificio preesistente oppure siano previsti incrementi di volumetria."),
+  "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 6 giugno 2001, n. 380, art. 10 (Interventi subordinati a permesso di costruire)",
+);
+const ART5 = titled(
+  law(2, "decreto.legislativo:33:2013", "5", ["2"], "2. Allo scopo di favorire forme diffuse di controllo sul perseguimento delle funzioni istituzionali e sull'utilizzo delle risorse pubbliche e di promuovere la partecipazione al dibattito pubblico, chiunque ha diritto di accedere ai dati e ai documenti detenuti dalle pubbliche amministrazioni, ulteriori rispetto a quelli oggetto di pubblicazione ai sensi del presente decreto, nel rispetto dei limiti relativi alla tutela di interessi giuridicamente rilevanti secondo quanto previsto dall'articolo 5-bis."),
+  "DECRETO LEGISLATIVO 14 marzo 2013, n. 33, art. 5 (Accesso civico a dati e documenti)",
+);
+const kept = (text: string, sources: SourcePassage[]) => expect(check(text, sources), text).toEqual({ text, dropped: [] });
+const gone = (text: string, sources: SourcePassage[]) => expect(check(text, sources).dropped, text).toEqual([text]);
+
+describe("the check of an article another article read refers to", () => {
+  it("keeps a sentence that says what the article read says of it (the answers of the RC test)", () => {
+    kept("- nei rapporti con la pubblica amministrazione e con i concessionari di pubblici servizi, stati, qualità personali e fatti che non rientrano tra quelli previsti dall'articolo 46 (l'autocertificazione).", [OWN_OFFICE, ART47]);
+    kept("Il Comune può rifiutare o limitare l'accesso nei casi previsti dall'art. 24 della legge, con provvedimento motivato.", [OWN_OFFICE, ART22, ART25]);
+    kept("- la demolizione e ricostruzione, o il ripristino di edifici crollati o demoliti, in aree tutelate (articoli 136, comma 1, lettere c) e d), e 142 del D.Lgs. 42/2004), quando cambiano sagoma, prospetti, sedime o caratteristiche planivolumetriche e tipologiche, oppure aumenta la volumetria.", [OWN_OFFICE, ART10]);
+    kept("Il diritto può essere limitato per tutelare interessi giuridicamente rilevanti, come previsto dall'articolo 5-bis, che non ho letto.", [OWN_OFFICE, ART5]);
+    kept("Per il diritto di accesso ai documenti amministrativi in generale, la legge 241/1990 stabilisce che tutti i documenti amministrativi sono accessibili, salvo le eccezioni previste dall'art. 24, e che il diritto spetta agli interessati, cioè ai soggetti con un interesse diretto, concreto e attuale legato al documento [6].", [OWN_OFFICE, ART22]);
+    kept("L'art. 47 richiama l'art. 46 [2].", [OWN_OFFICE, ART47]);
+    // The article read names the other act's article without its act («del medesimo codice»): the act it named before.
+    kept("- la demolizione e ricostruzione di edifici in aree tutelate ai sensi dell'art. 136 del D.Lgs. 42/2004 [14].", [OWN_OFFICE, ART10]);
+  });
+
+  it("takes out a sentence that says what the other article provides, unread", () => {
+    gone("L'art. 46 consente di autocertificare nascita, residenza e cittadinanza [2].", [OWN_OFFICE, ART47]);
+    // In the article's own words, but said of art. 46: what art. 46 provides.
+    gone("L'art. 46 riguarda stati, qualità personali e fatti [2].", [OWN_OFFICE, ART47]);
+    gone("Secondo l'art. 46, gli stati e le qualità personali si comprovano con l'autocertificazione [2].", [OWN_OFFICE, ART47]);
+    gone("Secondo l'art. 24, sono esclusi i documenti coperti da segreto di Stato [7].", [OWN_OFFICE, ART25]);
+    gone("I documenti previsti dall'art. 24 includono quelli coperti da segreto di Stato [7].", [OWN_OFFICE, ART25]);
+    // An article no article read refers to.
+    gone("Il Comune può rifiutare l'accesso nei casi previsti dall'art. 26 [7].", [OWN_OFFICE, ART25]);
+  });
+});
+
+describe("what backs a sentence that names a law", () => {
+  const page = (index: number, url: string, content: string): SourcePassage => ({ index, documentId: `w${index}`, title: "Ministero", url, heading: null, content, official: "www1.interno.gov.it" });
+  const PDF = "https://www1.interno.gov.it/x/DPR03112000_n396.pdf";
+  const DPR396 = page(8, PDF, "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 3 novembre 2000, n. 396. Art. 30. La dichiarazione di nascita è resa entro dieci giorni dalla nascita presso il comune nel cui territorio è avvenuto il parto.");
+  it("keeps an act an official website's page it cites or links names, as that page says it", () => {
+    kept("Secondo il decreto del Presidente della Repubblica n. 396 del 2000, la dichiarazione di nascita va resa entro dieci giorni dalla nascita [8].", [OWN_OFFICE, DPR396]);
+    kept(`Questa informazione non è presente nel sito: l'ho presa dal sito www1.interno.gov.it ([testo del D.P.R. 396/2000](${PDF})).`, [OWN_OFFICE, DPR396]);
+    // Not cited: an official page found in the search is no backing by itself.
+    gone("Secondo il decreto del Presidente della Repubblica n. 396 del 2000, la dichiarazione di nascita va resa entro dieci giorni dalla nascita [1].", [OWN_OFFICE, DPR396]);
+    // Cited, but it names no such act.
+    gone("Secondo la legge 104/1992 hai tre giorni [8].", [OWN_OFFICE, DPR396]);
+  });
+
+  it("takes neither a number nor a date in force from a passage cited for something else", () => {
+    gone("Secondo l'art. 10-bis della legge 241/1990 hai 12 giorni [1].", [OWN_OFFICE, READ_10BIS]);
+    const other = { ...law(3, "legge:99:2009", "5", ["1"], "1. Altro."), modified: "2026-01-15" };
+    gone("L'art. 10-bis della legge 241/1990 è in vigore dal 15 gennaio 2026 [3].", [OWN_OFFICE, READ_10BIS, other]);
+    // An organisation's page that names the law gives no date in force; an article read does, in any form.
+    const ownLaw = { ...own(4, "Si applica la legge 241/1990."), modified: "2026-01-15" };
+    gone("La legge 241/1990 è in vigore dal 15 gennaio 2026 [4].", [OWN_OFFICE, ownLaw]);
+    const art = { ...READ_10BIS, modified: "2016-04-15" };
+    for (const date of ["15/04/2016", "15.04.2016", "2016-04-15"]) kept(`L'art. 10-bis della legge 241/1990 è in vigore dal ${date} [2].`, [OWN_OFFICE, art]);
+  });
+
+  it("takes the numbers of an article read that the article it names leaves the rule to", () => {
+    const art204 = law(2, "decreto.legislativo:285:1992", "204-bis", ["1"], "1. Alternativamente alla proposizione del ricorso di cui all'articolo 203, il trasgressore può proporre opposizione davanti all'autorità giudiziaria ordinaria.\nL'opposizione è regolata dall' articolo 7 del decreto legislativo 1° settembre 2011, n. 150 .");
+    const art7 = law(3, "decreto.legislativo:150:2011", "7", ["3"], "3. Il ricorso deve essere proposto, a pena di inammissibilità, entro trenta giorni dalla data di contestazione della violazione o di notificazione del verbale.");
+    const text = "Hai **30 giorni** per presentare l'opposizione davanti al giudice di pace contro un verbale per violazione del codice della strada.";
+    kept(text, [OWN_OFFICE, art204, art7]);
+    gone(text, [OWN_OFFICE, art204]);
+  });
+
+  it("matches «decreto 36/2023» with the one act read of that number and year", () => {
+    const code = law(2, "decreto.legislativo:36:2023", "17", ["1"], "1. Le stazioni appaltanti decidono di contrarre.");
+    kept("Secondo l'art. 17 del decreto 36/2023 le stazioni appaltanti decidono di contrarre [2].", [OWN_OFFICE, code]);
+    const other = law(3, "decreto.legge:36:2023", "17", ["1"], "1. Altro.");
+    gone("Secondo l'art. 17 del decreto 36/2023 le stazioni appaltanti decidono di contrarre [2].", [OWN_OFFICE, code, other]);
+  });
+
+  it("keeps an act the reader does not know when the cited article's title names it", () => {
+    const statuto = { ...titled(law(2, "legge:212:2000", "5", ["1"], "1. L'amministrazione finanziaria assume idonee iniziative."), "LEGGE 27 luglio 2000, n. 212, art. 5 (Informazione del contribuente)"), heading: "Disposizioni in materia di statuto dei diritti del contribuente." };
+    kept("Secondo l'art. 5 dello Statuto del contribuente l'amministrazione assume iniziative di informazione [2].", [OWN_OFFICE, statuto]);
+    gone("Secondo l'art. 5 dell'Accordo Stato-Regioni l'amministrazione assume iniziative di informazione [2].", [OWN_OFFICE, statuto]);
+  });
+});
+
+describe("a reference made by a shape or by a link", () => {
+  const LINK2 = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2!vig=2026-12-17";
+  const LINK20 = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art20!vig=2026-12-17";
+  const ART2 = law(1, "legge:241:1990", "2", ["2"], "2. Nei casi in cui disposizioni di legge non prevedono un termine diverso, i procedimenti amministrativi devono concludersi entro il termine di trenta giorni.", LINK2);
+  const OK = "Secondo l'art. 2 della legge 241/1990 il procedimento si conclude entro trenta giorni [1].";
+
+  it("takes out an act named only by its number and year when no passage the sentence relies on names it", () => {
+    for (const wrong of [
+      "Secondo il D.M. 37/2008 [1] la certificazione va rilasciata entro trenta giorni.",
+      "Secondo il regolamento (UE) 2016/679 [1] il titolare risponde entro trenta giorni.",
+      "Secondo il decreto ministeriale 22 gennaio 2008, n. 37 [1], hai trenta giorni.",
+      "Secondo la circolare n. 15 del 2016 [1] hai trenta giorni.",
+      "Secondo la legge regionale 12 del 2015 [1] hai trenta giorni.",
+      "Per l'anno 2025/2026 hai trenta giorni [1].",
+      "La domanda scade il 03/2027 [1].",
+    ])
+      gone(wrong, [ART2]);
+    // The article states its number and its year, one by one; the act they make together it does not name.
+    const dated = law(1, "legge:241:1990", "2", ["2"], "2. Dal 1° gennaio 2016 i procedimenti devono concludersi entro il termine di trenta giorni.");
+    gone("Secondo il D.M. 30/2016 [1] hai trenta giorni.", [dated]);
+  });
+
+  it("keeps an act named by its number and year as a passage it relies on names it", () => {
+    // The article it cites names the act as its source, by the same number and year, and says what the sentence says.
+    const art = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti sono realizzati secondo il decreto ministeriale 22 gennaio 2008, n. 37, entro trenta giorni.");
+    kept("Secondo il D.M. 37/2008 gli impianti si realizzano entro trenta giorni [3].", [OWN_OFFICE, art]);
+    // It says what the article does not: the act's rule, unread.
+    gone("Secondo il D.M. 37/2008 la certificazione è gratuita e la rilascia il Comune [3].", [OWN_OFFICE, art]);
+    // The article names it, but not as its source.
+    const before = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti realizzati prima del decreto ministeriale 22 gennaio 2008, n. 37, restano validi.");
+    gone("Secondo il D.M. 37/2008 gli impianti realizzati restano validi [3].", [OWN_OFFICE, before]);
+    kept("Gli impianti realizzati prima del D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);
+    // Number and year in either order, as acts of the Union are written.
+    const gdpr = law(3, "dlgs:196:2003", "2-ter", ["1"], "1. Il trattamento avviene nel rispetto del regolamento (UE) 2016/679.");
+    kept("Il trattamento avviene nel rispetto del regolamento UE 679/2016 [3].", [OWN_OFFICE, gdpr]);
+    // The organisation's own page that names it; an official website's page only when cited.
+    const office = own(2, "Le domande di contributo seguono la circolare n. 15 del 2016.");
+    const official = { ...own(4, "Le domande di contributo seguono la circolare n. 15 del 2016."), official: "inps.it" };
+    const OK = law(1, "legge:241:1990", "2", ["2"], "2. I procedimenti devono concludersi entro il termine di trenta giorni.");
+    kept("Secondo l'art. 2 della legge 241/1990 hai trenta giorni [1]; le domande seguono la circolare n. 15 del 2016.", [OK, office]);
+    gone("Secondo l'art. 2 della legge 241/1990 hai trenta giorni [1]; le domande seguono la circolare n. 15 del 2016.", [OK, official]);
+    kept("Secondo l'art. 2 della legge 241/1990 hai trenta giorni [1]; le domande seguono la circolare n. 15 del 2016 [4].", [OK, official]);
+  });
+
+  it("takes out a sentence the article its link opens does not back, next to one of law that passes", () => {
+    const sources = [ART2];
+    for (const wrong of [
+      `Hai sessanta giorni per il ricorso ([fonte](${LINK2})).`,
+      `La domanda si intende accolta dopo novanta giorni ([fonte](${LINK20})).`,
+      `La domanda si intende accolta col silenzio ([fonte](${LINK20})).`,
+      `Il termine è di sessanta giorni: ${LINK2}`,
+    ]) {
+      expect(check(`${OK} ${wrong}`, sources).dropped, wrong).toEqual([wrong]);
+      // While it is written: the sentence of law shows, the wrong one waits for the check.
+      const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+      let shown = "";
+      for (const p of `${OK} ${wrong}`.match(/[\s\S]{1,7}/g)!) shown += hold.take(p);
+      shown += hold.rest();
+      expect(shown.trim(), wrong).toBe(OK);
+      expect(hold.held, wrong).toBe(true);
+    }
+    // A right sentence with the article's address stays, and a pointer to the article read.
+    kept(`Il procedimento si conclude entro trenta giorni: ${LINK2} [1].`, sources);
+    kept(`Puoi leggere l'articolo qui: [normattiva.it](${LINK2})`, sources);
+  });
+
+  it("reads the act and article a link to the site opens", () => {
+    expect(linkedArticle(LINK2)).toEqual({ actKey: "legge:241:1990", article: "2" });
+    expect(linkedArticle("https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241")).toEqual({ actKey: "legge:241:1990", article: null });
+    expect(linkedArticle("https://www.normattiva.it/uri-res/N2Ls?urn%3Anir%3Astato%3Alegge%3A1990-08-07%3B241~art10bis")).toEqual({ actKey: "legge:241:1990", article: "10-bis" });
+    expect(linkedArticle("https://comune.example/p?urn:nir:stato:legge:1990-08-07;241~art2")).toBeNull();
+    expect(linkedArticle("https://www.normattiva.it")).toBeNull();
+  });
+
+  it("takes out the «taken from» line that links an article not read, and never shows it", () => {
+    const sources = [ART2];
+    const line = `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([Legge 241/1990, art. 20](${LINK20})).`;
+    expect(check(`${line} ${OK}`, sources).dropped).toEqual([line]);
+    const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+    let shown = "";
+    for (const p of `${line} ${OK}`.match(/[\s\S]{1,7}/g)!) shown += hold.take(p);
+    shown += hold.rest();
+    expect(shown).toBe("");
+  });
+
+  it("takes the «taken from» line for one only in the server's words or as the site and its link, and holds it until law passes", () => {
+    const sources = [ART2];
+    const line = `Fonte: [normattiva.it](${LINK2}).`;
+    // When no law is left, it goes with the law it stood for.
+    expect(check(`Secondo l'art. 99 della legge 241/1990 hai trenta giorni. ${line}`, sources).text).not.toContain("Fonte");
+    // With law that passes it stays; while it is written, it waits for that law.
+    expect(check(`${line} ${OK}`, sources).dropped).toEqual([]);
+    const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+    expect(hold.take(`${line} Hai `)).toBe("");
   });
 });
 
