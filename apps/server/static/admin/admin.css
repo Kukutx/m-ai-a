@@ -9,6 +9,13 @@
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
   --side-w:248px;
+  /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
+     the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
+  --spacing:.25rem;
+  --space-1:var(--spacing);--space-2:calc(var(--spacing) * 2);--space-3:calc(var(--spacing) * 3);--space-4:calc(var(--spacing) * 4);
+  --space-5:calc(var(--spacing) * 5);--space-6:calc(var(--spacing) * 6);--space-8:calc(var(--spacing) * 8);--space-10:calc(var(--spacing) * 10);
+  /* The main column's padding; the Inbox's height counts its top (28 px, 24 below 1100 px). */
+  --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
 *{box-sizing:border-box}
 html{background:var(--bg)}
@@ -19,15 +26,32 @@ code{background:var(--code);padding:1px 5px;border-radius:var(--radius-small)}
 pre{background:var(--code);padding:10px 12px;border-radius:var(--radius-control);overflow:auto;white-space:pre-wrap;word-break:break-all;margin:6px 0}
 h1{font-family:var(--font-heading);color:var(--ink);font-size:var(--text-2xl);line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em}
 h2{font-family:var(--font-heading);color:var(--ink);font-size:var(--text-lg);margin:0 0 12px;font-weight:600}
+/* A part's heading under a section's (1.0.54): the headings' face and colour, a step smaller than h2 (the browser's own was
+   the body's face in bold). Margins stay where each use sets them. */
+h3{font-family:var(--font-heading);color:var(--ink);font-size:var(--text-base);font-weight:600;line-height:1.3}
 svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Scroll bars (1.0.54): thin, in the theme's colours, without arrow buttons, and only where an area scrolls (each one is
+   overflow:auto). Chromium keeps the arrows with the standard scrollbar-width and scrollbar-color, and ignores its
+   ::-webkit-scrollbar parts on an element where those are set, so it gets only these; other browsers get the standard
+   ones. The thumb is the controls' border colour (3:1 or more on every surface), darker under the pointer and on a
+   code block's grey. With a mouse only: a phone's or a tablet's own bars float over the page and fade, and styled
+   ones would stay and take room. */
+@media (pointer:fine){
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+  ::-webkit-scrollbar-button{display:none;width:0;height:0}
+  ::-webkit-scrollbar-thumb{min-height:32px;border:2px solid transparent;border-radius:var(--radius-pill);background:var(--border-strong) padding-box}
+  ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active,pre::-webkit-scrollbar-thumb{background-color:var(--muted)}
+  @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}}
+}
 
 /* ---------------------------------------------------------------- shell */
 .layout{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
 .side{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--border);z-index:20}
 /* The mark is centred on the name's first line and the subtitle's (--mark: the mark's size; --sub: the subtitle's line, none
    without one): a one-line name sits centred on it as before, and a name that wraps goes on below it. */
-.brand{--mark:30px;--sub:.9rem;display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;font-weight:650;font-size:.9375rem;color:var(--fg);text-decoration:none}
+.brand{--mark:30px;--sub:.9rem;display:flex;align-items:flex-start;gap:10px;padding:var(--space-3) var(--space-4) var(--space-2);font-weight:650;font-size:.9375rem;color:var(--fg);text-decoration:none}
 .brand:not(:has(small)){--sub:0px}
 .brand .mark{width:var(--mark);height:var(--mark);margin-top:max(0px,calc((1lh + var(--sub) - var(--mark)) / 2));border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;flex:none}
 .brand .mark svg{width:18px;height:18px;stroke-width:2}
@@ -37,22 +61,25 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .brand .mark.logo img{width:100%;height:100%;object-fit:contain;display:block}
 .brand-text{min-width:0;overflow-wrap:anywhere;padding-top:max(0px,calc((var(--mark) - 1lh - var(--sub)) / 2))}
 .support{margin:0;overflow-wrap:anywhere}
-.nav{flex:1;overflow-y:auto;padding:4px 10px 12px;overscroll-behavior:contain}
-.nav-group{display:grid;gap:1px;margin-top:12px}
+.nav{flex:1;overflow-y:auto;padding:var(--space-1) var(--space-2) var(--space-2);overscroll-behavior:contain}
+.nav-group{display:grid;gap:1px;margin-top:var(--space-2)}
 .nav-group:first-child{margin-top:0}
-.nav-label{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);padding:4px 10px 4px}
-.nav-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:6px 10px;border-radius:var(--radius-control);color:var(--muted);cursor:pointer;font-weight:500}
+.nav-label{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);padding:var(--space-1) var(--space-2) 2px}
+.nav-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:5px var(--space-2);border-radius:var(--radius-control);color:var(--muted);cursor:pointer;font-weight:500;line-height:1.4}
 .nav-item:hover{background:var(--hover);color:var(--fg)}
 .nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg);font-weight:600}
 .nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* Visitors waiting, on the Inbox item. */
 .nav-count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--count);color:var(--count-fg);font-size:.75rem;font-weight:600;line-height:20px;text-align:center}
-.account{position:relative;border-top:1px solid var(--border);padding:10px}
-.who{display:flex;align-items:center;gap:10px;min-width:0;padding:6px 8px;border-radius:var(--radius-control);cursor:pointer;list-style:none}
-.who::-webkit-details-marker{display:none}
-.who:hover,.account[open] .who{background:var(--hover)}
-.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
-.account[open] .who .icon{transform:rotate(180deg)}
+.account{position:relative;border-top:1px solid var(--border);padding:var(--space-2)}
+/* The account card's summary. «.who» also names the speaker of a message (.msg, .bubble): that label has none of the
+   card's padding, pointer or hover, so it starts where its message's text starts. */
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.account>.who{padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
+.account>.who::-webkit-details-marker{display:none}
+.account>.who:hover,.account[open]>.who{background:var(--hover)}
+.account>.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
+.account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
 .who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
 /* A long e-mail or name stays on one line, cut with an ellipsis; the whole of it is in the title and read out. */
@@ -60,15 +87,15 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 /* Signed in with a key: a key in the circle, not a letter. */
 .who .avatar .icon,.account[open] .who .avatar .icon{margin:0;color:inherit;transform:none}
 .who .role{font-size:.75rem;color:var(--muted)}
-.account-menu{position:absolute;left:10px;right:10px;bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+.account-menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-3);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .account-menu label{font-size:.75rem;color:var(--muted)}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
 .account-menu .btn{justify-content:flex-start;padding:6px 8px}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 8px 0;font-size:.75rem}
-main{min-width:0;position:relative;padding:28px 40px 56px}
+main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
 .page{max-width:1200px}
-.page.pending{position:absolute;inset:28px 40px auto 40px;visibility:hidden;pointer-events:none}
-.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}
+.page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
 .eyebrow{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);margin-bottom:2px}
 .loading{display:flex;align-items:center;gap:10px;color:var(--muted);padding:24px 4px}
 .spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}
@@ -78,11 +105,11 @@ main{min-width:0;position:relative;padding:28px 40px 56px}
 .backdrop{display:none}
 
 /* ---------------------------------------------------------------- building blocks */
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-4);flex-wrap:wrap}
 /* Relative: hidden screen-reader text in a wide table stays inside the card, so it cannot widen the page.
    Content wider than the card scrolls sideways: a shade at the edge that has more shows it.
    The card's width decides how its tables lay out (see td.row). */
-.card{position:relative;container-type:inline-size;scroll-timeline:--card-x x;border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;overflow-x:auto;box-shadow:var(--shadow);
+.card{position:relative;container-type:inline-size;scroll-timeline:--card-x x;border:1px solid var(--border);border-radius:var(--radius);padding:var(--space-4) var(--space-5);margin-bottom:var(--space-4);overflow-x:auto;box-shadow:var(--shadow);
   background:
     linear-gradient(to right,var(--panel) 50%,transparent) left center/28px 100% no-repeat local,
     linear-gradient(to left,var(--panel) 50%,transparent) right center/28px 100% no-repeat local,
@@ -90,12 +117,45 @@ main{min-width:0;position:relative;padding:28px 40px 56px}
     radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--fg) 22%,transparent),transparent) right center/14px 100% no-repeat scroll,
     var(--panel)}
 .card>h2:first-child,.card>.top:first-child h2{margin-top:0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+/* The card's padding is the space around its content: a first paragraph (an empty list's line) or a last notice adds none. */
+.card>:first-child{margin-top:0}.card>:last-child{margin-bottom:0}
+/* A row of tiles: as many as fit, each at least 170 px; a last row with fewer tiles shares the whole width, so no row
+   ends in an empty cell at any width (1.0.55). */
+.grid{--tile-gap:var(--space-3);display:flex;flex-wrap:wrap;gap:var(--tile-gap);margin-bottom:var(--space-4)}
+/* A row of figures (cards, stats): as many to a row as fit at 170 px each, at most eight, and the rows even, as the new
+   console's TileGrid does: seven are one row on a wide screen, 4 + 3 where four fit, 3 + 2 + 2 where three fit; six
+   3 + 3 where four fit; never one figure stretched across a row of several. A phone takes two plain figures (a name
+   and a value, as Analisi's) to a row (from 320 px of room), as phone dashboards do, not one under the other; see
+   below for the figures with an icon and lines of detail. The room counts the 16 px between tiles (look.css
+   --tile-gap: --space-4). The count is read with :has(), the room with a container query (generated by
+   one rule: as few rows as fit, their sizes differing by one at most, the fuller rows first). */
+.grid{container:tiles/inline-size}
+.grid>*{flex:1 1 calc((100% - (var(--cols,1) - 1) * var(--tile-gap)) / var(--cols,1) - .05rem);min-width:0}
+@container tiles (min-width:320px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:1}.grid:has(>:nth-child(3):last-child)>*:nth-child(-n+2){--cols:2}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:1}.grid:has(>:nth-child(5):last-child)>*:nth-child(-n+4){--cols:2}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:1}.grid:has(>:nth-child(7):last-child)>*:nth-child(-n+6){--cols:2}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:1}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+8){--cols:2}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:1}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+10){--cols:2}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:2}}
+@container tiles (min-width:542px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(5):last-child)>*:nth-child(-n+3){--cols:3}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(7):last-child)>*:nth-child(-n+3){--cols:3}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(8):last-child)>*:nth-child(-n+6){--cols:3}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(10):last-child)>*:nth-child(-n+6){--cols:3}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+9){--cols:3}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:3}}
+@container tiles (min-width:728px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(5):last-child)>*:nth-child(-n+3){--cols:3}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(-n+4){--cols:4}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(10):last-child)>*:nth-child(-n+4){--cols:4}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+8){--cols:4}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:4}}
+@container tiles (min-width:914px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(-n+4){--cols:4}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+8){--cols:4}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:4}}
+@container tiles (min-width:1100px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:6}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(-n+4){--cols:4}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+6){--cols:6}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:6}}
+@container tiles (min-width:1286px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:6}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:7}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+6){--cols:6}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:6}}
+@container tiles (min-width:1472px){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:6}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:7}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:8}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+6){--cols:6}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:6}}
+/* Under three to a row (a phone, a narrow card): a figure with an icon and lines of detail (.kpi, Panoramica's) keeps
+   the whole row, where its words fit at a large text size; the two-up plain figures take less padding and a value that
+   shrinks with the tile, so no word breaks inside (Stripe's and Shopify's phone dashboards). Same specificity as the
+   generated rules, after them. */
+@container tiles (max-width:541.98px){
+  .grid.grid:has(>.kpi)>*:nth-child(n){--cols:1}
+  .grid>.stat:not(.kpi){padding:var(--space-4)}
+  .grid>.stat:not(.kpi) .v{font-size:min(1.5rem,20cqi)}
+}
 .grid>.card{margin:0}
-/* A value too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
+/* A detail too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
 .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
 .stat .v{font-size:1.5rem;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 .stat .k{color:var(--muted);font-size:.78125rem;order:-1}
+/* A figure's value and name break only at their spaces, never inside a number («1.234.567.890 / 98.765.432») or a word: a
+   tile narrower than its longest one is as wide as it, so it takes a row of its own rather than splitting it. */
+.stat .v,.stat .k{overflow-wrap:normal}
+.grid>.stat{min-width:min-content}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
@@ -103,7 +163,8 @@ td{overflow-wrap:anywhere}
 td.small,td.row,td code,td .badge{overflow-wrap:normal}
 th{font-size:var(--text-2xs);color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:var(--tracking-label);white-space:nowrap}
 thead th{border-bottom-color:var(--border-strong)}
-tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}
+/* Only where a pointer hovers: on a touch screen a tap would leave the row, a tile or a request marked (1.0.54). */
+@media (hover:hover){tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}}
 tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}.small{font-size:.78125rem}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -119,23 +180,32 @@ tr:last-child td{border-bottom:0}
 .btn:disabled{opacity:.5;cursor:default}
 /* Working, still enabled (it keeps the focus, see opener in ui.js): dimmed a little, with the progress cursor. */
 .btn[aria-busy="true"]:not(:disabled){opacity:.7;cursor:progress}
-form{display:grid;gap:14px}
+form{display:grid;gap:var(--space-4)}
+/* A form's message slot while it is empty takes no row (and no gap; a live region stays, so what comes is read), and a
+   hint's block that ends its group adds no space under it: the form's gap is the only space between two fields (1.0.54). */
+form>div:empty:not([aria-live]):not([role]){display:none}
+.help-block:last-child{margin-bottom:0}
 label{display:grid;gap:5px;font-weight:550;font-size:.8125rem;align-content:start}
 /* a setting with one value for now, in a field's place: read as text, level with the fields next to it */
-.static-value{font-weight:400;padding:7px 0}
+.static-value{font-weight:400;padding:calc(5px + var(--control-border)) 0}
 /* Classes that set display (label, .btn, .row…) would otherwise show hidden elements. */
 [hidden]{display:none!important}
 label .hint,fieldset.field .hint{font-weight:400;color:var(--muted);font-size:.75rem}
 /* A field's error message (markField) stays red under the hint rules above and the brand form's. */
 label .hint.bad,fieldset.field .hint.bad,.brand-form .hint.bad{color:var(--danger)}
 .hint .visitor-words:not(:empty){display:block;margin-top:2px;color:var(--warn)}
-input,textarea,select{font:inherit;color:var(--fg);background:var(--field);border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);padding:7px 10px;width:100%;transition:border-color .12s,box-shadow .12s}
+/* One height for a row's controls (1.0.54): a field or a list is as tall as a button beside it (a search box and its
+   filters, a colour and its code); a text area keeps its room. Touch screens: at the end. */
+input,textarea,select{font:inherit;color:var(--fg);background:var(--field);border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);padding:5px 10px;width:100%;transition:border-color .12s,box-shadow .12s}
+/* A placeholder is an example, not a value: the regular weight in the theme's placeholder colour (AA on the field, light
+   and dark), while a typed value keeps the label's weight; Chrome's own grey failed AA. */
+input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1;font-weight:400}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
 /* Read-only values look different from fields that can be changed (also a disabled select or secret field). */
 input[readonly],textarea[readonly],input:disabled:not([type=checkbox]):not([type=radio]),select:disabled{background:var(--code)}
 /* Under a list: why this role does not get a control (owner-only actions). */
 .owner-note{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border)}
-textarea{min-height:90px;resize:vertical}
+textarea{min-height:90px;resize:vertical;padding-block:7px}
 input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--accent)}
 input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 /* input:focus drops the outline: tick boxes and radios get it back for the keyboard. */
@@ -154,7 +224,7 @@ label.check.parts > code{overflow-wrap:anywhere}
 .badge.ok{color:var(--ok);background:var(--ok-soft)}
 .badge.bad{color:var(--danger);background:var(--danger-soft)}
 .badge.warn{color:var(--warn);background:var(--warn-soft)}
-.notice{padding:10px 12px;border-radius:var(--radius-control);background:var(--code);margin-bottom:12px;overflow-wrap:anywhere}
+.notice{padding:10px var(--space-3);border-radius:var(--radius-control);background:var(--code);margin-bottom:var(--space-3);overflow-wrap:anywhere}
 /* A link in a notice takes the notice's own text colour, underlined, so it reads on every tint. */
 .notice a{color:inherit}
 .notice.error{color:var(--danger);background:var(--danger-soft)}
@@ -163,17 +233,19 @@ label.check.parts > code{overflow-wrap:anywhere}
 .msg{padding:10px 0;border-bottom:1px solid var(--border)}
 /* A transcript's line the channel sent by itself (1.0.52): small, centred, between the messages. */
 .msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
-.msg .who{font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+/* A conversation's open request: its state, and the link to it in the Inbox right after it (on the next line when short of room). */
+.cv-request{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-3)}
+.msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
-dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:20px 22px;box-shadow:var(--shadow-lg)}
+dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:var(--space-5);box-shadow:var(--shadow-lg)}
 dialog::backdrop{background:var(--overlay)}
 /* Title and Close stay fixed; only the body scrolls. */
 dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
-dialog>.top{flex:none;margin:0;padding:16px 22px 12px;border-bottom:1px solid var(--border);flex-wrap:nowrap}
+dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space-3);border-bottom:1px solid var(--border);flex-wrap:nowrap}
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
-.dlg-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 22px 20px}
-fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:12px;display:grid;gap:10px}
+.dlg-body{flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-4) var(--space-5) var(--space-5)}
+fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:var(--space-3);display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
 /* Several controls under one name, shown like a single field: name on top, no box, so it lines up with the fields beside it. */
 fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;gap:5px;align-content:start}
@@ -181,7 +253,10 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 /* The hint of a checkbox, under its text. */
 .check-hint{margin:2px 0 0 24px}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
-.link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,.9fr) auto;gap:8px;align-items:center}
+.link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(9rem,.9fr) auto;gap:8px;align-items:center}
+/* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as
+   the remove button). */
+.link-head{align-items:end;font-size:.8125rem;font-weight:600;color:var(--fg)}
 .ack-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:start}.ack-row>button{grid-row:1;grid-column:3}.ack-row>[data-field-error]{grid-column:2}.ack-row>input+[data-field-error]{grid-row:2;grid-column:1/-1}
 .ack-details{display:grid;gap:8px;margin:4px 0 0 26px}
 /* Visitor texts per language: a tab per language (styled as the Inbox's), the list of languages to add, notes above Save. */
@@ -194,11 +269,11 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .notice.lines ul{margin:4px 0 0;padding-left:20px}
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 td.bad,.bad{color:var(--danger)}
-td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px}
+td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
 td.row .btn{padding:4px 10px;font-size:.8125rem}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
-tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}
+@media (hover:hover){tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
 /* A row that gets the focus back after its action: the ring is drawn inside its cells, so the sticky actions do not cut it (phones show rows as cards, with the usual ring). */
 @media (min-width:601px){tbody tr[tabindex]:focus-visible{outline:none}
 tbody tr[tabindex]:focus-visible>td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
@@ -235,6 +310,9 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
     table:has(td.row) td{overflow-wrap:break-word}
     table:has(td.row) :is(td:first-child,td.mono,td .mono){overflow-wrap:anywhere}
   }
+  /* A row-actions cell marked keep-line keeps its buttons on one line (phones still stack them, table.stacked). Not
+     .one-line: that class clamps a hint to one line and would take the cell out of the table. */
+  td.row.keep-line{white-space:nowrap}
   /* Narrower still: tags wrap too. */
   @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:2px}}
 }
@@ -253,6 +331,24 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 /* Toolbars above a list: a search box and filters next to buttons. */
 .toolbar input[type=search]{flex:1 1 220px;max-width:340px;width:auto}
 .toolbar select{width:auto}
+/* Conversations' toolbar: on a wider screen its filters sit in the row; on a phone they are behind «Filters» and the
+   formats behind «Export» (views/conversations.js), and a row leaves the visitor's inner id to the conversation's detail. */
+.cv-filters{display:contents}
+.cv-filters-btn,.cv-export-menu{display:none}
+@media (max-width:600px){
+  .cv-toolbar>input[type=search]{flex:1 1 100%;max-width:none}
+  .cv-filters-btn,.cv-export-menu{display:inline-flex}
+  .cv-filters-btn.on{border-color:var(--accent);color:var(--accent)}
+  /* Gmail's and GitHub's phone filters: the row of buttons stays where it is, the panel opens under it with one
+     filter to a line, as wide as the page's content. */
+  .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
+  .cv-filters.open{display:flex}
+  .cv-filters>select,.cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
+  .cv-toolbar>[aria-live]{order:2;flex:1 1 100%}
+  .cv-toolbar>[aria-live]:empty{display:none}
+  .cv-toolbar>.cv-gap,.cv-export{display:none!important}
+  .cv-id{display:none}
+}
 /* Rows an import left out. */
 .notice.skipped p{margin:0}
 .notice.skipped ul{margin:6px 0;padding-left:20px}
@@ -522,8 +618,8 @@ background:#fff linear-gradient(to left,color-mix(in srgb,var(--wl-accent) 18%,t
 
 /* ---------------------------------------------------------------- preview chat beside the assistant form */
 dialog.xwide{width:min(1240px,calc(100vw - 32px))}
-.with-preview{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:20px;align-items:start}
-.pv{position:sticky;top:0;display:grid;gap:8px;padding:14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)}
+.with-preview{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:var(--space-5);align-items:start}
+.pv{position:sticky;top:0;display:grid;gap:8px;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)}
 .pv h3{margin:0}
 .pv .hint{margin:0}
 .pv-log{display:flex;flex-direction:column;gap:8px;min-height:160px;max-height:min(52vh,520px);overflow:auto;padding:2px}
@@ -539,7 +635,7 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .body.md code{font-size:.92em}
 .body.md table{border-collapse:collapse}
 .body.md th,.body.md td{border:1px solid var(--border);padding:3px 6px}
-.body.md .cite{font-size:.75em;color:var(--muted)}
+.body.md .cite{font-size:.75em;line-height:0;color:var(--muted)}
 .pv-cites{margin:6px 0 0;padding-left:20px}
 .pv-cites .badge{margin-left:6px}
 .pv-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
@@ -571,12 +667,12 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .steps{margin:0;padding-left:20px;display:grid;gap:8px}.steps li.done{color:var(--muted)}
 /* overview: outcome tiles, daily chart, what needs a person */
 a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
-a.kpi:hover{border-color:var(--border-strong)}
+@media (hover:hover){a.kpi:hover{border-color:var(--border-strong)}}
 .kpi{justify-content:flex-start}
 .delta{font-size:.78125rem;color:var(--muted);margin-top:auto}
 .delta.up{color:var(--ok)}.delta.down{color:var(--danger)}
 .delta .arrow{font-size:.6875rem}
-.split{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:16px}
+.split{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
 .split>.card{margin:0}
 .chart-wrap{position:relative;padding-top:18px}
 .chart{display:block;width:100%;height:150px}
@@ -609,7 +705,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 .health-details h3{font-size:.84375rem;font-weight:620;margin:14px 0 6px}
 
 /* ---------------------------------------------------------------- narrow screens: the menu becomes a drawer */
-@media (max-width:1100px){main{padding:24px 24px 48px}.page.pending{inset:24px 24px auto 24px}}
+@media (max-width:1100px){:root{--main-pad-top:var(--space-6);--main-pad-x:var(--space-6)}}
 @media (max-width:900px){
   .split{grid-template-columns:minmax(0,1fr)}
   .layout{grid-template-columns:minmax(0,1fr)}
@@ -623,24 +719,28 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .brand-preview-side{border-right:0;border-bottom:1px solid var(--border)}
   .mobilebar .brand .mark{border-radius:var(--radius-control)}
   .mobilebar .btn{padding:6px}
+  /* The menu in its drawer on a phone or tablet: taller rows for a finger (it scrolls there anyway). */
+  .nav-item{padding-block:var(--space-2)}
   .inbox{grid-template-columns:1fr}
 }
 @media (max-width:760px){
-  main{padding:16px 16px 40px}.page.pending{inset:16px 16px auto 16px}
+  :root{--main-pad-top:var(--space-4);--main-pad-x:var(--space-4)}
   td.row:last-child{box-shadow:inset 1px 0 0 var(--border)}
-  .page-head{margin-bottom:16px}
+  .page-head{margin-bottom:var(--space-4)}
   h1{font-size:1.25rem}
-  .card{padding:14px}
+  .card{padding:var(--space-4)}
   .two{grid-template-columns:1fr}
   td.row{white-space:normal}
   .link-row{grid-template-columns:minmax(0,1fr) auto;padding-bottom:8px;border-bottom:1px solid var(--border)}
   .link-row:last-child{padding-bottom:0;border-bottom:0}
   .link-row>input,.link-row>select{grid-column:1}.link-row>button{grid-column:2;grid-row:1}
+  .link-head{display:none}
   .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-row>textarea,.ack-row>[data-field-error]{grid-column:1}.ack-row>button{grid-column:2;grid-row:1}
   .ack-details{margin-left:0}
 }
-/* Phones: tables marked "stacked" become a list of cards, each value under its column's name. */
-@media (max-width:600px){
+/* Phones, and an upright tablet at a larger text size (1.0.54): tables marked "stacked" become a list of cards, each value
+   under its column's name, instead of narrow columns that scroll sideways. */
+@media (max-width:760px){
   table.stacked,table.stacked>tbody,table.stacked>tbody>tr,table.stacked>tbody>tr>td{display:block;width:auto}
   table.stacked>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   table.stacked>tbody>tr{padding:10px 0;border-bottom:1px solid var(--border)}
@@ -724,17 +824,20 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 /* Operator hours (views/hours.js): a day and its ranges on one line; a range's two times side by side. */
 .hours-schedule{display:grid;gap:12px;margin-top:12px}
 .hours-schedule[hidden]{display:none}
-.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
+.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) minmax(0,1fr);gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
 .hours-day:first-of-type{border-top:0}
 .hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
 .hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .hours-range input[type=time]{width:auto}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
-@container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}
+@container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}}
+/* A button of the schedule («Copy Monday's hours to Tuesday–Friday») wraps where its line is too short, as GOV.UK's and
+   Material's do, instead of running past the card on a phone. */
+.hours-schedule .btn{white-space:normal;text-align:start;max-width:100%}
 /* Channels (1.0.52): the simulator's conversation, as the person reads it. */
-.sim-log{display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:120px;overflow:auto;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
-.sim-msg{max-width:min(85%,560px);padding:8px 12px;border-radius:12px;overflow-wrap:anywhere}
+.sim-log{display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:120px;overflow:auto;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg)}
+.sim-msg{max-width:min(85%,560px);padding:8px 12px;border-radius:var(--radius);overflow-wrap:anywhere}
 .sim-in{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
 .sim-out{align-self:flex-start;background:var(--panel);border:1px solid var(--border)}
 .sim-choices{margin-top:8px;flex-wrap:wrap}
@@ -757,11 +860,11 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-form{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:0}
 .sf{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:216px minmax(0,1fr);position:relative}
 .sf.with-aside{grid-template-columns:216px minmax(0,1fr) 320px}
-.sf-nav{display:flex;flex-direction:column;gap:2px;padding:18px 10px;border-right:1px solid var(--border);background:var(--side);overflow:auto}
+.sf-nav{display:flex;flex-direction:column;gap:2px;padding:var(--space-4) var(--space-2);border-right:1px solid var(--border);background:var(--side);overflow:auto}
 .sf-side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--side)}
 .sf-side>.sf-nav{border-right:0;flex:1 1 auto}
 .sf-peek,.sf-aside-close{display:none}
-.sf-tab{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;border-radius:8px;color:var(--muted);cursor:pointer;font-weight:500;line-height:1.35}
+.sf-tab{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);color:var(--muted);cursor:pointer;font-weight:500;line-height:1.35}
 .sf-tab:hover{background:var(--hover);color:var(--fg)}
 .sf-tab[aria-selected=true]{background:var(--fill-active);color:var(--active-fg);font-weight:600}
 .sf-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -769,25 +872,25 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-mark{flex:none;min-width:1ch;font-weight:700;text-align:center}
 .sf-mark.changed{color:var(--accent);font-size:1.25rem;line-height:1}
 .sf-mark.bad{color:var(--danger)}
-.sf-main{min-width:0;overflow:auto;padding:28px 36px 40px;scroll-padding:24px}
-.sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.sf-main{min-width:0;overflow:auto;padding:var(--space-6) var(--space-8) var(--space-8);scroll-padding:var(--space-6)}
+.sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5)}
 .sf-panel:focus{outline:none}
 .sf-head h3{margin:0;font-size:1.125rem;line-height:1.3;font-weight:650;letter-spacing:-.005em}
 .sf-head p{margin:4px 0 0;font-size:.84375rem}
-.sf-body{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
-.sf-group{border:1px solid var(--border);border-radius:12px;padding:18px 20px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;background:var(--panel)}
+.sf-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
+.sf-group{border:1px solid var(--border);border-radius:var(--radius);padding:var(--space-4) var(--space-5) var(--space-5);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);background:var(--panel)}
 .sf-group>h4{margin:0;font-size:.875rem;font-weight:650}
 .sf-group>h4+.sf-group-intro{margin-top:-12px}
 .sf-group-intro{margin:0}
 .sf-group:empty{display:none}
 /* The language tabs are the Texts category's own content: the category's title names them. */
-.sf-panel fieldset.lang-group{border:1px solid var(--border);border-radius:12px;padding:18px 20px 20px;gap:14px}
+.sf-panel fieldset.lang-group{border:1px solid var(--border);border-radius:var(--radius);padding:var(--space-4) var(--space-5) var(--space-5);gap:var(--space-3)}
 .sf-panel fieldset.lang-group>legend{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .sf-panel .pause-box:empty{display:none}
-.sf-panel .pause-box>.row{margin:0!important;padding:12px 16px;border:1px solid var(--border);border-radius:12px}
+.sf-panel .pause-box>.row{margin:0!important;padding:var(--space-3) var(--space-4);border:1px solid var(--border);border-radius:var(--radius)}
 .sf-panel .pause-box>.notice{margin:0}
 .sf-panel .pause-box>.row>:first-child{flex:1 1 12em;min-width:0}
-.sf-aside{min-width:0;border-left:1px solid var(--border);background:var(--bg);padding:24px 20px;overflow:auto;display:grid;gap:12px;align-content:start}
+.sf-aside{min-width:0;border-left:1px solid var(--border);background:var(--bg);padding:var(--space-5);overflow:auto;display:grid;gap:var(--space-3);align-content:start}
 .sf-aside-title{margin:0;font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .sf-aside>.btn{justify-self:start}
 /* The assistant's test chat beside its settings: wider, and without a second frame inside the column. */
@@ -805,7 +908,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-aside .wl-head,.sf-aside .wl-chat{max-width:none;flex:none}
 .sf-aside .wl-launcher{align-self:flex-end}
 .sf-aside .wl-launcher.avatar-capsule.left,.sf-aside .wl-launcher.left{align-self:flex-start}
-.sf-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 24px;border-top:1px solid var(--border);background:var(--panel)}
+.sf-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px var(--space-4);padding:var(--space-3) var(--space-6);border-top:1px solid var(--border);background:var(--panel)}
 .sf-foot>.notice,.sf-foot>div:not(.sf-actions):not(:empty){margin:0;flex:1 1 100%}
 .sf-foot>div:empty{display:none}
 .sf-actions{margin-left:auto;display:flex;align-items:center;gap:14px}
@@ -818,6 +921,12 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .hint-line{display:flex;align-items:flex-start;gap:6px;min-width:0}
 .label-line{display:flex;align-items:center;gap:6px;min-width:0}
 .label-line>.hint-more{margin-top:0}
+/* A name that takes more lines keeps its «?» after its last word, as in a sentence (form.css does the same): the name
+   keeps the «?»'s room at its end and the «?» moves back into it, so it never sits alone at the far edge. Centred on the
+   text's middle (vertical-align:middle), as an inline icon, so it neither drops below the words nor makes the line taller. */
+.label-line:has(>.hint-more){display:block}
+.label-line:has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
+.label-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
 .hint-line>:first-child{flex:1;min-width:0}
 .check-hint+.hint-more,.hint-line>.check-hint{margin-left:0}
 .hint-line:has(>.check-hint){margin-left:24px}
@@ -836,6 +945,30 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .stat .help-block{margin:0}
 /* Close (×) at the top right of a dialog; the form's Cancel and its main button at the bottom right. */
 .btn.icon-btn{padding:6px;line-height:0}
+/* A row's «⋯» menu (rowMenu in lib/ui.js), placed by its button in the top layer. */
+.row-more .icon{stroke-width:3}
+/* A text line of no width, so «⋯» is as tall as the text buttons beside it; its box and it centred on their line, as
+   they are (an icon gives a button no text baseline to sit on), with a row button's padding. */
+.btn.row-more{gap:0;line-height:1.35}
+.menu-box{display:inline-flex;vertical-align:middle}
+/* Row actions in a narrow card (GitHub, Linear): the row's main action and a «⋯» with the others, safe first and
+   destructive last after a line. A row gives both sets: .row-wide (its buttons and «⋯» in a wide card) and .row-narrow
+   (the «⋯» menu box of a narrow one); display:none takes the set not shown out of the accessibility tree and the tab
+   order. The step is in rem, the root font, not ch: a card's ch follows its own font (Poppins, the system font) and
+   put a 1280 px laptop under it; 50rem keeps the wide set from about 1150 px (a laptop) and the narrow one on a tablet
+   (1024 and 768 px), and moves up with a larger browser text size. */
+.row-narrow{display:none}
+@container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
+td.row .btn.row-more{padding:4px 6px}
+.row-more::after{content:"\200b"}
+.row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
+.row-menu:popover-open{display:grid}
+.row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;overflow-wrap:anywhere}
+.row-menu-item:hover,.row-menu-item:focus-visible{background:var(--hover)}
+.row-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.row-menu-item.danger{color:var(--danger)}
+.row-menu-sep{height:1px;margin:4px 0;background:var(--border)}
+.row-menu-head{padding:6px 12px 4px;font-size:.75rem;color:var(--muted)}
 .form-actions{margin-top:8px}
 /* Contrast notes beside the accent colour: short lines, the warning with its one-click fix. */
 .accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:.78125rem;color:var(--muted)}
@@ -847,15 +980,17 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:200px minmax(0,1fr)}
   .sf-peek{display:block;margin:0 10px 14px}
   .sf-aside{display:none;position:absolute;inset:0 0 0 auto;z-index:2;width:min(400px,calc(100% - 200px));box-shadow:var(--shadow-lg)}
+  /* The assistant's test chat as well: its own display above is more specific (1.0.54: before, it stayed open over the form). */
+  .sf-aside:has(>.pv){display:none}
   .sf.peek>.sf-aside{display:grid}
   .sf.peek>.sf-aside:has(>.pv){display:flex}
   .sf-aside>.sf-aside-close{display:block;position:absolute;top:14px;right:14px;z-index:1;width:32px;height:32px;padding:0;font-size:1.125rem;line-height:1}
   .sf-peek[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
-  .sf-main{padding:22px 24px 32px}
+  .sf-main{padding:var(--space-5) var(--space-6) var(--space-8)}
 }
 @media (max-width:760px){
   dialog.sf-dialog{width:100vw;height:100vh;max-height:100vh;max-width:100vw;border-radius:0}
-  dialog.sf-dialog>.dlg-body{overflow:auto}
+  dialog.sf-dialog>.dlg-body{overflow:auto;scroll-padding-block:calc(var(--sf-bar-h,0px) + var(--space-2)) calc(var(--sf-foot-h,0px) + var(--space-2))}
   /* The body scrolls the whole form: the form and its categories take their full height (at least the screen's), so
      the categories' row stays at the top and Save at the bottom all the way down. */
   .sf-form,.sf{flex:1 0 auto}
@@ -863,19 +998,26 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf-nav,.sf-side{position:sticky;top:0;z-index:1;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:8px}
   .sf-side>.sf-nav{position:static;padding:0;border:0}
   .sf-peek,.sf-aside>.sf-aside-close{display:none}
-  .sf-group,.sf-panel fieldset.lang-group{padding:14px}
+  .sf-group,.sf-panel fieldset.lang-group{padding:var(--space-4)}
   .sf-tab{width:auto;white-space:nowrap}
   /* More categories past an edge of the row: that edge fades out (lib/sections.js sets the classes). */
   .sf-nav.more-end{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
   .sf-nav.more-start{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}
   .sf-nav.more-start.more-end{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
-  .sf-main{overflow:visible;padding:18px 16px 24px}
+  .sf-main{overflow:visible;padding:var(--space-4) var(--space-4) var(--space-6)}
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
-  .sf-foot{position:sticky;bottom:0;padding:10px 16px}
+  .sf-aside:has(>.pv){display:flex}
+  .sf-foot{position:sticky;bottom:0;padding:10px var(--space-4)}
+  /* The footer stays at hand without taking the screen (1.0.54): its notes before saving scroll within three lines or
+     so, and the change note (its label above it) shares a row with Save while both fit. */
+  .sf-foot{gap:8px 12px;align-items:flex-end}
+  .sf-foot>.notice{max-height:min(20vh,5rem);overflow-y:auto}
+  .sf-foot>div.sf-extra:not(:empty){flex:1 1 9rem}
+  .sf-extra>label{grid-template-columns:minmax(0,1fr);gap:4px}
 }
 /* Hover and focus, as mature consoles show them: what can be pointed at answers the pointer. */
 input:hover:not(:focus):not(:disabled):not([readonly]),textarea:hover:not(:focus):not(:disabled):not([readonly]),select:hover:not(:focus):not(:disabled){border-color:var(--muted)}
-label.check{cursor:pointer;border-radius:6px}
+label.check{cursor:pointer;border-radius:var(--radius-small)}
 label.check:hover{color:var(--fg)}
 label.check:hover>input{outline:1px solid var(--border-strong);outline-offset:1px}
 .sf-group{transition:border-color .15s}
@@ -886,12 +1028,61 @@ tbody tr{transition:background-color .1s}
 tbody tr td{transition:background-color .1s}
 /* A folded group (advanced settings): its title is the switch. */
 .sf-fold{padding:0;gap:0}
-.sf-fold>summary{display:flex;align-items:center;gap:8px;padding:14px 20px;cursor:pointer;font-weight:600;font-size:.875rem;list-style:none;border-radius:12px}
+.sf-fold>summary{display:flex;align-items:center;gap:8px;padding:var(--space-3) var(--space-5);cursor:pointer;font-weight:600;font-size:.875rem;list-style:none;border-radius:var(--radius)}
 .sf-fold>summary::-webkit-details-marker{display:none}
 .sf-fold>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
 .sf-fold[open]>summary::before{transform:rotate(45deg)}
 .sf-fold>summary:hover{background:var(--hover)}
 .sf-fold>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.sf-fold-body{display:grid;gap:16px;padding:4px 20px 20px}
+.sf-fold-body{display:grid;gap:var(--space-4);padding:var(--space-1) var(--space-5) var(--space-5)}
 /* A second part of a settings card, with its own heading and Save (Theme, then Sign-in page). */
 .card>h3.card-part{margin:1.75rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--border)}
+
+/* ---------------------------------------------------------------- wide screens
+   From 1600 px (1.0.54): the page grows from 1200 to at most 2400 px and starts right after the menu with the usual
+   gutter, the same on both sides (centred only on a screen wider still), so a large monitor gives lists, tables and the
+   overview's tiles more room instead of an empty band. A page of separate forms shows them side by side, each a form's
+   width: the cards of Settings in two columns, three from 2200 px (look.css), those of My account in two (a card with a
+   list goes across both), the operator hours' week beside the special days and what happens outside the hours (three
+   columns from 2200 px). Every card runs to the right gutter (1.0.55): a form in it puts its fields in columns of a
+   field's width instead of leaving the card's right half, or the page's, empty. Texts keep a readable line (about 85
+   characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
+@media (min-width:1600px){
+  .page{max-width:2400px;margin-inline:auto}
+  .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
+  .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
+  /* The week on the left, the special days and the outside hours on the right: the extra height of a longer column goes
+     under the last part, not between two. */
+  .hours-schedule{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto 1fr;grid-template-areas:"zone zone" "week special" "week outside";column-gap:var(--space-4);align-items:start}
+  .hours-schedule>.two{grid-area:zone}
+  .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
+  .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
+  .hours-schedule>fieldset:not([name]){grid-area:outside}
+  /* A form in a card lays out its fields in columns of a form field's width (26rem at least), as many as the card holds,
+     read row by row; texts, groups of choices and the buttons go across. Settings and My account keep their own
+     columns of cards, each a form's width. */
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf)){grid-template-columns:repeat(auto-fill,minmax(min(100%,26rem),1fr));column-gap:var(--space-5);align-items:start}
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>:not(label,.two){grid-column:1/-1}
+  .page:is([data-route^="#/settings"],[data-route^="#/account"]) .card form:not(:has(table)){max-width:64rem}
+  .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
+  dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
+  .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
+}
+/* From 2200 px the operator hours take three columns: the week (with the time zone over it), the special days, and what
+   happens outside the hours. */
+@media (min-width:2200px){
+  .hours-schedule{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"zone special outside" "week special outside"}
+}
+
+/* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
+   with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
+   bar above the page keeps its height with the taller menu button. */
+@media (pointer:coarse){
+  .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
+  .btn.icon-btn{min-width:44px;justify-content:center}
+  .row-menu-item{min-height:44px}
+  input[type=checkbox],input[type=radio]{width:20px;height:20px}
+  .hint-more{position:relative}
+  .hint-more::after{content:"";position:absolute;inset:-9px -13px}
+  .mobilebar{padding-block:2px}
+}

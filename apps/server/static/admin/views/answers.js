@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { check, field, row } from "../lib/form.js";
 import { saveFile } from "./evals.js";
 
 /** The server's limits for one verified answer. */
@@ -12,7 +13,7 @@ const MAX_ANSWER = 20000;
 const IMPORT_BATCH = 1000;
 
 /** The mark of a question line copied from a visitor and not yet rewritten. */
-const VISITOR_WORDS = () => tx("A visitor's words: rewrite them as the team would ask. Until then the answer is not offered as a suggested question.");
+const VISITOR_WORDS = () => tx("A person's words: rewrite them as the team would ask. Until then the answer is not offered as a suggested question.");
 /** One question line as the server stores it (a leading "#" would make it a heading), and the key two wordings match on. */
 const questionText = (line) => line.trim().replace(/^#+\s*/, "");
 const questionKey = (line) => questionText(line).toLowerCase().replace(/\s+/g, " ");
@@ -36,7 +37,7 @@ export async function answersDialog(s) {
   let session = 0;
   const f = {
     question: h("textarea", { name: "question", required: true, rows: 2, maxlength: MAX_QUESTION, dir: "auto", placeholder: tx("How do I reset my password?") }),
-    answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
+    answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto" }),
   };
   const msg = h("div");
   const save = h("button", { class: "btn primary", type: "submit", text: tx("Save answer") });
@@ -79,7 +80,7 @@ export async function answersDialog(s) {
             "td",
             { "data-label": tx("Question and answer") },
             h("strong", { class: "clamp", dir: "auto", title: main, text: main }),
-            a.questionFromVisitor ? h("span", { class: "badge warn", text: tx("A visitor's words") }) : null,
+            a.questionFromVisitor ? h("span", { class: "badge warn", text: tx("A person's words") }) : null,
             more.length ? h("div", { class: "small muted", dir: "auto", text: tx("Also asked as: {0}", more.join(" · ")) }) : null,
             h("div", { class: "small clamp", dir: "auto", title: a.answer.slice(0, 1000), text: a.answer }),
           ),
@@ -218,8 +219,8 @@ export async function answersDialog(s) {
           }
         }),
     },
-    field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
-    field(tx("Answer"), f.answer),
+    field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
+    field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
     msg,
     h("div", { class: "row" }, save, cancel),
   );
@@ -227,7 +228,7 @@ export async function answersDialog(s) {
   const clean = editor ? guardUnsaved(editor) : () => {};
   // Read-only roles get no import hint, form title or form: "" there, since replaceChildren writes null as "null".
   body.replaceChildren(
-    h("p", { class: "muted small", text: tx("Questions with the answer your team checked. When a visitor's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.") }),
+    h("p", { class: "muted small", text: tx("Questions with the answer your team checked. When a person's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.") }),
     h(
       "div",
       { class: "row toolbar", style: "margin-bottom:8px" },
@@ -266,9 +267,9 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   );
   const f = {
     question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
-    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
+    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
   };
-  // A visitor's words stay marked until the first line is rewritten: not offered as a suggested question until then.
+  // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
   const asked = firstQuestion(question);
   const visitorsWords = (q) => fromVisitor && firstQuestion(q) === asked;
   const stillAsked = () => visitorsWords(f.question.value);
@@ -278,7 +279,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   showMark();
   // Assistants that should use the answer: the ones already reading the source, plus this
   // conversation's assistant (or every assistant, for a new source with no conversation behind it).
-  const useIn = assistantsList.map((a) => ({ a, box: h("input", { type: "checkbox", value: a.id }) }));
+  // Each with its tick box; one that already reads the source says so under its name, as the box cannot be changed.
+  const useIn = assistantsList.map((a) => {
+    const box = h("input", { type: "checkbox", value: a.id });
+    const reason = h("span");
+    const el = check(box, a.name, reason);
+    return { a, box, reason, el, hint: el.querySelector(".check-hint") };
+  });
   /**
    * The answer saved by an earlier try of this dialog, so trying again after a later step failed updates it; `made`:
    * that try made it (else it added the question to an answer the source had).
@@ -291,10 +298,12 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
    */
   const seen = new Map();
   const syncUse = () => {
-    for (const { a, box } of useIn) {
+    for (const { a, box, reason, hint } of useIn) {
       const reads = pick.value && a.sourceIds.includes(pick.value);
       box.disabled = !!reads;
       box.checked = reads || (assistantId ? a.id === assistantId : !pick.value);
+      reason.textContent = reads ? tx("Already reads this source.") : "";
+      hint.hidden = !reads;
     }
   };
   pick.addEventListener("change", syncUse);
@@ -361,13 +370,11 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           }
         }),
       },
-      field(tx("Save in"), pick),
-      field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
-      field(tx("Answer"), f.answer),
-      useIn.length
-        ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ a, box }) => h("label", { class: "check" }, box, a.name)))
-        : null,
-      evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null,
+      // What the answer says first; where it is kept and checked after.
+      field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
+      field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
+      row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
+      useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
       msg,
       formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
     ),
@@ -393,12 +400,13 @@ export const handedOver = (m, trace) => m.role === "assistant" && !m.author && m
 export const offeredPerson = (m) => m.role === "assistant" && !m.author && !!m.handoffProposed;
 
 /**
- * "Correct this answer" for an assistant reply, with the visitor question before it; none for one that only handed over
- * (its run's trace), nor for an offer of a person.
+ * "Correct this answer" for an assistant reply, with the question before it. None for a line no run wrote (a fixed line
+ * such as «I passed your request on…», or one stored before 1.0.42), for one that only handed over (its run's trace),
+ * nor for an offer of a person: none of them answers the question.
  */
 export function correctButton(msgs, i, assistantId, trace) {
   const m = msgs[i];
-  if (m.role !== "assistant" || m.author || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
+  if (m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
   const question = msgs.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? "";
   return h("button", {
     class: "btn small",

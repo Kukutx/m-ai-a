@@ -1,6 +1,7 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, notice, helpLine } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, helpLine } from "../lib/ui.js";
+import { field, narrow, row, setHint } from "../lib/form.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
 function countryName(code) {
@@ -22,7 +23,8 @@ export function vendorCard(view) {
     privacyContact: text("privacyContact", 300, tx("e.g. dpo@example.com")),
     securityContact: text("securityContact", 300, "security@example.com"),
     supportPeriodMonths: h("input", { name: "supportPeriodMonths", type: "number", min: 1, max: 600, step: 1, inputmode: "numeric", value: v.supportPeriodMonths ?? "", readonly: ro }),
-    hostingProvider: text("hostingProvider", 200, tx("e.g. the cloud provider or data centre")),
+    // Its hint says what it can be: no placeholder to say it again.
+    hostingProvider: text("hostingProvider", 200),
     // The server's list, each marked when in the EU, by name in the console's language.
     hostingCountry: h(
       "select",
@@ -35,17 +37,19 @@ export function vendorCard(view) {
     ),
   };
   const eu = new Map(view.countries.map((c) => [c.code, c.eu]));
-  const countryHint = h("span", { class: "hint", id: "vendor-country-hint" });
+  const countryField = field(tx("Hosting country"), f.hostingCountry);
   const showCountry = () => {
     const code = f.hostingCountry.value;
-    countryHint.textContent = !code
-      ? tx("Not set: models on your own network count as region not known.")
-      : eu.get(code)
-        ? tx("In the European Union: models on your own network count as processing data in the EU.")
-        : tx("Outside the European Union: models on your own network count as processing data outside the EU.");
+    setHint(
+      countryField,
+      !code
+        ? tx("Not set: models on your own network count as region not known.")
+        : eu.get(code)
+          ? tx("In the European Union: models on your own network count as processing data in the EU.")
+          : tx("Outside the European Union: models on your own network count as processing data outside the EU."),
+    );
   };
   f.hostingCountry.addEventListener("change", showCountry);
-  f.hostingCountry.setAttribute("aria-describedby", countryHint.id);
   showCountry();
   const saved = h("p", { class: "muted small" });
   const showSaved = (x) => {
@@ -57,6 +61,8 @@ export function vendorCard(view) {
   const form = h(
     "form",
     {
+      // Settings: a field stays empty until it is known, as the line above them says; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           const value = (el) => el.value.trim() || null;
@@ -80,26 +86,19 @@ export function vendorCard(view) {
     },
     helpLine(tx("Who supplies and runs this installation, for privacy and tender documents."), tx("One set for the whole server. Leave a field empty until you know it."), "muted"),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
-    h("div", { class: "two" }, field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
-    h(
-      "div",
-      { class: "two" },
+    row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
+    row(
       field(tx("Data protection officer or privacy contact"), f.privacyContact, tx("A name, an e-mail address or a page.")),
       field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability.")),
     ),
-    h(
-      "div",
-      { class: "two" },
-      field(tx("Support period (months)"), f.supportPeriodMonths, tx("Security updates for each version.")),
-      field(tx("Hosting provider"), f.hostingProvider, tx("Who hosts the server: a cloud provider, a data centre or the organization itself.")),
-    ),
-    h("label", {}, tx("Hosting country"), f.hostingCountry, countryHint),
+    // Where the server runs, side by side: who hosts it and in which country.
+    row(field(tx("Hosting provider"), f.hostingProvider, tx("Who hosts the server: a cloud provider, a data centre or the organization itself.")), countryField),
+    narrow(field(tx("Support period (months)"), f.supportPeriodMonths, tx("Security updates for each version."))),
     saved,
     msg,
     ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
-  f.hostingCountry.dataset.label = tx("Hosting country");
   const done = guardUnsaved(form);
   // A named region, so assistive technology (and tests) find it by its title.
-  return h("section", { class: "card", "aria-labelledby": "vendor-title" }, h("h2", { id: "vendor-title", text: tx("Vendor details") }), form);
+  return h("section", { class: "card set-vendor", "aria-labelledby": "vendor-title" }, h("h2", { id: "vendor-title", text: tx("Vendor details") }), form);
 }

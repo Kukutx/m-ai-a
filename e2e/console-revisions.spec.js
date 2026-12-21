@@ -490,7 +490,7 @@ test("a widget deleted meanwhile: Embed says so as Edit does, and the list goes 
     await api(request, "DELETE", `/widgets/${widget.id}`);
     deleted = true;
     allowConsoleError(page, /status of 404 .*\/v1\/admin\/widgets\/wgt_\w+\/snippet$/);
-    await row.getByRole("button", { name: "Embed" }).click();
+    await row.getByRole("button", { name: "Embed", exact: true }).click();
     await expectDeletedMeanwhile(page, `The widget “${name}” was deleted meanwhile.`);
     await expect(row).toHaveCount(0);
   } finally {
@@ -598,7 +598,7 @@ test("the answers editor stays open after a save, and its next save asks nothing
   try {
     await signIn(page);
     await openPage(page, "knowledge");
-    await page.locator("tr", { hasText: source.name }).first().getByRole("button", { name: "Answers" }).click();
+    await page.locator("tr", { hasText: source.name }).first().getByRole("button", { name: "Answers", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: new RegExp(`${source.name} · verified answers`) });
     await dlg.locator("tr", { hasText: question }).getByRole("button", { name: "Edit" }).click();
     // Typed further while its save runs: the editor stays on the answer, and its next save goes with the revision of
@@ -761,6 +761,8 @@ test.describe("on a phone with larger text", () => {
       await form.locator("textarea").fill("Typed in this tab.");
       allowConsoleError(page, /status of 409 .*\/v1\/admin\/saved-replies\/[\w-]+$/);
       await form.getByRole("button", { name: "Save" }).click();
+      // The question first: until it opens, the last dialog is the form, which has a Cancel of its own.
+      await expect(asked(page)).toContainText("Someone else saved this quick reply meanwhile.");
       await asked(page).getByRole("button", { name: "Cancel" }).click();
       await expect(form.getByRole("status").filter({ hasText: "Not saved." })).toBeInViewport({ ratio: 1 });
       // Its focus ring may be cut by a pixel at the dialog's edge.

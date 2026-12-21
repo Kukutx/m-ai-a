@@ -5,6 +5,7 @@ import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./br
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
+import { bareLabel } from "./labels.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -30,8 +31,12 @@ export const present = (...kids) => kids.flat().filter((c) => c !== null && c !=
 export const hashParam = (name) => new URLSearchParams(location.hash.split("?")[1] ?? "").get(name);
 /** The page open now (`#/view/…?…`), as the shell names it. */
 export const currentPage = () => (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
-/** A date and time to the minute (seconds only add noise in lists and messages). */
-export const fmtDate = (s) => (s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+/**
+ * A date and time to the minute (seconds only add noise in lists and messages), on one line: its spaces are no-break
+ * spaces, so a narrow column never splits it (a date without spaces, as «17/12/2026», does not break on its own).
+ */
+export const fmtDate = (s) =>
+  s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0") : "—";
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -339,7 +344,7 @@ const FIELD_LABELS = () => ({
   "style.timeZone": tx("Time zone"),
   inputPricePerMillion: tx("Price per million input tokens"),
   outputPricePerMillion: tx("Price per million output tokens"),
-  contextTokens: tx("Context window (tokens)"),
+  contextTokens: tx("Context window"),
   model: tx("Model"),
   aliases: tx("Answers for these types"),
   question: tx("Question"),
@@ -347,9 +352,10 @@ const FIELD_LABELS = () => ({
   signInMessage: tx("Message for visitors who are not signed in"),
   "theme.links": tx("Links on the start screen"),
   apiKey: tx("API key"),
-  headers: tx("Headers (JSON, stored encrypted)"),
-  "config.headers": tx("Headers (JSON, stored encrypted)"),
-  "feed.headers": tx("Headers (JSON, stored encrypted)"),
+  // As the person sees the field, without its «(optional)» (an error names the field, WCAG 3.3.1).
+  headers: tx("Headers"),
+  "config.headers": tx("Headers"),
+  "feed.headers": tx("Headers"),
   clientSecret: tx("Client secret"),
   sourceIds: tx("Knowledge sources"),
   actionIds: tx("Actions"),
@@ -555,9 +561,19 @@ export function goneUnseen(err, form) {
 /** An error as one plain sentence (or a few lines) in the console's language. */
 export const errorText = (err) => errorParts(err).text;
 
-/** The server's own words, folded away under "Technical details" (for whoever runs the server). */
+/**
+ * The server's own words, folded away under "Technical details" (for whoever runs the server), with the console's one
+ * disclosure: the chevron line of «Advanced settings» (form.css), smaller and without its rule above.
+ */
 export const technicalDetails = (text) =>
-  text ? h("details", { class: "small", style: "margin-top:6px" }, h("summary", { text: tx("Technical details") }), h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere", text })) : null;
+  text
+    ? h(
+        "details",
+        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        h("summary", {}, h("span", { text: tx("Technical details") })),
+        h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
+      )
+    : null;
 
 /**
  * An error notice: the plain sentence, and the technical details when there are any. With `form`,
@@ -914,6 +930,108 @@ document.addEventListener("focusin", (e) => (lastFocus = e.target));
 /** Ids that tie a dialog to its message (aria-describedby). */
 let dialogMessages = 0;
 
+let rowMenus = 0;
+
+/**
+ * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
+ * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
+ * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
+ * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
+ */
+export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
+  const w = innerWidth;
+  const hgt = innerHeight;
+  const m = menu.getBoundingClientRect();
+  const rtl = getComputedStyle(menu).direction === "rtl";
+  const atEnd = rtl ? r.left : r.right - m.width;
+  const atStart = rtl ? r.right - m.width : r.left;
+  const fits = (x) => x >= edge && x + m.width <= w - edge;
+  // Neither end fits (a phone): from the start-aligned place, kept on screen, so the menu stays by its button.
+  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
+  const below = r.bottom + gap;
+  const above = r.top - gap - m.height;
+  const y = below + m.height <= hgt - edge || above < edge ? Math.max(edge, Math.min(below, hgt - edge - m.height)) : above;
+  Object.assign(menu.style, { left: `${Math.round(x)}px`, top: `${Math.round(y)}px`, right: "auto", bottom: "auto" });
+}
+
+/**
+ * A row's rarer or riskier actions (Delete, Rotate secret) behind «⋯», as mature consoles keep them, each still asking
+ * first as before. The menu is a popover in the top layer, by its button, so a card that scrolls sideways never cuts it.
+ * The arrow keys, Home and End move between its items; Escape, Tab or a click elsewhere closes it, and the focus goes back
+ * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
+ * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
+ */
+export function rowMenu(label, items) {
+  return menuButton(label, items);
+}
+
+/**
+ * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
+ * menu's top that says what its items share (read with the menu's name, `label`).
+ */
+export function menuButton(label, items, { text = null, head = null } = {}) {
+  const list = items.filter(Boolean);
+  if (!list.length) return null;
+  const id = `row-menu-${++rowMenus}`;
+  const trigger = text
+    ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
+    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
+  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", text: it.label, onclick: () => {
+    trigger.focus();
+    menu.hidePopover();
+    it.run(trigger);
+  } }));
+  // A line before the first risky item, when safer ones come before it.
+  const firstDanger = list.findIndex((it) => it.danger);
+  const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
+  const menu = h("div", { class: "row-menu", id, role: "menu", popover: "auto", "aria-label": label }, head ? h("div", { class: "row-menu-head", "aria-hidden": "true", text: head }) : null, kids);
+  // Without scrolling: a scroll closes the menu (below).
+  const move = (to) => entries[(to + entries.length) % entries.length].focus({ preventScroll: true });
+  const at = () => entries.indexOf(document.activeElement);
+  let firstFocus = 0;
+  const close = () => menu.hidePopover();
+  // Placed once it has its size (hidden until then, so it never shows in the wrong place): see place().
+  menu.addEventListener("beforetoggle", (e) => {
+    if (e.newState !== "open") return;
+    Object.assign(menu.style, { top: "0px", left: "0px", right: "auto", bottom: "auto", visibility: "hidden" });
+  });
+  menu.addEventListener("toggle", (e) => {
+    const open = e.newState === "open";
+    trigger.setAttribute("aria-expanded", String(open));
+    if (open) {
+      placeMenu(menu, trigger.getBoundingClientRect());
+      menu.style.visibility = "";
+      move(firstFocus);
+      firstFocus = 0;
+      // A page that scrolls or resizes would leave the menu away from its button.
+      addEventListener("scroll", close, { capture: true, passive: true, once: true });
+      addEventListener("resize", close, { once: true });
+    } else {
+      removeEventListener("scroll", close, { capture: true });
+      removeEventListener("resize", close);
+      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+    }
+  });
+  trigger.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    firstFocus = e.key === "ArrowUp" ? -1 : 0;
+    menu.showPopover();
+  });
+  menu.addEventListener("keydown", (e) => {
+    const keys = { ArrowDown: () => move(at() + 1), ArrowUp: () => move(at() - 1), Home: () => move(0), End: () => move(-1) };
+    if (keys[e.key]) {
+      e.preventDefault();
+      keys[e.key]();
+    } else if (e.key === "Tab") {
+      // From «⋯», Tab goes on as the page goes.
+      trigger.focus();
+      close();
+    }
+  });
+  return h("span", { class: "menu-box" }, trigger, menu);
+}
+
 /**
  * Asks before an action that cannot be undone, in the console's own dialog (the browser's confirm()
  * blocks the page and cannot be styled or translated). Resolves true only when the action button
@@ -1154,10 +1272,10 @@ export const opener = (handler, gate = { opening: false }) => {
 let fieldNames = 0;
 /**
  * A labelled control with an optional hint (a text, or an element such as a warning) and `more`, the details behind
- * «?» (docs/console-texts.md); the control remembers its label for error messages.
+ * «?» (docs/console-texts.md); the control remembers its label for error messages, without «(optional)» (bareLabel).
  */
 export function field(label, input, hint, more) {
-  if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = label;
+  if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = bareLabel(label);
   const shown = hint ? h("span", { class: "hint" }, hint) : null;
   if (!more) return h("label", {}, label, input, shown);
   const { button, text } = helpToggle(more);
@@ -1371,6 +1489,7 @@ const ICONS = {
   lock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 8 0v2.5",
   mail: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6 8.5-6",
   shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
   unlink: "M10 7.5l1.5-1.5a4 4 0 0 1 5.7 5.7L15.5 13.5M8.5 10.5L6.8 12.3a4 4 0 0 0 5.7 5.7L14 16.5M4 4l2.5 2.5M17.5 17.5L20 20M4 9h2.5M9 4v2.5M20 15h-2.5M15 20v-2.5",
 };
 export function icon(name) {

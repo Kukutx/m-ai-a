@@ -2,8 +2,9 @@
 import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, rememberBrand } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, notice, setBrand, supportLine, helpLine } from "../lib/ui.js";
+import { api, brand, busy, busySubmit, confirmAction, errorNotice, fmtNumber, guardUnsaved, h, helpLine, icon, notice, setBrand, supportLine } from "../lib/ui.js";
 import { THEMES } from "../lib/tokens.js";
+import { field, row } from "../lib/form.js";
 
 // The theme's own accent, which an organisation's colour replaces (the theme in use now: it can change on this page).
 const defaultAccent = () => THEMES[currentTheme()].accent;
@@ -37,8 +38,8 @@ export function brandCard(saved) {
   const page = () => currentBrand().page;
   const withPage = (b) => ({ ...b, page: page() });
   // Named by their place in the API's body, so a refused save marks the field at fault.
+  // An empty name or subtitle shows the default, which their placeholders show.
   const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }) });
-  const nameHint = h("span");
   const pageLogoHint = h("p", { class: "hint", text: tx("Without one: the logo of the sign-in page.") });
   const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console") });
   const contact = h("input", { name: "brand.supportContact", value: saved.supportContact ?? "", maxlength: 120, placeholder: tx("e.g. IT help desk, ext. 1234") });
@@ -47,6 +48,9 @@ export function brandCard(saved) {
   // Logo: a hidden file input behind a button, a preview and Remove.
   const logoMsg = h("div");
   const logoBox = h("span", { class: "logo-box" });
+  // Without a logo: the console's own mark, as in the menu, and its name under the buttons.
+  const builtInMark = () => h("span", { class: "mark", role: "img", "aria-label": tx("Built-in icon") }, icon("logo"));
+  const builtInHint = h("p", { class: "hint", text: tx("Built-in icon") });
   const file = h("input", { type: "file", accept: LOGO_TYPES.join(","), hidden: true });
   const choose = h("button", { class: "btn", type: "button", text: tx("Choose an image…"), onclick: () => file.click() });
   const removeLogo = h("button", { class: "btn", type: "button", text: tx("Remove logo"), onclick: (e) => { logo = null; logoChanged = true; update(); changed(e); choose.focus(); } });
@@ -97,15 +101,15 @@ export function brandCard(saved) {
     const d = draft();
     const mark = page();
     name.placeholder = brandName({ page: mark });
-    nameHint.textContent = tx("Empty: {0}.", brandName({ page: mark }));
     pageLogoHint.hidden = !mark?.logo;
     logoBox.replaceChildren(
       d.logo
         ? h("img", { src: d.logo, alt: tx("Current logo") })
         : mark?.logo
-          ? h("img", { src: mark.logo, alt: tx("The sign-in page's logo"), onerror: (e) => e.currentTarget.replaceWith(h("span", { class: "muted small", text: tx("Built-in icon") })) })
-          : h("span", { class: "muted small", text: tx("Built-in icon") }),
+          ? h("img", { src: mark.logo, alt: tx("The sign-in page's logo"), onerror: (e) => { e.currentTarget.replaceWith(builtInMark()); builtInHint.hidden = false; } })
+          : builtInMark(),
     );
+    builtInHint.hidden = !!(d.logo || mark?.logo);
     removeLogo.hidden = !d.logo;
     // Warnings for the light theme; the dark theme picks a readable shade by itself.
     const c = d.accentColor ? accentContrast(d.accentColor) : null;
@@ -148,13 +152,15 @@ export function brandCard(saved) {
 
   const card = h(
     "div",
-    { class: "card" },
+    { class: "card set-brand" },
     h("h2", { text: tx("Console look") }),
     helpLine(tx("Your organization's name, logo and colour."), tx("Everyone who signs in sees them. The sign-in page shows them too when this server has only one organization.")),
     h(
       "form",
       {
         class: "brand-form",
+        // Settings: an empty field is the product's own, which its placeholder shows; none is marked optional.
+        "data-all-optional": "",
         onsubmit: (e) =>
           busySubmit(e, async () => {
             if (code.value.trim() && !parseHex(code.value)) {
@@ -170,12 +176,7 @@ export function brandCard(saved) {
             });
           }),
       },
-      h(
-        "div",
-        { class: "two" },
-        field(tx("Name"), name, nameHint),
-        field(tx("Subtitle"), subtitle, tx("Empty: \"Admin console\".")),
-      ),
+      row(field(tx("Name"), name), field(tx("Subtitle"), subtitle)),
       // Logo and colour are groups of controls, shown unboxed like the fields beside them.
       h(
         "div",
@@ -192,6 +193,7 @@ export function brandCard(saved) {
               "div",
               {},
               h("div", { class: "row" }, choose, removeLogo, file),
+              builtInHint,
               h("p", { class: "hint", text: tx("Square PNG, JPEG or WebP, up to {0} KB.", fmtNumber(LOGO_MAX_BYTES / 1024)) }),
               pageLogoHint,
             ),
@@ -208,7 +210,7 @@ export function brandCard(saved) {
           textWarn,
         ),
       ),
-      h("div", { class: "two" }, field(tx("Support contact"), contact, tx("Shown as \"Need help?\". An e-mail or web address becomes a link."))),
+      h("div", {}, field(tx("Support contact"), contact, tx("Shown as \"Need help?\". An e-mail or web address becomes a link."))),
       h("div", { class: "brand-preview-wrap" }, h("p", { class: "small muted", text: tx("Preview") }), preview),
       msg,
       h(

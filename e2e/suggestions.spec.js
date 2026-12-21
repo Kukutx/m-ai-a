@@ -96,7 +96,7 @@ test("adds a feed of suggested questions, shows it on an assistant, and hides on
     const feedItem = async () => (await (await request.get(`/v1/admin/widgets/${widgetId}/readiness`, { headers })).json()).items.find((i) => i.id === "suggestions_feed");
     await expect.poll(async () => (await feedItem())?.reason).toBe("failing");
     await openPage(page, "widgets");
-    await page.locator("main tr", { hasText: widgetName }).getByRole("button", { name: "Embed" }).click();
+    await page.locator("main tr", { hasText: widgetName }).getByRole("button", { name: "Embed", exact: true }).click();
     const check = page.locator("dialog[open] section.readiness").locator('[data-check="suggestions_feed"]');
     await expect(check).toContainText("Advice");
     await expect(check).toContainText(`The feed "${name}" has not been read since`);
@@ -105,7 +105,7 @@ test("adds a feed of suggested questions, shows it on an assistant, and hides on
     await withTestDatabase((sql) => sql`UPDATE knowledge_sources SET status = 'succeeded', last_error = NULL, last_ingested_at = now() - interval '6 days 12 hours', failing_since = NULL WHERE id = ${feedId}`);
     await expect.poll(async () => (await feedItem())?.reason).toBe("expiring");
     await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
-    await page.locator("main tr", { hasText: widgetName }).getByRole("button", { name: "Embed" }).click();
+    await page.locator("main tr", { hasText: widgetName }).getByRole("button", { name: "Embed", exact: true }).click();
     await expect(check).toContainText(`The items of the feed "${name}" stop showing on`);
   } finally {
     await request.delete(`/v1/admin/assistants/${assistant.id}`, { headers });
@@ -139,7 +139,7 @@ test("the assistant form keeps a feed someone else chose after the page loaded, 
       await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
       await openCategory(page, "Texts for visitors");
       await expect(feedField.locator("option:checked")).toHaveText(shown);
-      await expect(form.getByRole("checkbox", { name: /The verified answers visitors use most/ })).toBeChecked();
+      await expect(form.getByRole("checkbox", { name: /The verified answers people use most/ })).toBeChecked();
     };
     /** Changes the greeting, and the feed to None when `none`, saves; what was saved. */
     const save = async (greeting, none = false) => {
@@ -209,7 +209,7 @@ async function savedAnswers(page) {
   return answers;
 }
 
-const VISITOR_WORDS = "A visitor's words: rewrite them as the team would ask.";
+const VISITOR_WORDS = "A person's words: rewrite them as the team would ask.";
 
 test("keeps a visitor's question saved unchanged from Insights marked as a visitor's words, capitals and all", async ({ page, baseURL }) => {
   // The mark keeps a visitor's wording out of the suggested questions until the team rewrites it. Words no
@@ -331,7 +331,7 @@ test("the answers editor marks a visitor's question until its first line changes
     expect(put.status(), await put.text()).toBe(200);
     await signIn(page);
     await openPage(page, "knowledge");
-    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Answers" }).click();
+    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Answers", exact: true }).click();
     const dialog = page.locator("dialog[open]");
     await dialog.getByRole("row", { name: /Colle Verde/ }).getByRole("button", { name: "Edit" }).click();
     const mark = dialog.getByText(VISITOR_WORDS);

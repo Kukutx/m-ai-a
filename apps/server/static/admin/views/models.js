@@ -2,15 +2,36 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
 import { offerQualityRuns } from "./evals.js";
 
-/** Ready-made settings for the usual kinds of model server; the API only knows two protocols. `example`: a model name, for the hint. */
+/**
+ * Models the console knows by name, with the provider's list price per million tokens, to fill in a new connection:
+ * one table, so a model is named and priced the same everywhere. A model not listed is named by its id and gets no
+ * price. Anthropic's list prices in USD for the standard tier (Claude Haiku 5.5: prompts up to 100,000 tokens; longer
+ * prompts cost 0.50 / 2.50), checked on 2026-12-17 at https://platform.claude.com/docs/en/about-claude/pricing.
+ * No other provider's prices are listed: none was checked on the provider's own page.
+ */
+const KNOWN_MODELS = {
+  "claude-opus-5-5": { name: "Claude Opus 5.5", input: 4, output: 20, currency: "USD" },
+  "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", input: 2, output: 10, currency: "USD" },
+  "claude-haiku-5-5": { name: "Claude Haiku 5.5", input: 0.1, output: 0.5, currency: "USD" },
+};
+/** A model's name as people read it: the provider's own when the console knows the model, else its id. */
+const modelTitle = (id) => KNOWN_MODELS[id]?.name ?? id;
+
+/**
+ * Ready-made settings for the usual kinds of model server; the API only knows two protocols. `models`: the ones to
+ * offer before the server's own list is loaded; `recommended`: the one chosen for a new connection (Claude Opus 5.5:
+ * the server's own default for answers, ANTHROPIC_MODEL, and the provider's advice to start with); `example`: a model
+ * name, as the placeholder of a name typed.
+ */
 const PRESETS = [
-  { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], example: "claude-sonnet-5-5" },
+  { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], recommended: "claude-opus-5-5" },
   { id: "openai", label: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", key: "required", example: "gpt-5-mini" },
   { id: "ollama", label: "Ollama", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", key: "none", local: true, example: "llama3.3" },
   { id: "vllm", label: "vLLM", provider: "openai-compatible", baseUrl: "http://localhost:8000/v1", key: "optional", local: true, example: "Qwen/Qwen3-8B" },
@@ -56,7 +77,7 @@ export async function models(main) {
   const first = firstModels(aliases);
   main.append(
     h("p", { class: "muted", text: tx("The models that write the answers. If one does not answer, the next one takes over.") }),
-    write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => modelForm(null, names, markings, first), text: tx("Connect a model") })) : "",
+    write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => modelForm(null, names, markings, first, list.map((c) => c.name)), text: tx("Connect a model") })) : "",
     h(
       "div",
       { class: "card" },
@@ -97,7 +118,7 @@ export async function models(main) {
                     "td",
                     { class: "row" },
                     write ? h("button", { class: "btn", type: "button", onclick: () => testDialog(x), text: tx("Test") }) : null,
-                    write ? h("button", { class: "btn", type: "button", onclick: () => modelForm(x, names, markings, first), text: tx("Edit") }) : null,
+                    write ? h("button", { class: "btn", type: "button", onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)), text: tx("Edit") }) : null,
                     write
                       ? h("button", {
                           class: "btn danger",
@@ -350,7 +371,7 @@ function modelProblem(code, status) {
     case "no_credit":
       return tx("The account has no credit left: top it up with the provider.");
     case "model_not_found":
-      return tx("This model was not found on that server: check its name (Load the server's models lists them).");
+      return tx("This model was not found on that server: check its name, or pick it from the Model list.");
     case "rate_limited":
       return tx("Too many requests, or the quota is used up. Try again later.");
     case "unreachable":
@@ -410,14 +431,27 @@ async function offerRunsAfter(before) {
   if (served.length) await offerQualityRuns(served, tx("The model that answers these assistants changed, so their answers may change too. Run their quality tests to compare with the last results."));
 }
 
-function modelForm(x, names, markings, first) {
+/** The "Other…" choice of the model list: the model's name is typed instead. */
+const OTHER = "";
+
+function modelForm(x, names, markings, first, taken = []) {
   let preset = x ? presetOf(x) : PRESETS[0];
+  // Names of the other connections: a filled-in name that is taken gets a number, so saving does not fail on it.
+  const others = new Set(taken.filter((n) => n !== x?.name));
+  const unique = (name) => {
+    if (!name || !others.has(name)) return name;
+    let n = 2;
+    while (others.has(`${name} (${n})`)) n++;
+    return `${name} (${n})`;
+  };
   const f = {
     preset: h("select", { name: "provider" }, PRESETS.map((p) => h("option", { value: p.id, text: presetLabel(p), selected: p === preset }))),
+    // The models the console knows for this provider, or the server's list once loaded; "Other…" types one.
+    pick: h("select", {}),
+    model: h("input", { ...NOT_SIGN_IN, name: "model", value: "", maxlength: 200, spellcheck: "false", autocapitalize: "off" }),
     name: h("input", { ...NOT_SIGN_IN, name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
     baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: "https://…/v1" }),
     apiKey: secretInput({ name: "apiKey", maxlength: 4096, value: "" }),
-    model: h("input", { ...NOT_SIGN_IN, name: "model", value: x?.model ?? "", required: true, list: "ga-model-names", maxlength: 200 }),
     vision: h("input", { type: "checkbox", checked: x?.vision ?? false }),
     contextTokens: h("input", { name: "contextTokens", type: "number", min: MIN_CONTEXT, max: MAX_CONTEXT, step: 1, value: x?.contextTokens ?? "" }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -425,9 +459,9 @@ function modelForm(x, names, markings, first) {
     inPrice: h("input", { name: "inputPricePerMillion", type: "number", min: 0, max: MAX_PRICE, step: "any", inputmode: "decimal", value: x?.inputPricePerMillion ?? "" }),
     outPrice: h("input", { name: "outputPricePerMillion", type: "number", min: 0, max: MAX_PRICE, step: "any", inputmode: "decimal", value: x?.outputPricePerMillion ?? "" }),
     availableUntil: h("input", { name: "availableUntil", type: "date", value: x?.availableUntil ?? "" }),
-    // The server's list (OUTPUT_MARKINGS in the protocol), and the saved value should this console not know it.
     // Automatic: the server's default for the address (asked below); or a value an admin knows from the provider.
     region: h("select", { name: "region" }, h("option", { value: "", text: tx("Automatic") }), ["eu", "non_eu", "unknown"].map((r) => h("option", { value: r, text: REGION()[r].option, selected: x?.regionAuto === false && x.region === r }))),
+    // The server's list (OUTPUT_MARKINGS in the protocol), and the saved value should this console not know it.
     outputMarking: h(
       "select",
       { name: "outputMarking" },
@@ -435,34 +469,114 @@ function modelForm(x, names, markings, first) {
       [...new Set([...markings.map((m) => m.id), ...(x?.outputMarking ? [x.outputMarking] : [])])].map((id) => h("option", { value: id, text: markingLabel(id), selected: id === x?.outputMarking })),
     ),
   };
-  const options = h("datalist", { id: "ga-model-names" });
-  const aliasBoxes = [...new Set([...names, ...(x?.aliases ?? [])])].map((n) => h("input", { type: "checkbox", value: n, checked: x ? x.aliases.includes(n) : n === "standard" }));
-  // A new alias, for assistants that should use this model only (for example "support").
-  const aliasRule = tx("Lowercase letters, digits, - and _, starting with a letter (up to 32), for example support.");
-  const otherAlias = explainPattern(h("input", { name: "aliases", pattern: "[a-z][a-z0-9_\\-]{0,31}", maxlength: 32, placeholder: "support", "aria-describedby": "other-alias-rule" }), aliasRule);
-  const keyHint = h("span", { class: "hint" });
-  const modelHint = h("span", { class: "hint" });
+
+  // ---- the model: a list to pick from when one is known, else its name typed
+  let choices = [...(preset.models ?? [])];
+  const typed = () => !choices.length || f.pick.value === OTHER;
+  const modelValue = () => (typed() ? f.model.value.trim() : f.pick.value);
+  const modelField = field(tx("Model"), f.pick);
+  modelField.insertBefore(f.model, f.pick.nextSibling);
+  const modelName = modelField.querySelector(".fm-label > span");
+  f.model.id = `${modelName.id}-typed`;
   f.model.dataset.label = tx("Model");
-  const urlField = field(tx("Server address (base URL)"), f.baseUrl, tx("Where the server answers the OpenAI-style API, usually ending in /v1."));
-  const localNote = h("p", { class: "small muted" });
-  const ctxField = field(tx("Context window (tokens)"), f.contextTokens, tx("Only for small local models: long files are cut to fit. Leave empty otherwise (from 1,024 tokens)."));
-  // Claude models always see images.
-  const visionLabel = h("label", { class: "check" }, f.vision, tx("The model can see images (visitors may attach screenshots)"));
-  const result = h("div", { "aria-live": "polite" });
-  const msg = h("div");
-  // A service outside your network may answer private only when trusted with private data. Where a
-  // model is, the server says by its own rule (it also checks on save); the last answer holds meanwhile.
+  /** Shows the list, the typed name or both ("Other…" chosen), and names the field that is the model. */
+  const showModel = () => {
+    f.pick.hidden = !choices.length;
+    f.model.hidden = !typed();
+    f.model.required = typed();
+    f.model.placeholder = preset.example ?? "";
+    modelField.htmlFor = choices.length ? f.pick.id : f.model.id;
+    if (choices.length) {
+      f.model.removeAttribute("aria-labelledby");
+      f.model.setAttribute("aria-label", tx("Model name"));
+    } else {
+      f.model.removeAttribute("aria-label");
+      f.model.setAttribute("aria-labelledby", modelName.id);
+    }
+  };
+  /** Fills the list with `ids` and chooses `wanted` (else the recommended model, else the first); a name not listed is typed. */
+  const offer = (ids, wanted) => {
+    choices = [...new Set(ids)];
+    f.pick.replaceChildren(
+      ...choices.map((id) => h("option", { value: id, text: id === preset.recommended ? tx("{0} (recommended)", modelTitle(id)) : modelTitle(id) })),
+      h("option", { value: OTHER, text: tx("Other…") }),
+    );
+    if (wanted && !choices.includes(wanted)) {
+      f.pick.value = OTHER;
+      f.model.value = wanted;
+    } else {
+      f.pick.value = wanted || (choices.includes(preset.recommended) ? preset.recommended : (choices[0] ?? OTHER));
+      if (!wanted) f.model.value = "";
+    }
+    showModel();
+  };
+
+  // ---- what follows the model while the person has not changed it: the name and the list price
+  const listed = (model) => KNOWN_MODELS[model] ?? null;
+  const priceIs = (model, input, output) => !!listed(model) && listed(model).input === input && listed(model).output === output;
+  const nameFollows = follow(f.name, !x || x.name === unique(modelTitle(x.model)));
+  // A saved connection keeps its prices, unless it has none or they are the list price of its model: then they are
+  // filled in from the list, as for a new one, and follow a new model.
+  const pricesFollow = !x || (x.inputPricePerMillion == null && x.outputPricePerMillion == null) || priceIs(x.model, x.inputPricePerMillion, x.outputPricePerMillion);
+  const inFollows = follow(f.inPrice, pricesFollow);
+  const outFollows = follow(f.outPrice, pricesFollow);
+  f.inPrice.dataset.label = tx("Price per million input tokens");
+  f.outPrice.dataset.label = tx("Price per million output tokens");
+  const inBox = unit(f.inPrice, null);
+  const outBox = unit(f.outPrice, null);
+  // One hint for the pair, read by both.
+  const priceHint = h("span", { class: "hint", id: `${modelName.id}-prices` });
+  for (const input of [f.inPrice, f.outPrice]) input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), priceHint.id].filter(Boolean).join(" "));
+  const prices = h(
+    "fieldset",
+    { class: "fm-group" },
+    h("legend", { text: tx("Price per million tokens (optional)") }),
+    row(field(tx("Input"), inBox), field(tx("Output"), outBox)),
+    priceHint,
+  );
+  // The currency is the one of the model's list price, in the field whatever the price typed (Stripe's amounts); a
+  // model without a list price has no currency the console knows.
+  const showPrice = () => {
+    const known = listed(modelValue());
+    const list = !!known && f.inPrice.value === String(known.input) && f.outPrice.value === String(known.output);
+    inBox.setUnit(known?.currency ?? null);
+    outBox.setUnit(known?.currency ?? null);
+    priceHint.textContent = list ? tx("The provider's list price: change it if your contract says otherwise.") : tx("Only to estimate costs.");
+  };
+  f.inPrice.addEventListener("input", showPrice);
+  f.outPrice.addEventListener("input", showPrice);
+  const modelChanged = () => {
+    const model = modelValue();
+    const known = listed(model);
+    nameFollows.set(model ? unique(modelTitle(model)) : "");
+    // Only the filled-in prices follow: a price typed by the person stays, and a model without a list price gets none.
+    if (pricesFollow) {
+      inFollows.set(known ? String(known.input) : "");
+      outFollows.set(known ? String(known.output) : "");
+    }
+    showPrice();
+    placeSoon();
+  };
+
+  // ---- where the model is and where it processes the data, by the server's own rule (it also checks on save)
   let place = x?.location ?? "external";
+  let autoRegion = x?.regionAuto ? x.region : null;
   let asked = "";
   let placeTimer = 0;
   const outside = () => place !== "network";
   // The automatic region, by the same answer: the first option names it.
-  const autoRegion = (region) => (f.region.options[0].textContent = region ? tx("Automatic: {0}", REGION()[region]?.option ?? region) : tx("Automatic"));
-  autoRegion(x?.regionAuto ? x.region : null);
+  const showRegion = () => {
+    f.region.options[0].textContent = autoRegion ? tx("Automatic: {0}", REGION()[autoRegion]?.option ?? autoRegion) : tx("Automatic");
+    regionNote.hidden = (f.region.value || autoRegion) !== "non_eu";
+  };
+  const regionNote = note(
+    tx("Processes the data outside the EU: check with your data protection officer that the provider's contract allows it."),
+    tx("Where it processes the data is under Advanced settings: Automatic works it out from the model's address. Choose another value when the provider's contract says otherwise."),
+  );
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
     if (preset.provider !== "anthropic" && f.baseUrl.value.trim()) q.set("baseUrl", f.baseUrl.value.trim());
-    if (f.model.value.trim()) q.set("model", f.model.value.trim());
+    if (modelValue()) q.set("model", modelValue());
     const at = q.toString();
     if (at === asked) return;
     asked = at;
@@ -472,118 +586,159 @@ function modelForm(x, names, markings, first) {
     } catch {}
     if (asked !== at) return;
     place = next.location;
-    autoRegion(next.region);
+    autoRegion = next.region ?? null;
+    showRegion();
     syncPrivate();
   };
   const placeSoon = () => {
     clearTimeout(placeTimer);
     placeTimer = setTimeout(askPlace, 250);
   };
+
+  // ---- model types; Private only for a model on your network or one approved for confidential data
+  const aliasBoxes = [...new Set([...names, ...(x?.aliases ?? [])])].map((n) => h("input", { type: "checkbox", value: n, checked: x ? x.aliases.includes(n) : n === "standard" }));
+  // A new alias, for assistants that should use this model only; its rule shows when it is broken.
+  const otherAlias = explainPattern(
+    h("input", { name: "aliases", pattern: "[a-z][a-z0-9_\\-]{0,31}", maxlength: 32, placeholder: tx("e.g. help-desk"), spellcheck: "false", autocapitalize: "off" }),
+    tx("Lowercase letters, digits, - and _, starting with a letter (up to 32)."),
+  );
   const privateBox = aliasBoxes.find((b) => b.value === "private");
-  const privateNote = h("p", { class: "small muted", style: "margin:0;flex-basis:100%", text: tx("Private: a service outside your network answers only when it is approved for confidential data (below).") });
-  const trustedLabel = h(
-    "div",
-    {},
-    h("label", { class: "check" }, f.trusted, tx("Approved for confidential data")),
-    helpLine(tx("Only with your data protection officer's approval."), tx("For services outside your network: it lets this model answer for Private. The change is recorded in the audit log."), "small muted"),
+  // Each type as a tick box, its name on one line and what it is for under it (GitHub's settings lists).
+  const typeChecks = aliasBoxes.map((b) => check(b, ALIAS_INFO()[b.value] ? typeName(b.value) : h("code", { text: b.value }), ALIAS_INFO()[b.value] ?? null));
+  // Private's line says why it cannot be ticked, in place of what it is for, while it cannot.
+  const privateHint = privateBox ? typeChecks[aliasBoxes.indexOf(privateBox)].querySelector(".check-hint") : null;
+  const trusted = check(
+    f.trusted,
+    tx("Approved for confidential data"),
+    tx("Only with your data protection officer's approval."),
+    tx("For services outside your network: it lets this model answer for Private. The change is recorded in the audit log."),
   );
   const syncPrivate = () => {
     const out = outside();
-    trustedLabel.hidden = !out;
+    trusted.hidden = !out;
     const blocked = out && !f.trusted.checked;
-    privateNote.hidden = !blocked;
     if (!privateBox) return;
+    privateHint.textContent = blocked ? tx("Tick \"Approved for confidential data\" first.") : ALIAS_INFO().private;
+    privateHint.classList.toggle("fm-reason", blocked);
     privateBox.disabled = blocked;
     if (blocked) privateBox.checked = false;
   };
 
+  // ---- the key, the address and what depends on the kind of server
+  const keyField = field(tx("API key"), f.apiKey);
+  const urlField = field(tx("Server address"), f.baseUrl, null, tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them."));
+  const ctxField = field(tx("Context window (optional)"), f.contextTokens, tx("In tokens; only for small local models."));
+  const vision = check(f.vision, tx("The model can see images"), tx("Visitors may attach screenshots."));
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
     urlField.hidden = claude;
+    // An OpenAI-style model needs its server's address (the server refuses one without it).
+    f.baseUrl.required = !claude;
     ctxField.hidden = claude;
-    visionLabel.hidden = claude;
-    localNote.hidden = !p.local;
-    if (fromUser) {
-      f.baseUrl.value = p.baseUrl;
-      if (!f.name.value || PRESETS.some((q) => presetLabel(q) === f.name.value)) f.name.value = presetLabel(p);
-    }
-    options.replaceChildren(...(p.models ?? []).map((m) => h("option", { value: m })));
-    modelHint.textContent = tx("The model's name on that server, for example {0}.", p.example);
+    // Claude models always see images.
+    vision.hidden = claude;
+    // A server that needs no key asks for none, unless one is saved.
+    keyField.hidden = p.key === "none" && !x?.hasApiKey;
+    if (fromUser) f.baseUrl.value = p.baseUrl;
+    // A local server's address is reached from this server, not from the browser: the usual mistake, said where it is typed.
+    setHint(
+      urlField,
+      p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
+    );
     // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
-    keyHint.replaceChildren(
+    setHint(
+      keyField,
       x?.apiKeyUnreadable
         ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
         : x?.hasApiKey
           ? tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
-          : p.key === "none"
-            ? tx("Not needed for this server.")
-            : p.key === "required"
-              ? tx("Not shown again after saving.")
-              : tx("Only if the server asks for one. Stored encrypted."),
+          : p.key === "required"
+            ? tx("Not shown again after saving.")
+            : tx("Only if the server asks for one. Stored encrypted."),
     );
-    localNote.textContent = p.local
-      ? tx("The address must be reachable from the server, not from your browser. If the server runs in Docker, localhost is the container itself: use the host's address or the service name. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.")
-      : "";
+    f.apiKey.required = p.key === "required" && !x?.hasApiKey;
+    // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
+    keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
+    const saved = x && presetOf(x) === p ? x.model : null;
+    offer(p.models ?? [], fromUser ? null : saved);
   };
-  f.preset.addEventListener("change", () => {
-    preset = PRESETS.find((p) => p.id === f.preset.value);
-    applyPreset(true);
-    placeSoon();
-  });
-  f.baseUrl.addEventListener("input", placeSoon);
-  f.model.addEventListener("input", placeSoon);
-  f.trusted.addEventListener("change", syncPrivate);
-  if (!x) f.name.value = presetLabel(preset);
-  applyPreset(false);
-  syncPrivate();
-  askPlace();
 
+  // ---- trying the details before saving: the server's model list (by itself, once a key or an address is given) and a test
+  const result = h("div", { "aria-live": "polite" });
   const probe = () => {
-    const body = { provider: preset.provider, baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null, model: f.model.value.trim() || undefined };
+    const body = { provider: preset.provider, baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null, model: modelValue() || undefined };
     if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
     else if (x) body.connectionId = x.id;
     return body;
   };
-  /** What a probe was about: its result no longer applies once this changes. */
-  const target = () => JSON.stringify(probe());
-  const loadButton = h("button", {
-    class: "btn",
-    type: "button",
-    text: tx("Load the server's models"),
-    onclick: (e) =>
-      busy(e.currentTarget, async () => {
-        const at = target();
-        try {
-          const r = await api("POST", "/model-connections/models", probe());
-          // Dropped when the kind of server or its address changed meanwhile.
-          if (target() !== at) return;
-          options.replaceChildren(...r.models.map((m) => h("option", { value: m })));
-          result.replaceChildren(notice(r.models.length ? plural(r.models.length, tx("{0} model found: pick it in the Model field.", r.models.length), tx("{0} models found: pick one in the Model field.", r.models.length)) : tx("The server lists no models."), !r.models.length));
-          if (r.models.length && !f.model.value) f.model.value = r.models[0];
-        } catch (err) {
-          result.replaceChildren(requestProblem(err, form));
-        }
-      }),
-  });
+  /** What a request was about, but the model: its answer no longer applies once this changes. */
+  const target = () => JSON.stringify({ ...probe(), model: undefined });
+  let listTimer = 0;
+  const loadModels = async () => {
+    const body = probe();
+    if (preset.provider !== "anthropic" && !body.baseUrl) return;
+    if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
+    const at = target();
+    try {
+      const r = await api("POST", "/model-connections/models", body);
+      // Dropped when the kind of server, its address or the key changed meanwhile.
+      if (target() !== at) return;
+      result.replaceChildren();
+      if (!r.models.length) return setHint(modelField, tx("The server lists no models: type the model's name."));
+      // The model chosen stays; a listed one the console knows keeps its name in the list.
+      offer(r.models, modelValue() || null);
+      setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
+      modelChanged();
+    } catch (err) {
+      if (target() === at) result.replaceChildren(requestProblem(err, form));
+    }
+  };
+  const loadSoon = () => {
+    clearTimeout(listTimer);
+    listTimer = setTimeout(() => loadModels().catch(showError), 400);
+  };
   const testButton = h("button", {
     class: "btn",
     type: "button",
     text: tx("Test the connection"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
-        if (!f.model.value.trim()) return f.model.reportValidity();
+        if (!modelValue()) return f.model.reportValidity();
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
-        const at = target();
+        const at = JSON.stringify(probe());
         try {
           const r = await api("POST", "/model-connections/test", probe());
-          result.replaceChildren(target() === at ? testResult(r) : "");
+          result.replaceChildren(JSON.stringify(probe()) === at ? testResult(r) : "");
         } catch (err) {
-          result.replaceChildren(target() === at ? requestProblem(err, form) : "");
+          result.replaceChildren(JSON.stringify(probe()) === at ? requestProblem(err, form) : "");
         }
       }),
   });
 
+  f.preset.addEventListener("change", () => {
+    preset = PRESETS.find((p) => p.id === f.preset.value);
+    result.replaceChildren();
+    setHint(modelField, null);
+    applyPreset(true);
+    modelChanged();
+  });
+  f.pick.addEventListener("change", () => {
+    if (f.pick.value === OTHER) f.model.value = "";
+    showModel();
+    if (f.pick.value === OTHER) f.model.focus();
+    modelChanged();
+  });
+  f.model.addEventListener("input", modelChanged);
+  f.baseUrl.addEventListener("input", placeSoon);
+  f.baseUrl.addEventListener("change", loadSoon);
+  // A key pasted is complete: its list loads at once; a key typed, when the field is left.
+  f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
+  f.apiKey.addEventListener("change", loadSoon);
+  f.trusted.addEventListener("change", syncPrivate);
+  f.region.addEventListener("change", showRegion);
+
+  const msg = h("div");
   const form = h(
     "form",
     {
@@ -591,12 +746,15 @@ function modelForm(x, names, markings, first) {
         busySubmit(e, async () => {
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
-          if (!chosen.length) return msg.replaceChildren(notice(tx("Choose at least one type for this model."), true));
+          if (!chosen.length) {
+            more.open = true;
+            return msg.replaceChildren(notice(tx("Choose at least one type for this model."), true));
+          }
           const body = {
             name: f.name.value.trim(),
             provider: preset.provider,
             baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null,
-            model: f.model.value.trim(),
+            model: modelValue(),
             aliases: chosen,
             vision: preset.provider === "anthropic" || f.vision.checked,
             contextTokens: preset.provider !== "anthropic" && f.contextTokens.value ? Number(f.contextTokens.value) : null,
@@ -622,44 +780,26 @@ function modelForm(x, names, markings, first) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Kind of server"), f.preset), field(tx("Name"), f.name)),
-    urlField,
-    localNote,
-    h("label", {}, tx("API key"), f.apiKey, keyHint),
-    h("div", { class: "two" }, h("label", {}, tx("Model"), f.model, modelHint), ctxField),
-    options,
-    h("div", { class: "row" }, loadButton, testButton),
-    result,
-    h(
-      "fieldset",
-      { class: "aliases" },
-      h("legend", { text: tx("Answers for these types") }),
-      aliasBoxes.map((b) => h("label", { class: "check" }, b, aliasName(b.value))),
-      h("label", { class: "check other-alias" }, tx("Another type"), otherAlias),
-      h("p", { id: "other-alias-rule", class: "small muted", style: "margin:0;flex-basis:100%", text: tx("For example support.") }),
-      privateNote,
-    ),
-    trustedLabel,
+  );
+  const more = advanced(
+    field(tx("Name"), f.name),
+    // The approval first: Private depends on it.
+    trusted,
+    h("fieldset", { class: "fm-group fm-types" }, h("legend", { text: tx("Used for") }), typeChecks),
+    field(tx("Another type (optional)"), otherAlias, tx("For assistants that should use only this model.")),
     field(
       tx("Where it processes the data"),
       f.region,
-      tx("Automatic: worked out from the model's address."),
-      tx("A model on your network handles data where this server is (Settings → Vendor details). Choose a value when the provider's contract says otherwise."),
+      null,
+      tx("Automatic works it out from the model's address. A model on your network handles data where this server is (Settings → Vendor details). Choose a value when the provider's contract says otherwise."),
     ),
-    h(
-      "div",
-      { class: "two" },
-      field(tx("Price per million input tokens"), f.inPrice, tx("To estimate costs.")),
-      field(tx("Price per million output tokens"), f.outPrice, tx("To estimate costs.")),
-    ),
-    h(
-      "div",
-      { class: "two" },
+    prices,
+    row(
       field(
-        tx("How answers are marked as AI-generated"),
+        tx("AI marking"),
         f.outputMarking,
         null,
-        tx("As the provider states it. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: the readiness check tells you when it is missing."),
+        tx("How the provider marks the answers as AI-generated. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: the readiness check tells you when it is missing."),
       ),
       field(
         tx("Available until (optional)"),
@@ -668,11 +808,30 @@ function modelForm(x, names, markings, first) {
         tx("The last day the model or its key can be used, when the provider retires the model or the key expires. The Overview and the readiness check warn ahead of it."),
       ),
     ),
-    visionLabel,
-    h("label", { class: "check" }, f.enabled, tx("Use this model (when off, the next model in the list answers)")),
+    ctxField,
+    vision,
+    check(f.enabled, tx("Use this model"), tx("When off, the next model in the order answers.")),
+  );
+  form.append(
+    row(field(tx("Provider"), f.preset), modelField),
+    regionNote,
+    urlField,
+    keyField,
+    h("div", { class: "row" }, testButton),
+    result,
+    more,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
   );
+
+  applyPreset(false);
+  if (!x) f.name.value = unique(modelTitle(modelValue()));
+  modelChanged();
+  // What the form shows now is how it was drawn: the filled-in values are no change of the person's.
+  clearTimeout(placeTimer);
+  showRegion();
+  syncPrivate();
+  askPlace();
   guardUnsaved(form);
   const dlg = modal(x ? tx("Edit {0}", x.name) : tx("Connect a model"), form, { wide: true });
 }

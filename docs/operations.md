@@ -828,7 +828,7 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
 - feedback comments on or off (`features.feedback`): visitors' free text kept with the message;
 - the weekly insights digest;
 - the actions and MCP servers the assistant can call (enabled ones, with their addresses, and whether an action
-  sends who the signed-in visitor is: *Signed-in users only; forward their identity*, `requireUser`), and functions
+  sends who the signed-in visitor is: *Signed-in users only*, `requireUser`), and functions
   of the site;
 - attachments, voice input (the browser's speech service), and signed-in visitors only.
 

@@ -108,7 +108,8 @@ test("a secret shown once has the focus on its Copy, and closing it uncopied ask
 
     // A rotated identity secret: Copy is the only thing to do; closing before it asks, in short.
     await openPage(page, "widgets");
-    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
     await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
     const rotated = page.getByRole("dialog", { name: "New identity secret" });
     await expect(rotated.getByRole("button", { name: "Copy" })).toBeFocused();
@@ -137,6 +138,12 @@ test("tries an unsaved assistant change in the preview", async ({ page }) => {
   await dialog.getByRole("button", { name: "Start over" }).click();
   await expect(dialog.locator(".pv-log .bubble")).toHaveCount(0);
 });
+
+/**
+ * A test server's port: the one the environment gives (m2 hands each *_PORT a port of the job's own block, so a server
+ * here never lands in another job's), or any free one.
+ */
+const testPort = (value) => Number(value ?? 0);
 
 /** GET or PATCH through the admin API with the signed-in session's key, from the page. */
 const adminApi = (page, method, path, body) =>
@@ -283,7 +290,7 @@ test("writes an assistant's texts in another language, under a language bar, and
     await expect(italian).toHaveAttribute("aria-selected", "true");
     await expect(teamName).toBeFocused();
     await expect(teamName).toHaveAttribute("aria-invalid", "true");
-    await expect(teamName).toHaveAccessibleDescription(/^Team name shown to visitors \(Italiano\): /);
+    await expect(teamName).toHaveAccessibleDescription(/^Team name people see \(Italiano\): /);
     await teamName.fill("");
     // After the save, the readiness check of the assistant's widgets: the demo widget is not ready, so it shows once.
     let checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
@@ -842,12 +849,12 @@ test("names the floor for answers without an AI model on its own in the version 
   const floor = page.locator("dialog[open]").getByRole("combobox", { name: "Answers without an AI model" });
   // In Knowledge, folded while it is the server's setting.
   await openCategory(page, "Knowledge");
-  await page.locator("dialog[open] summary", { hasText: "Answers without an AI model" }).click();
+  await page.locator("dialog[open] summary:visible", { hasText: "Advanced settings" }).click();
   await expect(floor).toBeVisible();
   // No floor above 0.5: higher ones refuse nearly every question the sources answer.
   expect(await floor.locator("option").evaluateAll((os) => os.map((o) => [o.value, o.textContent]))).toEqual([
-    ["", "Server setting (normally Lenient)"],
-    ["0", "Off: quote the closest passages, even unrelated ones"],
+    ["", "Server setting"],
+    ["0", "Off"],
     ["0.25", "Lenient"],
     ["0.5", "Strict"],
   ]);
@@ -880,13 +887,15 @@ test("connects an AI model and explains why a private address is refused", async
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByLabel("Kind of server").selectOption("ollama");
-  await expect(dialog.getByLabel("Server address (base URL)")).toHaveValue("http://localhost:11434/v1");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill("llama3.3");
+  await dialog.getByLabel("Provider").selectOption("ollama");
+  await expect(dialog.getByLabel("Server address")).toHaveValue("http://localhost:11434/v1");
+  await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("llama3.3");
   await expectAccessible(page, { include: "dialog[open]" });
   // The test server keeps the default: no calls to private addresses typed in the console.
   await dialog.getByRole("button", { name: "Test the connection" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("OUTBOUND_ALLOW_PRIVATE_NETWORKS");
+  // Types and aliases are under Advanced settings, closed until opened.
+  await dialog.getByText("Advanced settings", { exact: true }).click();
   await dialog.getByRole("textbox", { name: "Another type" }).fill("support");
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
@@ -911,12 +920,15 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await expect(card).toContainText("Last saved by");
 
   // The automatic region follows the address as it is typed; a choice by hand is saved and shown in the list.
+  // The model list is read by itself once an address is typed: the test server reaches no provider, so it fails.
+  allowConsoleError(page, /status of \d+ .*\/v1\/admin\/model-connections\/models$/);
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Kind of server").selectOption("other");
-  await dialog.getByLabel("Server address (base URL)").fill("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill("gpt-eu");
+  await dialog.getByLabel("Provider").selectOption("other");
+  await dialog.getByLabel("Server address").fill("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1");
+  await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("gpt-eu");
+  await dialog.getByText("Advanced settings", { exact: true }).click();
   const region = dialog.getByLabel("Where it processes the data");
   await expect(region.getByRole("option").first()).toHaveText("Automatic: In the EU");
   await region.selectOption("unknown");
@@ -928,7 +940,7 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await expect(page.getByRole("listitem").filter({ hasText: "gpt-eu" })).toHaveText(/gpt-eu\s*connected here\s*external service\s*region not known/);
   // Another address: the setting was for the old one, so the region is automatic again, and the list says so once.
   await row.getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("dialog").getByLabel("Server address (base URL)").fill("https://api.openai.com/v1");
+  await page.getByRole("dialog").getByLabel("Server address").fill("https://api.openai.com/v1");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row).toContainText("outside the EU");
@@ -1112,8 +1124,10 @@ test("saves an API source's date order and shows it again when editing", async (
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Type").selectOption("api");
   await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("https://example.com/api/news");
-  await dialog.getByLabel("Title field (required)").fill("title");
-  await dialog.getByLabel("Content fields (required)").fill("body");
+  await dialog.getByLabel("Title field").fill("title");
+  await dialog.getByLabel("Content fields").fill("body");
+  // The date order is among the API settings folded under Advanced settings.
+  await dialog.locator("details.fm-more:visible > summary").click();
   await expect(dialog.getByLabel("Date order")).toHaveValue("dmy");
   await dialog.getByLabel("Date order").selectOption("mdy");
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
@@ -1129,7 +1143,7 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
   let list = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `Delibera ${i + 1}`, text: `Testo della delibera numero ${i + 1}, pubblicata all'albo.` }));
   let delay = 0;
   const testApi = createServer((_, res) => setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: list })), delay));
-  await new Promise((resolve) => testApi.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => testApi.listen(testPort(process.env.CONSOLE_API_SHRINK_TEST_PORT), "127.0.0.1", resolve));
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const name = `Albo API ${Date.now()}`;
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
@@ -1277,7 +1291,7 @@ test("counts a refused API list in the singular and the plural, in the console's
   const lists = {};
   const decisions = (n, from = 1) => Array.from({ length: n }, (_, i) => ({ id: from + i, name: `Delibera ${from + i}`, text: `Testo della delibera numero ${from + i}, pubblicata all'albo.` }));
   const testApi = createServer((req, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: lists[req.url.slice(1)] ?? [] })));
-  await new Promise((resolve) => testApi.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => testApi.listen(testPort(process.env.CONSOLE_API_COUNTS_TEST_PORT), "127.0.0.1", resolve));
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
   const synced = async (id) => {
@@ -1396,7 +1410,7 @@ test("words a sitemap's shorter list and a read stopped at the page limit in the
     if (req.url === "/servizi/anagrafe") return html("Anagrafe", "<p>Carta d'identità, residenza e certificati: orari e documenti.</p>");
     res.writeHead(404).end();
   });
-  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => site.listen(testPort(process.env.CONSOLE_SITE_TEST_PORT), "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${site.address().port}`;
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
@@ -1886,7 +1900,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await signIn(page);
     await openPage(page, "widgets");
     const row = page.locator("main tr", { hasText: name });
-    await row.getByRole("button", { name: "Embed" }).click();
+    await row.getByRole("button", { name: "Embed", exact: true }).click();
     const dialog = page.locator("dialog[open]");
     const panel = dialog.locator("section.readiness");
     await expect(panel).toContainText("Not ready");
@@ -1953,7 +1967,8 @@ test("states how a model's answers are marked, and offers to run the quality tes
   // The choices come from the server's list; a change of model offers the runs, and none starts on its own.
   await row.getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]");
-  const marking = form.getByLabel("How answers are marked as AI-generated");
+  await form.getByText("Advanced settings", { exact: true }).click();
+  const marking = form.getByLabel("AI marking");
   await expect(marking.locator("option")).toHaveText(["Not stated", "By the model's provider (upstream)", "vLLM watermark (vllm-gumbel)", "Not marked (none)"]);
   await marking.selectOption("upstream");
   await form.locator('input[name="model"]').fill("m2");
@@ -1968,6 +1983,7 @@ test("states how a model's answers are marked, and offers to run the quality tes
 
   // A new name is no change of model: nothing is offered.
   await row.getByRole("button", { name: "Edit" }).click();
+  await page.locator("dialog[open]").getByText("Advanced settings", { exact: true }).click();
   await page.locator('dialog[open] input[name="name"]').fill("Marking e2e renamed");
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   await expect(page.locator("main tr", { hasText: "Marking e2e renamed" })).toBeVisible();
@@ -2357,7 +2373,10 @@ test("offers the quality tests again when another model answers first: turned of
     await change(page.locator("dialog[open]"));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   };
-  const useIt = (on) => (form) => form.getByLabel("Use this model (when off, the next model in the list answers)").setChecked(on);
+  const useIt = (on) => async (form) => {
+    await form.getByText("Advanced settings", { exact: true }).click();
+    await form.getByLabel("Use this model", { exact: true }).setChecked(on);
+  };
 
   // The first one turned off, then on again.
   await edit("Offer first", useIt(false));
@@ -2387,6 +2406,8 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   await signIn(page);
   await openPage(page, "actions");
   await page.getByRole("button", { name: "New action" }).click();
+  // The timeout is under Advanced settings.
+  await page.getByRole("dialog", { name: "New action" }).getByText("Advanced settings", { exact: true }).click();
   const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);

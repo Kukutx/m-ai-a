@@ -1,0 +1,288 @@
+/* The console's look (1.0.54): sidebar, page header, cards, buttons, tables, Overview, Inbox and dialogs, on top of
+   admin.css and inbox.css. Theme variables only (consoleTheme.test.ts holds this file to the same rules): the default
+   theme and the institutional one, light and dark, and an organisation's own colour, all go on working.
+   Calm and formal: tinted surfaces instead of gradients, one accent for what is current, soft depth. */
+
+/* ---------------------------------------------------------------- sidebar */
+.side{background:color-mix(in srgb,var(--accent) 3%,var(--side));border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
+.side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+/* «Console di amministrazione» on one line beside the larger mark. */
+.side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
+.side .brand .mark svg{width:20px;height:20px}
+.side .brand .brand-text{padding-top:0}
+.nav{padding:var(--space-1) var(--space-2) var(--space-2)}
+.nav-group{gap:1px;margin-top:var(--space-2)}
+.nav-label{font-size:var(--text-2xs);font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);padding:2px 10px 2px}
+.nav-item{gap:8px;padding:5px 8px;border-radius:var(--radius-control);color:var(--fg);font-weight:500;font-size:.8125rem}
+.nav-item>.icon{color:var(--icon)}
+.nav-item:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--ink)}
+.nav-item:hover>.icon{color:var(--fg)}
+.nav-item[aria-current="page"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg);font-weight:600}
+.nav-item[aria-current="page"]>.icon{color:var(--accent)}
+.nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
+/* A laptop's short window (1366×768 and the like): the whole menu still fits without scrolling. */
+@media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}}
+.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2)}
+/* The account card only: «.who» also names the speaker of a message in Conversations and in the assistant's test chat. */
+.account>.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
+.account>.who:hover,.account[open]>.who{background:var(--panel);border-color:var(--border-strong)}
+.account>.who .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+/* Who is signed in and as what, a line each, cut at the end (the whole text is in the card's tip). */
+.account>.who .role{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------------------------------------------------------------- page header: slim, it stays at the top while the
+   page scrolls, with a line under it once something passes beneath. */
+.page-head{position:sticky;top:0;z-index:15;align-items:center;margin-bottom:var(--space-5);padding:var(--space-3) 0;background:var(--bg)}
+.page-head h1{font-size:1.5rem;font-weight:600;letter-spacing:-.015em}
+.eyebrow{font-size:var(--text-xs);font-weight:500;letter-spacing:0;text-transform:none;margin-bottom:0}
+main{padding-top:calc(var(--main-pad-top) - var(--space-3))}
+.page.pending{inset:calc(var(--main-pad-top) - var(--space-3)) var(--main-pad-x) auto}
+@supports (animation-timeline:scroll()){
+  .page:not(.ib-page)>.page-head{animation:page-head-line linear both;animation-timeline:scroll(root);animation-range:0 var(--space-6)}
+  @keyframes page-head-line{to{box-shadow:0 1px 0 var(--border),0 10px 12px -12px color-mix(in srgb,var(--ink) 30%,transparent)}}
+}
+/* The Inbox does not scroll as a page: its height (inbox.css: the window less 44 px, 40 px up to 1100 px) counts main's
+   padding in pixels, the same at every text size. */
+main:has(>.page.ib-page){padding-top:var(--main-pad-top)}
+@media (min-width:901px){main:has(>.page.ib-page){padding-top:28px}}
+@media (min-width:901px) and (max-width:1100px){main:has(>.page.ib-page){padding-top:24px}}
+.ib-page>.page-head{position:static;padding:0;background:none}
+/* What the keyboard reaches is scrolled clear of the header; on a phone or a tablet the bar at the top (admin.css) is
+   the one that stays, and the page's title scrolls with the page. */
+@media (min-width:901px){html{scroll-padding-top:calc(var(--space-10) * 2)}}
+@media (max-width:900px){.page-head{position:static}}
+
+/* ---------------------------------------------------------------- cards */
+.card{border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--space-6);margin-bottom:var(--space-5);
+  box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
+.card>h2,.card>.top h2,.card>details>summary h2{font-size:var(--text-base);font-weight:600;letter-spacing:-.005em}
+.grid{--tile-gap:var(--space-4);margin-bottom:var(--space-5)}
+.split{gap:var(--space-4);margin-bottom:var(--space-5)}
+
+/* ---------------------------------------------------------------- buttons and fields */
+.btn{border-radius:var(--radius-control);font-weight:500;transition:background-color .12s,border-color .12s,color .12s}
+.btn:not(.primary):not(.danger-solid):not(.ghost){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel))}
+.btn:not(.primary):not(.danger-solid):not(.ghost):hover{border-color:var(--border-strong)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);box-shadow:var(--shadow-xs)}
+.btn.primary:hover{background:var(--accent-hover)}
+.btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+input,textarea,select{border-radius:var(--radius-control)}
+label{gap:6px}
+
+/* ---------------------------------------------------------------- tables and lists */
+th{font-size:var(--text-xs);font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);padding-block:var(--space-2)}
+td{padding-block:var(--space-3)}
+.badge{padding:2px 9px;font-weight:500;line-height:1.4}
+/* A line of details under a row's name stays a line of its own, however wide the column. */
+td>div.ellipsis{display:block}
+/* Conversations: the title opens the conversation and reads as the row's name, not as one more button. */
+.btn.cell-btn:not(.primary):not(.ghost),.btn.cell-btn:not(.primary):not(.ghost):hover{border-color:transparent;background:transparent}
+.btn.cell-btn{padding:0;font-weight:600;color:var(--ink)}
+.btn.cell-btn:hover{color:var(--accent)}
+.btn.cell-btn:hover>.clamp{text-decoration:underline;text-underline-offset:2px}
+/* A phone's stacked rows name each value as the header does, in sentence case. */
+table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transform:none;letter-spacing:0;font-size:var(--text-xs)}
+/* The actions of a row are quiet until the row is pointed at or one of them has the focus; a touch screen shows them as
+   always. */
+@media (hover:hover){
+  td.row .btn:not(.primary):not(:focus-visible){border-color:transparent;background:transparent}
+  tbody tr:hover td.row .btn:not(.primary),td.row:focus-within .btn:not(.primary){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel));background:var(--panel)}
+}
+
+/* ---------------------------------------------------------------- Overview */
+/* The period as one control: the three buttons side by side, the current one tinted. */
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(-n+3){border-radius:0;box-shadow:none;margin-inline-start:calc(-8px - var(--control-border))}
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:first-child{border-radius:var(--radius-control) 0 0 var(--radius-control);margin-inline-start:0}
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(3){border-radius:0 var(--radius-control) var(--radius-control) 0;margin-inline-end:var(--space-2)}
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn.primary:nth-child(-n+3){position:relative;z-index:1;background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--active-fg);border-color:var(--accent);font-weight:600}
+/* Figures: the label above, the number large, the detail quiet; on the Overview a mark of what each counts. */
+.page[data-route^="#/overview"] .kpi{position:relative;gap:var(--space-1);padding:var(--space-5)}
+.page[data-route^="#/overview"] .kpi .k{font-size:var(--text-xs);font-weight:500;color:var(--muted)}
+.page[data-route^="#/overview"] .kpi .v{font-family:var(--font-heading);font-size:var(--text-3xl);font-weight:600;line-height:1.15;color:var(--ink);margin-top:var(--space-1)}
+.page[data-route^="#/overview"] .kpi .small.muted,.page[data-route^="#/overview"] .kpi .delta{font-size:var(--text-xs)}
+@media (hover:hover){a.kpi:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi{padding-inline-end:calc(var(--space-5) + 40px)}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before,.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{content:"";position:absolute;top:var(--space-4);right:var(--space-4);width:36px;height:36px;border-radius:50%}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before{background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{background:var(--accent);-webkit-mask-position:center;mask-position:center;-webkit-mask-size:18px;mask-size:18px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(1)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9.5L5 20v-4H4z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9.5L5 20v-4H4z'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(2)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(3)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(4)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6M12 17h.01'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6M12 17h.01'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(5)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 3 1.8L13 9h5.6a2 2 0 0 1 2 2.4l-1.5 7A2 2 0 0 1 17.2 20H7'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 3 1.8L13 9h5.6a2 2 0 0 1 2 2.4l-1.5 7A2 2 0 0 1 17.2 20H7'/%3E%3C/svg%3E")}
+/* Getting started as a checklist: a circle for each step, ticked when done; the step's state a small pill right after its title. */
+.page[data-route^="#/overview"] .steps{list-style:none;padding:0;gap:var(--space-2)}
+.page[data-route^="#/overview"] .steps>li{display:grid;grid-template-columns:22px minmax(0,max-content) auto minmax(0,1fr);column-gap:var(--space-3);row-gap:2px;align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);background:color-mix(in srgb,var(--bg) 55%,var(--panel))}
+.page[data-route^="#/overview"] .steps>li::before{content:"";grid-column:1;grid-row:1;width:20px;height:20px;border-radius:50%;border:var(--control-border) solid var(--border-strong);box-sizing:border-box}
+.page[data-route^="#/overview"] .steps>li.done::before{border:0;background:var(--ok);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat}
+.page[data-route^="#/overview"] .steps>li>.badge{grid-column:3;grid-row:1;justify-self:start;font-size:var(--text-2xs)}
+.page[data-route^="#/overview"] .steps>li>:is(a,strong){grid-column:2;grid-row:1;font-weight:600}
+.page[data-route^="#/overview"] .steps>li>a{color:var(--accent);text-decoration:none}
+.page[data-route^="#/overview"] .steps>li>a:is(:hover,:focus-visible){text-decoration:underline}
+.page[data-route^="#/overview"] .steps>li>div{grid-column:2/-1;grid-row:2}
+.page[data-route^="#/overview"] .steps>li.done{color:var(--muted)}
+.page[data-route^="#/overview"] .steps>li.done>strong{font-weight:500}
+@container (max-width:420px){.page[data-route^="#/overview"] .steps>li{grid-template-columns:22px minmax(0,1fr)}.page[data-route^="#/overview"] .steps>li>.badge{grid-column:2;grid-row:2;justify-self:start}.page[data-route^="#/overview"] .steps>li>div{grid-column:2;grid-row:3}}
+/* What needs a person: the count a small pill, the link quiet until pointed at. */
+.attention a{text-decoration:none;font-weight:500}
+.attention a:is(:hover,:focus-visible){text-decoration:underline}
+/* The chart: rounded bars on a light grid. */
+.chart{background:repeating-linear-gradient(to top,var(--chart-grid) 0 1px,transparent 1px 25%)}
+.chart .bar{rx:3px}
+.chart .axis{stroke:var(--chart-grid)}
+
+/* ---------------------------------------------------------------- dialogs */
+dialog{border-radius:calc(var(--radius-base) * 1.6);border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xl)}
+dialog::backdrop{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
+.dlg-body{padding:var(--space-5) var(--space-6) var(--space-6)}
+
+/* ---------------------------------------------------------------- Inbox (on inbox.css) */
+.ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
+.ib-rail{background:color-mix(in srgb,var(--accent) 3%,var(--side))}
+.ib-view{padding:6px 10px}
+.ib-rail-label{text-transform:none;letter-spacing:.02em;font-weight:500}
+.ib-view.current{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg)}
+.ib-listpane{background:color-mix(in srgb,var(--bg) 70%,var(--panel))}
+.ib-listhead{background:var(--panel)}
+/* The requests as cards: the visitor, the last message, the time and the state; the open one tinted. */
+.ib-list{padding:var(--space-2);gap:var(--space-2)}
+.ib-item{padding:10px 12px;border:1px solid color-mix(in srgb,var(--border) 85%,transparent);background:var(--panel);box-shadow:var(--shadow-xs)}
+@media (hover:hover){.ib-item:hover{background:var(--panel);border-color:var(--border-strong)}}
+.ib-item.current{background:color-mix(in srgb,var(--accent) 9%,var(--panel));border-color:color-mix(in srgb,var(--accent) 50%,var(--border))}
+.ib-item.picked{border-color:color-mix(in srgb,var(--accent) 35%,var(--border))}
+.ib-line2{margin-top:2px}
+.ib-line3{margin-top:4px}
+/* The conversation: the visitor on the left in grey, the assistant on the right in a light tint, a person of the team on
+   the right in the accent, each under its name. */
+.ib-thread{gap:var(--space-3);background:var(--panel)}
+.ib-day{padding:2px 10px;border-radius:var(--radius-pill);background:var(--code);font-weight:500}
+.ib-msg-body{padding:10px 14px;border-radius:calc(var(--radius-base) * 1.6);line-height:1.5}
+.ib-msg.visitor .ib-msg-body{background:var(--code);border-end-start-radius:calc(var(--radius-base) * .4)}
+.ib-msg.ai .ib-msg-body{background:color-mix(in srgb,var(--accent) 7%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--border));border-end-end-radius:calc(var(--radius-base) * .4)}
+.ib-msg.person .ib-msg-body{background:var(--accent);color:var(--accent-fg);border-end-end-radius:calc(var(--radius-base) * .4)}
+.ib-msg.person .ib-msg-body a{color:inherit}
+.ib-msg-who{font-weight:500}
+/* «Details» and «Correct this answer» beside who wrote: quiet text buttons, not framed ones; on a touch screen small,
+   with a finger-sized target around them. */
+.ib-msg-who .btn:not(.primary):not(.ghost),.ib-msg-who .btn:not(.primary):not(.ghost):hover{border-color:transparent}
+@media (pointer:coarse){
+  .ib-msg-who .btn{position:relative;min-height:24px;text-decoration:underline;text-underline-offset:2px}
+  .ib-msg-who .btn::after{content:"";position:absolute;inset:-10px -2px}
+}
+/* The reply box as a card: the text, then a row of compact tools and Send. */
+.ib-composer{margin:0 var(--ib-pad,18px) var(--space-4);padding:var(--space-2) var(--space-3) var(--space-2);border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs);gap:var(--space-1)}
+.ib-composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 30%,transparent)}
+.ib-input{border:0;background:transparent;padding:6px 2px;min-height:64px}
+.ib-input:focus{box-shadow:none}
+/* A phone: the reply box is tall enough for its longest hint (three lines), not cut in the middle of one. */
+@media (max-width:480px){.ib-input{min-height:calc(3lh + 12px)}}
+.ib-tools{gap:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--divider)}
+.ib-tools .btn.ib-tool{padding:4px 10px;font-size:var(--text-xs);color:var(--fg);background:transparent}
+.ib-tools .btn.ib-tool:hover{background:var(--hover)}
+.ib-head{background:var(--panel)}
+/* Beside the buttons the title keeps two lines at most, so the buttons stay side by side on a laptop and the messages
+   keep their room; with larger text the buttons stack as before. */
+@media (min-width:901px){
+  .ib-head-top h2{flex-basis:8em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+}
+/* A phone or a tablet: the request's title has two lines at most, cut with «…» only past them («Show all» shows it
+   whole), so its topic stays in sight. */
+@media (max-width:900px){
+  .ib-head-top h2{white-space:normal;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+}
+/* A narrow phone: the title has the first row to itself beside the way back, its main button the second row, at the
+   left, so the title is never squeezed to a word. */
+@media (max-width:480px){
+  .ib-head-top{flex-wrap:wrap;row-gap:6px;padding-bottom:8px}
+  .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start;margin-inline-start:8px}
+  .ib-head-top .ib-buttons{justify-content:flex-start}
+}
+/* A phone: the views in one row that scrolls sideways, so the first request shows near the top; the alerts, the
+   unanswered setting and the quick replies after the list. */
+@media (max-width:900px){
+  .ib:not(.has-open){display:flex;flex-direction:column;gap:var(--space-2)}
+  .ib:not(.has-open)>.ib-rail{display:contents}
+  .ib-rail>.ib-views{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1 * var(--main-pad-x));padding:2px var(--main-pad-x)}
+  .ib-rail>.ib-views::-webkit-scrollbar{display:none}
+  .ib-rail>.ib-views>.ib-view{flex:none}
+  .ib:not(.has-open)>.ib-rail>.ib-rail-foot{order:1;display:flex;flex-wrap:wrap;gap:2px var(--space-2);padding-top:var(--space-1)}
+}
+
+/* ---------------------------------------------------------------- every screen */
+/* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
+@media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
+/* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
+fieldset.box{min-width:0}
+/* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
+@media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
+
+/* A row's actions sit on the line of its first text, as GitHub's and Linear's lists put them: the actions' cell starts
+   higher by half a button less half a line of the page's text, so a button's middle is on that line's middle, but never
+   closer than 6 px to the line above the row (Polaris, Primer): on a touch screen, where a button is 44 px, the row
+   grows instead and the focus ring keeps its room. A phone's list of cards keeps them under the values (admin.css,
+   table.stacked). */
+td.row{--row-action-h:calc(.8125rem * 1.35 + 8px + 2 * var(--control-border));--row-action-top:max(6px,calc(var(--space-3) + var(--text-sm) * .75 - var(--row-action-h) / 2))}
+@media (pointer:coarse){td.row{--row-action-h:44px}}
+td.row>*{vertical-align:top}
+@media (min-width:761px){td.row{padding-top:var(--row-action-top)}}
+@media (max-width:760px){table:not(.stacked) td.row{padding-top:var(--row-action-top)}}
+/* A list's dates never break, at any width: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
+   column's name fits above it when no wider («Ultima attività»); a longer name («Ultimo aggiornamento») may take two
+   lines rather than squeeze the row's actions. The name column and the column of longer text (data-wrap) give way,
+   as Linear's and GitHub's lists do. */
+table.fit>*>tr>td.small{white-space:nowrap}
+table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
+/* ---------------------------------------------------------------- wide screens (1.0.54)
+   Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
+   the page's (Data, Console look, Theme, Vendor, API keys, Erase). Two columns from 1600 px, the keys and the erase form
+   side by side at the end; three from 2200 px, read column by column. A taller Theme card (more sign-in languages) grows
+   into the last row, which is flexible, instead of pushing the others apart. */
+@media (min-width:1600px){
+  .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto;
+    grid-template-areas:"data brand" "theme brand" "theme vendor" "theme ." "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
+  .page[data-route^="#/settings"]>.content>.card{margin-bottom:0}
+  .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-vendor,.set-keys,.set-erase){grid-column:1/-1}
+  .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
+  /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
+  td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
+  /* A list this wide does not scroll sideways: its actions stay in their place, and the line under the column names runs
+     under the actions' column too (a sticky cell paints over it). */
+  td.row:last-child,table:has(td.row)>thead th:last-child{position:static}
+  td.row:last-child::before,table:has(td.row)>thead th:last-child::before{content:none}
+  /* Overview's «Getting started»: its steps side by side in even rows, each at least 20rem (five: 3 + 2 at 1920 px, one
+     row at 2576), instead of five bands across the page with their text at the start. */
+  .page[data-route^="#/overview"] .steps{display:flex;flex-wrap:wrap;container:steps/inline-size}
+  .page[data-route^="#/overview"] .steps>li{flex:1 1 calc((100% - (var(--cols,1) - 1) * var(--space-2)) / var(--cols,1) - .05rem);min-width:0;align-content:start}
+  @container steps (min-width:40.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(-n+2){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+4){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+6){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:2}}
+  @container steps (min-width:61rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+3){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+3){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(-n+6){--cols:3}}
+  @container steps (min-width:81.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+3){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
+  @container steps (min-width:102rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:5}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
+  @container steps (min-width:122.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:5}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:6}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
+  /* A list's short columns (status, counts, dates) take their content's width and the first, the name, takes the rest;
+     a column of longer text (data-wrap: sites, channels, sources) shares it: no empty gaps between columns (1.0.55). */
+  table.fit>*>tr>:not(:first-child,:last-child){width:1%;white-space:nowrap}
+  table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){width:auto;white-space:normal}
+  /* Every card runs to the right gutter (1.0.55): its form's fields go in columns (admin.css). Knowledge's test search
+     on one line: the assistant, the question (the longest), the groups, Search. */
+  .ks-form{flex-wrap:nowrap}
+  .ks-form>select{width:auto;flex:0 1 20rem}
+  .ks-form>input{width:auto}
+  .ks-form>input+input{flex:0 1 18rem}
+}
+@media (min-width:2200px){
+  .page[data-route^="#/settings"]>.content{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto auto 1fr;
+    grid-template-areas:"data theme vendor" "brand theme vendor" "brand theme keys" "brand theme erase" "brand theme ."}
+}
+/* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
+   (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,
+   and the «?» moves back into that room, so it takes no width of its own on the line; centred on the text's middle, so
+   it neither drops below the words nor makes the line taller. */
+.help-block>.hint-line{display:block}
+.help-block>.hint-line>:first-child{padding-inline-end:24px}
+.help-block>.hint-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-inline-start:-18px}
+/* The logo's box without a logo: the console's own mark, as in the menu, on the card's colour in either theme. */
+.logo-box:has(>.mark){background:var(--panel)}
+.logo-box>.mark{width:40px;height:40px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center}
+.logo-box>.mark svg{width:22px;height:22px;stroke-width:2}
