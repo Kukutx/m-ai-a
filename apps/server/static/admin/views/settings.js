@@ -11,6 +11,7 @@ import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, setHint } from "../lib/form.js";
 import { supportCard } from "./supportAccess.js";
+import { recoveryCard } from "./recoveryAccess.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -121,6 +122,7 @@ export async function settings(main) {
     appearanceCard(theme, signInPage),
     vendorCard(vendor),
     supportCard(),
+    recoveryCard(),
     keysCard(keys),
     eraseCard(),
   );

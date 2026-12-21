@@ -3126,5 +3126,21 @@
 "In the console now": "Ora nella console",
 "Approved in advance": "Approvato in anticipo",
 "Asked": "Richiesto",
-"Decided by": "Deciso da"
+"Decided by": "Deciso da",
+"Recovery of access": "Recupero dell'accesso",
+"When none of your owners can sign in, your provider can send a link to set a password.": "Quando nessun proprietario riesce ad accedere, il fornitore può inviare un link per impostare una password.",
+"The link goes by e-mail only, after a wait: to an owner of this organization, or to a new address it asked for in writing. Until it is sent, an owner or admin can cancel it here. Every step is in the audit log.": "Il link parte solo per e-mail, dopo un'attesa: a un proprietario di questa organizzazione, oppure a un nuovo indirizzo che l'organizzazione ha chiesto per iscritto. Finché non è inviato, un proprietario o un amministratore può annullarlo qui. Ogni passaggio è nel registro delle attività.",
+"Waiting for a second approval at the provider": "In attesa di una seconda approvazione del fornitore",
+"The link goes on {0}": "Il link parte il {0}",
+"The link goes after the wait": "Il link parte dopo l'attesa",
+"Link sent on {0}": "Link inviato il {0}",
+"Link sent": "Link inviato",
+"Cancelled by {0}": "Annullato da {0}",
+"Cancelled": "Annullato",
+"Cancel the recovery": "Annulla il recupero",
+"Cancel the recovery of access to {0}? No link is sent.": "Annullare il recupero dell'accesso a {0}? Nessun link viene inviato.",
+"Recovery of access cancelled.": "Recupero dell'accesso annullato.",
+"New address": "Nuovo indirizzo",
+"Written request: {0}": "Richiesta scritta: {0}",
+"{0}, of your provider, on {1}": "{0}, del fornitore, il {1}"
 }

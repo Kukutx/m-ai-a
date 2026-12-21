@@ -3126,5 +3126,21 @@
 "In the console now": "当前在控制台中",
 "Approved in advance": "预先批准",
 "Asked": "申请时间",
-"Decided by": "决定人"
+"Decided by": "决定人",
+"Recovery of access": "访问恢复",
+"When none of your owners can sign in, your provider can send a link to set a password.": "当本组织的所有者都无法登录时，服务商可以发送一个设置密码的链接。",
+"The link goes by e-mail only, after a wait: to an owner of this organization, or to a new address it asked for in writing. Until it is sent, an owner or admin can cancel it here. Every step is in the audit log.": "链接只通过电子邮件发送，并且要先等待一段时间：发给本组织的一位所有者，或发给本组织书面要求的新地址。在链接发出之前，所有者或管理员可以在这里取消。每一步都记录在审计日志中。",
+"Waiting for a second approval at the provider": "等待服务商的第二次批准",
+"The link goes on {0}": "链接将于 {0} 发送",
+"The link goes after the wait": "链接将在等待期结束后发送",
+"Link sent on {0}": "链接已于 {0} 发送",
+"Link sent": "链接已发送",
+"Cancelled by {0}": "已由 {0} 取消",
+"Cancelled": "已取消",
+"Cancel the recovery": "取消恢复",
+"Cancel the recovery of access to {0}? No link is sent.": "取消对 {0} 的访问恢复？不会发送任何链接。",
+"Recovery of access cancelled.": "访问恢复已取消。",
+"New address": "新地址",
+"Written request: {0}": "书面请求：{0}",
+"{0}, of your provider, on {1}": "服务商的 {0}，{1}"
 }
