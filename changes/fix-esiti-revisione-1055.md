@@ -11,6 +11,7 @@
 - **A conversation in which a person was asked for before any message shows the request.** Its transcript says who asked, the request's state and **Open in the Inbox** first, then that it has no messages.
 - **Roles that may only read the settings can open the «?» details again.** A read-only form keeps what changes nothing: the «?» of a field and **Copy**.
 - **A model's price says its currency only when it is the list price the console fills in.** A price of your own (a contract's, saved or typed) shows no currency, as the console does not know it.
+- **The widget editor's preview shows an image at an address on the console's own server.** An image elsewhere, or one that does not load, is still a frame, with the line that says so.
 
 ## Per i clienti
 
@@ -23,3 +24,4 @@
 - **Una conversazione in cui è stata chiesta una persona prima di qualsiasi messaggio mostra la richiesta**, con il suo stato e **Apri nelle richieste**, prima della riga che dice che non ha messaggi.
 - **I ruoli che possono solo leggere le impostazioni aprono di nuovo i dettagli del «?»**, e possono usare **Copia**.
 - **Il prezzo di un modello indica la valuta solo quando è il prezzo di listino inserito dalla console.** Un prezzo tuo (quello del contratto, salvato o scritto) non mostra una valuta, perché la console non la conosce.
+- **L'anteprima dell'editor del widget mostra un'immagine che si trova a un indirizzo del server della console.** Un'immagine altrove, o una che non si carica, resta una cornice, con la riga che lo spiega.
