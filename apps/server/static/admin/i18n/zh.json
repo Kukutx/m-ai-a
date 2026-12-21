@@ -2500,8 +2500,6 @@
 "Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.": "现在回复将无法送达：{0} 只接受对方最后一条消息后 {1} 小时内的回复。你的回复会被保留，对方发消息时发送。",
 "Manage your digital assistant": "管理你的数字助手",
 "Sign in to set up the assistant and follow its work.": "登录以设置助手并跟进它的工作。",
-"Welcome back!": "欢迎回来！",
-"Welcome!": "欢迎！",
 "Powered by": "技术支持",
 "Enter the details of your account.": "请输入你的账号信息。",
 "M-AI-A: teal, gradient buttons, rounded corners": "M-AI-A：青绿色、渐变按钮、圆角",
@@ -2529,11 +2527,6 @@
 "Confirm with your passkey to finish signing in.": "使用通行密钥确认，完成登录。",
 "Password correct": "密码正确",
 "Change account": "更换账户",
-"One more step": "还差一步",
-"Let me help": "我来帮你",
-"Almost done": "快好了",
-"Hello!": "你好！",
-"No problem": "没关系",
 "Enter your account's e-mail: we send you a link to choose a new password.": "输入你账户的电子邮箱：我们会发送一个设置新密码的链接。",
 "Send the link": "发送链接",
 "Check your e-mail": "请查收邮件",
@@ -3039,5 +3032,6 @@
 "Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）",
 "Headers": "请求头",
 "Context window": "上下文窗口",
-"e.g. {0}": "例如 {0}"
+"e.g. {0}": "例如 {0}",
+"Version {0}": "版本 {0}"
 }

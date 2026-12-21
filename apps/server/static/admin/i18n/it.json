@@ -2500,8 +2500,6 @@
 "Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.": "Se rispondi ora, la risposta non viene consegnata: {0} accetta risposte solo entro {1} ore dall'ultimo messaggio della persona. La risposta resta in attesa e viene inviata se la persona scrive.",
 "Manage your digital assistant": "Gestisci il tuo assistente digitale",
 "Sign in to set up the assistant and follow its work.": "Accedi per configurare l'assistente e seguire le sue attività.",
-"Welcome back!": "Bentornato!",
-"Welcome!": "Benvenuto!",
 "Powered by": "Powered by",
 "Enter the details of your account.": "Inserisci le credenziali del tuo account.",
 "M-AI-A: teal, gradient buttons, rounded corners": "M-AI-A: verde acqua, pulsanti sfumati, angoli arrotondati",
@@ -2529,11 +2527,6 @@
 "Confirm with your passkey to finish signing in.": "Conferma con la passkey per completare l'accesso.",
 "Password correct": "Password corretta",
 "Change account": "Cambia account",
-"One more step": "Un ultimo passaggio",
-"Let me help": "Ti aiuto io",
-"Almost done": "Quasi fatto",
-"Hello!": "Ciao!",
-"No problem": "Nessun problema",
 "Enter your account's e-mail: we send you a link to choose a new password.": "Inserisci l'e-mail del tuo account: ti mandiamo un link per scegliere una nuova password.",
 "Send the link": "Invia il link",
 "Check your e-mail": "Controlla la tua e-mail",
@@ -3039,5 +3032,6 @@
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
 "Context window": "Finestra di contesto",
-"e.g. {0}": "es. {0}"
+"e.g. {0}": "es. {0}",
+"Version {0}": "Versione {0}"
 }
