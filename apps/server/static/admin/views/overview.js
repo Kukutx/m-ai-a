@@ -732,7 +732,7 @@ function usageDetails(usage, models, days, exportFrom) {
             "tr",
             {},
             h("td", {}, aliasName(m.alias)),
-            h("td", {}, m.deployments.flatMap((d) => [h("span", { class: `badge ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
+            h("td", {}, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
           ),
         ),
       ),

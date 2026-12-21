@@ -234,7 +234,7 @@ Create actions in the console (*Actions*) or with `POST /v1/admin/actions`:
 - The trade-off: an argument with a data name in square brackets meant as a label (`[CF]`, `[tel]`) is refused too, because a missed placeholder would reach a real service; `{cf}`, `<tel>` and Markdown links are not.
 - With masking on, what a page tool returns is masked before the model sees it (the page runs in the visitor's browser). Action and MCP results are given as they are.
 - Requests go through the same SSRF-safe client as the crawler: private and loopback addresses are blocked unless `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true`, and non-`GET` requests never follow redirects.
-- `POST /v1/admin/actions/{id}/test` calls the action with sample arguments, so you can check it before attaching it.
+- `POST /v1/admin/actions/{id}/test` calls the action with sample arguments, so you can check it before attaching it. Arguments that do not match its parameters are not sent (`code: "invalid_arguments"`, 1.0.55), as a run refuses them; `details` names each one at fault (`path`, `message`, the zod issue `code`, and `keys` for names the parameters do not have).
 
 ### Verifying requests
 
@@ -408,4 +408,4 @@ function verifyWebhook(headers, rawBody, secret /* "whsec_…" */) {
 }
 ```
 
-Delivery: any `2xx` within 15 seconds counts as received. Otherwise it is retried with exponential backoff (about 15 s up to 1 h, 9 attempts in total). Recent deliveries, with status and response code, are listed in the console and at `GET /v1/admin/webhooks/{id}/deliveries`. Secrets can be rotated, and `POST /v1/admin/webhooks/{id}/test` sends a signed test event right away. A failed delivery keeps only the status and its standard phrase (`HTTP 500 Internal Server Error`), never what the receiver answered, which goes to the server logs (1.0.45).
+Delivery: any `2xx` within 15 seconds counts as received. Otherwise it is retried with exponential backoff (about 15 s up to 1 h, 9 attempts in total). Recent deliveries, with status and response code, are listed in the console and at `GET /v1/admin/webhooks/{id}/deliveries` (404 for a webhook that does not exist or is another organization's). Secrets can be rotated, and `POST /v1/admin/webhooks/{id}/test` sends a signed test event right away. A failed delivery keeps only the status and its standard phrase (`HTTP 500 Internal Server Error`), never what the receiver answered, which goes to the server logs (1.0.45).
