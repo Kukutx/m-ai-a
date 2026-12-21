@@ -189,7 +189,7 @@ test("a knowledge gap answered moves to «Answered» with the date and the answe
     await dialog.getByLabel("Save in").selectOption({ label: source.name });
     // The assistant the question was asked in is ticked, so the answer is used there.
     const [assistant] = await adminApi(page, "GET", "/assistants");
-    await expect(dialog.getByRole("checkbox", { name: assistant.name })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: assistant.name, exact: true })).toBeChecked();
     await dialog.locator('textarea[name="answer"]').fill("Allo sportello del municipio, dal lunedì al venerdì.");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);

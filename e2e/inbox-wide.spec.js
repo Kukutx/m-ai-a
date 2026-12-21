@@ -1331,13 +1331,13 @@ test("the quick reply's dialog ends in «Annulla» beside «Aggiungi»: «Annull
     await page.keyboard.press("Escape");
     await expect(dialog, what).toHaveCount(0);
     await expect(opener, what).toBeFocused();
-    // Something typed: «Annulla» asks first; staying keeps it, leaving closes.
+    // Something typed: «Annulla» asks first; «Continua a modificare» keeps it, leaving closes.
     await opener.click();
     await dialog.getByLabel("Titolo").fill("Saluto e2e");
     await foot.getByRole("button", { name: "Annulla" }).click();
     const ask = page.locator("dialog[open]", { hasText: "Uscire senza salvare le modifiche?" });
     await expect(ask, what).toBeVisible();
-    await ask.getByRole("button", { name: "Annulla" }).click();
+    await ask.getByRole("button", { name: "Continua a modificare" }).click();
     await expect(dialog.getByLabel("Titolo"), what).toHaveValue("Saluto e2e");
     await page.keyboard.press("Escape");
     await expect(ask, what).toBeVisible();

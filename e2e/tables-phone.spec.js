@@ -32,6 +32,25 @@ async function lists(request) {
   return { suite, remove: () => Promise.all(made.map((p) => request.delete(`/v1/admin${p}`, { headers: headers() }))) };
 }
 
+/** A visitor's conversation, so Conversations lists one: asked through the widget, from the console's page. */
+const converse = (page) =>
+  page.evaluate(
+    async ([widgetId, content]) => {
+      const post = (path, body, token) =>
+        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-phone-tables-${Date.now()}` });
+      const conv = await post("/v1/conversations", {}, token);
+      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content }, token);
+      for (let i = 0; i < 100; i++) {
+        const { status } = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+        if (status !== "queued" && status !== "running") return;
+        await new Promise((ok) => setTimeout(ok, 100));
+      }
+      throw new Error(`run ${run.id} did not end`);
+    },
+    [seed().widgetId, `When is the registry office open on Saturday mornings ${Date.now()}?`],
+  );
+
 /**
  * Each visible table with row actions on the page, or in the open dialog: how far it runs past its card (the dialog's
  * body), and the rows whose actions cover a value.
@@ -51,8 +70,20 @@ const measure = (page, inDialog = false) =>
         if (!actions || !tr.checkVisibility()) continue;
         const a = actions.getBoundingClientRect();
         for (const td of tr.querySelectorAll(":scope>td:not(.row)")) {
-          const r = td.getBoundingClientRect();
-          if (!td.checkVisibility() || !r.width || !r.height) continue;
+          // What the cell shows, not its box: its content within the room it keeps for it (inside its padding, which may
+          // run under the actions; text cut short past that room is not shown).
+          const range = document.createRange();
+          range.selectNodeContents(td);
+          const c = range.getBoundingClientRect();
+          const b = td.getBoundingClientRect();
+          const s = getComputedStyle(td);
+          const r = {
+            left: Math.max(c.left, b.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft)),
+            right: Math.min(c.right, b.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight)),
+            top: Math.max(c.top, b.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop)),
+            bottom: Math.min(c.bottom, b.bottom - parseFloat(s.borderBottomWidth) - parseFloat(s.paddingBottom)),
+          };
+          if (!td.checkVisibility() || r.right <= r.left || r.bottom <= r.top) continue;
           if (r.left < a.right - 1 && a.left < r.right - 1 && r.top < a.bottom - 1 && a.top < r.bottom - 1) covered.push(td.dataset.label ?? td.textContent.trim().slice(0, 30));
         }
       }
@@ -68,6 +99,7 @@ test("no list with row actions is wider than its card or covers a value with its
   const sources = await rowSources(request);
   try {
     await signIn(page);
+    await converse(page);
     const views = await page.locator(".nav [data-view]").evaluateAll((els) => els.map((el) => el.dataset.view));
     expect(views.length).toBeGreaterThan(10);
     const found = [];
