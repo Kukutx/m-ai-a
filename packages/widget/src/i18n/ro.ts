@@ -187,4 +187,6 @@ export default {
   keepAskWho: "Oricine folosește acest browser o va putea deschide.",
   keepAskYes: "Da, păstrați",
   keepAskNo: "Nu",
+  keepAskOwn: "Alegeți „Da” doar pe propriul dispozitiv, nu pe un calculator public.",
+  keepAskReplaces: "Înlocuiește conversația păstrată aici anterior.",
 } satisfies Strings;

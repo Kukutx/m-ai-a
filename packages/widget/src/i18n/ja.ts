@@ -187,4 +187,6 @@ export default {
   keepAskWho: "このブラウザーを使う人は誰でも開けます。",
   keepAskYes: "はい、保存する",
   keepAskNo: "いいえ",
+  keepAskOwn: "「はい」は自分の端末でのみ選び、公共のパソコンでは選ばないでください。",
+  keepAskReplaces: "以前ここに保存した会話と置き換わります。",
 } satisfies Strings;

@@ -187,4 +187,6 @@ export default {
   keepAskWho: "使用此浏览器的任何人都能打开它。",
   keepAskYes: "是，保留",
   keepAskNo: "否",
+  keepAskOwn: "只在你自己的设备上选择“是”，不要在公共电脑上选择。",
+  keepAskReplaces: "它会替换此前保留在这里的对话。",
 } satisfies Strings;

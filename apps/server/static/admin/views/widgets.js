@@ -1331,7 +1331,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keepAsk,
       tx("Ask when the chat is closed"),
       tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
-      tx("Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing."),
+      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
   );

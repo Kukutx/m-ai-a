@@ -187,4 +187,6 @@ export default {
   keepAskWho: "Odpre ga lahko vsak, ki uporablja ta brskalnik.",
   keepAskYes: "Da, shrani",
   keepAskNo: "Ne",
+  keepAskOwn: "»Da« izberite samo na svoji napravi, ne na javnem računalniku.",
+  keepAskReplaces: "Nadomesti pogovor, ki je bil tu shranjen prej.",
 } satisfies Strings;

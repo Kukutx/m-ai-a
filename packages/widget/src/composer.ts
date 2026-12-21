@@ -764,6 +764,15 @@ export class Composer {
     this.onInput();
   }
 
+  /** The conversation deleted from this device: the words in the box, dictation, the files and a draft put away go. */
+  discard() {
+    this.stopVoice();
+    this.unhold(false);
+    this.input.value = "";
+    this.clearPending();
+    this.onInput();
+  }
+
   clearPending() {
     for (const p of this.pending) {
       this.d.chat.unupload(p);

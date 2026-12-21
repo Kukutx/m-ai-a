@@ -71,8 +71,9 @@ test("a close by the visitor asks once, in the panel; closing again without choo
     await closeButton(panel).click();
     await expect(panel).toHaveClass(/ga-open/);
     await expect(card(panel)).toBeVisible();
-    await expect(card(panel)).toContainText("Chi usa questo browser potrà riaprirla. Il server la conserva a parte, secondo le regole del sito.");
-    await expect(card(panel).getByRole("button", { name: "Sì, conserva" })).toBeFocused();
+    await expect(card(panel)).toContainText("Chi usa questo browser potrà riaprirla. Scegli «Sì» solo se usi un tuo dispositivo, non un computer pubblico. Il server la conserva a parte, secondo le regole del sito.");
+    // The question first, read with its line, not an answer.
+    await expect(card(panel)).toBeFocused();
     await expect(panel.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("keep-ask.png") });
 
@@ -198,6 +199,54 @@ test("default `new` start: the way back to the last conversation stays after a r
     await back(other).click();
     await expect(other.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
     expect(await previous()).toBeNull();
+  } finally {
+    await w.remove();
+  }
+});
+
+test("each kept conversation is kept on its own: the next person at this computer reaches the kept one and no other, on the server too", async ({ page, request }) => {
+  const w = await askWidget(request);
+  noDialogs(page);
+  const id = () => conversation(page, w.widget.id);
+  try {
+    // One kept.
+    const panel = await openChat(page, w.widget.id);
+    await ask(panel, FIRST);
+    const kept1 = await id();
+    await closeButton(panel).click();
+    await card(panel).getByRole("button", { name: "Sì, conserva" }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+    // One declined.
+    await openChat(page, w.widget.id);
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await ask(panel, "Quando è aperto lo sportello?");
+    const declined = await id();
+    await closeButton(panel).click();
+    await card(panel).getByRole("button", { name: "No", exact: true }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+    // One left without an answer to the question: the tab is closed.
+    await openChat(page, w.widget.id);
+    await ask(panel, "Quanto costa il rinnovo?");
+    const left = await id();
+    expect(new Set([kept1, declined, left]).size).toBe(3);
+    await page.close({ runBeforeUnload: true });
+
+    // The next person opens the widget in a new tab: the kept conversation, and only it, with the server's own answers.
+    const next = await page.context().newPage();
+    noDialogs(next);
+    const panel2 = await openChat(next, w.widget.id);
+    await expect(panel2.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
+    const token = await next.evaluate((wid) => JSON.parse(sessionStorage.getItem(`m-ai-a:${wid}:session`) ?? "null")?.token, w.widget.id);
+    expect(token).toBeTruthy();
+    const headers = { authorization: `Bearer ${token}` };
+    const list = await request.get("/v1/conversations?limit=50", { headers });
+    expect(list.ok(), await list.text()).toBe(true);
+    expect((await list.json()).items.map((c) => c.id)).toEqual([kept1]);
+    for (const other of [declined, left]) {
+      const res = await request.get(`/v1/conversations/${other}/messages`, { headers });
+      expect(res.status(), other).toBe(404);
+    }
   } finally {
     await w.remove();
   }

@@ -14,7 +14,7 @@ type WidgetPreset = WidgetInput["theme"]["preset"];
  * features and look fields as the API names them.
  */
 interface WidgetSetup {
-  features?: Partial<Pick<WidgetInput["features"], "storage" | "keep" | "keepDays" | "keepAsk">>;
+  features?: Partial<Pick<WidgetInput["features"], "storage">>;
   theme?: Partial<Pick<WidgetInput["theme"], "resumeConversation">>;
 }
 
@@ -354,14 +354,14 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the information assistant of a public organisation. Help people find services, opening hours, requirements, fees, deadlines and how to apply. " +
       "Use plain language and give the exact documents, steps and dates from the knowledge. " +
       "You cannot see personal applications or records: point to the right office or online service.",
-    // A public body's widget (1.0.55): the conversation only in the open tab (shared computers at counters and libraries),
-    // keeping it on the device offered, and asked at the first close; a reopened chat starts a new one, the last one a tap
-    // away. One question, at the close, not a second one at the next open.
+    // A public body's widget (1.0.55), for public computers (counters, libraries): the conversation stays in the open tab
+    // only, as the console recommends there (no keeping on the device); a reopened chat starts a new one, the last one a
+    // tap away in that tab.
     widget: {
       helpCenter: true,
       attachments: false,
       preset: "institutional",
-      features: { storage: "session", keep: true, keepAsk: true },
+      features: { storage: "session" },
       theme: { resumeConversation: "new" },
     },
     tone: "formal",

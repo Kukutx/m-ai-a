@@ -181,7 +181,9 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-resume .ga-confirm-row{flex-wrap:wrap}
 .ga-resume .ga-btn{min-height:36px}
 /* The same card above the input at the first close (1.0.55): whether to keep the conversation on this device. */
-.ga-keep-ask{flex:none;gap:8px;margin:6px 12px 0;max-height:60vh;overflow-y:auto}
+.ga-keep-ask{flex:none;gap:8px;margin:6px 12px 0;max-height:60vh;overflow:hidden}
+.ga-keep-text{display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto}
+.ga-keep-ask .ga-confirm-row{flex:none}
 .ga-keep-d{margin:0;color:var(--ga-muted);font-size:var(--ga-fs-sm);line-height:1.4}
 
 /* help center tabs (Home, Messages, Help) */

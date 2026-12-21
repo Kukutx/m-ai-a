@@ -187,4 +187,6 @@ export default {
   keepAskWho: "Qualquer pessoa que use este navegador poderá abri-la.",
   keepAskYes: "Sim, guardar",
   keepAskNo: "Não",
+  keepAskOwn: "Escolha «Sim» apenas no seu próprio dispositivo, não em um computador público.",
+  keepAskReplaces: "Substitui a conversa guardada aqui antes.",
 } satisfies Strings;

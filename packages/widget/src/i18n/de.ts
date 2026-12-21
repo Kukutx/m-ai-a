@@ -187,4 +187,6 @@ export default {
   keepAskWho: "Wer diesen Browser nutzt, kann sie öffnen.",
   keepAskYes: "Ja, aufbewahren",
   keepAskNo: "Nein",
+  keepAskOwn: "Wählen Sie „Ja“ nur auf Ihrem eigenen Gerät, nicht an einem öffentlichen Computer.",
+  keepAskReplaces: "Damit wird die zuvor hier aufbewahrte Unterhaltung ersetzt.",
 } satisfies Strings;

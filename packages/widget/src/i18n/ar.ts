@@ -187,4 +187,6 @@ export default {
   keepAskWho: "يمكن لأي شخص يستخدم هذا المتصفح فتحها.",
   keepAskYes: "نعم، احتفظ بها",
   keepAskNo: "لا",
+  keepAskOwn: "اختر «نعم» على جهازك الخاص فقط، وليس على حاسوب عام.",
+  keepAskReplaces: "تحل محل المحادثة المحفوظة هنا سابقًا.",
 } satisfies Strings;

@@ -37,6 +37,8 @@ function sse(text: string): Response {
 
 /** The site's widget paused from now on (its settings say so and no question is taken). */
 let pausedNow = false;
+/** The conversations the server lists for the session's identity (History). */
+let listedIds: string[] = ["conv_1"];
 
 /** The server; `conv`: more of conv_1 (a person asked for or answering); `theme`: more of the widget's look; `failing`: no answer comes. */
 function server(features: Json, conv: Json = {}, theme: Json = {}, failing = false) {
@@ -71,7 +73,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
         return json({ token: `tok_${anonymousId ?? "u"}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject });
       }
       if (path === "/v1/conversations" && method === "POST") return json(one("conv_1", "Orari"));
-      if (path === "/v1/conversations" && method === "GET") return json({ items: [one("conv_1", "Orari")], nextCursor: null });
+      if (path === "/v1/conversations" && method === "GET") return json({ items: listedIds.map((id) => one(id, "Orari")), nextCursor: null });
       if (path === "/v1/conversations/conv_1" && method === "GET") return json(one("conv_1", "Orari"));
       if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: messages, nextCursor: null });
       if (path === "/v1/conversations/conv_1/runs" && failing) return json({ error: { code: "invalid_request", message: "no" } }, 400);
@@ -166,6 +168,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   pausedNow = false;
+  listedIds = ["conv_1"];
 });
 
 afterEach(() => {
@@ -176,6 +179,19 @@ afterEach(() => {
 });
 
 describe("the question at the first close whether to keep the conversation (keepAsk)", () => {
+  /** The close button, and the card once the server has counted the identity's conversations. */
+  const closeAsks = async (w: W) => {
+    closeBtn(w).click();
+    await until(() => card(w));
+  };
+  const closed = (w: W) => until(() => !opened(w));
+  const keepItem = async (w: W) => {
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    await until(() => !w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!.hidden);
+    return w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!;
+  };
+  const sessions = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions").map((r) => (r.body as { anonymousId?: string }).anonymousId);
+
   it("off by default: the close button closes, with keeping offered in the menu", async () => {
     server(KEEP);
     const w = mount();
@@ -185,11 +201,11 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(opened(w)).toBe(false);
   });
 
-  it("on: the first close asks in the panel, on this device, with the site's line and the privacy notice; Yes keeps it and closes", async () => {
+  it("on: the first close asks in the panel, on this device, with the site's line, the own-device line and the privacy notice; Yes keeps it and closes", async () => {
     server(ASK, {}, { privacyUrl: "https://example.org/privacy" });
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
+    await closeAsks(w);
     // The panel stays, with the card above the input; the conversation is still on screen behind it.
     expect(opened(w)).toBe(true);
     const c = card(w)!;
@@ -197,20 +213,20 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(c.querySelector("#ga-keep-q")!.textContent).toBe(IT.keepAsk.replace("{n}", "7"));
     expect(IT.keepAsk).toContain("su questo dispositivo");
     // The link says it opens in a new tab, to screen readers (after its name).
-    expect(c.querySelector("#ga-keep-d")!.textContent!.startsWith(`${IT.keepAskWho} ${IT.keepServer} ${IT.privacy}`)).toBe(true);
+    expect(c.querySelector("#ga-keep-d")!.textContent!.startsWith(`${IT.keepAskWho} ${IT.keepAskOwn} ${IT.keepServer} ${IT.privacy}`)).toBe(true);
     expect(c.querySelector<HTMLAnchorElement>("a")!.href).toBe("https://example.org/privacy");
     expect(yes(w).textContent).toBe(IT.keepAskYes);
     expect(no(w).textContent).toBe(IT.keepAskNo);
-    expect(w.root.activeElement).toBe(yes(w));
-    // Read out with the line under the question.
+    // The question first, read with its line; not an answer.
+    expect(w.root.activeElement).toBe(c);
     expect(yes(w).getAttribute("aria-describedby")).toBe("ga-keep-d");
     expect(w.$(".ga-msg-assistant")).not.toBeNull();
     expect(kept()).toEqual([]);
 
     yes(w).click();
+    await closed(w);
     expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
     expect(card(w)).toBeNull();
-    expect(opened(w)).toBe(false);
     // Kept: the next open shows it and the next close asks nothing.
     w.handle.open();
     await until(() => w.$(".ga-msg-assistant"));
@@ -219,11 +235,100 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(opened(w)).toBe(false);
   });
 
+  it("each conversation is kept on its own: owned with another one (as the server lists them), nothing is asked nor offered in the menu", async () => {
+    server(ASK);
+    listedIds = ["conv_1", "conv_0"];
+    const w = mount();
+    await ask(w);
+    closeBtn(w).click();
+    await closed(w);
+    expect(card(w)).toBeNull();
+    expect(kept()).toEqual([]);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!.hidden).toBe(true);
+  });
+
+  it("Yes counts again when it writes: owned with another one meanwhile, not kept, said, and the card stays", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    await closeAsks(w);
+    listedIds = ["conv_1", "conv_0"];
+    yes(w).click();
+    await until(() => w.$(".ga-banner"));
+    expect(w.$(".ga-banner")!.textContent).toContain(IT.errorGeneric);
+    expect(card(w)).not.toBeNull();
+    expect(kept()).toEqual([]);
+    expect(opened(w)).toBe(true);
+  });
+
+  it("each conversation is kept on its own: the next one starts under a new anonymous id, and the kept one keeps its own", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    menuItem(w, IT.newChat).click();
+    await until(() => card(w));
+    yes(w).click();
+    await until(() => !card(w));
+    const [first] = kept();
+    expect(first!.c).toBe("conv_1");
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    const ids = sessions(sent);
+    expect(ids.at(-1)).toBeTruthy();
+    expect(ids.at(-1)).not.toBe(first!.a);
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(first!.a);
+    // The visitor's own choices stay with the new id; the kept record is unchanged.
+    expect(kept()).toEqual([first]);
+  });
+
+  it("a tab that took up the kept conversation starts the next one under a new id, before its first message", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    await closeAsks(w);
+    yes(w).click();
+    await closed(w);
+    const [k] = kept();
+    w.handle.destroy();
+    // A new tab: it takes up the kept conversation, with its id.
+    window.sessionStorage.clear();
+    sent.length = 0;
+    server(ASK);
+    const next = mount();
+    next.handle.open();
+    await until(() => next.$(".ga-msg-assistant"));
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBe(k!.a);
+    menuItem(next, IT.newChat).click();
+    await until(() => next.$(".ga-suggestion"));
+    next.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => next.$(".ga-msg-assistant .ga-actions"));
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(k!.a);
+  });
+
+  it("one conversation kept at a time: keeping another says it replaces the earlier one, which goes", async () => {
+    server(ASK);
+    // This device keeps an earlier conversation; this tab has its own visitor already.
+    const t = Date.now();
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([{ c: "conv_0", a: "b".repeat(24), w: "a-earlier", t, u: t + 7 * 86_400_000 }]));
+    window.sessionStorage.setItem("m-ai-a:wgt_1:anon", "c".repeat(24));
+    const w = mount();
+    await ask(w);
+    await closeAsks(w);
+    expect(card(w)!.querySelector("#ga-keep-d")!.textContent).toContain(IT.keepAskReplaces);
+    yes(w).click();
+    await closed(w);
+    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+  });
+
   it("No deletes it from this device only (as Delete conversation): not kept, not in History here, a new chat, nothing deleted on the server", async () => {
     const sent = server(ASK);
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
+    await closeAsks(w);
     no(w).click();
     expect(opened(w)).toBe(false);
     expect(kept()).toEqual([]);
@@ -235,12 +340,28 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(w.$(".ga-msg-assistant")).toBeNull();
   });
 
+  for (const how of ["No", "Delete conversation"] as const)
+    it(`${how}: the words not sent go too, so the next person sees none of them`, async () => {
+      server(ASK);
+      const w = mount();
+      await ask(w);
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      input.value = "Via Roma 1, codice fiscale RSSMRA80A01H501U";
+      input.dispatchEvent(new Event("input"));
+      if (how === "No") {
+        await closeAsks(w);
+        no(w).click();
+        w.handle.open();
+        await until(() => w.$(".ga-suggestion"));
+      } else menuItem(w, IT.clearChat).click();
+      expect(w.$<HTMLTextAreaElement>(".ga-input")!.value).toBe("");
+    });
+
   it("asked once per conversation: closing again without choosing closes, and later closes ask nothing, also after a reload", async () => {
     server(ASK);
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
-    expect(card(w)).not.toBeNull();
+    await closeAsks(w);
     closeBtn(w).click();
     expect(opened(w)).toBe(false);
     expect(card(w)).toBeNull();
@@ -262,13 +383,24 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(opened(again)).toBe(false);
   });
 
+  it("pressed again while the server counts: goes on, nothing asked", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    closeBtn(w).click();
+    closeBtn(w).click();
+    expect(opened(w)).toBe(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(card(w)).toBeNull();
+  });
+
   it("Escape is a close by the visitor too; Escape on the card closes without choosing", async () => {
     server(ASK);
     const w = mount();
     await ask(w);
     esc(w.$(".ga-input")!);
+    await until(() => card(w));
     expect(opened(w)).toBe(true);
-    expect(card(w)).not.toBeNull();
     esc(yes(w));
     expect(opened(w)).toBe(false);
     expect(kept()).toEqual([]);
@@ -279,8 +411,8 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount();
     await ask(w);
     w.handle.toggle();
+    await until(() => card(w));
     expect(opened(w)).toBe(true);
-    expect(card(w)).not.toBeNull();
     w.handle.close();
     expect(opened(w)).toBe(false);
     expect(card(w)).toBeNull();
@@ -291,12 +423,12 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount();
     await ask(w);
     menuItem(w, IT.newChat).click();
-    expect(card(w)).not.toBeNull();
+    await until(() => card(w));
     expect(opened(w)).toBe(true);
     yes(w).click();
+    await until(() => w.$(".ga-suggestion") && !card(w));
     expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
     expect(opened(w)).toBe(true);
-    await until(() => w.$(".ga-suggestion"));
     expect(w.$(".ga-msg-assistant")).toBeNull();
   });
 
@@ -305,6 +437,7 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount();
     await ask(w);
     menuItem(w, IT.newChat).click();
+    await until(() => card(w));
     no(w).click();
     expect(opened(w)).toBe(true);
     expect(kept()).toEqual([]);
@@ -317,7 +450,7 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount();
     await ask(w);
     menuItem(w, IT.newChat).click();
-    expect(card(w)).not.toBeNull();
+    await until(() => card(w));
     // The visitor goes on in the same conversation.
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     input.focus();
@@ -356,8 +489,8 @@ describe("the question at the first close whether to keep the conversation (keep
     server(ASK);
     const w = mount();
     await ask(w);
-    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
-    w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!.click();
+    (await keepItem(w)).click();
+    await until(() => kept().length === 1);
     expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
     closeBtn(w).click();
     expect(card(w)).toBeNull();
@@ -393,7 +526,7 @@ describe("the question at the first close whether to keep the conversation (keep
     server({ ...ASK, keepDays: 1 });
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
+    await closeAsks(w);
     expect(card(w)!.querySelector("#ga-keep-q")!.textContent).toBe(IT.keepAskOne);
   });
 
@@ -402,7 +535,7 @@ describe("the question at the first close whether to keep the conversation (keep
     server(ASK);
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
+    await closeAsks(w);
     expect(add.mock.calls.some(([type]) => type === "beforeunload" || type === "unload")).toBe(false);
     add.mockRestore();
   });
@@ -413,11 +546,12 @@ describe("the question at the first close whether to keep the conversation (keep
       const w = mount(null, {}, true);
       await ask(w);
       esc(w.$(".ga-input")!);
-      expect(w.root.activeElement).toBe(yes(w));
+      await until(() => card(w));
+      expect(w.root.activeElement).toBe(card(w));
       if (choice === "yes") yes(w).click();
       else if (choice === "no") no(w).click();
       else esc(yes(w));
-      expect(opened(w)).toBe(false);
+      await closed(w);
       expect(card(w)).toBeNull();
       expect(w.root.activeElement).toBe(w.$(".ga-launcher"));
     });
@@ -427,8 +561,7 @@ describe("the question at the first close whether to keep the conversation (keep
     failing("sessionStorage", ":asked");
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
-    expect(card(w)).not.toBeNull();
+    await closeAsks(w);
     closeBtn(w).click();
     expect(opened(w)).toBe(false);
     w.handle.open();
@@ -442,9 +575,10 @@ describe("the question at the first close whether to keep the conversation (keep
     server(ASK);
     const w = mount();
     await ask(w);
-    closeBtn(w).click();
+    await closeAsks(w);
     failing("localStorage", ":kept");
     yes(w).click();
+    await until(() => w.$(".ga-banner"));
     expect(w.$(".ga-banner")!.textContent).toContain(IT.errorGeneric);
     expect(card(w)).not.toBeNull();
     expect(w.root.activeElement).toBe(yes(w));
@@ -456,17 +590,24 @@ describe("the question at the first close whether to keep the conversation (keep
     server(ASK);
     const w = mount();
     await ask(w);
-    const keepItem = () => {
-      w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
-      return w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!;
-    };
-    keepItem().click();
-    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
-    keepItem().click();
+    (await keepItem(w)).click();
+    await until(() => kept().length === 1);
+    (await keepItem(w)).click();
     expect(kept()).toEqual([]);
     closeBtn(w).click();
     expect(card(w)).toBeNull();
     expect(opened(w)).toBe(false);
+  });
+
+  it("with the question off, Stop keeping writes no record of it", async () => {
+    server(KEEP);
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => kept().length === 1);
+    (await keepItem(w)).click();
+    expect(kept()).toEqual([]);
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:asked")).toBeNull();
   });
 
   it("the paused screen (the site paused the assistant meanwhile): not asked, nor the input brought back", async () => {
@@ -489,6 +630,7 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount(null, { inline: true });
     await ask(w);
     w.handle.toggle();
+    await new Promise((r) => setTimeout(r, 50));
     expect(card(w)).toBeNull();
   });
 
@@ -498,8 +640,8 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount();
     await ask(w);
     back();
+    await until(() => card(w));
     expect(opened(w)).toBe(true);
-    expect(card(w)).not.toBeNull();
     back();
     expect(opened(w)).toBe(false);
     expect(card(w)).toBeNull();

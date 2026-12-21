@@ -187,4 +187,6 @@ export default {
   keepAskWho: "Kushdo që përdor këtë shfletues mund ta hapë.",
   keepAskYes: "Po, ruaje",
   keepAskNo: "Jo",
+  keepAskOwn: "Zgjidhni «Po» vetëm në pajisjen tuaj, jo në një kompjuter publik.",
+  keepAskReplaces: "Zëvendëson bisedën e ruajtur këtu më parë.",
 } satisfies Strings;

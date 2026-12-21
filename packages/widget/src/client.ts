@@ -229,6 +229,7 @@ export class Client {
   /** Asked at the first close whether to keep the conversation (features.keepAsk, 1.0.55). */
   private askKeep = false;
   private readonly askedHere = new Set<string>();
+  private readonly sole = new Set<string>();
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -334,26 +335,68 @@ export class Client {
    * conversation in this storage. True also marks it asked.
    */
   keepAsk(id: string): boolean {
-    if (!this.askKeep || !this.keepDays || this.keptUntil(id) !== null || this.askedIds().includes(id)) return false;
+    if (!this.mayAskKeep(id)) return false;
     this.asked(id);
     return true;
   }
 
-  /** Conversation `id` is asked about keeping no more (keepAsk): also in memory, where the storage is full or blocked. */
-  asked(id: string) {
-    const list = this.askedIds();
-    this.askedHere.add(id);
-    if (!list.includes(id)) this.set("asked", JSON.stringify([...list, id].slice(-KEPT_MAX)));
+  /** Whether conversation `id` may still be asked about keeping (as keepAsk, without marking it asked). */
+  mayAskKeep(id: string): boolean {
+    return this.asksKeep && this.keptUntil(id) === null && !this.askedHere.has(id) && !this.askedIds().includes(id);
   }
 
-  private askedIds(): unknown[] {
+  /** The close question is on where keeping is offered (features.keepAsk, 1.0.55): each conversation is kept on its own. */
+  get asksKeep(): boolean {
+    return this.askKeep && this.keepDays > 0;
+  }
+
+  /**
+   * With the close question on, a conversation is kept only while this tab's id owns it alone, as the server counts
+   * (1.0.55): what the device keeps then reaches that conversation and no other. False also when the server cannot
+   * tell now. Remembered for the menu (isSole).
+   */
+  async soleConversation(id: string): Promise<boolean> {
+    let one = false;
+    try {
+      const page = await this.request<ConversationList>("GET", "/v1/conversations?limit=2");
+      one = page.items.length === 1 && page.items[0]!.id === id && !page.nextCursor;
+    } catch {
+      /* unknown: not kept */
+    }
+    if (one) this.sole.add(id);
+    else this.sole.delete(id);
+    return one;
+  }
+
+  /** The server last said this tab's id owns conversation `id` alone (soleConversation). */
+  isSole(id: string): boolean {
+    return this.sole.has(id);
+  }
+
+  /** Keeping conversation `id` replaces another kept on this device (one at a time with the close question on). */
+  replacesKept(id: string): boolean {
+    return this.asksKeep && this.kept().some((k) => k.c !== id);
+  }
+
+  /**
+   * Conversation `id` is asked about keeping no more (keepAsk; nothing written while the question is off): the last
+   * KEPT_MAX conversations, each once, and in memory too, where the storage is full or blocked.
+   */
+  asked(id: string) {
+    if (!this.askKeep) return;
+    this.askedHere.add(id);
+    this.set("asked", JSON.stringify([...this.askedIds().filter((c) => c !== id), id].slice(-KEPT_MAX)));
+  }
+
+  /** The conversations the stored record says were asked about. */
+  private askedIds(): string[] {
     let asked: unknown;
     try {
       asked = JSON.parse(this.get("asked") ?? "[]");
     } catch {
       /* a damaged record: asked afresh */
     }
-    return [...(Array.isArray(asked) ? asked : []), ...this.askedHere];
+    return Array.isArray(asked) ? asked.filter((c): c is string => typeof c === "string") : [];
   }
 
   /**
@@ -379,7 +422,9 @@ export class Client {
     const w = this.get("who");
     if (!this.keepDays || !a || !w) return null;
     const t = Date.now();
-    this.saveKept([...this.kept().filter((k) => k.c !== id), { c: id, a, w, t, u: addDays(t, this.keepFor) }]);
+    // With the close question on, one at a time: each kept conversation has its own id (see ownPerConversation).
+    const others = this.asksKeep ? [] : this.kept().filter((k) => k.c !== id);
+    this.saveKept([...others, { c: id, a, w, t, u: addDays(t, this.keepFor) }]);
     return this.keptUntil(id);
   }
 
@@ -480,6 +525,23 @@ export class Client {
       } catch {
         /* storage blocked */
       }
+  }
+
+  /**
+   * With the close question on (features.keepAsk, 1.0.55), each conversation is kept on its own: a new one starts under
+   * a new anonymous id and session, so what this device keeps of one conversation reaches no other. The tab's own
+   * records stay (the id is new, the visitor is not).
+   */
+  private ownPerConversation() {
+    // A request for a person followed in this tab: its conversation stays reachable, so the id stays (it then owns two
+    // conversations, and neither is kept: see soleConversation).
+    if (!this.asksKeep || this.get("handoff") !== null) return;
+    this.gen++;
+    this.session = null;
+    this.sessionPromise = null;
+    this.me = null;
+    // The visitor's own choices stay; what belonged to the earlier id's conversations goes, without a new visitor.
+    for (const k of [...OWN.filter((k) => k !== "lang" && k !== "privacyAck"), "anon", "session", "who"]) this.set(k, null);
   }
 
   private anonymousId(): string {
@@ -728,6 +790,7 @@ export class Client {
   }
   /** `ack`: the version of the privacy notice the visitor acknowledged, recorded on the new conversation (and needed where the widget asks for it first). */
   createConversation(ack?: string | null): Promise<Conversation> {
+    this.ownPerConversation();
     return this.request("POST", "/v1/conversations", ack ? { privacyAckVersion: ack } : {});
   }
   listConversations(cursor?: string): Promise<ConversationList> {
