@@ -239,7 +239,7 @@ function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: Custom
           <header className="flex flex-col gap-1 px-1">
             <h2 id={`board-${m}`} className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
               {t(MANAGEMENT[m])}
-              <Badge variant="neutral" aria-label={counted(i18n, items.length, msg("{0} customer"), msg("{0} customers"))}>
+              <Badge variant="outline" aria-label={counted(i18n, items.length, msg("{0} customer"), msg("{0} customers"))}>
                 {items.length}
               </Badge>
             </h2>
