@@ -16,6 +16,14 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+/**
+ * Cache-Control of the widget's files: a content-hashed bundle never changes under its name, so browsers keep it for
+ * good; the loader, the manifest, the texts and the other files without a hash keep their name across versions, so
+ * browsers ask each time whether they changed (a 304 while they have not) and a page loads the new version as soon as
+ * the server has it.
+ */
+export const widgetCacheControl = (rel: string): string => (/\.[0-9a-f]{8,}\.js$/.test(rel) ? "public, max-age=31536000, immutable" : "no-cache");
+
 export interface StaticOptions {
   root: string;
   /** Cache-Control for a given relative path. */

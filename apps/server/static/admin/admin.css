@@ -206,6 +206,8 @@ input[readonly],textarea[readonly],input:disabled:not([type=checkbox]):not([type
 /* Under a list: why this role does not get a control (owner-only actions). */
 .owner-note{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border)}
 textarea{min-height:90px;resize:vertical;padding-block:7px}
+/* A sentence a visitor reads: two lines to start, as tall as its text (where the browser can), so it is read whole. */
+textarea.sentence{min-height:calc(2lh + 16px);field-sizing:content}
 input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--accent)}
 input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 /* input:focus drops the outline: tick boxes and radios get it back for the keyboard. */
@@ -1077,6 +1079,8 @@ tbody tr td{transition:background-color .1s}
   .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>:not(label,.two){grid-column:1/-1}
   .page:is([data-route^="#/settings"],[data-route^="#/account"]) .card form:not(:has(table)){max-width:64rem}
   .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
+  /* A list's footnote: its line goes across the card, its text keeps the reading width. */
+  .card p.owner-note{max-width:none;padding-inline-end:max(0px,calc(100% - 66ch))}
   dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
 }
