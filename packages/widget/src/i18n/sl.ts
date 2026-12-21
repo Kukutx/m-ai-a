@@ -153,6 +153,7 @@ export default {
   handoffReleasedPaused: "Delovanje virtualnega pomočnika je začasno ustavljeno. Vaša zahteva ostaja v čakalni vrsti: operater vam lahko še vedno odgovori tukaj.",
   handoffMoved: "Vaša zahteva je bila posredovana: {team}. Odgovorili vam bodo tukaj, takoj ko bo mogoče.",
   handoffMovedQueue: "Vaša zahteva je bila posredovana drugi osebi v ekipi. Odgovorili vam bodo tukaj, takoj ko bo mogoče.",
+  teamGone: "Izbrana možnost ni več na voljo.",
   handoffLeft: "Operater je zapustil pogovor.",
   handoffClosedPaused: "Vaša zahteva je bila zaprta.",
   handoffMeanwhile: "Medtem lahko pišete pomočniku: odgovor operaterja se bo prikazal tukaj.",

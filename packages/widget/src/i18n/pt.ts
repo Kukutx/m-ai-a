@@ -153,6 +153,7 @@ export default {
   handoffReleasedPaused: "O assistente está em pausa por enquanto. Sua solicitação continua na fila: um atendente ainda pode responder aqui.",
   handoffMoved: "O seu pedido foi passado para: {team}. Vão responder-lhe aqui assim que possível.",
   handoffMovedQueue: "O seu pedido foi passado para outra pessoa da equipa. Vão responder-lhe aqui assim que possível.",
+  teamGone: "A opção escolhida já não está disponível.",
   handoffLeft: "O atendente saiu da conversa.",
   handoffClosedPaused: "Sua solicitação foi encerrada.",
   handoffMeanwhile: "Enquanto isso, você pode escrever ao assistente: a resposta de um atendente aparecerá aqui.",

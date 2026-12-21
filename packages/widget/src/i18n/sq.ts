@@ -153,6 +153,7 @@ export default {
   handoffReleasedPaused: "Asistenti virtual është pezulluar për momentin. Kërkesa juaj mbetet në radhë: një operator mund t'ju përgjigjet ende këtu.",
   handoffMoved: "Kërkesa juaj iu kalua: {team}. Do t'ju përgjigjen këtu sa më shpejt.",
   handoffMovedQueue: "Kërkesa juaj iu kalua një personi tjetër të ekipit. Do t'ju përgjigjen këtu sa më shpejt.",
+  teamGone: "Opsioni i zgjedhur nuk është më i disponueshëm.",
   handoffLeft: "Operatori u largua nga biseda.",
   handoffClosedPaused: "Kërkesa juaj u mbyll.",
   handoffMeanwhile: "Ndërkohë mund t'i shkruani asistentit: përgjigjja e operatorit do të shfaqet këtu.",

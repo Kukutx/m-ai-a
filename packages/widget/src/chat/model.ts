@@ -68,6 +68,8 @@ export interface Proposal {
   /** `l`: Yes to the card while nobody from the team could answer (1.0.54), the request left for the team. */
   said?: "y" | "n" | "l" | undefined;
   texts?: ProposalTexts;
+  /** The group chosen on it is no longer offered (1.0.55): the person button's card again, with the groups of now, says so. */
+  gone?: boolean;
 }
 
 export interface ViewMessage {
@@ -125,16 +127,25 @@ export interface Handoff {
   recorded?: boolean;
   /** Passed on while nobody from the team could answer (1.0.54): the leave-a-contact form follows, when on. */
   available?: boolean;
+  /**
+   * The chosen group's phone and e-mail (1.0.55), while nobody of it can answer: shown in place of the assistant's, each
+   * one it lacks the assistant's (`url` is its page already).
+   */
+  contacts?: { phone: string | null; email: string | null };
+  /** The group chosen on the card that asked (1.0.55; null: none): a contact left under it goes there too. Absent: no card with groups. */
+  team?: string | null;
 }
 
-/** The handoff as the server sent it: only the parts it has. */
-export const handoffOf = (r: Handoff): Handoff => ({
+/** The handoff as the server sent it: only the parts it has; `team`, the group it was asked for on a card with groups. */
+export const handoffOf = (r: Handoff, team?: string | null): Handoff => ({
   message: r.message,
   url: r.url,
   ...(r.lang ? { lang: r.lang } : {}),
   ...(r.lead ? { lead: r.lead } : {}),
   ...(r.recorded === false ? { recorded: false } : {}),
   ...(r.available === false ? { available: false } : {}),
+  ...(r.contacts ? { contacts: { phone: r.contacts.phone ?? null, email: r.contacts.email ?? null } } : {}),
+  ...(team !== undefined ? { team } : {}),
 });
 
 /** The visitor's language in a request's notice (1.0.54): its line before a text in another language, else its text's. */
