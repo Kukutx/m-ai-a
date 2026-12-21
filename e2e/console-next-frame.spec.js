@@ -4,6 +4,7 @@
 // the sign-in page. The frame's look is @m-ai-a/tokens/frame.css, the classic console's too.
 import { clearSignInLimits, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
+import { barStates } from "./frame-bar.js";
 
 const origin = `http://localhost:${preview.port}`;
 const key = () => seed(preview.state).adminKey;
@@ -158,3 +159,17 @@ test("on a phone with the text at 125 %, the bar at the top is the band: no pict
     await context.close();
   }
 });
+
+// A narrow window (a phone, or a computer zoomed to 200 %): the menu button on the band keeps a ring and an icon that read.
+for (const scheme of ["light", "dark"]) {
+  test(`at 390 px, ${scheme}: the menu button's focus ring and its icon on hover read on the band`, async ({ page, request }, testInfo) => {
+    await setFrame(request, ON);
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    await expect(page.locator("html")).toHaveAttribute("data-console-frame", "app");
+    const bar = page.locator("header.cf-phone-bar");
+    await expect(bar).toBeVisible();
+    await barStates(page, bar, bar.getByRole("button", { name: OPENER }), testInfo, `nuova-390-${scheme}`);
+  });
+}

@@ -4,6 +4,7 @@
 // frame, and a footer text of the longest length wraps instead of widening the page. Saving the organization's look keeps the frame; signing out leaves no
 // frame on the sign-in page. Settings → Console frame saves it.
 import { allowConsoleError, expect, openPage, seed, signIn, test, title } from "./helpers.js";
+import { barStates } from "./frame-bar.js";
 
 /** 8 by 8 pixels, generated: a plain colour for the logos, a plain pattern for the picture. */
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
@@ -124,6 +125,20 @@ for (const width of [320, 390]) {
     await page.locator("footer.cf-foot").scrollIntoViewIfNeeded();
     await expect(page.locator("footer.cf-foot")).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
+  });
+}
+
+// A narrow window (a phone, or a computer zoomed to 200 %): the menu button on the band keeps a ring and an icon that read.
+for (const scheme of ["light", "dark"]) {
+  test(`at 390 px, ${scheme}: the menu button's focus ring and its icon on hover read on the band`, async ({ page, request }, testInfo) => {
+    await setFrame(request, ON);
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 390, height: 800 });
+    await signIn(page);
+    await expect(page.locator("html")).toHaveAttribute("data-console-frame", "classic");
+    const bar = page.locator(".mobilebar");
+    await expect(bar).toBeVisible();
+    await barStates(page, bar, bar.locator("button.btn").first(), testInfo, `classico-390-${scheme}`);
   });
 }
 

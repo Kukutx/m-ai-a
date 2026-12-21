@@ -4,6 +4,7 @@
  * consoles read it (GET /v1/admin/me, never the sign-in page's GET /auth/brand).
  */
 import { createHash } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FRAME_BAND_MIN_CONTRAST, FRAME_LOGO_MAX_BYTES, FRAME_PICTURE_MAX_BYTES, type Role } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -36,22 +37,51 @@ const DB = process.env.TEST_DATABASE_URL;
 /** A 1×1 PNG. */
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const b64 = (bytes: number[] | Buffer) => Buffer.from(bytes).toString("base64");
-/** The 1×1 PNG grown to `size` bytes with a text chunk before IEND (still a whole PNG). */
+/**
+ * The 1×1 PNG grown to `size` bytes with a chunk before IEND (still a whole PNG): a suggested palette, which is kept as
+ * a part of the picture (a text chunk would be dropped as metadata, and the size with it).
+ */
 function pngOfSize(size: number): Buffer {
   const base = Buffer.from(PNG, "base64");
   const iend = base.length - 12;
   const data = size - base.length - 12;
   const chunk = Buffer.alloc(12 + data);
   chunk.writeUInt32BE(data, 0);
-  chunk.write("tEXt", 4, "latin1");
+  chunk.write("sPLT", 4, "latin1");
   return Buffer.concat([base.subarray(0, iend), chunk, base.subarray(iend)]);
 }
 const pngUrl = (bytes: Buffer) => `data:image/png;base64,${b64(bytes)}`;
 const png = `data:image/png;base64,${PNG}`;
+/** A PNG chunk: length, type, data, CRC. */
+const pngChunk = (type: string, data: Buffer) => {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, "latin1");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
+  return Buffer.concat([head, data, crc]);
+};
+/** A 1×1 PNG of one colour, with `extra` chunks before its pixels. */
+function pngPixel(rgba: number[], ...extra: Buffer[]): Buffer {
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk("IHDR", ihdr), ...extra, pngChunk("IDAT", deflateSync(Buffer.from([0, ...rgba]))), pngChunk("IEND", Buffer.alloc(0))]);
+}
 /** Another whole PNG, so two slots hold different bytes. */
-const png2 = pngUrl(pngOfSize(300));
-/** A JPEG from its start to its end marker. */
-const jpegWhole = [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9];
+const png2 = pngUrl(pngPixel([10, 106, 113, 255]));
+const latin = (t: string) => [...Buffer.from(t, "latin1")];
+/** A JPEG segment: marker, length, body. */
+const segment = (marker: number, body: number[]) => [0xff, marker, ((body.length + 2) >> 8) & 0xff, (body.length + 2) & 0xff, ...body];
+/** A 1×1 JPEG that draws: JFIF, `extra` segments, frame, scan, end. */
+const jpegOf = (...extra: number[][]) =>
+  Buffer.from([
+    0xff, 0xd8,
+    ...segment(0xe0, [...latin("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0]),
+    ...extra.flat(),
+    ...segment(0xc0, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]),
+    ...segment(0xda, [1, 1, 0, 0, 63, 0]),
+    0x00, 0xff, 0xd9,
+  ]);
+const jpegWhole = [...jpegOf()];
 const jpeg = `data:image/jpeg;base64,${b64(jpegWhole)}`;
 
 /** Each field at fault in a refused change, as `path:reason`. */
@@ -305,6 +335,54 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     }
   });
 
+  it("keeps and serves its pictures without what they say besides the picture: EXIF, XMP, comments, PNG text", async () => {
+    const has = (b: Buffer, text: string) => b.includes(Buffer.from(text, "latin1"));
+    // A phone photo's EXIF (its GPS position), a comment, and the picture.
+    const exif = segment(0xe1, [...latin("Exif\0\0MM\0*"), 0, 0, 0, 8, 0, 0, ...latin("GPSPOS")]);
+    const photo = jpegOf(exif, segment(0xfe, latin("Mario Rossi")));
+    // PNG text, EXIF and time chunks.
+    const text = pngPixel([1, 2, 3, 255], pngChunk("tEXt", Buffer.from("Author\0Mario Rossi", "latin1")), pngChunk("eXIf", Buffer.from("MM\0*GPSPOS", "latin1")), pngChunk("tIME", Buffer.from([7, 234, 12, 21, 10, 0, 0])));
+    // A WebP with its EXIF and XMP, flagged in VP8X.
+    const webpChunk = (type: string, data: number[]) => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32LE(data.length, 0);
+      return [...latin(type), ...size, ...data, ...(data.length & 1 ? [0] : [])];
+    };
+    const body = [...latin("WEBP"), ...webpChunk("VP8X", [0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0]), ...webpChunk("VP8L", [0x2f, 0, 0, 0, 0, 0]), ...webpChunk("EXIF", latin("MM\0*GPSPOS")), ...webpChunk("XMP ", latin("<x:xmpmeta/>"))];
+    const riff = Buffer.alloc(8);
+    riff.write("RIFF", 0, "latin1");
+    riff.writeUInt32LE(body.length, 4);
+    const webp = Buffer.concat([riff, Buffer.from(body)]);
+    // What each one carries before it is sent.
+    expect(["GPSPOS", "Mario Rossi", "Exif"].every((t) => has(photo, t))).toBe(true);
+    expect(["GPSPOS", "Mario Rossi", "tIME"].every((t) => has(text, t))).toBe(true);
+    expect(["GPSPOS", "xmpmeta"].every((t) => has(webp, t))).toBe(true);
+
+    const saved = await admin("PATCH", "/settings/console-frame", {
+      footerLogo: `data:image/jpeg;base64,${b64(photo)}`,
+      bandLogo2: pngUrl(text),
+      bandLogo2Name: "Example",
+      backgroundDark: `data:image/webp;base64,${b64(webp)}`,
+    });
+    const served = {
+      jpeg: (await picture(saved.frame.footerLogo)).body as Buffer,
+      png: (await picture(saved.frame.bandLogo2)).body as Buffer,
+      webp: (await picture(saved.frame.backgroundDark)).body as Buffer,
+    };
+    for (const [kind, b] of Object.entries(served)) {
+      for (const t of ["GPSPOS", "Mario Rossi", "xmpmeta", "tIME", "Exif", "EXIF"]) expect(has(b, t), `${kind}: ${t}`).toBe(false);
+    }
+    // Still the same pictures: the JPEG as it was without its EXIF and comment, the PNG's pixels, the WebP's flags cleared.
+    expect(served.jpeg).toEqual(jpegOf());
+    expect(served.png).toEqual(pngPixel([1, 2, 3, 255]));
+    expect(served.webp.readUInt32LE(4) + 8).toBe(served.webp.length);
+    expect(served.webp[20]! & 0x0c).toBe(0);
+    // In the database too: what is served is what is kept.
+    const [row] = await sql<{ value: Record<string, string> }[]>`SELECT value FROM instance_settings WHERE key = 'console-frame'`;
+    expect(row!.value.footerLogo).toBe(`data:image/jpeg;base64,${b64(jpegOf())}`);
+    await admin("PATCH", "/settings/console-frame", { footerLogo: jpeg, bandLogo2: null, bandLogo2Name: null, backgroundDark: null });
+  });
+
   it("refuses pictures, colours and texts that do not pass, with the reason, and keeps the frame as it was", async () => {
     expect(await refused({ background: "data:image/svg+xml;base64,PHN2Zy8+" })).toEqual(["background:image_type"]);
     expect(await refused({ background: "https://example.org/a.png" })).toEqual(["background:image_type"]);
@@ -356,11 +434,16 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     expect(row!.value).not.toHaveProperty("enabled");
     expect(row!.value).not.toHaveProperty("background");
     expect((await me()).frame).toBeNull();
-    // For the settings' preview, the pictures stay at their addresses.
+    // For the settings' preview, the pictures stay at their addresses; without the version, or with another, there is
+    // none while the frame is off (a frame being prepared is not published).
     expect((await picture(off.frame.bandLogo)).status).toBe(200);
+    expect((await picture("/auth/frame/band-logo")).status).toBe(404);
+    expect((await picture("/auth/frame/band-logo?v=AAAAAAAAAAAAAAAA")).status).toBe(404);
     // A change of nothing keeps who saved it and when.
     expect((await admin("PATCH", "/settings/console-frame", { enabled: false })).updatedAt).toBe(off.updatedAt);
     await admin("PATCH", "/settings/console-frame", { enabled: true });
+    // On again: at its address without the version too.
+    expect((await picture("/auth/frame/band-logo")).status).toBe(200);
   });
 
   it("shows a change in this instance's consoles at once, and other instances' within ten seconds", async () => {
@@ -455,7 +538,9 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { backgroundDark: null, bandLogo2: null, bandLogo2Name: null, background: png });
   });
 
-  it("is the operator's once the installation has a second organization, and shows in every organization's console", async () => {
+  it("is the operator's once the installation has a second organization, and shows in another organization's console only once the operator saved it", async () => {
+    // Saved by the only organization: its own frame, with its marks.
+    expect((await admin("PATCH", "/settings/console-frame", { footerText: "A project of the first" })).updatedBy).toBe("test");
     const other = await createTenant(sql, "Second Example");
     const k = generateAdminKey();
     await insertAdminKey(sql, other, "test", k.hash, k.prefix);
@@ -463,9 +548,11 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     expect(r.status).toBe(403);
     expect(r.body.error.details).toMatchObject({ reason: "shared_installation" });
     expect((await call(app, adminKey, "GET", "/v1/admin/settings/console-frame")).body.editable).toBe(false);
-    expect((await admin("GET", "/settings/console-frame")).frame.footerText).toBe("A project of");
-    // The installation's frame: both organizations' consoles carry it, and the operator still changes it.
-    expect((await me(k.key)).frame).toMatchObject({ enabled: true, footerText: "A project of" });
+    expect((await admin("GET", "/settings/console-frame")).frame.footerText).toBe("A project of the first");
+    // The first organization's console keeps it; the second's never shows the first's logos, their names or its footer.
+    expect((await me(adminKey)).frame).toMatchObject({ enabled: true, footerText: "A project of the first" });
+    expect((await me(k.key)).frame).toBeNull();
+    // The installation's frame, saved by the operator: both organizations' consoles carry it.
     expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { footerText: "Both" })).status).toBe(200);
     expect((await me(adminKey)).frame.footerText).toBe("Both");
     expect((await me(k.key)).frame.footerText).toBe("Both");
