@@ -121,6 +121,65 @@ export const CJK_STOP: Readonly<Record<"zh" | "ja", { sequences: readonly string
 };
 
 /**
+ * Words that ask for something about whatever is being talked about, not a subject of their own: cost and payment,
+ * opening hours and days, place and contacts, dates and deadlines, documents and forms, the application and its
+ * office, renewal, booking, online. A short
+ * follow-up made only of these and stop words ("e quanto costa?", "e gli orari?", "posso farla online?", "and the
+ * price?") goes on with the earlier topic, and names no subject a verified answer could be asked by (runs/assist.ts).
+ * Lowercase; a form without accents is left out too. Numbers count as such words, and so do verbs with an object
+ * pronoun ("chiederla", "pedirlo"; runs/assist.ts).
+ */
+export const ATTRIBUTE_WORDS: Readonly<Record<string, readonly string[]>> = {
+  it: [
+    "costo", "costi", "costa", "costano", "prezzo", "prezzi", "tariffa", "tariffe", "importo", "importi", "spesa",
+    "pagare", "paga", "pago", "pagano", "pagamento", "pagamenti", "pagopa", "bollettino", "bonifico", "contanti", "bancomat",
+    "orari", "orario", "apertura", "aperto", "aperta", "aperti", "apre", "aprono", "chiuso", "chiusa", "chiusi", "chiusura", "chiude",
+    "indirizzo", "sede", "sedi", "telefono", "numero", "email", "mail", "pec", "contatti", "contatto", "sportello",
+    "scadenza", "scadenze", "scade", "scadono", "entro", "termine", "termini", "data", "date", "giorni", "giorno", "tempi", "durata",
+    "domanda", "domande", "richiesta", "richieste", "pratica", "procedura", "ufficio", "uffici", "rinnovo", "rinnovare", "ritiro", "ritirare",
+    "online", "documenti", "documento", "moduli", "modulo", "modulistica", "requisiti", "allegati", "allegato",
+    "prenotare", "prenota", "prenotazione", "appuntamento", "farla", "farlo", "farle", "farli", "farne",
+    "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "oggi", "domani", "mattina", "pomeriggio", "sera",
+  ],
+  en: [
+    "cost", "costs", "price", "prices", "fee", "fees", "charge", "charges", "pay", "paying", "payment", "payments",
+    "hours", "opening", "open", "opens", "closed", "closes", "address", "location", "phone", "number", "email", "contact", "contacts",
+    "deadline", "deadlines", "until", "date", "dates", "day", "days", "online", "documents", "document", "forms", "form", "requirements",
+    "application", "apply", "request", "office", "renew", "renewal",
+    "book", "booking", "appointment", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "today", "tomorrow", "morning", "afternoon", "evening",
+  ],
+  es: [
+    "coste", "costo", "costes", "costos", "precio", "precios", "tarifa", "tarifas", "pagar", "pago", "pagos",
+    "horario", "horarios", "apertura", "abierto", "abierta", "cerrado", "cerrada", "dirección", "teléfono", "correo", "contacto",
+    "plazo", "plazos", "fecha", "fechas", "días", "online", "documentos", "documento", "formulario", "requisitos", "cita",
+    "solicitud", "solicitar", "oficina", "renovar", "renovación",
+    "reservar", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo", "hoy", "mañana",
+  ],
+  fr: [
+    "coût", "coûts", "prix", "tarif", "tarifs", "payer", "paiement", "paiements",
+    "horaires", "horaire", "ouverture", "ouvert", "ouverte", "fermé", "fermée", "adresse", "téléphone", "courriel", "contact",
+    "délai", "délais", "avant", "date", "dates", "jours", "jour", "online", "documents", "document", "formulaire", "conditions", "rendez",
+    "demande", "demander", "bureau", "renouveler", "renouvellement",
+    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "aujourd", "demain",
+  ],
+  de: [
+    "kosten", "kostet", "preis", "preise", "gebühr", "gebühren", "zahlen", "bezahlen", "zahlung",
+    "öffnungszeiten", "geöffnet", "geschlossen", "adresse", "anschrift", "telefon", "email", "kontakt",
+    "frist", "fristen", "datum", "termin", "termine", "tage", "online", "unterlagen", "dokumente", "formular", "formulare",
+    "antrag", "beantragen", "amt", "verlängern", "verlängerung",
+    "voraussetzungen", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "heute", "morgen",
+  ],
+  pt: [
+    "custo", "custos", "preço", "preços", "taxa", "taxas", "pagar", "pagamento", "pagamentos",
+    "horário", "horários", "aberto", "aberta", "fechado", "fechada", "endereço", "telefone", "contato", "contacto",
+    "prazo", "prazos", "data", "datas", "dias", "online", "documentos", "documento", "formulário", "requisitos", "agendamento",
+    "pedido", "pedir", "escritório", "renovar", "renovação",
+    "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo", "hoje", "amanhã",
+  ],
+};
+
+/**
  * The keyword search's own, shorter list (questions only; documents keep every word). Its filter
  * "more than a third of the question's words" is tuned to it: without more fillers one word passes
  * it more easily, so "che tempo fa domani?" found pages on the "temporaneo" use of sports halls. The

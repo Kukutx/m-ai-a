@@ -606,18 +606,14 @@ describe.skipIf(!DB)("quotes-only relevance in runs (postgres)", () => {
     expect(r.source_count).toBeGreaterThan(0);
   });
 
-  it("judges a short follow-up that goes on with the topic with the question before it; one on a new topic on its own words", async () => {
+  it("judges a short follow-up with the question before it, as the search found its passages", async () => {
     const a = await admin("POST", "/assistants", { name: "Seguito", sourceIds: [h.sourceId], followUps: false, queryRewrite: false }, 201);
-    const history = [{ role: "user", content: "iscrizione mensa scolastica" }, { role: "assistant", content: "Ecco cosa ho trovato." }];
-    // «A chi è rivolto» is a section of the school canteen's page, the earlier topic, and of another page.
-    const r = await run(a.id, ["iscrizione mensa scolastica", "e a chi è rivolto?"]);
+    // "chiederla" alone is in no page (and the toy vectors find none close): with the question before it,
+    // the school canteen page covers most of the search.
+    const r = await run(a.id, ["iscrizione mensa scolastica", "e chi può chiederla?"]);
     expect(r.content, r.content ?? "").toContain("iscrivere i figli al servizio di mensa");
-    expect((await admin("POST", "/assistants/preview", { assistantId: a.id, question: "e a chi è rivolto?", history }, 200)).answer).toContain("iscrivere i figli al servizio di mensa");
-    // "chiederla" is in no page (and the toy vectors find none close): a new topic, so nothing found, not the
-    // canteen again.
-    const other = await run(a.id, ["iscrizione mensa scolastica", "e chi può chiederla?"]);
-    expect(other.content, other.content ?? "").toBe(NOTHING_IT);
-    expect((await admin("POST", "/assistants/preview", { assistantId: a.id, question: "e chi può chiederla?", history }, 200)).answer).toBe(NOTHING_IT);
+    const history = [{ role: "user", content: "iscrizione mensa scolastica" }, { role: "assistant", content: "Ecco cosa ho trovato." }];
+    expect((await admin("POST", "/assistants/preview", { assistantId: a.id, question: "e chi può chiederla?", history }, 200)).answer).toContain("iscrivere i figli al servizio di mensa");
   });
 
   it("cites the page it quotes when a copy of the passage stands in for it", async () => {
@@ -702,8 +698,7 @@ describe.skipIf(!DB)("quotes-only answers to a rewritten short follow-up (postgr
     const a = await admin("POST", "/assistants", { name: "Riscritto", sourceIds: [library], followUps: false, queryRewrite: true, guardrails: { moderation: false, promptInjection: false } }, 201);
     const r = await run(a.id, ["a che ora apre l'anagrafe domani?", "e la biblioteca?"]);
     const [row] = await h.sql<{ retrieval_query: string }[]>`SELECT retrieval_query FROM runs ORDER BY created_at DESC LIMIT 1`;
-    // A new topic: searched as a first question.
-    expect(row!.retrieval_query).toBe("biblioteca comunale");
+    expect(row!.retrieval_query).toBe("biblioteca comunale | a che ora apre l'anagrafe domani? e la biblioteca?");
     const pages = ["Biblioteca comunale", "Biblioteca: iscrizione", "Biblioteca: prestito"];
     expect(r.citations?.map((c) => c.title)).toEqual(pages);
     // The preview (and the evaluations) too.

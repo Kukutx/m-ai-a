@@ -1,8 +1,10 @@
 import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { Logger } from "pino";
+import { questionPart } from "../knowledge/answerText.js";
 import { coversPassage } from "../knowledge/retrieve.js";
-import { cjkPairs, foldLanguage, queryParts, queryTokens, searchTokens, termMatches } from "../knowledge/tokenize.js";
+import { ATTRIBUTE_WORDS } from "../knowledge/stopwords.js";
+import { cjkPairs, foldLanguage, queryParts, queryTokens, searchTokens, stripAccents, termMatches } from "../knowledge/tokenize.js";
 import { languageName, type Language } from "../i18n/messages.js";
 
 /**
@@ -64,35 +66,82 @@ const SHORT_FOLLOW_UP = 6;
 const PASSAGES = 6;
 /** Passages of the earlier topic without the follow-up's words, when the follow-up finds passages of its own. */
 const EARLIER_MOST = 2;
+/** The questions of the earlier topic, at most: the latest, and the short ones before it back to the one with a subject. */
+const TOPIC_QUESTIONS = 3;
 
 /**
- * The previous question with a short follow-up ("e lunedì?" after "a che ora apre l'anagrafe domani?"), for a second
- * search; null for a first question or one with enough words of its own. Short by its search words alone, in any
- * language: a short question on a new topic is then searched as a first question (see turnPassages).
+ * The earlier topic's questions with a short follow-up ("e lunedì?" after "a che ora apre l'anagrafe domani?"), for a
+ * second search; null for a first question or one with enough words of its own. Short by its search words alone, in
+ * any language: a short question with a subject of its own is then searched as a first question (see turnPassages).
  */
 export function withPreviousQuestion(question: string, history: TextTurn[]): string | null {
-  const previous = previousQuestion(history);
+  const previous = earlierQuestions(history);
   if (!previous || queryTokens(question).length >= SHORT_FOLLOW_UP) return null;
   return `${previous} ${question}`;
 }
 
-/** The latest question before this one, if any. */
-function previousQuestion(history: TextTurn[]): string | null {
-  const previous = [...history].reverse().find((t) => t.role === "user")?.content;
-  return previous?.trim() ? previous : null;
+/**
+ * The questions of the earlier topic: the latest one before this, and before it the short ones that only went on with
+ * it, back to the one that named its subject ("Come si chiede la carta d'identità? E quanto costa?" before "E dove si
+ * paga?"), at most TOPIC_QUESTIONS. Null for a first question.
+ */
+function earlierQuestions(history: TextTurn[]): string | null {
+  const asked = history.filter((t) => t.role === "user" && t.content.trim()).map((t) => t.content);
+  const topic: string[] = [];
+  for (let i = asked.length - 1; i >= 0 && topic.length < TOPIC_QUESTIONS; i--) {
+    topic.unshift(asked[i]!);
+    if (queryTokens(asked[i]!).length >= SHORT_FOLLOW_UP || subjectWords(asked[i]!).length) break;
+  }
+  return topic.length ? topic.join(" ") : null;
 }
 
-/** Whether a passage holds more than half of `words` (in its title, section heading or text); true without words. */
-const holdsMost = (words: string[]) => (x: SourcePassage) => {
-  if (!words.length) return true;
-  const have = new Set(searchTokens(`${x.title} ${x.heading ?? ""} ${x.content}`));
-  return 2 * words.filter((w) => termMatches(w, have)).length > words.length;
-};
+/** A passage's title, section heading and text. */
+const wholeText = (x: SourcePassage) => `${x.title} ${x.heading ?? ""} ${x.content}`;
+/** What a passage is about: its title and section heading, and a verified answer's question lines. */
+const aboutText = (x: SourcePassage) => `${x.title} ${x.heading ?? ""} ${x.verified ? questionPart(x) : ""}`;
+
+/** Whether a passage holds more than half of `words` (in `text`, by default its title, heading and text); true without words. */
+const holdsMost =
+  (words: string[], text: (x: SourcePassage) => string = wholeText) =>
+  (x: SourcePassage) => {
+    if (!words.length) return true;
+    const have = new Set(searchTokens(text(x)));
+    return 2 * words.filter((w) => termMatches(w, have)).length > words.length;
+  };
 
 /** The follow-up's own words, as the keyword search reads them: folded words, CJK pieces as character pairs. */
 function ownWords(question: string): string[] {
   const parts = queryParts(question, foldLanguage(question));
   return [...new Set([...parts.words, ...parts.cjk.flatMap(cjkPairs)])];
+}
+
+/** A verb with an object pronoun ("chiederla", "pedirlo"): it asks about the earlier topic, it names none. */
+const WITH_PRONOUN = /^\p{L}{2,}(?:ar|er|ir)(?:la|le|li|lo|ne|gli|las|les|los)$/u;
+let attributeForms: Set<string> | null = null;
+/** Every form of the attribute words (stopwords.ts), folded as each language folds them: a short question's language is often unclear. */
+function attributes(): Set<string> {
+  if (attributeForms) return attributeForms;
+  const languages = [null, ...Object.keys(ATTRIBUTE_WORDS)];
+  attributeForms = new Set(
+    Object.values(ATTRIBUTE_WORDS).flatMap((list) => list.flatMap((w) => languages.flatMap((l) => [...queryParts(w, l).words, ...queryParts(stripAccents(w), l).words]))),
+  );
+  return attributeForms;
+}
+
+/**
+ * The words of a question that name a subject: its own words without those that ask for something about the earlier
+ * topic (cost, hours, place, dates, documents, online: stopwords.ts), numbers and verbs with an object pronoun. None for
+ * "e quanto costa?", "posso farla online?", "and the price?"; "tari" for "Posso pagare la TARI con PagoPA?".
+ */
+function subjectWords(question: string): string[] {
+  const language = foldLanguage(question);
+  const attribute = attributes();
+  const words: string[] = [];
+  for (const token of searchTokens(question)) {
+    if (WITH_PRONOUN.test(token) || /^\d+$/.test(token)) continue;
+    for (const w of queryParts(token, language).words) if (!attribute.has(w)) words.push(w);
+  }
+  return [...new Set([...words, ...queryParts(question).cjk.flatMap(cjkPairs)])];
 }
 
 /** The passages of a turn, and where they come from. */
@@ -109,21 +158,25 @@ export interface TurnPassages {
 
 /**
  * The passages for a turn: those found for its query and, for a short follow-up that goes on with the earlier topic,
- * also those found for the previous question with it (`findWords`: by words only, no model called).
+ * also those found for the earlier topic's questions with it (`findWords`: by words only, no model called).
  *
- * A follow-up goes on with the earlier topic when it has no words of its own ("e quindi?"), or when a passage of that
- * topic holds more than half of them ("e lunedì?": the office's Monday hours). The earlier topic is the pages the
- * previous question finds alone, and any passage with more than half of that question's words. Any other follow-up is
- * a new topic, searched as a first question is: its own passages only, and quotes judged on its words alone
- * ("e per pagare la TARI?" after the identity card's price; "e chi può chiederla?", whose words no page has). So a
- * verified answer is matched on the follow-up's own words, never on the previous question's.
+ * A short follow-up as written (or rewritten unchanged) is a new topic when it names a subject of its own: a page
+ * about its subject words (title, section heading or a verified answer's question lines) that its own search finds
+ * and the earlier topic's questions alone do not ("Posso pagare la TARI con PagoPA?" after the identity card's
+ * price). It is then searched as a first question: its own passages only, quotes judged on its words alone. Any other
+ * goes on with the earlier topic: one that asks about it ("e quanto costa?", "e gli orari?", "posso farla online?",
+ * "and the price?"), or whose subject no page has. First the passages of the second search that hold more than half
+ * of the follow-up's own words ("e lunedì?": the office's Monday hours), then its own passages and, in turn, the
+ * other passages of the earlier topic, at most EARLIER_MOST of those when the follow-up found passages itself.
  *
- * Going on with the topic: first the passages found with the previous question that hold more than half of the
- * follow-up's own words, the earlier topic's first. Then the follow-up's own passages and, for a question searched
- * as written (a rewritten one names its topic already), the other passages of the earlier topic in turn, at most
- * EARLIER_MOST of those when the follow-up found passages itself, and never a verified answer (it answers the previous
- * question). Up to the passages of one search; the follow-up's own passages as they were when the second search adds
- * none, or fails (logged: the turn goes on with its own passages).
+ * A verified answer comes only when its question asks the follow-up's own subject: never by the earlier topic's
+ * words, by words only its answer has, or for a follow-up that names no subject ("Dove?").
+ *
+ * A changed rewrite names its topic: its own passages first, then the passages of the second search that hold the
+ * follow-up's words, never a verified answer from that search.
+ *
+ * Up to the passages of one search; the follow-up's own passages as they were when the second search adds none, or
+ * fails (logged: the turn goes on with its own passages).
  */
 export async function turnPassages(
   find: (q: string) => Promise<SourcePassage[]>,
@@ -131,31 +184,36 @@ export async function turnPassages(
   p: { query: string; question: string; history: TextTurn[]; log?: Pick<Logger, "warn"> },
 ): Promise<TurnPassages> {
   const also = withPreviousQuestion(p.question, p.history);
-  const previous = previousQuestion(p.history);
+  const previous = earlierQuestions(p.history);
   if (!also || !previous) return { sources: await find(p.query), also: null, earlierOnly: 0 };
-  const words = ownWords(p.question);
+  const rewritten = p.query !== p.question;
+  const subject = subjectWords(p.question);
   const [own, searched] = await Promise.all([
     find(p.query),
-    // The earlier topic alone only matters to a follow-up with words of its own.
-    Promise.all([findWords(also), words.length ? findWords(previous) : Promise.resolve([])]).catch((err: unknown) => {
+    // The earlier topic alone tells whether a follow-up as written names a subject of its own.
+    Promise.all([findWords(also), !rewritten && subject.length ? findWords(previous) : Promise.resolve([])]).catch((err: unknown) => {
       p.log?.warn({ err: err instanceof Error ? err.message : String(err) }, "search with the previous question failed; the follow-up's own passages only");
       return null;
     }),
   ]);
   if (!searched) return { sources: own, also: null, earlierOnly: 0 };
   const [found, before] = searched;
-  const asked = holdsMost(words);
-  const pages = new Set(before.map((x) => x.documentId));
-  const previousWords = holdsMost(ownWords(previous));
-  const ofTopic = (x: SourcePassage) => pages.has(x.documentId) || previousWords(x);
-  if (words.length && ![...before, ...found].some((x) => ofTopic(x) && asked(x))) return { sources: own, also: null, earlierOnly: 0 };
-  // Those of the earlier topic first, also those only the previous question found.
-  const asks = [...found, ...before].filter(asked);
-  const first = words.length ? [...asks.filter(ofTopic), ...asks.filter((x) => !ofTopic(x))] : found;
-  const earlier = p.query === p.question ? found.filter((x) => !asked(x) && !x.verified).slice(0, own.length ? EARLIER_MOST : undefined) : [];
-  if (!first.length && !earlier.length) return { sources: own, also, earlierOnly: 0 };
-  const sources = merged([...first, ...inTurn(own, earlier)], queryTokens(also));
-  const theirs = new Set([...own, ...first].flatMap((x) => [x, ...(x.copies ?? [])]).map(passageKey));
+  const asked = holdsMost(ownWords(p.question));
+  if (rewritten) {
+    const more = found.filter((x) => asked(x) && !x.verified);
+    return { sources: more.length ? merged([...own, ...more], queryTokens(also)) : own, also, earlierOnly: 0 };
+  }
+  const about = holdsMost(subject, aboutText);
+  const topic = new Set(before.map((x) => x.documentId));
+  const asksSubject = holdsMost(subject, (x) => questionPart(x));
+  const fits = (x: SourcePassage) => !x.verified || (subject.length > 0 && asksSubject(x));
+  if (subject.length && own.some((x) => about(x) && !topic.has(x.documentId)) && !before.some(about)) return { sources: renumbered(own.filter(fits)), also: null, earlierOnly: 0 };
+  const mine = own.filter(fits);
+  const first = found.filter((x) => asked(x) && fits(x));
+  const earlier = found.filter((x) => !asked(x) && !x.verified).slice(0, mine.length ? EARLIER_MOST : undefined);
+  if (!first.length && !earlier.length) return { sources: renumbered(mine), also, earlierOnly: 0 };
+  const sources = merged([...first, ...inTurn(mine, earlier)], queryTokens(also));
+  const theirs = new Set([...mine, ...first].flatMap((x) => [x, ...(x.copies ?? [])]).map(passageKey));
   const earlierOnly = sources.filter((x) => ![x, ...(x.copies ?? [])].some((c) => theirs.has(passageKey(c)))).length;
   return { sources, also, earlierOnly };
 }
@@ -163,9 +221,14 @@ export async function turnPassages(
 /**
  * The text answers that only quote passages judge them against: with the previous question's words when they were
  * searched for a follow-up searched as written; the rewrite alone when the question was rewritten (it names its topic).
+ * A follow-up with a subject of its own that got only the earlier topic's passages, none of them with its words
+ * ("e il passaporto?" after the identity card, where no page has the passport), is judged by its own words: what
+ * was said before is not quoted for something else.
  */
-export function quotesQueryOf(turn: Pick<TurnPassages, "also"> | null, query: string, question: string): string {
-  return turn?.also && query === question ? turn.also : query;
+export function quotesQueryOf(turn: (Pick<TurnPassages, "also"> & Partial<Pick<TurnPassages, "sources" | "earlierOnly">>) | null, query: string, question: string): string {
+  if (!turn?.also || query !== question) return query;
+  const earlierOnly = !!turn.sources?.length && (turn.earlierOnly ?? 0) >= turn.sources.length;
+  return earlierOnly && subjectWords(question).length ? query : turn.also;
 }
 
 /** `a` and `b` taken in turn, `a` first. */
@@ -191,8 +254,12 @@ function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
     perDoc.set(x.documentId, (perDoc.get(x.documentId) ?? 0) + 1);
     out.push(x);
   }
-  return out.map((x, i) => ({ ...x, index: i + 1, ...(x.copies ? { copies: x.copies.map((c) => ({ ...c, index: i + 1 })) } : {}) }));
+  return renumbered(out);
 }
+
+/** Passages numbered again in their order (as `merged` numbers them), copies under the number of their passage. */
+const renumbered = (list: SourcePassage[]): SourcePassage[] =>
+  list.map((x, i) => ({ ...x, index: i + 1, ...(x.copies ? { copies: x.copies.map((c) => ({ ...c, index: i + 1 })) } : {}) }));
 
 /** What may follow a question mark: closing quotes and brackets, emphasis, spaces, invisible characters. */
 const CLOSERS = String.raw`[\p{Pe}\p{Pf}\p{Pi}\p{Cf}"'*_\s\uFE0E\uFE0F]*`;
