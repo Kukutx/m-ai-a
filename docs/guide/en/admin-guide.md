@@ -440,9 +440,10 @@ A model that processes the data outside the EU (Claude, for example) shows a not
 
 For **Claude on AWS Bedrock** (to keep the data in the EU), whoever manages your AWS account first creates the API key and its permissions, and enables the model for the account once ([configuration](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); then:
 
-- **Server address (base URL)**: Bedrock's address in the AWS Region you call, ending in `/anthropic`, for example `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`.
+- **Provider**: **AWS Bedrock (Claude)**.
+- **Model**: Claude Opus 5.5 through its EU inference profile is already chosen; pick Claude Sonnet 5.5 or Claude Haiku 5.5 from the list, or **Other…** to type another inference profile id. Bedrock does not list its models here, so the list stays the same once the key is pasted. A profile starting with `eu.` keeps the data in the EU; **In the EU** under **Where it processes the data** is refused for a `global.` or `us.` profile, and for a Region outside the EU (London or Zurich, say).
+- **Server address**: required, and filled in with Bedrock's address in `eu-south-1`, `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`. Change the Region to the one your API key was made for; the address ends in `/anthropic`.
 - **API key**: the Bedrock API key.
-- **Model**: the inference profile id, for example `eu.anthropic.claude-haiku-5-5`. Bedrock does not list its models here, so **Load the server's models** is not shown. A profile starting with `eu.` keeps the data in the EU; **In the EU** under **Where it processes the data** is refused for a `global.` or `us.` profile, and for a Region outside the EU (London or Zurich, say).
 - **Available until**: the day the API key expires.
 - **Test the connection** says in plain words what to fix on AWS (the key, its permissions, access to the model, the profile id).
 - Claude on Bedrock has no web search tool: an assistant that searches official websites needs another model that has one, and the **Readiness check** says so.

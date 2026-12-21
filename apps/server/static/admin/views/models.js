@@ -981,6 +981,8 @@ function modelForm(x, names, markings, first, taken = []) {
     text: tx("Test the connection"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
+        // AWS Bedrock's address first: without it nothing is asked (the key would be for Anthropic's API).
+        if (preset.address && !f.baseUrl.checkValidity()) return f.baseUrl.reportValidity();
         if (!modelValue()) return f.model.reportValidity();
         if (keyUnbound()) return keyAgain(false);
         if (!addressInView()) return result.replaceChildren(addressHidden());

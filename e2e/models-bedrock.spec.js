@@ -1,16 +1,16 @@
-// Claude on AWS Bedrock and Claude behind a gateway in the classic console's model form (1.0.54). Nothing here calls AWS
-// or Anthropic: AWS's refusals are answers of the test route replayed in the browser.
-import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
+// Claude on AWS Bedrock in the classic console's model form (1.0.55). Nothing here calls AWS or Anthropic: AWS's
+// refusals are answers of the test route replayed in the browser.
+import { expect, expectAccessible, openPage, signIn, test } from "./helpers.js";
 
 const BEDROCK = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
 const PROFILE = "eu.anthropic.claude-haiku-5-5";
 const KEY = "test-bedrock-key-0000000000000000";
 
-/** The form's POSTs to the connections API (save, test, model list), to see that none was sent. */
+/** The form's POSTs to the connections API (save, test, model list), to see what was sent. */
 function connectionPosts(page) {
   const sent = [];
   page.on("request", (r) => {
-    if (r.method() === "POST" && /\/v1\/admin\/model-connections(?:\/test|\/models)?$/.test(new URL(r.url()).pathname)) sent.push(new URL(r.url()).pathname);
+    if (r.method() === "POST" && /\/v1\/admin\/model-connections(?:\/test|\/models)?$/.test(new URL(r.url()).pathname)) sent.push({ path: new URL(r.url()).pathname, body: r.postDataJSON() });
   });
   return sent;
 }
@@ -30,31 +30,51 @@ async function bedrockForm(page, { lang, phone } = {}) {
   return dialog;
 }
 
-test("asks for AWS Bedrock's address before anything is sent, so the key never goes to Anthropic's API", async ({ page }) => {
+test("the AWS Bedrock kind calls Bedrock's address with an EU profile, and never Anthropic's own API", async ({ page }) => {
   const sent = connectionPosts(page);
   const dialog = await bedrockForm(page);
-  const address = dialog.getByLabel("Server address (base URL)");
-  await expect(address).toHaveValue("");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill(PROFILE);
-  await dialog.locator('input[name="apiKey"]').fill(KEY);
+  const address = dialog.getByLabel("Server address");
+  const model = dialog.getByLabel("Model", { exact: true });
+  // Its address is shown, filled in with an EU Region, and required; the models are EU inference profiles.
+  await expect(address).toBeVisible();
+  await expect(address).toHaveValue(BEDROCK);
+  expect(await address.evaluate((el) => el.required)).toBe(true);
+  await expect(model).toHaveValue("eu.anthropic.claude-opus-5-5");
+  await expect(model.locator("option")).toHaveText(["Claude Opus 5.5 on AWS Bedrock (recommended)", "Claude Sonnet 5.5 on AWS Bedrock", "Claude Haiku 5.5 on AWS Bedrock", "Other…"]);
+  await expect(dialog).toContainText("Bedrock lists no models here");
+  // The default for this address and profile: in the EU, so no note about data outside it.
+  await expect(dialog.locator(".fm-note", { hasText: "Processes the data outside the EU" })).toBeHidden();
+
+  // Without the address nothing is sent, the test included.
+  await address.fill("");
+  await address.press("Tab");
   await dialog.getByRole("button", { name: "Test the connection" }).click();
-  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(dialog).toBeVisible();
   expect(await address.evaluate((el) => el.validity.valueMissing)).toBe(true);
   expect(sent).toEqual([]);
-  // With the address it is sent.
+
+  // With it, the test goes there with the key; Bedrock's list of models is never asked for.
   await address.fill(BEDROCK);
+  await address.press("Tab");
+  await dialog.getByLabel(/^API key/).fill(KEY);
+  await dialog.getByLabel(/^API key/).press("Tab");
   await answerTest(page, { code: "auth_failed", status: 403, error: "AWS refused the call." });
   await dialog.getByRole("button", { name: "Test the connection" }).click();
-  await expect(dialog.locator(".notice.error")).toBeVisible();
-  expect(sent).toEqual(["/v1/admin/model-connections/test"]);
+  await expect(dialog.locator(".notice.error")).toContainText("AWS refused the call");
+  await page.waitForTimeout(600);
+  expect(sent.map((s) => s.path)).toEqual(["/v1/admin/model-connections/test"]);
+  expect(sent[0].body).toMatchObject({ provider: "anthropic", baseUrl: BEDROCK, model: "eu.anthropic.claude-opus-5-5", apiKey: KEY });
+
+  // Back to Anthropic's own API: the address goes, and so does the key typed for Bedrock.
+  await dialog.getByLabel("Provider").selectOption("anthropic");
+  await expect(address).toBeHidden();
+  await expect(dialog.getByLabel(/^API key/)).toHaveValue("");
 });
 
 test("says what to fix on AWS when Bedrock refuses the test", async ({ page }) => {
   const dialog = await bedrockForm(page);
-  await dialog.getByLabel("Server address (base URL)").fill(BEDROCK);
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill(PROFILE);
-  await dialog.locator('input[name="apiKey"]').fill(KEY);
+  await dialog.getByLabel("Model", { exact: true }).selectOption(PROFILE);
+  await dialog.getByLabel(/^API key/).fill(KEY);
+  await dialog.getByLabel(/^API key/).press("Tab");
   const result = dialog.locator(".notice.error");
   const tried = async (body, says, never) => {
     await page.unroute("**/v1/admin/model-connections/test");
@@ -64,67 +84,35 @@ test("says what to fix on AWS when Bedrock refuses the test", async ({ page }) =
     await expect(result).not.toContainText(never);
   };
   await tried({ code: "auth_failed", status: 403, error: "AWS refused the call." }, "AWS refused the call", "The API key was refused");
-  await tried({ code: "model_not_found", status: 404, error: "AWS does not find this model here." }, "check the inference profile id", "Load the server's models");
-  await tried({ code: "model_not_found", status: 400, error: "This model is served only through an inference profile." }, PROFILE, "Load the server's models");
+  await tried({ code: "model_not_found", status: 404, error: "AWS does not find this model here." }, "check the inference profile id", "pick it from the Model list");
+  await tried({ code: "model_not_found", status: 400, error: "This model is served only through an inference profile." }, PROFILE, "pick it from the Model list");
   // An address without /anthropic is found by this server, before any call, as an address to fix.
   await page.unroute("**/v1/admin/model-connections/test");
-  await dialog.getByLabel("Server address (base URL)").fill("https://bedrock-runtime.eu-south-1.amazonaws.com");
+  const address = dialog.getByLabel("Server address");
+  await address.fill("https://bedrock-runtime.eu-south-1.amazonaws.com");
+  await address.press("Tab");
+  await dialog.getByLabel(/^API key/).fill(KEY);
+  await dialog.getByLabel(/^API key/).press("Tab");
   await dialog.getByRole("button", { name: "Test the connection" }).click();
   await expect(result).toContainText("ending in /anthropic");
   await expect(result).not.toContainText("API key");
   await expectAccessible(page, { include: "dialog[open]" });
 });
 
-test("keeps the address of a gateway in front of Anthropic's API when the connection is edited", async ({ page }) => {
-  const auth = { authorization: `Bearer ${seed().adminKey}` };
-  const gateway = "https://llm-gateway.example.com/";
-  const conn = await (await page.request.post("/v1/admin/model-connections", {
-    headers: auth,
-    data: { name: "Claude gateway e2e", provider: "anthropic", baseUrl: gateway, model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000", aliases: ["gateway"] },
-  })).json();
-  await signIn(page);
-  await openPage(page, "models");
-  const row = page.locator("main tr", { hasText: "Claude gateway e2e" });
-  await row.getByRole("button", { name: "Edit" }).click();
-  const form = page.locator("dialog[open]");
-  const address = form.getByLabel("Server address (base URL)");
-  await expect(address).toHaveValue(gateway);
-  // Its test goes to the same address, with the saved key.
-  await answerTest(page, { ok: true, reply: "OK", error: null, code: null, status: null });
-  const probe = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/v1/admin/model-connections/test"));
-  await form.getByRole("button", { name: "Test the connection" }).click();
-  expect((await probe).postDataJSON()).toMatchObject({ provider: "anthropic", baseUrl: gateway, connectionId: conn.id });
-  await expect(form.locator(".notice", { hasText: "Works" })).toBeVisible();
-  await form.locator('input[name="name"]').fill("Claude gateway e2e 2");
-  const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${conn.id}`));
-  await form.getByRole("button", { name: "Save", exact: true }).click();
-  expect((await saved).status()).toBe(200);
-  await expect(page.locator("dialog[open]")).toHaveCount(0);
-  const stored = (await (await page.request.get("/v1/admin/model-connections", { headers: auth })).json()).find((c) => c.id === conn.id);
-  expect(stored).toMatchObject({ name: "Claude gateway e2e 2", baseUrl: gateway, hasApiKey: true });
-
-  // A new Claude connection offers the address, empty and optional: Anthropic's API without one.
-  await page.locator("main").getByRole("button", { name: "Connect a model" }).click();
-  const create = page.locator("dialog[open]");
-  await expect(create.locator('select[name="provider"]')).toHaveValue("anthropic");
-  const empty = create.getByLabel("Server address (base URL)");
-  await expect(empty).toBeVisible();
-  await expect(empty).toHaveValue("");
-  expect(await empty.evaluate((el) => el.required)).toBe(false);
-  await create.getByRole("button", { name: "Cancel" }).click();
-  await page.request.delete(`/v1/admin/model-connections/${conn.id}`, { headers: auth });
-});
-
-// Pictures for the review, in Italian with the light theme: a laptop (1366 × 768) and a phone of 390 px with its text at
-// 125 % (312 CSS px). Saved in the test's output folder.
-for (const [device, viewport] of [["laptop", { width: 1366, height: 768 }], ["phone", { width: 312, height: 675 }]]) {
-  test(`shows AWS's refusals in Italian (${device})`, async ({ page }) => {
+// Pictures for the review, in Italian with the light theme: a laptop (1366 × 768), a wide screen (1920 × 1080) and a
+// phone of 390 px with its text at 125 % (312 CSS px). Saved in the test's output folder.
+for (const [device, viewport] of [
+  ["laptop", { width: 1366, height: 768 }],
+  ["wide", { width: 1920, height: 1080 }],
+  ["phone", { width: 312, height: 675 }],
+]) {
+  test(`shows the AWS Bedrock kind and AWS's refusals in Italian (${device})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: "light" });
     const dialog = await bedrockForm(page, { lang: "it", phone: device === "phone" });
-    await dialog.locator('input[name="baseUrl"]').fill(BEDROCK);
-    await dialog.locator('input[name="model"]').fill(PROFILE);
+    await page.screenshot({ path: test.info().outputPath(`bedrock-form-${device}.png`) });
     await dialog.locator('input[name="apiKey"]').fill(KEY);
+    await dialog.locator('input[name="apiKey"]').press("Tab");
     const result = dialog.locator(".notice.error");
     for (const [name, body] of [
       ["403", { code: "auth_failed", status: 403, error: "AWS refused the call." }],
@@ -137,15 +125,10 @@ for (const [device, viewport] of [["laptop", { width: 1366, height: 768 }], ["ph
       await result.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath(`bedrock-${name}-${device}.png`) });
     }
-    await page.unroute("**/v1/admin/model-connections/test");
-    await dialog.locator('input[name="baseUrl"]').fill("https://bedrock-runtime.eu-south-1.amazonaws.com");
-    await dialog.locator("button", { hasText: "Prova la connessione" }).click();
-    await expect(result).toContainText("/anthropic");
-    await result.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath(`bedrock-address-${device}.png`) });
     // The empty address, refused by the form itself.
+    await page.unroute("**/v1/admin/model-connections/test");
     await dialog.locator('input[name="baseUrl"]').fill("");
-    await dialog.locator('button[type="submit"]').click();
+    await dialog.locator("button", { hasText: "Prova la connessione" }).click();
     expect(await dialog.locator('input[name="baseUrl"]').evaluate((el) => el.validity.valueMissing)).toBe(true);
     await dialog.locator('input[name="baseUrl"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`bedrock-no-address-${device}.png`) });

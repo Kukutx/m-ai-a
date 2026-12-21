@@ -133,7 +133,7 @@ test.describe("the form pattern", () => {
         await page.getByRole("button", { name: "Connect a model" }).click();
         const dialog = page.locator("dialog[open]");
         await unfold(dialog);
-        for (const provider of ["openai", "ollama", "vllm", "other", "anthropic"]) {
+        for (const provider of ["openai", "ollama", "vllm", "other", "bedrock", "anthropic"]) {
           await dialog.getByLabel("Provider").selectOption(provider);
           expect(await audit(dialog), provider).toEqual([]);
         }

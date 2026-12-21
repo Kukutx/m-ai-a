@@ -440,9 +440,10 @@ Un modello che tratta i dati fuori dall'UE (ad esempio Claude) mostra un avviso 
 
 Per **Claude su AWS Bedrock** (per tenere i dati nell'UE), chi gestisce il vostro account AWS crea prima la chiave API e i suoi permessi, e abilita una volta il modello per l'account ([configurazione](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); poi:
 
-- **Indirizzo del server (URL di base)**: l'indirizzo di Bedrock nella regione AWS che chiami, che termina con `/anthropic`, per esempio `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`.
+- **Fornitore**: **AWS Bedrock (Claude)**.
+- **Modello**: è già scelto Claude Opus 5.5 tramite il suo profilo di inferenza UE; scegli Claude Sonnet 5.5 o Claude Haiku 5.5 dall'elenco, oppure **Altro…** per scrivere un altro id del profilo di inferenza. Bedrock non elenca qui i suoi modelli, quindi l'elenco resta lo stesso anche dopo aver incollato la chiave. Un profilo che inizia con `eu.` tiene i dati nell'UE; **Nell'UE** in **Dove tratta i dati** viene rifiutato per un profilo `global.` o `us.` e per una regione fuori dall'UE (Londra o Zurigo, per esempio).
+- **Indirizzo del server**: obbligatorio, è già compilato con l'indirizzo di Bedrock in `eu-south-1`, `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`. Cambia la regione con quella per cui è stata creata la chiave API; l'indirizzo termina con `/anthropic`.
 - **Chiave API**: la chiave API di Bedrock.
-- **Modello**: l'id del profilo di inferenza, per esempio `eu.anthropic.claude-haiku-5-5`. Bedrock non elenca qui i suoi modelli, quindi **Carica i modelli del server** non compare. Un profilo che inizia con `eu.` tiene i dati nell'UE; **Nell'UE** in **Dove tratta i dati** viene rifiutato per un profilo `global.` o `us.` e per una regione fuori dall'UE (Londra o Zurigo, per esempio).
 - **Utilizzabile fino al**: il giorno in cui scade la chiave API.
 - **Prova la connessione** dice in parole semplici cosa correggere su AWS (la chiave, i suoi permessi, l'accesso al modello, l'id del profilo).
 - Claude su Bedrock non ha lo strumento di ricerca web: un assistente che cerca nei siti ufficiali ha bisogno di un altro modello che ce l'ha, e la **Verifica prima della pubblicazione** lo segnala.
