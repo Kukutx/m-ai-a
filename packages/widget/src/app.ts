@@ -35,6 +35,7 @@ import {
   DEFAULT_ACCENT,
   baseLanguage,
   chooseLanguage,
+  followLinksOn,
   languages,
   lookIcon,
   offeredLanguages,
@@ -50,6 +51,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
+import { endRow, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -62,6 +64,8 @@ const RTL = new Set(["ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug"
 const FULLSCREEN = "(max-width: 640px), (max-height: 500px)";
 /** Key of the history entry added while the full-screen chat is open (Back closes the chat). */
 const HISTORY_KEY = "mAiAChat";
+/** How long after a link of this site was followed from the chat the next page counts as opened from it (followOpen). */
+const FOLLOW_MS = 30_000;
 /** How long a notice waits for the settings read again (a hand-back's, see readPaused) before it uses the last ones. */
 const SETTINGS_WAIT_MS = 3000;
 /**
@@ -128,6 +132,10 @@ class App {
   private choice: string | null = null;
   /** Replies not seen yet, in the tab's title (1.0.55). */
   private readonly note = new TitleNote(() => this.env.t.titleReply);
+  /** When «Nuova conversazione» comes at the end of an answered conversation left alone (views/end.ts). */
+  private endTimer = 0;
+  /** The followLinks trial is on for this page (shared.ts followLinksOn). */
+  private readonly follows: boolean;
 
   // Built on first open
   private composer!: Composer;
@@ -203,6 +211,8 @@ class App {
     const emit = ctx.emit;
     ctx.emit = (event, detail) => {
       if (event === "message" && (!this.opened || document.hidden)) this.note.add();
+      // A reply, a vote or a new conversation: the end of the conversation is looked at again (syncEnd).
+      if (event === "message" || event === "feedback" || event === "reset") queueMicrotask(() => this.syncEnd());
       emit(event, detail);
     };
     const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage));
@@ -226,8 +236,11 @@ class App {
     // previous visitor does not.
     client.onIdentity = (first) => this.newVisitor(first && (!!this.chat.running || this.chat.sendWaiting));
     this.autoOpen = o.open;
+    this.follows = followLinksOn(o);
     // Loaded on a page after a request for a person (see loader.ts): their replies are followed.
     setTimeout(() => this.watchHandoff());
+    // The followLinks trial (off by default): a page of this site opened from the chat a moment ago opens it again.
+    setTimeout(() => this.followOpen());
   }
 
   /**
@@ -329,6 +342,7 @@ class App {
     destroy: () => {
       this.stopWatching();
       this.note.clear();
+      clearTimeout(this.endTimer);
       clearInterval(this.waitTick);
       cancelAnimationFrame(this.latestFrame);
       this.chat.destroy();
@@ -354,11 +368,16 @@ class App {
         this.list.add(vm);
         this.syncPausedText();
         this.syncLatest();
+        this.syncEnd();
       },
-      removed: (vm) => this.keepFocus(() => this.list.remove(vm)),
+      removed: (vm) => {
+        this.keepFocus(() => this.list.remove(vm));
+        this.syncEnd();
+      },
       changed: (vm) => {
         this.keepFocus(() => this.list.update(vm));
         this.syncLatest();
+        this.syncEnd();
       },
       showChat: () => this.renderChat(),
       inChat: () => this.nav.view === "chat",
@@ -772,6 +791,25 @@ class App {
   }
 
   /** A request for a person kept from an earlier page: their replies are followed until the panel opens. */
+  /**
+   * The followLinks trial (off by default): this page was opened a moment ago by a link of this site in the chat, so the
+   * chat opens again, as the page would open it (the focus stays on the page), unless it would fill the screen. The
+   * mark is used once.
+   */
+  private followOpen() {
+    const at = Number(this.client.get("follow", this.followStore()));
+    if (!at) return;
+    this.client.set("follow", null, this.followStore());
+    if (!this.follows || this.opened || Date.now() - at > FOLLOW_MS || this.mediaFull?.matches) return;
+    this.autoOpen = true;
+    this.open();
+  }
+
+  /** Where the loader looks for the mark (loader.ts stored): the embed's storage option, not the widget's setting. */
+  private followStore(): "session" | "local" {
+    return this.ctx.options.storage === "session" ? "session" : "local";
+  }
+
   private watchHandoff() {
     const { chat } = this;
     const note = chat.human.note();
@@ -1030,6 +1068,16 @@ class App {
     window.addEventListener("popstate", this.onPopState);
     window.addEventListener("storage", this.onStorage);
     document.addEventListener("visibilitychange", this.onVisibility);
+    // The followLinks trial: a link of this site followed from the chat marks the page it opens (followOpen). Not where
+    // the chat fills the screen: there it would cover the page.
+    if (this.follows)
+      this.panel.addEventListener("click", (e) => {
+        const a = (e.target as Element).closest?.("a[href]") as HTMLAnchorElement | null;
+        if (!a || a.target === "_blank" || a.hasAttribute("download") || a.origin !== location.origin || this.mediaFull?.matches) return;
+        // A place on this same page opens no page.
+        if (a.pathname === location.pathname && a.search === location.search) return;
+        this.client.set("follow", String(Date.now()), this.followStore());
+      });
     closeBtn.addEventListener("click", () => this.close());
     this.newBtn.addEventListener("click", () => {
       this.closeMenu(false);
@@ -1336,6 +1384,7 @@ class App {
     } else this.handoffBtn.removeAttribute("aria-disabled");
     this.syncSubtitle();
     this.syncWait();
+    this.syncEnd();
   }
 
   /**
@@ -1631,6 +1680,27 @@ class App {
     // Held behind the question whether to continue (1.0.50): the question, until the visitor chooses.
     if (this.chat.isHeld) this.drawResume(false);
     else this.list.render();
+    this.syncEnd();
+  }
+
+  /**
+   * «Nuova conversazione» under a conversation that is over (1.0.55, views/end.ts): not while an answer is written or
+   * waited for, a person handles it or was asked for, or this open decides whether to ask first; at the time an answer
+   * left alone counts as over, looked at again then.
+   */
+  private syncEnd() {
+    clearTimeout(this.endTimer);
+    if (!this.built) return;
+    const { chat, body } = this;
+    const { human } = chat;
+    const row = body.querySelector(":scope > .ga-end");
+    const busy = this.nav.view !== "chat" || this.deciding || chat.isHeld || !!chat.running || chat.sendWaiting || human.pending || human.mode === "human";
+    const at = overAt(this.env.t, chat.messages, busy);
+    const now = Date.now();
+    if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), at - now);
+    if (at === null || at > now) return void row?.remove();
+    // Last in the conversation, also when something came under it (a notice).
+    if (row !== body.lastElementChild) body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
   }
 
   private showChat() {
@@ -1725,6 +1795,7 @@ class App {
     this.body.removeAttribute("aria-busy");
     this.composer.footer.inert = false;
     this.decisionMade();
+    this.syncEnd();
   }
 
   /**

@@ -35,6 +35,7 @@ export default {
   searchOne: "1 результат",
   contactEmailInvalid: "Перевірте адресу електронної пошти.",
   contactPhoneInvalid: "Перевірте номер телефону.",
+  disclaimerShort: "Відповіді ШІ: перевіряйте їх",
   retry: "Спробувати ще раз",
   thinking: "Готую відповідь…",
   searching: "Шукаю в джерелах…",

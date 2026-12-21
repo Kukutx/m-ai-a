@@ -52,6 +52,11 @@ export interface Strings {
   /** Under the leave-a-contact form's field that is wrong (1.0.55). */
   contactEmailInvalid: string;
   contactPhoneInvalid: string;
+  /**
+   * The one line the AI notice folds into after the first complete answer (1.0.55): the widget's own words, pressing it
+   * shows the customer's full text; short enough for one line with the privacy link at 320px.
+   */
+  disclaimerShort: string;
   retry: string;
   thinking: string;
   searching: string;

@@ -294,19 +294,31 @@ export class Composer {
 
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). After the first answer CSS keeps both
-   * on one line, the notice cut short (its whole text is still read out).
+   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). In full on the start screen and until
+   * the first answer is complete; then CSS folds it into one short line of the widget's own (1.0.55): «AI answers: check
+   * them · Privacy notice», whose press shows the full text again, with the focus on it. The customer's text is never cut.
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language.
     const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
-    this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(h("span", { class: "ga-disclaimer-text", title: text, text }));
+    const d = this.disclaimer;
+    d.classList.remove("ga-full");
+    d.replaceChildren();
+    if (text) {
+      const full = h("span", { class: "ga-disclaimer-text", tabindex: "-1", text });
+      // Its words drawn by CSS from its name, so the notice's own text stays the customer's alone.
+      const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": t.disclaimerShort, html: I.info });
+      short.addEventListener("click", () => {
+        d.classList.add("ga-full");
+        full.focus({ preventScroll: true });
+      });
+      d.append(short, full);
+    }
     if (privacy) {
-      if (text) this.disclaimer.append(" ");
-      this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));
+      if (text) d.append(" ", h("span", { class: "ga-disclaimer-dot", "aria-hidden": "true", text: "\u00b7" }), " ");
+      d.append(link(t, privacy, "inline", {}, t.privacy));
     }
     this.disclaimer.hidden = !text && !privacy;
     this.notesBtn.hidden = this.disclaimer.hidden;

@@ -7,6 +7,7 @@ import { IDENTIFY_GRACE_MS } from "../src/client.js";
 import { I } from "../src/dom.js";
 import { STRINGS, type Locale } from "../src/i18n/index.js";
 import { STYLES } from "../src/styles.js";
+import { IDLE_MS } from "../src/views/end.js";
 
 const PAGE = "https://www.comune.example.com/servizi/anagrafe?pratica=123&token=abc";
 const OLD = "2025-11-20T10:39:00.000Z";
@@ -5489,5 +5490,127 @@ describe("files picked (1.0.50)", () => {
     expect(w.$(".ga-viewer")).toBeNull();
     w.handle.open();
     expect(w.$(".ga-viewer")).toBeNull();
+  });
+});
+
+describe("the end of a conversation, links followed, the AI notice folded (1.0.55)", () => {
+  const KEY = "m-ai-a:wgt_1:follow";
+  /** The answer as the server would date it (`at`, ms since the epoch). */
+  const answeredAt =
+    (at: number): Route =>
+    (path) => {
+      if (path !== "/v1/runs/run_1/events") return undefined;
+      const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: ANSWER, citations: [], status: "complete", feedback: null, createdAt: new Date(at).toISOString() };
+      return sse([
+        ["message.started", { messageId: "msg_a" }],
+        ["message.delta", { messageId: "msg_a", text: ANSWER }],
+        ["message.completed", { message }],
+        ["run.completed", { usage: null }],
+      ]);
+    };
+  /** A link in the conversation, as an answer's would be (the test keeps the page where it is). */
+  const linkIn = (w: ReturnType<typeof mount>, href: string, target = "") => {
+    const a = Object.assign(document.createElement("a"), { href, target, textContent: "Anagrafe" });
+    a.addEventListener("click", (e) => e.preventDefault());
+    w.$(".ga-body")!.appendChild(a);
+    return a;
+  };
+
+  it("«Nuova conversazione» under an answer the visitor said helped, last in the conversation; it starts a new one", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now()));
+    await ask(w);
+    expect(w.$(".ga-end")).toBeNull();
+    w.$<HTMLButtonElement>(".ga-actions button[data-rating=up]")!.click();
+    await until(() => w.$(".ga-end"));
+    expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
+    expect(w.$(".ga-end-btn")!.textContent).toBe(IT.newChat);
+    w.$<HTMLButtonElement>(".ga-end-btn")!.click();
+    await until(() => w.$(".ga-suggestion") && !w.$(".ga-msg-assistant"));
+    expect(w.$(".ga-end")).toBeNull();
+  });
+
+  it("a new question takes the row away; an answer not rated has none", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now()));
+    await ask(w);
+    w.$<HTMLButtonElement>(".ga-actions button[data-rating=up]")!.click();
+    await until(() => w.$(".ga-end"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "E il sabato?";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$$(".ga-msg-user").length === 2);
+    expect(w.$(".ga-end")).toBeNull();
+    await until(() => w.$$(".ga-msg-assistant .ga-actions").length === 2);
+    expect(w.$(".ga-end")).toBeNull();
+  });
+
+  it("an answer left alone: the row comes once IDLE_MS have passed since it", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now() - IDLE_MS + 300));
+    await ask(w);
+    expect(w.$(".ga-end")).toBeNull();
+    await until(() => w.$(".ga-end"));
+    expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
+  });
+
+  it("followLinks off (the default): a link of this site followed from the chat marks nothing", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now()));
+    await ask(w);
+    linkIn(w, "https://www.comune.example.com/servizi/tari").click();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("followLinks on: a link of this site marks the page it opens; another site's, a new tab's or a place on this page do not", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now()), { followLinks: true });
+    await ask(w);
+    linkIn(w, "https://www.other.example/servizi").click();
+    linkIn(w, "https://www.comune.example.com/servizi/tari", "_blank").click();
+    linkIn(w, `${PAGE}#orari`).click();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    linkIn(w, "https://www.comune.example.com/servizi/tari").click();
+    expect(Date.now() - Number(localStorage.getItem(KEY))).toBeLessThan(1000);
+  });
+
+  it("followLinks on: a page opened by such a link a moment ago opens the chat by itself; the mark is used once", async () => {
+    localStorage.setItem(KEY, String(Date.now() - 1000));
+    const w = mount(undefined, {}, undefined, { followLinks: true });
+    await until(() => w.$(".ga-panel.ga-open"));
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("a mark older than 30 s, or the trial off: the chat stays closed and the mark goes", async () => {
+    localStorage.setItem(KEY, String(Date.now() - 31_000));
+    const w = mount(undefined, {}, undefined, { followLinks: true });
+    await until(() => localStorage.getItem(KEY) === null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-panel.ga-open")).toBeNull();
+    w.handle.destroy();
+    localStorage.setItem(KEY, String(Date.now() - 1000));
+    const off = mount(undefined);
+    await until(() => localStorage.getItem(KEY) === null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(off.$(".ga-panel.ga-open")).toBeNull();
+  });
+
+  it("the AI notice: whole until the first answer; then a short line of the widget's own, which shows the whole text again with the focus", async () => {
+    const w = mount(undefined, { privacyUrl: "https://www.comune.example.com/privacy" }, answeredAt(Date.now()));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const d = w.$(".ga-disclaimer")!;
+    const short = d.querySelector<HTMLButtonElement>(".ga-disclaimer-short")!;
+    expect(short.getAttribute("aria-label")).toBe(IT.disclaimerShort);
+    expect(d.querySelector(".ga-disclaimer-text")!.textContent).toBe("Risposte automatiche.");
+    expect(d.querySelector(".ga-disclaimer-dot")!.getAttribute("aria-hidden")).toBe("true");
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    w.$<HTMLButtonElement>(".ga-disclaimer-short")!.click();
+    expect(w.$(".ga-disclaimer")!.classList.contains("ga-full")).toBe(true);
+    expect(w.root.activeElement).toBe(w.$(".ga-disclaimer-text"));
+    // Folded by CSS once an answer has its actions, where :has() is understood; the whole text otherwise.
+    expect(STYLES).toContain(".ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer:not(.ga-full,.ga-notes-open) .ga-disclaimer-text{display:none}");
+  });
+
+  it("on touch screens the start's suggestions are one row that scrolls sideways; with a mouse they wrap", () => {
+    expect(STYLES).toMatch(/@media \(pointer:coarse\)\{\s*:host \.ga-start \.ga-suggestions\{[^}]*flex-wrap:nowrap;overflow-x:auto/);
+    expect(STYLES).toContain(":host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;");
   });
 });

@@ -1,0 +1,34 @@
+/**
+ * «Nuova conversazione» at the end of a conversation that is over (1.0.55), besides the menu: the team closed the
+ * request for a person, the visitor said the last answer helped, or nothing happened for a while after it.
+ */
+import type { ViewMessage } from "../chat/model.js";
+import { I, h } from "../dom.js";
+import type { Strings } from "../i18n/types.js";
+
+/** After this long without a new message, an answered conversation counts as over. */
+export const IDLE_MS = 5 * 60_000;
+
+/**
+ * When the conversation counts as over: now (0), at a later time (ms since the epoch, to look again then), or never
+ * (null) while it is not. `busy`: an answer is written or waited for, a person handles it or was asked for, or the
+ * question whether to continue is on screen.
+ */
+export function overAt(t: Pick<Strings, "handoffClosed" | "handoffClosedPaused">, messages: readonly ViewMessage[], busy: boolean): number | null {
+  const last = messages[messages.length - 1];
+  if (busy || !last) return null;
+  // The team closed the request: its notice is the last word.
+  if (last.role === "notice") return last.content === t.handoffClosed || last.content === t.handoffClosedPaused ? 0 : null;
+  // An answer of the assistant, whole, with nothing left to answer in it (an offer of a person, an approval).
+  if (last.role !== "assistant" || last.author || last.status !== "complete" || last.error || last.confirm || last.proposal?.open) return null;
+  if (last.feedback === "up") return 0;
+  const at = Date.parse(last.createdAt);
+  return Number.isNaN(at) ? null : at + IDLE_MS;
+}
+
+/** The row with the button, under the conversation. */
+export function endRow(t: Pick<Strings, "newChat">, start: () => void): HTMLElement {
+  const b = h("button", { class: "ga-btn ga-end-btn", type: "button", html: I.compose }, h("span", { text: t.newChat }));
+  b.addEventListener("click", start);
+  return h("div", { class: "ga-end" }, b);
+}
