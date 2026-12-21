@@ -64,7 +64,7 @@ test("Mascot: the installation's character on the button with its text, its mark
   await page.goto(`/demo?widget=${w.id}`);
   await expect(page.locator(".ga-launcher")).toBeVisible();
   await expect.poll(async () => (await page.evaluate(LOOK)).launcher).toMatchObject({ capsule: true, size: 64, picture: expect.stringMatching(/\/mascot-button(-moving)?\.svg$/) });
-  await expect(page.locator(".ga-launcher")).toContainText("Ask the town");
+  await expect(page.getByRole("button", { name: "Ask the town", exact: true })).toBeVisible();
   expect(asked.some((u) => u.endsWith("/mascot-button.svg") || u.endsWith("/mascot-button-moving.svg"))).toBe(true);
 
   await openChat(page);
