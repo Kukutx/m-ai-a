@@ -134,14 +134,35 @@ export function sourceFormOf(s: KnowledgeSource): SourceForm {
   };
 }
 
-/** The form for another type: a feed reads at most 100 items and is never read weekly. */
-export function withType(f: SourceForm, type: SourceType): SourceForm {
-  const feed = isFeed(type);
+/** A kind's sizing as typed. */
+export interface Sizing {
+  maxPages: string;
+  sync: number;
+}
+/** The sizing each kind left behind when the type was changed: a feed's, and the other types'. */
+export type SizingDrafts = Partial<Record<"feed" | "other", Sizing>>;
+const sizingKind = (type: string): "feed" | "other" => (isFeed(type) ? "feed" : "other");
+
+/**
+ * The form for another type. A feed reads at most 100 items and is never read weekly; its sizing is kept apart from
+ * the other types' (`drafts`, held by the dialog), so going through a feed and back leaves a site's pages and sync as
+ * they were typed (views/knowledge.js sizingDrafts).
+ */
+export function withType(f: SourceForm, type: SourceType, drafts: SizingDrafts = {}): SourceForm {
+  const from = sizingKind(f.type);
+  const to = sizingKind(type);
+  let { maxPages, sync } = f;
+  if (from !== to) {
+    drafts[from] = { maxPages, sync };
+    const draft = drafts[to];
+    if (draft) ({ maxPages, sync } = draft);
+  }
+  const feed = to === "feed";
   return {
     ...f,
     type,
-    maxPages: feed && Number(f.maxPages) > 100 ? "100" : f.maxPages,
-    sync: feed && f.sync > FEED_MAX_SYNC_HOURS ? DEFAULT_SYNC_HOURS : f.sync,
+    maxPages: feed && Number(maxPages) > 100 ? "100" : maxPages,
+    sync: feed && sync > FEED_MAX_SYNC_HOURS ? DEFAULT_SYNC_HOURS : sync,
   };
 }
 
@@ -218,11 +239,13 @@ export function createBody(f: SourceForm, headers: Record<string, string> | unde
   const pushed = isPushed(f.type);
   return {
     name: f.name.trim(),
-    description: f.description.trim() || null,
+    // A feed has no description (its field is hidden): one typed for another type stays in the form, unsent.
+    description: isFeed(f.type) ? null : f.description.trim() || null,
     type: f.type,
     url: pushed ? null : f.url.trim(),
     access: isFeed(f.type) ? ["public"] : accessValue(f),
-    maxPages: Number(f.maxPages) || 200,
+    // No page limit for documents added by hand or by the API (the field is hidden): the server's own.
+    ...(pushed ? {} : { maxPages: Number(f.maxPages) || 200 }),
     syncIntervalHours: pushed ? null : f.sync || null,
     ...(f.type === "api" ? { config: apiValue(f.api, headers) } : {}),
     ...(f.type === "suggestions" ? { feed: feedValue(f.feed, headers) } : {}),
