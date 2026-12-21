@@ -139,7 +139,8 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "model:ok":
       return t("A language model writes the answers.");
     case "privacy_notice:missing":
-      return t("The chat links no privacy notice. Enter its address in the widget, under Start screen and header.");
+      // The widget editor's category, by its own label (the classic console's widget editor).
+      return t("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", t("Texts for visitors"));
     case "privacy_notice:ok":
       return t("Linked at the bottom of the chat: {0}", str(p.url));
     case "privacy_notice:channel_missing":

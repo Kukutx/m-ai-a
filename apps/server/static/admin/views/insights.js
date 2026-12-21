@@ -54,7 +54,7 @@ export async function insights(main) {
       stat(tx("Answered from knowledge"), pct(ins.questions - ins.unanswered, ins.questions)),
       stat(tx("Handoffs to people"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
-      stat(tx("Ratings"), `${fmtNumber(ins.feedbackUp)} 👍 · ${fmtNumber(ins.feedbackDown)} 👎`),
+      stat(tx("Positive / negative ratings"), `${fmtNumber(ins.feedbackUp)} / ${fmtNumber(ins.feedbackDown)}`),
     ),
     // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
     me?.widgetScope
@@ -69,18 +69,23 @@ export async function insights(main) {
         })
       : null,
     // Roles that cannot read conversations get the figures, not what visitors wrote.
-    ins.quotesWithheld ? withheldCard(ins) : quoteLists(ins, { list, question, act }),
-    list(
-      tx("Tools"),
-      null,
-      ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
-      tx("No tool calls in this period."),
-    ),
-    list(
-      tx("Guardrails"),
-      tx("Questions refused and answers replaced by the assistants' guardrails."),
-      ins.guardrails.map((g) => h("tr", {}, h("td", { text: GUARDRAIL_LABELS[g.kind] ?? g.kind }), h("td", { class: "small", text: `${fmtNumber(g.count)}×` }))),
-      tx("Nothing was blocked in this period."),
+    ins.quotesWithheld ? withheldCard(ins) : wideLayout(quoteLists(ins, { list, question, act })),
+    // Two short lists side by side on a wide screen (CSS .ins-pair).
+    h(
+      "div",
+      { class: "ins-pair" },
+      list(
+        tx("Tools"),
+        null,
+        ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
+        tx("No tool calls in this period."),
+      ),
+      list(
+        tx("Guardrails"),
+        tx("Questions refused and answers replaced by the assistants' guardrails."),
+        ins.guardrails.map((g) => h("tr", {}, h("td", { text: GUARDRAIL_LABELS[g.kind] ?? g.kind }), h("td", { class: "small", text: `${fmtNumber(g.count)}×` }))),
+        tx("Nothing was blocked in this period."),
+      ),
     ),
   ));
 }
@@ -169,6 +174,15 @@ function quoteLists(ins, { list, question, act }) {
       tx("No questions yet."),
     ),
   ];
+}
+
+/**
+ * The lists of what visitors wrote on a wide screen (CSS .ins-pair, .ins-read): knowledge gaps and answers rated not
+ * helpful side by side; the other lists across the page, their running text at a reading width.
+ */
+function wideLayout([gaps, searches, downvoted, top]) {
+  for (const card of [searches, top]) card?.classList.add("ins-read");
+  return [h("div", { class: "ins-pair" }, gaps, downvoted), searches, top];
 }
 
 /**

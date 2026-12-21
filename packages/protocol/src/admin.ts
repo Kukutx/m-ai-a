@@ -758,6 +758,12 @@ export const AssistantInput = z.object({
   /** The template the form started from; unknown ids are refused. Not part of the version history. */
   templateId: TemplateId.nullable().optional(),
   changeNote: z.string().trim().max(300).optional(),
+  /**
+   * The name is a suggestion, as Quick setup's (1.0.55): when another assistant of the tenant has it, the next free
+   * « (n)» is added in the same transaction as the insert, and the response carries the name given. Without it, the
+   * name is kept as sent, another assistant's too.
+   */
+  nameIsSuggestion: z.boolean().optional(),
 });
 export type AssistantInput = z.infer<typeof AssistantInput>;
 /** Fields as an update takes them (PATCH, preview drafts). */
@@ -2781,9 +2787,15 @@ export const ActionTestResult = z.object({
   /**
    * Why it was not called: `secret_unreadable` (1.0.43), its saved headers cannot be read; `placeholder_in_host`
    * (1.0.45), its address takes its scheme, host or port from the arguments (saved before that was refused);
-   * `secret_origin_changed` (1.0.45), the arguments would take its saved headers to another site.
+   * `secret_origin_changed` (1.0.45), the arguments would take its saved headers to another site; `invalid_arguments`
+   * (1.0.55), the arguments do not match its parameters, as an assistant's run checks them.
    */
-  code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed"]).optional(),
+  code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed", "invalid_arguments"]).optional(),
+  /**
+   * With `invalid_arguments` (1.0.55): each argument at fault, as a 400's `details` name fields (`path`, `message`, the
+   * zod issue `code` and its limits), and for names the parameters do not have (`unrecognized_keys`) those names, `keys`.
+   */
+  details: z.array(z.looseObject({ path: z.string(), message: z.string(), code: z.string(), keys: z.array(z.string()).optional() })).optional(),
 });
 
 // ---------------------------------------------------------------------------
