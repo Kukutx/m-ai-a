@@ -306,8 +306,13 @@ test("console: the reading aids follow the style chosen until changed there, and
     await style("institutional");
     await expect(larger).toBeChecked();
     await expect(aloud).not.toBeChecked();
+    // After the save, the widget's readiness check, which opens when the widget is not ready yet.
+    const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${w.widget.id}/readiness`));
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog).toHaveCount(0);
+    await checked;
+    const readiness = page.getByRole("dialog", { name: /^Readiness of / });
+    if (await readiness.count()) await readiness.getByRole("button", { name: "Close" }).first().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
     expect((await w.call("GET", `/widgets/${w.widget.id}`)).features).toMatchObject({ largerText: true, readAloud: false });
   } finally {
     await w.remove();
