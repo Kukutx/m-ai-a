@@ -8,7 +8,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { SupportSessionStarted, TenantManagement } from "@m-ai-a/protocol";
-import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
+import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
@@ -107,7 +107,10 @@ export function ManagementCard({ customer }: { customer: Customer }) {
       <CardHeader>
         <CardDescription>{t("Management")}</CardDescription>
         <CardTitle>
-          <ManagementBadge value={customer.management} />
+          <span className="flex items-center gap-2">
+            {managed ? <ShieldCheck aria-hidden="true" className="size-5 shrink-0 text-success" /> : <Eye aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />}
+            {t(MANAGEMENT[customer.management])}
+          </span>
         </CardTitle>
       </CardHeader>
       <CardContent>

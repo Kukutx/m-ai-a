@@ -364,7 +364,7 @@ export async function runChecks(opts) {
     scriptProblems(f, "loader.js", l, null);
     const loaderAge = cacheSeconds(l.headers.get("cache-control"));
     if (loaderAge !== null && loaderAge > 86400) {
-      f.warn(`loader.js may be cached for ${age(loaderAge)}: after an upgrade visitors keep the old one`, "Keep the server's Cache-Control for loader.js (5 minutes) at the proxy or CDN");
+      f.warn(`loader.js may be cached for ${age(loaderAge)}: after an upgrade visitors keep the old one`, "Keep the server's Cache-Control for loader.js (no-cache: browsers ask on every load whether it changed) at the proxy or CDN");
     }
     const m = await http.call(new URL("manifest.json", loader).href).catch(() => null);
     const manifest = m?.status === 200 && m.json && typeof m.json === "object" ? m.json : null;
@@ -380,7 +380,7 @@ export async function runChecks(opts) {
       f.warn(`the widget files are version ${manifest.version}, the server ${report.version}`, "A cache or CDN serves old widget files: purge it, or wait until it expires");
     }
     const cc = l.headers.get("cache-control");
-    const cached = loaderAge !== null ? `cached ${age(loaderAge)}` : cc ? `Cache-Control: ${cc}` : "no Cache-Control";
+    const cached = loaderAge !== null ? `cached ${age(loaderAge)}` : /\bno-cache\b/i.test(cc ?? "") ? "checked on every load" : cc ? `Cache-Control: ${cc}` : "no Cache-Control";
     return f.result(`loader.js (${cached}) and ${app} load on other sites`, { loader, app });
   });
 

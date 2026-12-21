@@ -3,8 +3,10 @@
 The provider's operators (the staff of whoever runs a multi-tenant installation, each with a platform role) work in
 a section of the new console at `/console/platform/`. It shows every organisation the installation serves, its
 state, its activity and what needs a look, with figures only: an operator never sees a conversation, a visitor, a
-person's address or the content of a knowledge source there. Support access to one organisation's own console is
-separate: the customer approves it, and it is off on an installation until `SUPPORT_ACCESS` is turned on.
+person's address or the content of a knowledge source there. Entering one organisation's own console is support
+access: into a customer that entrusted its management to the provider («Managed by us», see
+[How we look after each customer](#how-we-look-after-each-customer)) an operator enters at once; into any other, only
+when one of its owners approves a request, and only on an installation where `SUPPORT_ACCESS` is on.
 
 It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [operations.md](operations.md#tenants))
 and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). Operators sign in on
@@ -20,15 +22,49 @@ checks every call against the role as well.
 
 | Page | What it shows | Permission | Roles |
 | --- | --- | --- | --- |
-| Customers | Every organisation, 50 at a time, searchable by name and filtered by state, with its [health](#health) | `platform:tenants.read` | all |
-| A customer | Tabs: Overview, People, Sites, Usage, Log, Support access, Settings (its labels, state, deletion and sign-in rule) | `platform:tenants.read`; Log `platform:log.read`; Support access `platform:support` | all; Log: owner, operations; Support access: owner, operations, support |
+| Customers | Every organisation, 50 at a time, as cards in a column per [management](#how-we-look-after-each-customer) (the default) or as a list, searchable by name and filtered by state and management, with its [health](#health) | `platform:tenants.read` | all |
+| A customer | Tabs: Overview (with how we look after it: the mode, changing it with `platform:tenants.write`, entering its console with `platform:support`), People, Sites, Usage, Log, Support access, Settings (its labels, state, deletion and sign-in rule) | `platform:tenants.read`; Log `platform:log.read`; Support access `platform:support` | all; Log: owner, operations; Support access: owner, operations, support |
 | Support access | Each time an operator asked to enter a customer's console: the customer's answer, the scope, how long | `platform:support` | owner, operations, support |
 | Operators | The provider's staff, their roles, two-step verification and how they sign in; what each role may do | `platform:operators.read` | all |
 | Platform log | What every operator, platform key and the shared token did, newest first, by kind or customer | `platform:log.read` | owner, operations |
 | Provider settings | The vendor details every customer sees (changed with `platform:vendor.write`), the sign-in floor under every customer, and the platform keys (with `platform:keys.manage`) | `platform:vendor.read` | all |
 
-The console reads in this release, except the vendor details. Suspending or deleting a customer, its limits,
-inviting operators and platform keys go through the platform API ([api.md](api.md#platform-api)).
+The console reads in this release, except the vendor details and the management of each customer (and entering a
+managed one). Suspending or deleting a customer, its limits, inviting operators and platform keys go through the
+platform API ([api.md](api.md#platform-api)).
+
+## How we look after each customer
+
+Each customer has a management mode, agreed with it and set by an operator (`tenants.management`, migration 069):
+
+| Mode | Meaning | What operators may do |
+| --- | --- | --- |
+| `status_only`, «Status only» (the default) | The customer manages itself. | See its state and health. Entering its console takes a support request one of its owners approves, where `SUPPORT_ACCESS` is on. |
+| `managed`, «Managed by us» | The customer entrusted its management to the provider. | Enter its console at once, without a request, to read or change its configuration. |
+
+`PUT /v1/platform/tenants/{id}/management` `{ management }` sets it (`platform:tenants.write`). Opening a customer's
+console to the provider asks the operator's code again; going back to `status_only` asks nothing and ends at once
+every grant the management opened (with `SUPPORT_ACCESS` off, every grant of that customer) and their sessions. Each
+change is `tenant.management` in the platform log and in the customer's own audit log, with the mode before and the
+grants it ended. `GET /v1/platform/tenants?management=` filters by it.
+
+`POST /v1/platform/tenants/{id}/enter` `{ scope, reason, ticket? }` enters a managed customer's console
+(`platform:support`, the operator's code every time). `scope` is `configuration` (read only) or `write` (assistants,
+knowledge, playbooks and quality tests, also changed); never conversations, which only an owner's approval opens, and
+never widgets, people, keys or settings. The server approves a grant for the operator at once, or takes the
+operator's active one that covers the scope, opens a support session and answers its token. The customer's audit log
+gets `support.request` and `support.approve` (marked `management: true`, nobody is asked by e-mail) and
+`support.enter`; its owners get the e-mail that says support access started. Inside, every page the operator opens
+and every change is in the customer's audit log as actor type `support`.
+
+The console opens the customer's console in a new tab (`/console/assistenza`). The token passes from the operator's
+page to that tab only, by a message between the two pages on the same origin, never through the address or the
+browser's storage, and is forgotten after two minutes if the tab never asks for it. The tab shows a banner across the
+top: whose console it is, who acts, until when, and **Leave**, which ends the support session and closes the tab.
+
+The customer stays in charge: its support rule `off` refuses every entry (`403 support_off`) and ends open sessions;
+its **Support access** page lists every grant, the management's included; a suspended customer is never entered
+(`409 tenant_suspended`). A customer that is `status_only` answers `409 not_managed`.
 
 ## Health
 

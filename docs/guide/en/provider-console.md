@@ -5,7 +5,7 @@ answers their support requests and keeps the provider's details up to date. No t
 operator account with a platform role and two-step verification.
 
 Contents: [Opening it](#opening-it) · [Customers](#customers) · [A customer's page](#a-customers-page) ·
-[Support access](#support-access) · [Operators](#operators) · [Platform log](#platform-log) ·
+[Managed by us or status only](#managed-by-us-or-status-only) · [Support access](#support-access) · [Operators](#operators) · [Platform log](#platform-log) ·
 [Provider settings](#provider-settings) · [What you do not see](#what-you-do-not-see)
 
 ## Opening it
@@ -24,8 +24,10 @@ shows only the pages your role may open; your name, e-mail and role are at the b
 
 ## Customers
 
-Every organisation you serve, 50 at a time (**Show more** for the next ones). Search by name, or show only active or
-suspended ones. Each row has:
+Every organisation you serve, 50 at a time (**Show more** for the next ones). By default you see them as cards in two
+columns, **Managed by us** and **Status only** (see [Managed by us or status only](#managed-by-us-or-status-only));
+**List** shows them in a table. Search by name, show only active or suspended ones, and only those we manage or those
+we see the state of. Each card, and each row of the list, has:
 
 - **State**: active, suspended (with the reason, when given) or deletion scheduled.
 - **Last activity**: the last conversation and the last console sign-in. A customer with neither for weeks may need a
@@ -40,7 +42,8 @@ suspended ones. Each row has:
 
 Open a customer by its name. The tabs:
 
-- **Overview**: what needs a look, the main figures and the latest activity.
+- **Overview**: how we look after the customer (managed by us or status only), what needs a look, the main figures and
+  the latest activity.
 - **People**: how many people can sign in, owners, owners still without two-step verification. Numbers only.
 - **Sites**: each website or messaging channel, its readiness (ready, or how many blocking steps and pieces of
   advice are open, as the customer's own Overview shows them) and today's tokens against its daily budget.
@@ -51,12 +54,36 @@ Open a customer by its name. The tabs:
 - **Settings**: name, your own identifier, labels, state, deletion, and the customer's sign-in rule within the floor
   every customer has.
 
+## Managed by us or status only
+
+Each customer is looked after in one of two ways, agreed with it:
+
+- **Status only** (the starting one): the customer manages itself. You see its state and health; entering its
+  console takes a support access request one of its owners approves.
+- **Managed by us**: the customer entrusted its management to us. You may enter its console when needed, without
+  asking each time.
+
+To change it, open the customer's **Overview** and choose **Change management**. Switching to **Managed by us** asks
+for the code of your authenticator app; going back to **Status only** ends our access to its console at once, open
+sessions included. Each change is in the platform log and in the customer's audit log.
+
+To enter the console of a customer we manage, choose **Enter its console** on its Overview:
+
+1. Choose what you may do: **Configuration, with changes** (assistants, knowledge, playbooks and quality tests) or
+   **Configuration, read only**. Conversations, widgets, people, keys and settings stay out.
+2. Write why (the customer reads it in its log) and the code of your authenticator app.
+3. Choose **Enter**: the customer's console opens in a new browser tab. A band across the top says whose console it
+   is, who is acting and until when; **Leave** ends the access and closes the tab.
+
+The customer stays in charge: every page you open and every change is in its audit log, its owners get an e-mail when
+you enter, and if it turns support access off nobody enters any more. A suspended customer cannot be entered.
+
 ## Support access
 
 To look inside a customer's own console you must ask, and an owner of the customer must approve, for a scope
 (configuration, conversations) and a number of hours. This page lists every request, its answer and how long it
 lasts; the customer sees the same list. On a new installation support access is off until its security review has
-passed: the page then says so.
+passed: the page then says so. For customers managed by us it works regardless, as described above.
 
 ## Operators
 

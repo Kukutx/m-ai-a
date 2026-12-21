@@ -1,5 +1,6 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
 import { withTestDatabase } from "./helpers.js";
+import { menuSeen, openHistory, openWithHeader, titleSeen } from "./header-parts.js";
 import {
   answerWithReplies,
   ask,
@@ -522,6 +523,95 @@ for (const [width, wide] of [
     for (let i = 1; i < boxes.length; i++) expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
   });
 }
+
+// The institutional header on a phone with text at 125 % (390 px seen as 312 px): the buttons close together, the
+// picture's ring and the name a size smaller, so the name has the room for two lines (at least 140 px, the header's
+// alone, whatever the font) and is never cut where two lines hold it. History has no person or expand button: its title
+// on one line.
+test("on a phone with large text the institutional header gives the assistant's name two lines; History's title one line", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  await openWithHeader(page, { name: "Assistente del Comune di Valdoria", theme: { preset: "institutional" } });
+  const name = await titleSeen(page);
+  expect(name.room).toBeGreaterThanOrEqual(140);
+  if (name.needs <= 2) expect(name).toMatchObject({ shown: name.needs, cut: false });
+  const buttons = await openHistory(page);
+  expect(buttons).not.toContain("Parla con un operatore");
+  expect(buttons).not.toContain("Espandi");
+  expect(await titleSeen(page)).toMatchObject({ needs: 1, shown: 1, cut: false });
+});
+
+// The "More" menu as wide as its longest item (Nuova conversazione on one line), within the room left of its button on
+// a phone; the round button to the newest content at the conversation's end corner, never over the open menu.
+for (const preset of ["institutional", "default"]) {
+  test(`the menu's items keep one line and the round button keeps out of the open menu (${preset}, 312 px)`, async ({ page }) => {
+    await page.setViewportSize({ width: 312, height: 675 });
+    await answerWithReplies(page, { theme: preset === "default" ? {} : { preset }, name: "Assistente del Comune" }, IT);
+    const toLatest = page.locator(".ga-to-latest");
+    await page.locator(".ga-body").evaluate((b) => {
+      b.style.scrollBehavior = "auto";
+      b.scrollTop = 0;
+    });
+    await expect(toLatest).toBeVisible();
+    const [button, body] = await Promise.all([toLatest.boundingBox(), page.locator(".ga-body").boundingBox()]);
+    expect(button.x + button.width).toBeGreaterThan(body.x + body.width - 24);
+    await page.locator(".ga-header [aria-haspopup=menu]").click();
+    await expect(page.locator(".ga-menu")).toBeVisible();
+    await expect(toLatest).toBeHidden();
+    const menu = await menuSeen(page);
+    expect(menu.width).toBe(312 - 64);
+    for (const [item, oneLine] of menu.items) expect(oneLine, item).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ga-menu")).toBeHidden();
+    await expect(toLatest).toBeVisible();
+  });
+}
+
+// The start screen taller than the panel (the hero's list and links): a shadow at the body's foot says there is more,
+// gone at the end.
+test("a start screen taller than the panel shows a shadow at its foot until its end", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 560 });
+  await openWithHeader(page, { name: "Assistente del Comune", theme: { preset: "institutional", welcomeStyle: "hero", textSize: "xlarge" } });
+  const shadow = () => page.locator(".ga-latest-wrap").evaluate((w) => getComputedStyle(w, "::before").opacity);
+  const body = page.locator(".ga-body");
+  expect(await body.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeGreaterThan(40);
+  await expect.poll(shadow).toBe("1");
+  await body.evaluate((b) => {
+    b.style.scrollBehavior = "auto";
+    b.scrollTop = b.scrollHeight;
+  });
+  await expect.poll(shadow).toBe("0");
+});
+
+// Touch screens: the copy and rating buttons under an answer in 44 px boxes side by side, each its own; a source number
+// in the text answers a touch a little above and below its digits too.
+test("under an answer the copy and rating buttons answer touches in 44 px boxes of their own; a source number around it", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 800 });
+  const answer = await answerWithReplies(page, { theme: { feedbackStyle: "icons" }, name: "Assistente del Comune" }, IT);
+  await answer.locator(".ga-actions").scrollIntoViewIfNeeded();
+  const boxes = await answer.locator(".ga-actions").evaluate((row) => {
+    const root = row.getRootNode();
+    return [...row.querySelectorAll(":scope > button.ga-icon-btn")].map((b) => {
+      const r = b.getBoundingClientRect();
+      const own = [];
+      // Across its middle and down its middle, 2 px in from its edges (a round button answers within its circle).
+      const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+      for (let x = r.left + 2; x <= r.right - 2; x += 2) own.push(root.elementFromPoint(x, cy)?.closest("button") === b);
+      for (let y = r.top + 2; y <= r.bottom - 2; y += 2) own.push(root.elementFromPoint(cx, y)?.closest("button") === b);
+      return { label: b.getAttribute("aria-label"), left: r.left, right: r.right, width: Math.round(r.width), height: Math.round(r.height), own: own.every(Boolean) };
+    });
+  });
+  expect(boxes.length).toBe(3);
+  for (const b of boxes) expect(b, b.label).toMatchObject({ width: 44, height: 44, own: true });
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
+  const cite = answer.locator(".ga-cite").first();
+  await cite.scrollIntoViewIfNeeded();
+  const reach = await cite.evaluate((c) => {
+    const r = c.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    return [r.top - 4, r.bottom + 4].map((y) => c.getRootNode().elementFromPoint(x, y)?.closest(".ga-cite") === c);
+  });
+  expect(reach).toEqual([true, true]);
+});
 
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });

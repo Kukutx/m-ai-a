@@ -34,7 +34,7 @@ export async function settings(main) {
   const days = (n) => plural(n, tx("{0} day", n), tx("{0} days", n));
   // The retention period decides when conversations are deleted: only an Owner changes it.
   const owner = isOwner();
-  const retention = h("input", { type: "number", name: "retentionDays", min: 1, max: 3650, step: 1, value: st.retentionDays ?? "", readonly: !owner, placeholder: defaults.retentionDays ? tx("Server default: {0}", days(defaults.retentionDays)) : tx("Keep forever") });
+  const retention = h("input", { type: "number", name: "retentionDays", min: 1, max: 3650, step: 1, value: st.retentionDays ?? "", readonly: !owner, placeholder: defaults.retentionDays ? tx("Server default: {0}", days(defaults.retentionDays)) : tx("Keep forever"), "data-placeholder": "default" });
   // Shown while nothing is ever deleted: personal data should not be kept longer than needed.
   const retentionWarning = h("p", {
     id: "retention-warning",
@@ -63,6 +63,7 @@ export async function settings(main) {
     step: 1,
     value: st.dailyTokenBudget ?? "",
     placeholder: defaults.dailyTokenBudget ? tx("Server default: {0}", fmtNumber(defaults.dailyTokenBudget)) : tx("No daily limit."),
+    "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
   const msg = h("div");
@@ -247,7 +248,7 @@ function newKeyDialog(reload) {
 
 /** Erase a visitor's data (right to erasure), with what was found. */
 function eraseCard() {
-  const subject = h("input", { name: "subjectId", required: true, maxlength: 200, placeholder: tx("user:123 or anon:…") });
+  const subject = h("input", { name: "subjectId", required: true, maxlength: 200, placeholder: tx("e.g. {0}", tx("user:123 or anon:…")) });
   const out = h("div", { "aria-live": "polite" });
   const form = h(
     "form",

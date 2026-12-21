@@ -298,7 +298,8 @@ const EnvSchema = z.object({
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(400),
   /**
    * Support access (1.0.55): the provider's operators enter a customer's console through a grant an owner of the
-   * customer approved. Off until its security review has passed: its routes answer 404 and support sessions are refused.
+   * customer approved. Off until its security review has passed: its routes answer 404 and support sessions are refused,
+   * except for the customers that entrusted their management to the provider (`tenants.management = 'managed'`).
    */
   SUPPORT_ACCESS: bool.default(false),
   /** Hours a support grant lasts, and the most one request or one extension may ask for. */
