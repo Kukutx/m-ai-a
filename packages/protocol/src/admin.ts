@@ -264,6 +264,11 @@ export const HandoffContactRequest = z
     email: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactEmail.optional()),
     phone: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactPhone.optional()),
     message: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactMessage.optional()),
+    /**
+     * The group chosen on the card whose answer offered this form (1.0.55), as on POST /handoff: the contact goes to it
+     * (null: the general queue). Absent: no card with groups led here. One the card no longer offers: 409 `team_not_offered`.
+     */
+    teamId: Id.nullable().optional(),
   })
   .refine((c) => !!c.email || !!c.phone, { ...because("an e-mail address or a phone number", "contact_needed"), path: ["email"] });
 export type HandoffContactRequest = z.infer<typeof HandoffContactRequest>;

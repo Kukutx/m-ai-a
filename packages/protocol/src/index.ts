@@ -768,7 +768,8 @@ export const HandoffRequest = z.object({
   proposalId: Id.optional(),
   /**
    * The group the visitor chose on the card (1.0.55), one of `handoff.teams`; absent or null: the general queue. A group
-   * that is no longer there counts as none.
+   * the assistant does not offer (deleted since, or groups not shown for it): 409 `team_not_offered`, and nothing is
+   * recorded; the widget asks again with the groups of now.
    */
   teamId: Id.nullable().optional(),
 });
