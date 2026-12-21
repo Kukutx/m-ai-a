@@ -47,7 +47,7 @@ import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { isSupportedSchema } from "../../lib/jsonSchema.js";
+import { argumentIssues, isSupportedSchema, validateArguments } from "../../lib/jsonSchema.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
@@ -79,7 +79,7 @@ import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
 import { listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
-import { actorName, param, REVISION_CHECK, route } from "../define.js";
+import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { answeredGaps, correctedReplies, GAPS_CHECKED, questionHash } from "../../knowledge/answerLinks.js";
 
@@ -196,12 +196,19 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/actions/{id}/test", tag: A, summary: "Call an action with test arguments",
-      description: "Not called, with `code: \"placeholder_in_host\"` (1.0.45), when the action's address, saved before that was refused, takes its scheme, host or port from the arguments; with `code: \"secret_origin_changed\"` when the arguments would take its saved headers to another site.",
+      description: "Not called, with `code: \"placeholder_in_host\"` (1.0.45), when the action's address, saved before that was refused, takes its scheme, host or port from the arguments; with `code: \"secret_origin_changed\"` when the arguments would take its saved headers to another site; with `code: \"invalid_arguments\"` (1.0.55) when the arguments do not match its parameters, which an assistant's run also refuses; its `details` name each argument at fault.",
       auth: "admin", body: ActionTestRequest, response: { status: 200, schema: ActionTestResult },
     },
     async (c, { body }) => {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
+      // Checked as a run checks a model's arguments, before anything is sent.
+      const invalid = validateArguments(a.parameters, body.arguments);
+      if (invalid) {
+        // Each argument at fault, as a 400 names a field, and the names the parameters do not have: what to fill or take out.
+        const details = (argumentIssues(a.parameters, body.arguments) ?? []).map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
+        return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${invalid}).`, durationMs: 0, code: "invalid_arguments" as const, details });
+      }
       const r = await callAction(a, body.arguments, {
         key: s.secretsKey,
         signingSecret: null,
@@ -298,6 +305,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, { method: "get", path: "/v1/admin/webhooks/{id}/deliveries", tag: A, summary: "Recent deliveries of a webhook", description: "`lastError`: the status and its standard phrase (`HTTP 500 Internal Server Error`), or why it could not be sent; never what the receiver answered (1.0.45).", auth: "admin", response: { status: 200, schema: z.array(WebhookDelivery) } },
     async (c) => {
+      // Another organisation's webhook, or none: not found, as for every route naming one.
+      if (!(await getWebhook(sql, tid(c), param(c, "id")))) throw notFound("webhook");
       const rows = await sql<{ id: string; payload: { event: string }; status: "queued"; attempts: number; last_error: string | null; created_at: Date; updated_at: Date }[]>`
         SELECT id, payload, status, attempts, last_error, created_at, updated_at FROM jobs
         WHERE tenant_id = ${tid(c)} AND type = 'deliver_webhook' AND payload->>'webhookId' = ${param(c, "id")}
