@@ -498,6 +498,26 @@ export interface NormattivaOptions {
 
 const DAY_MS = 86_400_000;
 
+/** `p`, or the reason `signal` gives when it stops first (the wait for an answer another read asked for). */
+function until<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return p;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", stop);
+        resolve(v);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", stop);
+        reject(err);
+      },
+    );
+  });
+}
+
 /** What an article read holds besides its text. */
 type ReadBase = Omit<LawArticleText, "heading" | "commi" | "text" | "missing" | "repealed" | "more" | "kind">;
 
@@ -514,10 +534,19 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
   });
   let apiPausedUntil = 0;
   let robots: { at: number; text: string | null } | null = null;
+  // Asked once at a time: reads that need the same act, or robots.txt, while it is being asked wait for that answer.
+  const findingActs = new Map<string, Promise<{ date: string; number: string; title: string } | LawReadFailure>>();
+  let readingRobots: Promise<void> | null = null;
 
-  /** One request, in its turn in the queue (whose: `o.who`); `o.onRequest` hears it leave. */
-  const call = async (req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">) => {
+  /**
+   * One request, in its turn in the queue (whose: `turn.who`); `turn.onRequest` hears it leave. Null, with nothing
+   * sent, when `skip` says at its turn that it is no longer worth sending (the API paused meanwhile).
+   */
+  async function call(req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">): Promise<{ status: number; body: string }>;
+  async function call(req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">, skip: () => boolean): Promise<{ status: number; body: string } | null>;
+  async function call(req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">, skip?: () => boolean) {
     await spacing.take(req.signal, turn.who);
+    if (skip?.()) return null;
     turn.onRequest?.();
     try {
       return await fetcher(req);
@@ -526,13 +555,34 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
       o.log?.warn({ err: (err as Error)?.message ?? String(err), url: req.url.replace(/\?.*$/, "") }, "normattiva request failed");
       return { status: 0, body: "" };
     }
-  };
+  }
 
-  /** The act's date, number and title from the API's advanced search; a failure when it is not exactly one act. */
+  /**
+   * The act's date, number and title; a failure when it is not exactly one act. Asked once: a read that needs it while
+   * it is being asked waits for that answer (and asks again itself if the read that asked was stopped).
+   */
   async function findAct(kind: NormattivaKind, number: string, year: number, o: LawReadOptions) {
     const key = actKeyOf(kind, number, year);
-    const known = acts.get(key);
-    if (known) return known;
+    for (;;) {
+      const known = acts.get(key);
+      if (known) return known;
+      const asked = findingActs.get(key);
+      if (!asked) break;
+      try {
+        return await until(asked, o.signal);
+      } catch (err) {
+        o.signal?.throwIfAborted();
+        if (err instanceof SpacingBusy) throw err;
+      }
+    }
+    const asking = searchAct(kind, number, year, o).finally(() => findingActs.delete(key));
+    findingActs.set(key, asking);
+    return asking;
+  }
+
+  /** The act from the API's advanced search, kept for the day (an hour for «not found»). */
+  async function searchAct(kind: NormattivaKind, number: string, year: number, o: LawReadOptions) {
+    const key = actKeyOf(kind, number, year);
     const r = await call({
       url: `${NORMATTIVA_API}/ricerca/avanzata`,
       method: "POST",
@@ -563,12 +613,27 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     return found;
   }
 
+  /** Whether robots.txt lets the article's page be read; robots.txt is asked once at a time, kept a day (10 minutes when it failed). */
   const pageAllowed = async (o: LawReadOptions): Promise<boolean> => {
-    if (!robots || Date.now() - robots.at > DAY_MS || (robots.text === null && Date.now() - robots.at > 10 * 60_000)) {
-      const r = await call({ url: `${NORMATTIVA_SITE}/robots.txt`, method: "GET", maxBytes: 256 * 1024, signal: o.signal }, o);
-      robots = { at: Date.now(), text: r.status === 200 ? r.body : r.status === 404 ? "" : null };
+    const stale = () => !robots || Date.now() - robots.at > DAY_MS || (robots.text === null && Date.now() - robots.at > 10 * 60_000);
+    while (stale()) {
+      if (readingRobots) {
+        try {
+          await until(readingRobots, o.signal);
+        } catch (err) {
+          o.signal?.throwIfAborted();
+          if (err instanceof SpacingBusy) throw err;
+        }
+        continue;
+      }
+      const reading = (async () => {
+        const r = await call({ url: `${NORMATTIVA_SITE}/robots.txt`, method: "GET", maxBytes: 256 * 1024, signal: o.signal }, o);
+        robots = { at: Date.now(), text: r.status === 200 ? r.body : r.status === 404 ? "" : null };
+      })().finally(() => (readingRobots = null));
+      readingRobots = reading;
+      await reading;
     }
-    return robots.text !== null && robotsAllow(robots.text, "/uri-res/N2Ls");
+    return robots!.text !== null && robotsAllow(robots!.text, "/uri-res/N2Ls");
   };
 
   /** What was read, as given: the commi asked (or the first ones of a long article), notes, the article's state. */
@@ -658,8 +723,10 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     // The API refuses the URNs of decrees of the President of the Republic and of the President of the Council of
     // Ministers (400, «urn assente o non valido»): their page is read at once.
     if (!API_REFUSES.has(kind) && Date.now() >= apiPausedUntil) {
-      const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal }, opts);
-      if (r.status === 200) {
+      // Not sent when the API failed for another read while this one waited for its turn.
+      const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal }, opts, () => Date.now() < apiPausedUntil);
+      if (!r) lastFailure = "the API did not answer another reading just before";
+      else if (r.status === 200) {
         let parsed: unknown = null;
         try {
           parsed = JSON.parse(r.body);

@@ -19,7 +19,7 @@ import { articleFromHtml, italianLawReferences, linkedArticle, linkedRequest, no
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
-import { carryEarlierLaw, earlierLawRequests, LAW_TOOL, lawPassage, lawReading, useLawProvider, type EarlierTurn } from "../src/runs/lawArticles.js";
+import { carryEarlierLaw, earlierLawRequests, LAW_TOOL, lawPassage, lawReading, lawRequestOf, useLawProvider, type EarlierTurn } from "../src/runs/lawArticles.js";
 import { toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
 
@@ -33,8 +33,14 @@ const silent = createLogger("silent");
 const ask = (ref: string, commi: string[] = []): LawArticleRequest => ({ ...parseArticleUrn(ref)!, commi });
 const never = new AbortController().signal;
 
-/** Normattiva as recorded for L. 241/1990 (any article), with a delay per request; records each request and how many run at once. */
-function fake241(o: { delayMs?: number; hang?: boolean } = {}) {
+/** The public page of article `n` of L. 241/1990: the recorded art. 3, numbered `n`. */
+const page241 = (n: string) => fx("page-l241-1990-art3.html").replace('id="art_3">Art. 3</h2>', `id="art_${n}">Art. ${n}</h2>`);
+
+/**
+ * Normattiva as recorded for L. 241/1990 (any article, by the API or, with `api` failing, by its page), with a delay per
+ * request; records each request and how many run at once.
+ */
+function fake241(o: { delayMs?: number; hang?: boolean; api?: number } = {}) {
   const calls: string[] = [];
   let open = 0;
   let most = 0;
@@ -46,13 +52,16 @@ function fake241(o: { delayMs?: number; hang?: boolean } = {}) {
       if (o.hang) await new Promise((_, reject) => req.signal?.addEventListener("abort", () => reject(req.signal!.reason)));
       if (o.delayMs) await new Promise((ok) => setTimeout(ok, o.delayMs));
       if (req.url.endsWith("/ricerca/avanzata")) return { status: 200, body: SEARCH_241 };
-      if (req.url.endsWith("/dettaglio-atto-urn")) return { status: 200, body: article241(/~art(\w+)$/.exec((req.body as { urn: string }).urn)![1]!) };
+      if (req.url.endsWith("/dettaglio-atto-urn")) return o.api ? { status: o.api, body: "" } : { status: 200, body: article241(/~art(\w+)$/.exec((req.body as { urn: string }).urn)![1]!) };
+      const page = /\/uri-res\/N2Ls\?.*~art(\w+)!vig=/.exec(req.url)?.[1];
+      if (page) return { status: 200, body: page241(page) };
       return { status: 404, body: "" };
     } finally {
       open--;
     }
   };
-  return { fetch, calls, most: () => most, api: () => calls.filter((u) => u.endsWith("/dettaglio-atto-urn")).length };
+  const count = (end: RegExp) => calls.filter((u) => end.test(u)).length;
+  return { fetch, calls, most: () => most, api: () => count(/\/dettaglio-atto-urn$/), count };
 }
 
 /** A provider that answers each article with what `reads` gives for it (by its article number). */
@@ -325,6 +334,21 @@ describe("one call of the tool", () => {
     const read = run(recordingSql().sql, normattivaProvider({ fetch: f.fetch, spacing: new Spacing(0) }), { callMs: 100 });
     const out = await Promise.race([read({ articles: [{ act_kind: "legge", act_number: "241", act_year: 1990, article: "3" }] }), new Promise<string>((ok) => setTimeout(() => ok("still waiting"), 3000))]);
     expect(out).toContain("the text could not be read now (the database of laws did not answer in time)");
+  });
+
+  it("asks the act and robots.txt once for articles read together, and no more of the API after it failed", async () => {
+    // The real ratios scaled 1:20: 2 s apart, 12 s of wait at most, 20 s per call.
+    const f = fake241({ api: 503 });
+    const read = run(recordingSql().sql, normattivaProvider({ fetch: f.fetch, spacing: new Spacing(100, Date.now, 600) }), { callMs: 1500 });
+    const out = await read({ articles: ["1", "2", "4"].map((article) => ({ act_kind: "legge", act_number: "241", act_year: 1990, article })) });
+    expect(out).not.toContain("could not be read now");
+    for (const [i, n] of [[2, "1"], [3, "2"], [4, "4"]] as const) expect(out).toContain(`[${i}] LEGGE 7 agosto 1990, n. 241, art. ${n}`);
+    expect({ search: f.count(/\/ricerca\/avanzata$/), api: f.api(), robots: f.count(/\/robots\.txt$/), pages: f.count(/\/uri-res\/N2Ls\?/) }).toEqual({ search: 1, api: 1, robots: 1, pages: 3 });
+  });
+
+  it("keeps of the commi the model names only those shaped as a comma's number", () => {
+    const r = lawRequestOf(stub({}), { act_kind: "legge", act_number: "241", act_year: 1990, article: "3", commi: ["1, 2 e 3 del presente articolo", "4", "5-bis", " 6 ter ", "12345678901234567", "comma 7"] }, []);
+    expect(r).toMatchObject({ article: "3", commi: ["4", "5-bis", "6 ter"] });
   });
 
   it("gives back the reads its queue refused before anything was sent; not one refused after a request left", async () => {
