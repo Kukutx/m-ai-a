@@ -255,6 +255,11 @@ export interface ReadinessContext {
   /** Visitor texts in other languages. */
   languages: ReadinessLanguages;
   suggestions: ReadinessSuggestions;
+  /**
+   * The installation, the same for every widget (1.0.55): its security contact is set (security.txt and the page
+   * /security name it), and PUBLIC_BASE_URL is https (only then may security.txt name itself and its policy).
+   */
+  installation: { securityContact: boolean; publicHttps: boolean };
 }
 
 export interface CheckResult {
@@ -748,6 +753,14 @@ export const CHECKS: CheckDef[] = [
       if (empty.length) return todo("not_checked", { languages: empty.map((l) => l.language) });
       return ok(null, { languages: shown.map((l) => l.language) });
     },
+  },
+  // 1.0.55: where people report a vulnerability in this service (RFC 9116 security.txt and the page /security), as the
+  // ACN cloud regulation (RS.AN-05) and DPCM 30/04/2025 Annex 1 ask of a supplier. The installation's, on every widget.
+  {
+    id: "security_contact",
+    severity: "advice",
+    page: "settings",
+    evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
   },
   // D13 item 7: the data-protection officer has reviewed what this site does with visitors' data. A person decides,
   // for the settings in PRIVACY_REVIEW_COVERS.
