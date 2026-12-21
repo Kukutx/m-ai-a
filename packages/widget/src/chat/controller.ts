@@ -72,8 +72,13 @@ export interface ChatView {
   ackGiven(version: string, days: number | null | undefined): boolean;
   /** The version of the notice the visitor acknowledged, while the widget asks for one; else null. */
   ackVersion(): string | null;
-  /** Asks for the acknowledgement; `details`: the notice the server sent with its refusal. */
-  askAck(details?: unknown): void;
+  /**
+   * Asks for the acknowledgement; `details`: the notice the server sent with its refusal; `then`: what the visitor
+   * tried to do, done once they acknowledge (the question they sent).
+   */
+  askAck(details?: unknown, then?: () => void): void;
+  /** Sends what the box holds, as the Send button does (nothing when it is empty). */
+  sendDraft(): void;
   /** A person on the team wrote, or nobody joined in time (`text`, read out): an unread badge while the panel is closed. */
   unread(text?: string): void;
   /**
@@ -664,9 +669,10 @@ export class ChatController {
     const back = () => (files.length ? view.filesBack(files, content, false) : view.restore(content));
     if (view.ackNeeded()) {
       // Nothing is sent before the visitor acknowledges the privacy notice, to the assistant or to a person: it waits in
-      // the box, or a failed answer asked again stays, with its Retry button.
+      // the box, or a failed answer asked again stays, with its Retry button; acknowledged, it goes (what the box then
+      // holds: the visitor may have changed it).
       if (!retried) back();
-      view.askAck();
+      view.askAck(undefined, retried ? () => void this.send(content, retried, files) : () => view.sendDraft());
       return;
     }
     if (retried) this.remove(retried);

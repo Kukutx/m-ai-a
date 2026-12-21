@@ -117,7 +117,7 @@ export default {
   newTab: "(si apre in una nuova scheda)",
   privacy: "Informativa privacy",
   privacyAckText: "Ho letto l'[informativa privacy]",
-  privacyAckButton: "Ho letto",
+  privacyAckButton: "Confermo",
   privacyAckRequired: "Prima della prima domanda occorre confermare di aver letto l'informativa privacy.",
   privacyAckSearch: "La ricerca parte dopo la conferma di aver letto l'informativa privacy.",
   tableLabel: "Tabella",

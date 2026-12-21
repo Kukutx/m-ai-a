@@ -8,6 +8,8 @@
 
 - **The chat works again in the oldest supported browsers.** Sending a question failed in Chrome 90–91 and Safari 15.0–15.3, and the privacy acknowledgement in Chrome 90–92, Firefox 90–91 and Safari 15.0–15.3: the widget used two built-in functions those versions lack. It no longer does, and the build now stops on any built-in newer than the supported browsers, in our code or a dependency's.
 
+- **A question sent before the privacy acknowledgement goes once the visitor acknowledges.** It used to wait in the box until sent again; now, once the notice is acknowledged, what the box holds is sent (nothing if the visitor emptied it), with its files. The Italian button reads «Confermo», so it no longer repeats «Ho letto l'informativa privacy» above it.
+
 ## Per i clienti
 
 ### Correzioni
@@ -19,3 +21,5 @@
 - **I testi in italiano per i visitatori non mescolano più «tu» e «Lei».** I testi del widget e quelli del server per i visitatori (errori, scheda e messaggi del passaggio a un operatore, risposte sui canali di messaggistica) usano una forma neutra, adatta sia a un assistente che dà del tu sia a uno che dà del Lei: ad esempio «Risponde Maria Rossi», «Scrivi una domanda…», «Richiesta annullata.», «Parlare con un operatore?». Sono neutri anche i messaggi predefiniti di passaggio a un operatore, di rifiuto e di supporto. Le etichette dei pulsanti restano come prima; le altre lingue non cambiano.
 
 - **La chat funziona di nuovo nei browser più vecchi supportati.** Su Chrome 90–91 e Safari 15.0–15.3 l'invio di una domanda non riusciva, e su Chrome 90–92, Firefox 90–91 e Safari 15.0–15.3 non riusciva la conferma dell'informativa privacy: il widget usava due funzioni che quelle versioni non hanno. Ora non le usa più.
+
+- **La domanda inviata prima della conferma dell'informativa privacy parte appena il visitatore conferma.** Prima restava nel campo finché non veniva inviata di nuovo; ora, alla conferma, parte ciò che il campo contiene (nulla, se il visitatore l'ha svuotato), con i suoi file. Il pulsante in italiano dice «Confermo» e non ripete più «Ho letto l'informativa privacy» scritto sopra.

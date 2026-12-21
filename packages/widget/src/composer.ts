@@ -548,6 +548,11 @@ export class Composer {
     }
   }
 
+  /** Sends what the box holds, as the Send button does: the question that waited for the privacy notice. */
+  sendDraft() {
+    this.submit();
+  }
+
   private submit() {
     const { chat, env } = this.d;
     // Nothing while Continue loads its conversation (1.0.50): its draft comes back first, to be seen before it is sent.

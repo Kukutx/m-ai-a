@@ -132,6 +132,8 @@ class App {
   private composer!: Composer;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
+  /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
+  private afterAck: (() => void) | null = null;
   /** The same, in the Help tab, where the widget asks for it before a search too (shown when the server says so). */
   private searchAck!: PrivacyAck;
   // The messages on screen
@@ -359,6 +361,7 @@ class App {
       busy: () => this.composer.syncSendButton(),
       follow: () => (this.list.following = true),
       restore: (text) => this.composer.restore(text),
+      sendDraft: () => this.composer.sendDraft(),
       putBack: (text) => this.composer.putBack(text),
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
@@ -394,8 +397,9 @@ class App {
       ackNeeded: () => this.built && this.ack.needed(),
       ackGiven: (version, days) => this.built && this.ack.given(version, days),
       ackVersion: () => this.ackVersion(),
-      askAck: (details) => {
+      askAck: (details, then) => {
         if (!this.built) return;
+        this.afterAck = then ?? null;
         this.ack.require(details);
         this.announce(this.env.t.privacyAckRequired);
       },
@@ -403,6 +407,7 @@ class App {
       filesBack: (files, text, off) => this.composer.filesBack(files, text, off),
       free: (m, files) => this.composer.free(m, files),
       cleared: (focus) => {
+        this.afterAck = null;
         this.syncHandoff();
         this.composer.filesOff = false;
         this.composer.clearPending();
@@ -436,6 +441,7 @@ class App {
       // An acknowledgement given on this page and not kept by the browser was the previous visitor's;
       // the next one reads the notice at once (a kept one went with the previous identity, see Client).
       this.ack.mem = this.searchAck.mem = "";
+      this.afterAck = null;
       this.ack.render();
       this.searchAck.render();
       // Signed-in visitors may read more of the knowledge.
@@ -877,8 +883,14 @@ class App {
       h("span", { class: "ga-wait-body" }, this.waitText, this.waitMore),
       this.cancelBtn,
     );
+    // Acknowledged: the input box takes over, and the question that waited for it is sent.
     this.ack = new PrivacyAck(env, client, () => this.asked(), () => {
-      if (this.nav.view === "chat") this.composer.input.focus();
+      const then = this.afterAck;
+      this.afterAck = null;
+      if (this.nav.view !== "chat") return;
+      this.composer.input.focus();
+      // After the click that acknowledged has finished (the block hidden, the acknowledgement kept).
+      if (then) setTimeout(then);
     });
     // Given in the Help tab: the search it held back goes on. Its button goes with the notice: the focus moves to the
     // search box, or after a tap or a click to the view, so no on-screen keyboard opens over the results.
