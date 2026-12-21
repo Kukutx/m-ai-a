@@ -228,6 +228,8 @@ const EIGHT = Object.fromEntries(
 );
 
 test("eight languages at Extra large: the menu stays inside the chat and scrolls, every item reachable by keyboard", async ({ page, request }) => {
+  // Two screens, each with an answer to make the menu its longest.
+  test.setTimeout(120_000);
   const w = await italianAssistant(request, { preset: "institutional" }, EIGHT);
   try {
     for (const [width, height, textScale] of [
