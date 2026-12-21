@@ -45,3 +45,22 @@ export function streamAccess(c: Context<AppEnv>, s: Services): () => Promise<boo
     return !!now && now.role === actor.role && can(now.role, "conversations:read") && sameSites(opened, now.sites);
   };
 }
+
+/** A write that waited this long (a slow connection) is followed by another read of the caller before the next one. */
+const RECHECK_MS = 250;
+
+/**
+ * Before each write of a stream: whether it may still write. `true` forces a read of the caller (each new batch);
+ * otherwise the caller is read again once RECHECK_MS passed since the last read, so a write held by a slow connection
+ * and resumed after access was revoked is the last one. Never past `until` (the stream's lifetime).
+ */
+export function writeGate(stillServed: () => Promise<boolean>, until: number): (force?: boolean) => Promise<boolean> {
+  let checked = 0;
+  return async (force = false) => {
+    if (Date.now() >= until) return false;
+    if (!force && Date.now() - checked < RECHECK_MS) return true;
+    if (!(await stillServed())) return false;
+    checked = Date.now();
+    return true;
+  };
+}

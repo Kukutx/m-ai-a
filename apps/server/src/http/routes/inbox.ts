@@ -26,7 +26,7 @@ import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
-import { streamAccess } from "../streamAccess.js";
+import { streamAccess, writeGate } from "../streamAccess.js";
 
 const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count, " +
   "(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = conversations.widget_id) AS channel_provider";
@@ -192,6 +192,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
             wake?.();
           });
           const started = Date.now();
+          const may = writeGate(stillServed, started + FOLLOW_MAX_MS);
           let lastWrite = Date.now();
           let held = false;
           try {
@@ -201,13 +202,20 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
               const { upTo, held: wait, more } = await settled(seen, await newestEventId(sql));
               held = wait;
               const events = upTo > last ? (await s.bus.conversationSince(conv.id, last)).filter((e) => e.id <= upTo) : [];
-              // Signed out, or the role or the sites changed meanwhile: nothing more, and the stream ends (streamAccess.ts).
-              if (events.length > 0 && !(await stillServed())) break;
+              // Signed out, or the role or the sites changed meanwhile: nothing more, and the stream ends (streamAccess.ts),
+              // also between two events of a batch when a write waited for a slow connection.
+              if (events.length > 0 && !(await may(true))) break;
+              let ended = false;
               for (const e of events) {
+                if (!(await may())) {
+                  ended = true;
+                  break;
+                }
                 await stream.writeSSE({ id: String(e.id), event: e.type, data: JSON.stringify(e) });
                 last = e.id;
                 lastWrite = Date.now();
               }
+              if (ended) break;
               seen = Math.max(seen, upTo);
               // A full page, or more events to check: read on at once.
               if (events.length === 200 || more) continue;

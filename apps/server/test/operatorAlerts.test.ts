@@ -690,6 +690,30 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("writes nothing more of a batch once access changed while one of its writes waited for a slow connection", async () => {
+    const bruno = await person("bruno19@shop.example", "agent", [otherWidget]);
+    const r = await request(otherWidget);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: bruno.token, body: {} }), 200);
+    const before = String(await s.bus.lastConversationEventId(r.id));
+    const words = ["primo", "secondo", "terzo", "quarto", "quinto", "sesto"];
+    for (const w of words) await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: `Messaggio ${w}` } }), 201);
+    // Both streams resume after the messages were written; nothing reads them yet, so their writes wait.
+    const one = await req("GET", `/v1/admin/conversations/${r.id}/events`, { token: bruno.token, headers: { "last-event-id": before } });
+    const inbox = await req("GET", "/v1/admin/conversations/events", { token: bruno.token, headers: { "last-event-id": before } });
+    expect([one.status, inbox.status]).toEqual([200, 200]);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await sql`UPDATE console_users SET widget_scope = ${[widgetId]} WHERE id = ${bruno.id}`;
+    await new Promise((ok) => setTimeout(ok, 400));
+    const frames = await readEvents<{ data?: { message?: { content?: string } } }>(one, () => false, 4000);
+    const said = JSON.stringify(frames);
+    // What was handed over before the change may have gone; nothing after it.
+    expect(said).not.toContain("Messaggio quinto");
+    expect(said).not.toContain("Messaggio sesto");
+    const changes = (await readEvents(inbox, () => false, 4000)).filter((x) => x.event === "changed");
+    expect(changes.length).toBeLessThan(words.length);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("reads a session held in the browser's cookie again the same way", async () => {
     const bruno = await person("bruno16@shop.example", "agent", [otherWidget]);
     const c = await createCookieSession(sql, { userId: bruno.id }, { method: "sso", factor: null, hours: 1, ip: null, userAgent: null });
