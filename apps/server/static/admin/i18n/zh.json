@@ -3067,5 +3067,14 @@
 "The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "已保存的密钥只用于保存时的服务器：此服务器不需要密钥，保存时会将其删除。",
 "Enter the key again for the server shown above.": "请为上方显示的服务器重新输入密钥。",
 "The server's address changed: read what that changes above, then save again.": "服务器地址已更改：请先阅读上方说明的变化，然后再次保存。",
-"No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。"
+"No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。",
+"Choose the language of this installation and enter your organization's name. You can change them later in Settings.": "请选择此安装的语言并填写你的组织名称。之后可以在“设置”中更改。",
+"The language of this installation and your organization's name.": "此安装的语言和你的组织名称。",
+"New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language. Texts of the first setup that nobody changed are written again in the language chosen.": "新的助手和小组件默认使用这种语言，控制台的邮件也用它撰写；当某段文字没有访客语言的版本时，访客看到的就是这种语言。首次设置时生成、之后无人修改过的文字会改写为所选语言。",
+"Installation language": "安装语言",
+"Organization name": "组织名称",
+"Shown in the console and in its e-mails.": "显示在控制台及其邮件中。",
+"Save and start": "保存并开始",
+"Set up this installation": "设置此安装",
+"Language and organization": "语言和组织"
 }

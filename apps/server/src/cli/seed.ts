@@ -21,6 +21,7 @@ import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
 import { debugLevel, exitOnDatabaseProblem, prepareDatabase } from "../db/startup.js";
 import { createAssistant, createSource, createTenant, createWidget, insertAdminKey, setSourceStatus } from "../db/store.js";
+import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import { setDefaultLanguage } from "../i18n/messages.js";
 import { upsertDocument } from "../knowledge/ingest.js";
 import { deriveKey, encrypt } from "../lib/crypto.js";
@@ -94,13 +95,15 @@ try {
     console.error(`The assistant's texts do not fit: ${textProblem(opts.texts)}`);
     process.exitCode = 2;
   } else {
-    const tenantId = await createTenant(sql, "Default");
+    // Named in the first assistant's language; the console's first run asks the organization's name.
+    const names = LANGUAGE_FILES[opts.language].seedNames;
+    const tenantId = await createTenant(sql, names.organization);
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "seed", k.hash, k.prefix);
 
     const models = new ModelRegistry(loadModelsFile(cfg));
     const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
-    const source = await createSource(sql, tenantId, { name: "Getting started (demo)", type: "manual", url: null, access: ["public"], maxPages: 1 });
+    const source = await createSource(sql, tenantId, { name: names.source, type: "manual", url: null, access: ["public"], maxPages: 1 });
     for (const d of DEMO_DOCS) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
     await setSourceStatus(sql, tenantId, source.id, "succeeded");
 
@@ -111,7 +114,7 @@ try {
       tenantId,
       {
         assistantId: assistant.id,
-        name: "Demo widget",
+        name: names.widget,
         allowedOrigins,
         theme: { preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] },
         defaultLocale: opts.language,

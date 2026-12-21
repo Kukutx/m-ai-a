@@ -119,7 +119,7 @@ describe("command names in hints", () => {
       // Already seeded: a new key works with a long text in the environment, and texts given are reported as not applied.
       const key = run(["--new-admin-key"], { PUBLIC_BASE_URL: "https://assistant.example.org", SEED_GREETING: "x".repeat(501) });
       expect(key.status, key.stderr).toBe(0);
-      expect(key.stdout).toMatch(/New admin key for tenant Default .*\n\n {2}ga_admin_\S+/);
+      expect(key.stdout).toMatch(/New admin key for tenant My organization .*\n\n {2}ga_admin_\S+/);
       const again = run(["--greeting", "Hello"], { PUBLIC_BASE_URL: "https://assistant.example.org" });
       expect(again.status, again.stderr).toBe(0);
       expect(again.stdout).toContain("Already seeded.");
@@ -153,6 +153,14 @@ describe("command names in hints", () => {
       const italian = run([], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it", SEED_DEMO_GALLERY: "false" });
       expect(italian.status, italian.stderr).toBe(0);
       expect(await seeded()).toEqual({ assistant: { ...LANGUAGE_FILES.it.seed, name: LANGUAGE_FILES.it.seed.assistantName, assistantName: undefined }, mainLanguage: "it", locale: "it" });
+      // The organization, the demo widget and the demo source are named in it too (1.0.55).
+      const names = async () => ({
+        organization: (await sql<{ name: string }[]>`SELECT name FROM tenants`)[0]!.name,
+        widget: (await sql<{ name: string }[]>`SELECT name FROM widgets`)[0]!.name,
+        source: (await sql<{ name: string }[]>`SELECT name FROM knowledge_sources`)[0]!.name,
+      });
+      expect(await names()).toEqual(LANGUAGE_FILES.it.seedNames);
+      expect(LANGUAGE_FILES.it.seedNames).toEqual({ organization: "La mia organizzazione", widget: "Widget di prova", source: "Guida introduttiva (prova)" });
       // --lang wins over DEFAULT_LANGUAGE, and a text given still wins over the language's.
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
       const german = run(["--lang", "de", "--greeting", "Willkommen!", "--no-demo-gallery"], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it" });

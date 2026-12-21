@@ -3067,5 +3067,14 @@
 "The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "La chiave salvata resta al server per cui è stata salvata: salvando viene tolta, perché questo server non richiede una chiave.",
 "Enter the key again for the server shown above.": "Inserisci di nuovo la chiave per il server indicato sopra.",
 "The server's address changed: read what that changes above, then save again.": "L'indirizzo del server è cambiato: leggi sopra che cosa cambia, poi salva di nuovo.",
-"No free time left on this day for another range.": "In questo giorno non resta tempo libero per un'altra fascia."
+"No free time left on this day for another range.": "In questo giorno non resta tempo libero per un'altra fascia.",
+"Choose the language of this installation and enter your organization's name. You can change them later in Settings.": "Scegli la lingua di questa installazione e inserisci il nome della tua organizzazione. Potrai cambiarli in seguito in Impostazioni.",
+"The language of this installation and your organization's name.": "La lingua di questa installazione e il nome della tua organizzazione.",
+"New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language. Texts of the first setup that nobody changed are written again in the language chosen.": "I nuovi assistenti e widget partono in questa lingua, le e-mail della console sono scritte in questa lingua e i visitatori la leggono quando un testo non ha una versione nella loro lingua. I testi della prima configurazione che nessuno ha modificato vengono riscritti nella lingua scelta.",
+"Installation language": "Lingua dell'installazione",
+"Organization name": "Nome dell'organizzazione",
+"Shown in the console and in its e-mails.": "Compare nella console e nelle sue e-mail.",
+"Save and start": "Salva e inizia",
+"Set up this installation": "Configura questa installazione",
+"Language and organization": "Lingua e organizzazione"
 }

@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { pageTheme } from "../../lib/consoleTheme.js";
+import { defaultLanguage } from "../../i18n/messages.js";
 import { notFound } from "../../lib/errors.js";
 import { pageLanguage, securityPage, STYLE_SOURCE } from "../../lib/securityPage.js";
 import { SECURITY_PAGE_PATH, SECURITY_TXT_PATH, securityTxt } from "../../lib/securityTxt.js";
@@ -32,7 +33,7 @@ export function securityRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c) => {
       const { vendor } = await readVendor(s.sql);
-      const body = securityTxt({ contact: vendor.securityContact, baseUrl: s.cfg.PUBLIC_BASE_URL, language: s.cfg.DEFAULT_LANGUAGE, now: new Date() });
+      const body = securityTxt({ contact: vendor.securityContact, baseUrl: s.cfg.PUBLIC_BASE_URL, language: defaultLanguage(), now: new Date() });
       if (body === null) throw notFound("security contact");
       return c.body(body, 200, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" });
     },
@@ -43,11 +44,11 @@ export function securityRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // A page for people, outside route(): route() answers are never documents (routeMarks.test.ts). It runs no script and
   // no page may frame it (SECURITY_PAGE_CSP). In Italian and English: `?lang=` (it, en), else the browser's language,
-  // else DEFAULT_LANGUAGE when the page has it, else English.
+  // else the installation's language when the page has it, else English.
   app.get(SECURITY_PAGE_PATH, async (c) => {
     const [{ vendor }, theme] = await Promise.all([readVendor(s.sql), pageTheme(s.sql)]);
     const html = securityPage({
-      language: pageLanguage(c.req.query("lang"), c.req.header("accept-language"), s.cfg.DEFAULT_LANGUAGE),
+      language: pageLanguage(c.req.query("lang"), c.req.header("accept-language"), defaultLanguage()),
       contact: vendor.securityContact,
       operator: vendor.legalName,
       supportMonths: vendor.supportPeriodMonths,

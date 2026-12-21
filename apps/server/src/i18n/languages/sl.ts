@@ -95,4 +95,5 @@ export default {
     suggestions: ["Kako vključim pomočnika v spletno mesto?", "Kako pomočnik prepozna prijavljene uporabnike?", "Kateri modeli UI so podprti?"],
     disclaimer: "Odgovore ustvarja umetna inteligenca in lahko vsebujejo napake. Preverite pomembne informacije.",
   },
+  seedNames: { organization: "Moja organizacija", widget: "Predstavitveni pripomoček", source: "Prvi koraki (predstavitev)" },
 } satisfies ServerLanguage;
