@@ -155,7 +155,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     expect(reasonOf(await approve({ scope: "write" }))).toBe("scope_wider");
     expect(reasonOf(await approve({ scope: "conversations", hours: 25 }))).toBe("hours_more");
     const ok = await approve({ scope: "configuration", hours: 2 });
-    expect(ok.body).toMatchObject({ status: "active", scope: "configuration", hours: 2, requested: { scope: "conversations", hours: 24 } });
+    expect(ok.body).toMatchObject({ status: "active", scope: "configuration", hours: 2, requested: { scope: "conversations", hours: 24 }, approvedBy: "owner", standing: false, decidedBy: { id: owner.id } });
     expect(reasonOf(await approve({}))).toBe("nothing_pending");
     // A grant for changes covers the whole organization.
     expect((await ask(await operator(), { scope: "write", sites: ["wgt_x"] })).status).toBe(400);
@@ -305,7 +305,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     expect(standing.body).toMatchObject({ mode: "standing_configuration" });
     const op = await operator();
     const quick = await ask(op);
-    expect(quick.body).toMatchObject({ status: "active", standing: true });
+    expect(quick.body).toMatchObject({ status: "active", standing: true, approvedBy: "standing", decidedBy: null, management: null });
     const sp = (await enter(op, quick.body.id)).body.token as string;
     const wide = await ask(await operator(), { scope: "conversations" });
     expect(wide.body.status).toBe("requested");
@@ -341,6 +341,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     const conditions: [string, (op: Operator, grantId: string) => Promise<unknown>, (() => Promise<unknown>) | null][] = [
       ["the grant past its time", (_op, id) => t.sql`UPDATE support_grants SET expires_at = now() - interval '1 second' WHERE id = ${id}`, null],
       ["the grant revoked", (_op, id) => t.sql`UPDATE support_grants SET status = 'revoked', ended_at = now() WHERE id = ${id}`, null],
+      ["the session unused past its idle limit", (_op, id) => t.sql`UPDATE support_sessions SET last_seen_at = now() - make_interval(mins => idle_minutes + 1) WHERE grant_id = ${id}`, null],
       ["the operator's own session ended", (op) => t.sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE user_id = ${op.id}`, null],
       ["the operator disabled", (op) => t.sql`UPDATE console_users SET disabled = true WHERE id = ${op.id}`, null],
       ["the operator in a role without support access", (op) => t.sql`UPDATE console_users SET platform_role = 'billing' WHERE id = ${op.id}`, null],
@@ -427,12 +428,16 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     }
   });
 
-  it("is off unless SUPPORT_ACCESS is on: the routes do not exist and support tokens are refused", async () => {
+  it("is off unless SUPPORT_ACCESS is on: the routes do not exist, but for the customer's page and history, and support tokens are refused", async () => {
     const op = await operator();
     const { token } = await session(op);
     const off = await consoleApp(DB!, { PLATFORM_API: "on" }, { keepSchema: true });
     try {
-      expect((await off.call(owner.token, "GET", "/support")).status).toBe(404);
+      // The customer's page and history still answer (never a 404), saying support access does not reach it now.
+      const page = await off.call(owner.token, "GET", "/support");
+      expect([page.status, page.body.available]).toEqual([200, false]);
+      expect((await off.call(owner.token, "GET", "/support/grants")).status).toBe(200);
+      expect((await off.call(owner.token, "PATCH", "/support", { mode: "off" })).status).toBe(404);
       const asked = await parse(
         await off.app.request(`/v1/platform/tenants/${t.tenantId}/support-grants`, {
           method: "POST", headers: { authorization: `Bearer ${op.token}`, "content-type": "application/json", "x-m-ai-a-code": await code(op) }, body: JSON.stringify({ reason: REASON }),

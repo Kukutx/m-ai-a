@@ -12,7 +12,18 @@
 -- invitations to an operator's address and its writes to the platform organization are refused (as 500s). The
 -- platform organization's people cannot use /v1/platform there (only the shared token works).
 -- tenants and console_users are small: the checks scan them once; the lock is waited for at most 5 s.
+-- audit_log comes first: its index is built before any lock on tenants is taken, so the organizations stay readable
+-- while it builds (every pending migration runs in one transaction, and each lock is held until it ends).
 SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS support_grant_id text;
+-- An entry of the platform log names the customer it was about; no foreign key, so it outlives the customer.
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS about_tenant_id text;
+-- Migrations run in a transaction, so CONCURRENTLY is not available here; on a large audit_log, create the index by
+-- hand first with CREATE INDEX CONCURRENTLY under this name (IF NOT EXISTS then skips it). Only platform-log entries
+-- have about_tenant_id, so the index starts empty, but building it still reads the whole table.
+CREATE INDEX IF NOT EXISTS audit_log_about_tenant ON audit_log (tenant_id, about_tenant_id, id DESC) WHERE about_tenant_id IS NOT NULL;
+
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'customer';
 ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_kind_check;
 ALTER TABLE tenants ADD CONSTRAINT tenants_kind_check CHECK (kind IN ('customer', 'platform'));
@@ -23,17 +34,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS tenants_one_platform ON tenants (kind) WHERE k
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS management text NOT NULL DEFAULT 'status_only';
 ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_management_check;
 ALTER TABLE tenants ADD CONSTRAINT tenants_management_check CHECK (management IN ('status_only', 'managed'));
+-- Who set the mode last (an operator's name, or the key or token that did) and when: the customer's support access
+-- page and its owners' e-mail say it, and each grant the management approves keeps it.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS management_set_by text;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS management_set_at timestamptz;
+-- An owner or admin of a managed customer revoked an entry: no new entry is approved by the management until an owner
+-- allows it again, or the provider sets the mode again (its owners are told by e-mail). Null: not stopped.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS management_paused_at timestamptz;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS management_paused_by text;
 
 ALTER TABLE console_users ADD COLUMN IF NOT EXISTS platform_role text;
 ALTER TABLE console_users DROP CONSTRAINT IF EXISTS console_users_platform_role_check;
 ALTER TABLE console_users ADD CONSTRAINT console_users_platform_role_check
   CHECK (platform_role IS NULL OR platform_role IN ('platform_owner', 'operations', 'support', 'billing', 'viewer'));
 CREATE INDEX IF NOT EXISTS console_users_lower_email ON console_users (lower(email));
-
-ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS support_grant_id text;
--- An entry of the platform log names the customer it was about; no foreign key, so it outlives the customer.
-ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS about_tenant_id text;
-CREATE INDEX IF NOT EXISTS audit_log_about_tenant ON audit_log (tenant_id, about_tenant_id, id DESC) WHERE about_tenant_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS platform_keys (
   id           text PRIMARY KEY,

@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings: what the provider can see and when
 import { plural, tx } from "../lib/i18n.js";
-import { api, ApiError, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice } from "../lib/ui.js";
+import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice } from "../lib/ui.js";
 import { me } from "../lib/auth.js";
 
 /** What each scope lets the provider's operator do, as the approval names it. */
@@ -33,10 +33,11 @@ const sitesText = (g) => (g.sites ? plural(g.sites.length, tx("{0} site", g.site
 const ownerInPerson = () => me?.type === "user" && me?.role === "owner";
 
 /**
- * The card on Settings (owners and admins): what the provider sees without asking, the organization's rule for support
- * access, the requests waiting (owners approve or deny), the access in progress (owners and admins revoke), the
- * history, the provider's operators and who the provider is. Drawn only when the server offers support access
- * (GET /support answers 404 otherwise).
+ * The card on Settings (owners and admins): what the provider sees without asking, how the provider looks after the
+ * organization (managed or not, who set it and when), the organization's rule for support access, the requests waiting
+ * (owners approve or deny), the access in progress (owners and admins revoke), the history, the provider's operators
+ * and who the provider is. The server answers in every mode (`available`): where support access does not reach the
+ * organization, the card shows the history it was under, and nothing at all when there never was any.
  */
 export function supportCard() {
   const card = h("div", { class: "card", id: "support-access", hidden: true });
@@ -46,10 +47,10 @@ export function supportCard() {
     try {
       [view, history] = await Promise.all([api("GET", "/support"), api("GET", "/support/grants?limit=20")]);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) return card.remove();
       card.hidden = false;
       return card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
     }
+    if (!view.available && !history.items.length && !view.management.setAt) return card.remove();
     card.hidden = false;
     card.replaceChildren(...draw(view, history.items, load));
   };
@@ -59,17 +60,19 @@ export function supportCard() {
 
 function draw(v, history, reload) {
   const provider = v.provider.legalName || tx("The provider");
+  const live = v.available;
   return [
     h("h2", { text: tx("What the provider can see and when") }),
     helpLine(
       tx("Without asking, {0} sees only this organization's name, status, sites and figures.", provider),
       tx("Sites: their names, kinds and readiness. Figures: usage in tokens, sources that fail, people waiting for an answer, when the assistant and the console were last used, how many users there are and how many owners have not set up two-step verification. Never conversations, visitors' data, knowledge or e-mail addresses: for those, the provider asks for support access and an owner decides."),
     ),
-    policyForm(v, reload),
-    v.pending.length ? h("h3", { text: tx("Requests waiting") }) : null,
-    ...v.pending.map((g) => pendingBlock(g, reload)),
-    h("h3", { text: tx("Support access in progress") }),
-    v.active.length ? activeTable(v.active, reload) : h("p", { class: "muted small", text: tx("None.") }),
+    managementBlock(v.management, provider, reload),
+    live ? policyForm(v, reload) : h("p", { class: "muted small", text: tx("Support access does not reach this organization now: the history stays here.") }),
+    live && v.pending.length ? h("h3", { text: tx("Requests waiting") }) : null,
+    ...(live ? v.pending.map((g) => pendingBlock(g, reload)) : []),
+    live ? h("h3", { text: tx("Support access in progress") }) : null,
+    live ? (v.active.length ? activeTable(v.active, reload) : h("p", { class: "muted small", text: tx("None.") })) : null,
     h("h3", { text: tx("History") }),
     history.length ? historyTable(history) : h("p", { class: "muted small", text: tx("No request yet.") }),
     h("h3", { text: tx("Who can ask") }),
@@ -79,6 +82,58 @@ function draw(v, history, reload) {
     h("h3", { text: tx("The provider") }),
     providerFacts(v.provider),
   ];
+}
+
+/** Who set the management mode and when, as one line («by X on date»), or null when not known. */
+function setLine(m) {
+  if (!m.setAt) return null;
+  return m.setBy ? tx("Set by {0} on {1}.", m.setBy, fmtDate(m.setAt)) : tx("Set on {0}.", fmtDate(m.setAt));
+}
+
+/**
+ * How the provider looks after this organization. Managed: its operators enter without asking each time, the owners get
+ * an e-mail at each entry, a revoke stops new entries until an owner allows them again (the button), the rule «Off»
+ * stops them all. Its state only, after being managed: since when.
+ */
+function managementBlock(m, provider, reload) {
+  if (m.mode !== "managed") {
+    return m.setAt ? h("p", { class: "muted small", text: `${tx("Not managed by the provider: it asks an owner for any access.")} ${setLine(m)}` }) : null;
+  }
+  const msg = h("div");
+  const allow = h("button", {
+    class: "btn",
+    type: "button",
+    text: tx("Allow entries again"),
+    onclick: async () => {
+      if (!(await confirmAction(ask(tx("Let the operators of {0} enter again without asking each time?"), provider), tx("Allow")))) return;
+      try {
+        await api("POST", "/support/management/allow");
+        await reload();
+      } catch (err) {
+        msg.replaceChildren(errorNotice(err));
+      }
+    },
+  });
+  const paused = m.paused
+    ? h(
+        "div",
+        { class: "notice", role: "status" },
+        h("p", { text: tx("Entries without asking are stopped since {0}, after {1} revoked one: an operator asks first, and an owner decides.", fmtDate(m.paused.at), m.paused.by || "—") }),
+        msg,
+        ownerInPerson() ? h("div", { class: "row" }, allow) : h("p", { class: "muted small", text: tx("Only an owner allows them again.") }),
+      )
+    : null;
+  return h(
+    "section",
+    { "aria-label": tx("Managed by the provider") },
+    h("h3", { text: tx("Managed by {0}", provider) }),
+    helpLine(
+      tx("{0} manages this organization: its operators enter this console without asking each time. You get an e-mail at each entry.", provider),
+      tx("They read the configuration and the figures and change assistants, knowledge, playbooks and quality tests. Conversations and quality-test cases always wait for an owner. Every page they open is in the audit log. Revoking an entry stops new entries without asking until an owner allows them again; turning support access off stops them all."),
+    ),
+    setLine(m) ? h("p", { class: "muted small", dir: "auto", text: setLine(m) }) : null,
+    paused,
+  );
 }
 
 function providerFacts(p) {
@@ -137,13 +192,24 @@ function policyForm(v, reload) {
   return form;
 }
 
+/** What approved a grant, as the page names it: the owner, the organization's standing rule, or the management agreement. */
+function approvalText(g) {
+  if (g.approvedBy === "management") return tx("Management agreement");
+  if (g.approvedBy === "standing") return tx("Approved in advance");
+  return g.decidedBy?.name ?? "—";
+}
+
 function grantFacts(g) {
+  const m = g.approvedBy === "management" ? g.management : null;
   return h(
     "div",
     { class: "small" },
     h("div", {}, h("strong", { dir: "auto", text: g.operator.name }), ` · ${SCOPE_NAME()[g.scope]} · ${sitesText(g)} · ${hours(g.hours)}`),
     h("div", { dir: "auto", text: tx("Reason: {0}", g.reason) }),
     g.ticket ? h("div", { dir: "auto", text: tx("Ticket: {0}", g.ticket) }) : null,
+    m
+      ? h("div", { class: "muted", dir: "auto", text: m.setBy && m.setAt ? tx("Approved by the management agreement, set by {0} on {1}.", m.setBy, fmtDate(m.setAt)) : tx("Approved by the management agreement.") })
+      : null,
   );
 }
 
@@ -243,12 +309,16 @@ function activeTable(list, reload) {
             : null,
         )
       : null;
+    const question =
+      g.approvedBy === "management"
+        ? tx("Revoke the access of {0}? It ends now, with every session open on it, and the provider no longer enters without asking until an owner allows it again.")
+        : tx("Revoke the access of {0}? It ends now, with every session open on it.");
     const revoke = h("button", {
       class: "btn danger",
       type: "button",
       text: tx("Revoke"),
       onclick: async () => {
-        if (await confirmAction(ask(tx("Revoke the access of {0}? It ends now, with every session open on it."), g.operator.name), tx("Revoke"))) await send("revoke");
+        if (await confirmAction(ask(question, g.operator.name), tx("Revoke"))) await send("revoke");
       },
     });
     return h(
@@ -264,7 +334,6 @@ function activeTable(list, reload) {
 }
 
 function historyTable(list) {
-  const decidedBy = (g) => (g.standing ? tx("Approved in advance") : (g.decidedBy?.name ?? "—"));
   return h(
     "table",
     {},
@@ -279,7 +348,7 @@ function historyTable(list) {
           h("td", {}, grantFacts(g)),
           h("td", { class: "small", text: STATUS_NAME()[g.status] ?? g.status }),
           h("td", { class: "small", text: fmtDate(g.requestedAt) }),
-          h("td", { class: "small", dir: "auto", text: decidedBy(g) }),
+          h("td", { class: "small", dir: "auto", text: approvalText(g) }),
         ),
       ),
     ),

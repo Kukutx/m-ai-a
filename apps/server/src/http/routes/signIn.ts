@@ -66,7 +66,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
         "`sso`: single sign-on is set up (`tenantRequired`: for several organizations, so the organization id is asked). " +
         "`password`: some organization allows its own passwords; `forgotPassword`: the server can e-mail reset links. " +
         "`keyFirst`: no console account has a password and no single sign-on is set up (a new installation): the admin key comes first. " +
-        "`consolePreview`: present (true) when the new console and its session in the browser are on (CONSOLE_PREVIEW). " +
+        "`consolePreview`: present (true) when the new console and its session in the browser are on for everyone (`CONSOLE_PREVIEW=true`; not with `platform`). " +
         "`429`: too many requests from this address.",
       auth: "none", response: { status: 200, schema: AuthMethods },
     },

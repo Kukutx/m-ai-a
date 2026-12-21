@@ -1,9 +1,13 @@
 /**
  * How the provider looks after each customer (tenants.management, migration 069) on a real database
  * (TEST_DATABASE_URL; the schema is dropped and recreated), with SUPPORT_ACCESS off as on a fresh installation:
- * a customer starts with its state only; an operator makes it managed with a code; only then can operators enter its
- * console, in one step, every step in the platform log and in the customer's own audit log; back to its state only,
- * the access ends at once. And a customer's own session or key never reaches any platform route.
+ * a customer starts with its state only; a named operator makes it managed with a code (never a key or the shared
+ * token); only then can operators enter its console, in one step, every step in the platform log and in the customer's
+ * own audit log; the customer's page says it is managed, by whom and since when, labels each entry as the
+ * management's, and its owners get an e-mail in its language; a revoke holds until an owner allows entries again;
+ * back to its state only, the access ends at once and the history stays readable. Support sessions end when left
+ * unused; operators confirm with an authenticator app. And a customer's own session or key never reaches any platform
+ * route.
  */
 import type { PlatformRole } from "@m-ai-a/protocol";
 import { Secret, TOTP } from "otpauth";
@@ -13,6 +17,7 @@ import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
 import { routeRegistry } from "../src/http/define.js";
 import { encrypt } from "../src/lib/crypto.js";
+import { createPlatformKey } from "../src/platform/keys.js";
 import { createOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
@@ -122,11 +127,20 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect(seen.status).toBe(200);
     expect(JSON.stringify(seen.body)).toContain("tenant.management");
 
-    // The shared token (scripts) may set it too, and is never asked for a code.
+    // Making a customer managed is a named operator's, with a code: never the shared token's or a platform key's,
+    // although both may change customers. Either may set a customer back to its state only.
     const other = await createTenant(t.sql, "Second customer");
-    const byToken = await platform(SHARED_TOKEN, "PUT", `/tenants/${other}/management`, { management: "managed" });
-    expect([byToken.status, byToken.body.management]).toEqual([200, "managed"]);
-    expect((await platform(SHARED_TOKEN, "PUT", `/tenants/${other}/management`, { management: "status_only" })).body.management).toBe("status_only");
+    const key = (await createPlatformKey(t.sql, { name: "operations script", role: "operations", days: 30, createdBy: null })).key;
+    for (const credential of [SHARED_TOKEN, key]) {
+      const refused = await platform(credential, "PUT", `/tenants/${other}/management`, { management: "managed" });
+      expect([refused.status, reasonOf(refused)]).toEqual([403, "operator_required"]);
+    }
+    const [still] = await t.sql<{ management: string }[]>`SELECT management FROM tenants WHERE id = ${other}`;
+    expect(still!.management).toBe("status_only");
+    expect((await setMode(ops, other, "managed")).body.management).toBe("managed");
+    const byToken = await platform(SHARED_TOKEN, "PUT", `/tenants/${other}/management`, { management: "status_only" });
+    expect([byToken.status, byToken.body.management]).toEqual([200, "status_only"]);
+    expect((await platform(key, "PUT", `/tenants/${other}/management`, { management: "status_only" })).status).toBe(200);
     expect((await platform(SHARED_TOKEN, "PUT", `/tenants/${other}/management`, { management: "everything" })).status).toBe(400);
   });
 
@@ -145,7 +159,9 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     const entered = await enter(support, customer.id);
     expect(entered.status).toBe(201);
     expect(entered.body.token).toMatch(/^ga_sp_/);
-    expect(entered.body.grant).toMatchObject({ tenantId: customer.id, scope: "write", status: "active", standing: true, decidedBy: null });
+    // Approved by the management agreement, never shown as the customer's own standing rule.
+    expect(entered.body.grant).toMatchObject({ tenantId: customer.id, scope: "write", status: "active", approvedBy: "management", standing: false, decidedBy: null });
+    expect(entered.body.grant.management).toMatchObject({ setBy: expect.stringMatching(/^Operator \d+$/), setAt: expect.any(String) });
 
     // Inside: who it is, its banner, what the scope allows and refuses.
     const me = await t.call(entered.body.token, "GET", "/me");
@@ -211,6 +227,116 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect(entry!.changes).toMatchObject({ before: "managed", ended: [entered.body.grant.id] });
   });
 
+  it("shows the customer it is managed, by whom and since when, labels each entry, e-mails its owners in its language, and keeps a revoke", async () => {
+    const ops = await operator("operations");
+    const support = await operator("support");
+    const asker = await operator("support");
+    const customer = await createTenant(t.sql, "Customer in Spanish");
+    const own = await t.user("owner", "owner-es@customer.example.org", customer);
+    const adm = await t.user("admin", "admin-es@customer.example.org", customer);
+    await t.sql`INSERT INTO assistants (id, tenant_id, name, greeting) VALUES ('ast_es', ${customer}, 'A', 'Hola')`;
+    await t.sql`INSERT INTO widgets (id, tenant_id, assistant_id, name, identity_secret, features, theme, default_locale) VALUES ('wgt_es', ${customer}, 'ast_es', 'W', 'x', '{}', '{}', 'es-ES')`;
+    const subjects = () => t.mail.to(own.email).map((m) => m.subject);
+
+    // Never managed, SUPPORT_ACCESS off: its page and history answer (never a 404), with support access not available.
+    const never = await t.call(own.token, "GET", "/support");
+    expect([never.status, never.body.available, never.body.management]).toEqual([200, false, { mode: "status_only", setBy: null, setAt: null, paused: null }]);
+    expect((await t.call(own.token, "GET", "/support/grants")).body).toEqual({ items: [], nextCursor: null });
+
+    // Managed: the page says so, who set it and when; the owners are told, in the organization's language.
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    const page = await t.call(own.token, "GET", "/support");
+    expect(page.body).toMatchObject({ available: true, management: { mode: "managed", setBy: expect.stringMatching(/^Operator \d+$/), setAt: expect.any(String), paused: null } });
+    const setting = { setBy: page.body.management.setBy as string, setAt: page.body.management.setAt as string };
+    await vi.waitFor(() => expect(subjects().some((x) => x.includes("gestiona ahora la consola de Customer in Spanish"))).toBe(true));
+    const told = t.mail.to(own.email).find((m) => m.subject.includes("gestiona ahora"))!;
+    expect(told.text).toContain(setting.setBy);
+    expect(t.mail.to(adm.email)).toEqual([]);
+
+    // An entry: the grant names the management agreement it was approved under, in the history too.
+    const first = await enter(support, customer);
+    expect(first.body.grant).toMatchObject({ approvedBy: "management", standing: false, decidedBy: null, management: setting });
+    expect((await t.call(own.token, "GET", "/support/grants")).body.items[0]).toMatchObject({ id: first.body.grant.id, approvedBy: "management", management: setting });
+    // Changes approved by the management read no quality-test cases or runs: they hold visitors' words.
+    expect(reasonOf(await t.call(first.body.token, "GET", "/evals/ev_1/cases"))).toBe("support_scope");
+    expect(reasonOf(await t.call(first.body.token, "GET", "/eval-runs/run_1"))).toBe("support_scope");
+
+    // A revoke holds: the operator cannot simply enter again; asking goes to the owners.
+    expect((await t.call(own.token, "POST", `/support/${first.body.grant.id}/revoke`)).status).toBe(200);
+    expect((await t.call(first.body.token, "GET", "/me")).status).toBe(401);
+    expect(reasonOf(await enter(support, customer))).toBe("management_paused");
+    const asked = await platform(asker.token, "POST", `/tenants/${customer}/support-grants`, { scope: "configuration", reason: REASON }, await code(asker));
+    expect(asked.body).toMatchObject({ status: "requested", approvedBy: null, management: null });
+    const paused = await t.call(own.token, "GET", "/support");
+    expect(paused.body.management).toMatchObject({ mode: "managed", paused: { at: expect.any(String), by: own.email } });
+
+    // Only an owner in person allows entries again, once; it is in the customer's audit log and the platform log.
+    expect(reasonOf(await t.call(adm.token, "POST", "/support/management/allow"))).toBe("owner_in_person");
+    const allowed = await t.call(own.token, "POST", "/support/management/allow");
+    expect([allowed.status, allowed.body.paused]).toEqual([200, null]);
+    expect(reasonOf(await t.call(own.token, "POST", "/support/management/allow"))).toBe("not_paused");
+    expect(await auditCount(customer, "support.management-allow")).toBe(1);
+    expect(await platformLogCount(customer, "support.management-allow")).toBe(1);
+    const second = await enter(support, customer);
+    expect(second.status).toBe(201);
+
+    // Revoked again (an admin may revoke): the provider setting the mode again starts a new agreement, told by e-mail.
+    expect((await t.call(adm.token, "POST", `/support/${second.body.grant.id}/revoke`)).status).toBe(200);
+    expect(reasonOf(await enter(support, customer))).toBe("management_paused");
+    expect((await setMode(ops, customer, "status_only", false)).status).toBe(200);
+    await vi.waitFor(() => expect(subjects().some((x) => x.includes("ya no gestiona la consola de Customer in Spanish"))).toBe(true));
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    await vi.waitFor(() => expect(subjects().filter((x) => x.includes("gestiona ahora la consola")).length).toBe(2));
+    expect((await t.call(own.token, "GET", "/support")).body.management.paused).toBeNull();
+    expect((await enter(support, customer)).status).toBe(201);
+
+    // Back to its state only: not available, and the whole history stays readable.
+    expect((await setMode(ops, customer, "status_only", false)).status).toBe(200);
+    const after = await t.call(own.token, "GET", "/support");
+    expect([after.status, after.body.available, after.body.management.mode, after.body.active, after.body.pending]).toEqual([200, false, "status_only", [], []]);
+    const history = await t.call(own.token, "GET", "/support/grants");
+    expect(history.body.items.map((g: { status: string; approvedBy: string | null }) => [g.status, g.approvedBy])).toEqual([
+      ["ended", "management"],
+      ["revoked", "management"],
+      ["ended", null],
+      ["revoked", "management"],
+    ]);
+  });
+
+  it("ends a support session left unused for SUPPORT_IDLE_MINUTES, and no longer counts it as open; the grant stays", async () => {
+    const ops = await operator("operations");
+    const customer = await createTenant(t.sql, "Customer left open");
+    const own = await t.user("owner", "owner-idle@customer.example.org", customer);
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    const entered = await enter(ops, customer);
+    const grantId = entered.body.grant.id as string;
+    const [opened] = await t.sql<{ idle_minutes: number }[]>`SELECT idle_minutes FROM support_sessions WHERE grant_id = ${grantId}`;
+    expect(opened!.idle_minutes).toBe(30);
+    const openNow = async () => (await t.call(own.token, "GET", "/support")).body.active.find((g: { id: string }) => g.id === grantId)?.openSessions;
+    // Used within the limit: still open, and using it keeps it open.
+    await t.sql`UPDATE support_sessions SET last_seen_at = now() - interval '29 minutes' WHERE grant_id = ${grantId}`;
+    expect(await openNow()).toBe(1);
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(200);
+    // Unused past it: refused, and the customer's page no longer counts it.
+    await t.sql`UPDATE support_sessions SET last_seen_at = now() - interval '31 minutes' WHERE grant_id = ${grantId}`;
+    expect(await openNow()).toBe(0);
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(401);
+    const again = await enter(ops, customer);
+    expect([again.status, again.body.grant.id]).toEqual([201, grantId]);
+    expect((await t.call(again.body.token, "GET", "/me")).status).toBe(200);
+  });
+
+  it("asks an operator for an authenticator app: a passkey alone cannot confirm entering a customer", async () => {
+    const email = `mgmt-op-${++n}@provider.example.org`;
+    const op = await t.sql.begin((tx) => createOperator(tx, platformId, { email, name: `Operator ${n}`, role: "support" }));
+    await t.sql`INSERT INTO console_passkeys (id, user_id, credential_id, public_key, rp_id, name) VALUES ('psk_mgmt', ${op.id}, 'cred-mgmt', '\\x00', 'console.example.com', 'key')`;
+    const token = (await redeemLoginCode(t.sql, await createLoginCode(t.sql, op.id), 8, { ip: null, userAgent: null }))!.token;
+    const refused = await platform(token, "GET", "/tenants");
+    expect([refused.status, reasonOf(refused), refused.body.error.details.factor]).toEqual([403, "second_factor_required", "totp"]);
+    // With the app as well, the same person may use the platform.
+    await t.sql`UPDATE console_users SET totp_secret_enc = ${encrypt(t.s.secretsKey, newTotpSecret())}, totp_confirmed_at = now() WHERE id = ${op.id}`;
+    expect((await platform(token, "GET", "/tenants")).status).toBe(200);
+  });
   it("never lets a customer's own session or key reach a platform route, the new ones included", async () => {
     const ownerSession = owner.token;
     const routes = routeRegistry().filter((r) => r.path.startsWith("/v1/platform/"));
