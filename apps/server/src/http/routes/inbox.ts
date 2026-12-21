@@ -22,6 +22,7 @@ import { operatorName } from "../../runs/handoff.js";
 import { greetingFor } from "../../inbox/greeting.js";
 import { getTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
+import { queueEscalation } from "../../inbox/escalation.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
@@ -295,8 +296,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         await stopRuns(row.id);
         await announce(row);
       }
-      // The new group's members are alerted, as for a new request.
+      // The new group's members are alerted, as for a new request, and its administrators if nobody takes it in time.
       await queueOperatorAlert(sql, row, "request", s.log);
+      await queueEscalation(sql, row, s.log);
       return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
     });
 

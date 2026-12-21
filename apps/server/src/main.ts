@@ -14,6 +14,7 @@ import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { deliverOperatorAlert } from "./inbox/alerts.js";
+import { deliverOperatorEscalation } from "./inbox/escalation.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
 import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
@@ -57,6 +58,7 @@ const worker = cfg.RUN_WORKER
       analyze_topics: (job) => analyzeTopicsJob({ sql, models: s.models, log, publicBaseUrl: cfg.PUBLIC_BASE_URL }, job),
       check_suggestions: (job) => checkSuggestionsJob({ sql, models: s.models, log }, job),
       operator_alert: (job) => deliverOperatorAlert({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
+      operator_escalation: (job) => deliverOperatorEscalation({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
     }, undefined, undefined, {
       maxRunMs: cfg.JOB_MAX_RUN_MS,
       gaveUp: {
