@@ -120,7 +120,7 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
 
     const page = await admin("GET", `/conversations/${conv}/messages`, undefined, 200);
     const reply = page.items.find((m: { role: string }) => m.role === "assistant");
-    expect(page.corrections).toEqual([]);
+    expect(page.corrections).toBeUndefined(); // absent when there are none
 
     // Written from the reply with the question rewritten: only the link can tell it is for this gap and this reply.
     const saved = await answer(ids.a, "Who signs permits?", { origin: { messageId: reply.id, gapKey: gap.gapKey } });

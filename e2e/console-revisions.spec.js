@@ -604,7 +604,7 @@ test("the answers editor stays open after a save, and its next save asks nothing
     await signIn(page);
     await openPage(page, "knowledge");
     await page.locator("tr", { hasText: source.name }).first().getByRole("button", { name: "Answers", exact: true }).click();
-    const dlg = page.getByRole("dialog", { name: new RegExp(`${source.name} · verified answers`) });
+    const dlg = page.getByRole("dialog", { name: new RegExp(`Verified answers: ${source.name}`) });
     await dlg.locator("tr", { hasText: question }).getByRole("button", { name: "Edit" }).click();
     // Typed further while its save runs: the editor stays on the answer, and its next save goes with the revision of
     // the first, asking nothing.

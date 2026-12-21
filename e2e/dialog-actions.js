@@ -18,8 +18,8 @@ export const DIALOGS = [
   { view: "models", open: "Connect a model", name: "Connect a model" },
   { view: "mcp", open: "Connect MCP server", name: "Connect MCP server" },
   { view: "playbooks", open: "New playbook", name: "New playbook" },
-  { view: "knowledge", row: "answers", open: "Answers", name: / · verified answers$/, below: true },
-  { view: "knowledge", row: "manual", open: "Documents", name: / · documents$/, below: true },
+  { view: "knowledge", row: "answers", open: "Answers", name: /verified answers/i, below: true },
+  { view: "knowledge", row: "manual", open: "Documents", name: /documents/i, below: true },
 ];
 
 /** A source of each kind for the row dialogs; `remove()` deletes them. */

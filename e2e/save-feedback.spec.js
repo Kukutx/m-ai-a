@@ -32,6 +32,8 @@ async function askAsVisitor(page, baseURL, question) {
 test.describe.configure({ mode: "serial" });
 
 test("a page form says what its save did: nothing to save, unsaved, refused with the change kept, saved at a time", async ({ page }) => {
+  // Four saves and two page loads: more than the default 30 s on a busy machine.
+  test.setTimeout(90_000);
   const before = await adminApi(page, "GET", "/settings");
   try {
     await signIn(page);
@@ -50,7 +52,8 @@ test("a page form says what its save did: nothing to save, unsaved, refused with
     await expect(save).toHaveText("No changes");
     await expect(save).toHaveAttribute("aria-disabled", "true");
     await expect(status).toBeHidden();
-    await save.click();
+    // Marked unavailable (aria-disabled), which Playwright will not click unless forced; a person can.
+    await save.click({ force: true });
     await expect(toast(page)).toHaveText("No changes to save.");
     expect(patches).toBe(0);
 
@@ -102,7 +105,7 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     // The console's own dialog (not the browser's), Save first in focus: Enter saves, Escape stays.
     await page.locator('.nav [data-view="overview"]').click();
     await expect(ask).toBeVisible();
-    await expect(ask.getByRole("button")).toHaveText(["Leave without saving", "Keep editing", "Save"]);
+    await expect(ask.locator(".dlg-body").getByRole("button")).toHaveText(["Leave without saving", "Keep editing", "Save"]);
     await expect(ask.getByRole("button", { name: "Save" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(ask).toHaveCount(0);

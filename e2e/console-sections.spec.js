@@ -38,7 +38,8 @@ test("the widget editor: every setting is in a category; nothing changed sends n
   // Nothing changed: the button says so, and a press sends nothing (lib/saving.js).
   const save = dialog.locator('.sf-foot button[type="submit"]');
   await expect(save).toHaveText("No changes");
-  await save.click();
+  // Marked unavailable (aria-disabled), which Playwright will not click unless forced; a person can.
+  await save.click({ force: true });
   await expect(page.locator(".toast-text")).toHaveText("No changes to save.");
   await expect(dialog).toBeVisible();
   // One change saved: every other setting is as it was.

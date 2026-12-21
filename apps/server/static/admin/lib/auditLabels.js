@@ -1,0 +1,75 @@
+// ------------------------------------------------------------------ audit log: actions in words
+import { tx } from "./i18n.js";
+
+// Readable names of the audited actions. The server names them `resource.verb` after the admin route.
+export const RESOURCES = {
+  actions: tx("Action"), answers: tx("Verified answer"), assistants: tx("Assistant"), channels: tx("Channel"), conversations: tx("Conversation"),
+  "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
+  insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
+  "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), outgoing: tx("Message to send"),
+  playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
+  settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
+  tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
+};
+const VERBS = {
+  create: tx("create"), update: tx("update"), delete: tx("delete"), upsert: tx("save"), test: tx("test"), sync: tx("sync"),
+  refresh: tx("refresh"), "rotate-secret": tx("rotate secret"), revoke: tx("revoke"), erase: tx("erase"), upload: tx("upload"),
+  assign: tx("take over"), release: tx("hand back or resolve"), reply: tx("reply"), draft: tx("AI draft"), cancel: tx("cancel"),
+  run: tx("run"), "restore-version": tx("restore version"), preview: tx("try"), export: tx("export"), "analyze-topics": tx("analyze topics"),
+  sources: tx("add source"), "list-models": tx("list models"), import: tx("import"), pause: tx("pause"), resume: tx("resume"),
+  "shorter-list-applied": tx("shorter list applied"), "shorter-list-not-applied": tx("shorter list not applied"),
+  suggestions: tx("add suggested question"), "hide-suggestion": tx("hide or show a suggested question"),
+  approve: tx("approve"), check: tx("check"), connect: tx("connect"), register: tx("register"), reveal: tx("show the values to copy"),
+  simulate: tx("simulate a message"), confirm: tx("confirm"), withdraw: tx("withdraw the confirmation"), retry: tx("send again"),
+  suspend: tx("suspend"), reactivate: tx("reactivate"),
+};
+// Routes whose generated name does not read well; the last four are older names of checks and imports
+// (now "model-connections.list-models", "model-connections.test", "sources.test", "answers.import").
+const NAMED = {
+  "auth.login": tx("Console sign-in"),
+  "auth.logout": tx("Console sign-out"),
+  "auth.login-denied": tx("Console sign-in refused"),
+  "auth.locked": tx("Console sign-in attempts held off"),
+  "auth.password-set": tx("Password set with a link"),
+  "auth.password-reset-requested": tx("New password requested by e-mail"),
+  "users.password-link": tx("Set-password link created"),
+  "users.unlocked": tx("Console sign-in attempts let through again"),
+  "users.second-factor-reset": tx("Two-step verification reset"),
+  "auth.second-factor-added": tx("Two-step verification added"),
+  "auth.second-factor-removed": tx("Two-step verification removed"),
+  "auth.second-factor-setup": tx("Two-step verification setup started"),
+  "auth.second-factor-postponed": tx("Two-step verification postponed"),
+  "auth.recovery-code-used": tx("Recovery code used"),
+  "auth.recovery-codes-generated": tx("New recovery codes made"),
+  "auth.password-changed": tx("Password changed"),
+  "auth.sessions-ended": tx("Other sessions signed out"),
+  "auth.step-up": tx("Confirmed with password or code"),
+  "auth.step-up-denied": tx("Confirmation with password or code refused"),
+  "auth.passkey-renamed": tx("Passkey renamed"),
+  "auth.recovery-cli": tx("Recovery command run on the server"),
+  "auth.key-session": tx("Console opened with an admin key"),
+  "auth.console-handover": tx("Opened the new console"),
+  "auth.console-handover-denied": tx("Opening the new console refused"),
+  "tenant.create": tx("Organization created"),
+  // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.
+  "examples.create": tx("Ready-made quick replies added"),
+  "greeting.upsert": `${tx("Greeting when taking over")}: ${tx("save")}`,
+  "order.upsert": tx("Quick replies put in order"),
+  "import-file.create": `${tx("Verified answer")}: ${tx("import")}`,
+  "import.create": `${tx("Verified answer")}: ${tx("import")}`,
+  "models.create": `${tx("AI model")}: ${tx("list models")}`,
+  "test.create": `${tx("AI model")}: ${tx("test")}`,
+  "test-api.create": `${tx("Knowledge source")}: ${tx("test")}`,
+};
+/** Whether an action has a name in words (the console's own test holds every action the server writes to it). */
+export const knownAction = (action) => {
+  if (NAMED[action]) return true;
+  const [resource, verb] = String(action).split(".");
+  return !!(RESOURCES[resource] && VERBS[verb]);
+};
+/** An action in words; one this console does not know yet reads «Other change», its code stays in the technical details. */
+export const actionLabel = (action) => {
+  if (NAMED[action]) return NAMED[action];
+  const [resource, verb] = String(action).split(".");
+  return RESOURCES[resource] && VERBS[verb] ? `${RESOURCES[resource]}: ${VERBS[verb]}` : tx("Other change");
+};

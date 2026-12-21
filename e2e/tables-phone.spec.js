@@ -91,7 +91,7 @@ test("no list with row actions is wider than its card or covers a value with its
       headers: headers(),
       data: { title: "Opening hours of the registry office and the documents to bring", url: null, content: "Monday to Friday, 9 to 12." },
     });
-    for (const [kind, open, name] of [["manual", "Documents", / · documents$/], ["answers", "Answers", / · verified answers$/]]) {
+    for (const [kind, open, name] of [["manual", "Documents", /documents/i], ["answers", "Answers", /verified answers/i]]) {
       await goTo(page, "knowledge");
       const row = page.locator("section.page:not(.pending) tr", { hasText: sources[kind].name }).first();
       const button = row.getByRole("button", { name: open, exact: true });

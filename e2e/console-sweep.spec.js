@@ -1,0 +1,176 @@
+// The 1.0.55 look sweep's console fixes: the audit log in words, with objects by name; a new playbook's code name made
+// from its title; a field the browser refuses marked by the console, also under «Advanced settings»; the verified
+// answers dialog with one title and its form at hand; Insights on a wide screen; dialog titles at most two lines; the
+// user menu's developer link only for those who can make API keys.
+import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+
+test.describe.configure({ timeout: 120_000 });
+
+const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+async function post(page, path, data) {
+  const res = await page.request.post(`/v1/admin${path}`, { headers: auth(), data });
+  expect(res.ok(), await res.text()).toBe(true);
+  return res.json();
+}
+
+test("the audit log names each action in words and what it changed by its name, the ID in the details only", async ({ page }) => {
+  const t = tag();
+  const playbook = await post(page, "/playbooks", { name: `audit-${t}`, title: `Audit log playbook ${t}`, description: "When the e2e test needs it.", instructions: "1. Answer." });
+  const reply = await post(page, "/saved-replies", { title: `Audit log reply ${t}`, body: "Thank you, we will answer soon.", language: "en", personal: false });
+  try {
+    await signIn(page);
+    await openPage(page, "audit");
+    // Every action on the first page reads as words, never as the server's code ("saved-replies.create").
+    const badges = page.locator("section.page:not(.pending) tbody td:nth-child(2) .badge:not(.warn)");
+    await expect(badges.first()).toBeVisible();
+    for (const text of await badges.allTextContents()) expect(text, "an action shown as its code").not.toMatch(/^[a-z][a-z-]*\.[a-z-]+$/);
+
+    // Filtered by what was changed: the playbook by its title, not its ID.
+    await page.getByRole("searchbox", { name: "ID of what was changed" }).fill(playbook.id);
+    const row = page.locator("section.page:not(.pending) tbody tr", { hasText: `Audit log playbook ${t}` });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator(".badge").first()).toHaveText("Playbook: create");
+    await expect(row).not.toContainText(playbook.id);
+    // The details: titled with the action's words, the ID beside the name.
+    await row.getByRole("button", { name: "Details" }).click();
+    const details = page.getByRole("dialog", { name: "Playbook: create" });
+    await expect(details).toBeVisible();
+    await expect(details.locator("tbody")).toContainText(`Audit log playbook ${t} · ${playbook.id}`);
+    await details.getByRole("button", { name: "Close" }).first().click();
+
+    // A quick reply, which showed «saved-replies.create».
+    await page.getByRole("searchbox", { name: "ID of what was changed" }).fill(reply.id);
+    const replyRow = page.locator("section.page:not(.pending) tbody tr").first();
+    await expect(replyRow.locator(".badge").first()).toHaveText("Quick reply: create");
+    await expect(replyRow).not.toContainText(reply.id);
+  } finally {
+    await page.request.delete(`/v1/admin/playbooks/${playbook.id}`, { headers: auth() });
+    await page.request.delete(`/v1/admin/saved-replies/${reply.id}`, { headers: auth() });
+  }
+});
+
+test("a new playbook's code name is made from its title, and a refused one is marked under Advanced settings, in words", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "playbooks");
+  await page.getByRole("button", { name: "New playbook" }).click();
+  const dlg = page.getByRole("dialog", { name: "New playbook" });
+  // The title comes first; the code name follows it, folded away.
+  await expect(dlg.locator("input, textarea").first()).toHaveAttribute("name", "title");
+  const name = dlg.locator('input[name="name"]');
+  await expect(name).toBeHidden();
+  const t = tag();
+  await dlg.getByLabel("Title").fill(`Città: prenotazione ${t}`);
+  await dlg.getByLabel("When to use").fill("When someone asks to book an appointment at an office.");
+  await dlg.getByLabel("Steps").fill("1. Ask which service it is for.\n2. Give the link to book.");
+  await expect(name).toHaveValue(`citta-prenotazione-${t}`);
+
+  // A title that gives no code name (digits only): Create opens the fold and says why on the field, focused there,
+  // with no browser bubble and nothing marked elsewhere.
+  await dlg.getByLabel("Title").fill("2026");
+  await expect(name).toHaveValue("");
+  await dlg.getByRole("button", { name: "Create" }).click();
+  await expect(dlg.locator("details.fm-more")).toHaveAttribute("open", "");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(dlg.locator("[data-field-error]")).toHaveText(["Fill in this field."]);
+  await expect(dlg.getByLabel("Title")).not.toHaveAttribute("aria-invalid", "true");
+  // A name of the wrong form: the rule in words.
+  await name.fill("Booking 2026");
+  await expect(dlg.locator("[data-field-error]")).toHaveCount(0);
+  await dlg.locator("details.fm-more > summary").click();
+  await dlg.getByRole("button", { name: "Create" }).click();
+  await expect(name).toBeFocused();
+  await expect(dlg.locator("[data-field-error]")).toHaveText(["Lowercase letters, digits, - and _, starting with a letter."]);
+  // Fixed, it saves; the list shows the title and the number of steps, not the code name.
+  await name.fill(`booking-${t}`);
+  await dlg.getByLabel("Title").fill(`Booking ${t}`);
+  await expect(name).toHaveValue(`booking-${t}`);
+  await dlg.getByRole("button", { name: "Create" }).click();
+  await expect(dlg).toBeHidden();
+  const row = page.locator("section.page:not(.pending) tbody tr", { hasText: `Booking ${t}` });
+  await expect(row).toContainText("2 steps");
+  await expect(row).not.toContainText(`booking-${t}`);
+  const { items } = await (await page.request.get("/v1/admin/playbooks", { headers: auth() })).json();
+  for (const x of items.filter((p) => p.name === `booking-${t}`)) await page.request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
+});
+
+test("the verified answers dialog: one title with the source under it, plain words, and its form one press away", async ({ page }) => {
+  const t = tag();
+  // A source name long enough to need more than two lines in the dialog's header.
+  const longName = `Answers checked by the registry office ${t} ${"and the tax office, the technical office and the library ".repeat(5)}`.trim();
+  const source = await post(page, "/sources", { name: longName, type: "answers" });
+  try {
+    for (let i = 1; i <= 12; i++) {
+      const res = await page.request.put(`/v1/admin/sources/${source.id}/answers`, { headers: auth(), data: { question: `How do I book appointment number ${i}?`, answer: `Book it online or call the office (${i}).` } });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers checked by the registry office ${t}` });
+    await row.getByRole("button", { name: "Answers", exact: true }).locator("visible=true").first().click();
+    const dlg = page.getByRole("dialog", { name: `Verified answers: ${longName}` });
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator(".top h2")).toHaveText("Verified answers");
+    const sub = dlg.locator(".top .dlg-sub");
+    await expect(sub).toHaveText(longName);
+    // At most two lines, the whole name on hover.
+    const lines = await sub.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines).toBeLessThanOrEqual(2);
+    await expect(sub).toHaveAttribute("title", longName);
+    await expect(dlg).not.toContainText("embedding");
+    await expect(dlg).not.toContainText("Markdown");
+    // «Add an answer» at the top brings the form into view, ready to type.
+    await dlg.getByRole("button", { name: "Add an answer" }).click();
+    const question = dlg.getByLabel("Question", { exact: true });
+    await expect(question).toBeFocused();
+    await expect(question).toBeInViewport();
+  } finally {
+    await page.request.delete(`/v1/admin/sources/${source.id}`, { headers: auth() });
+  }
+});
+
+test("Insights on a wide screen: short lists side by side, the questions at a reading width, ratings without emoji", async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 1080 });
+  await signIn(page);
+  await openPage(page, "insights");
+  const shown = page.locator("section.page:not(.pending)");
+  const box = async (heading) => shown.locator(".card", { has: page.getByRole("heading", { name: heading, exact: true }) }).boundingBox();
+  const gaps = await box("Knowledge gaps");
+  const down = await box("Answers rated not helpful");
+  expect(Math.abs(gaps.y - down.y)).toBeLessThan(2);
+  expect(down.x).toBeGreaterThan(gaps.x + gaps.width - 1);
+  const tools = await box("Tools");
+  const guards = await box("Guardrails");
+  expect(Math.abs(tools.y - guards.y)).toBeLessThan(2);
+  // The top questions: no wider than a reading width (72rem).
+  const top = await box("Top questions");
+  const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  expect(top.width).toBeLessThanOrEqual(72 * rem + 1);
+  await expect(shown.locator(".stat", { hasText: "Positive / negative ratings" }).locator(".v")).toHaveText(/^\d+ \/ \d+$/);
+  await expect(shown).not.toContainText("👍");
+
+  // Narrower (1600 px: each would get less than 48rem), one under the other.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const gaps2 = await box("Knowledge gaps");
+  const down2 = await box("Answers rated not helpful");
+  expect(down2.y).toBeGreaterThan(gaps2.y + gaps2.height - 1);
+});
+
+test("the user menu offers the API reference only to those who can make API keys", async ({ page, browser }) => {
+  await signInAs(page, "agent");
+  await page.locator("summary.who").click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "API reference (OpenAPI)" })).toHaveCount(0);
+
+  const context = await browser.newContext();
+  const admin = await context.newPage();
+  try {
+    await signIn(admin);
+    await admin.locator("summary.who").click();
+    await expect(admin.getByRole("link", { name: "API reference (OpenAPI)" })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

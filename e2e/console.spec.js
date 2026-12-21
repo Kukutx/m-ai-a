@@ -1693,7 +1693,7 @@ test("names the model of an answer in words, keeps long values inside their card
   const conn = await created.json();
   const question = "A che ora apre l'ufficio tributi?";
   // A user whose e-mail is longer than the menu is wide.
-  await signInAs(page, "admin", { lang: "it" });
+  const userId = await signInAs(page, "admin", { lang: "it" });
   await page.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
   const runId = await page.evaluate(
     async ([widgetId, question]) => {
@@ -1717,8 +1717,16 @@ test("names the model of an answer in words, keeps long values inside their card
       finished_at = coalesce(started_at, created_at) + interval '754 seconds' WHERE id = ${runId}`,
   );
 
-  // The menu's footer: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  // The menu's footer names the person, the e-mail on hover.
   const name = page.locator(".side .who .name");
+  await expect(name).toHaveText("Admin Example");
+  await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com$/);
+  // Without a name, the e-mail: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  expect((await request.patch(`/v1/admin/users/${userId}`, { headers, data: { name: null } })).status()).toBe(200);
+  await page.reload();
+  await expect(title(page)).toBeVisible();
+  await page.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
+  await expect(name).toHaveText(/@example\.com$/);
   const email = (await name.textContent()) ?? "";
   expect(email).toMatch(/@example\.com$/);
   const footer = await name.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), ellipsis: getComputedStyle(el).textOverflow }));
