@@ -47,6 +47,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /sources/test-feed": "sources.test",
   // A test e-mail to the office's saved addresses (1.0.55).
   "POST /handoff-mail/test": "handoff-mail.test",
+  // A reply by e-mail to the address a visitor left (1.0.55): recorded with the length of the text, not the text or the address.
+  "POST /conversations/:id/reply/email": ["conversations.reply-email", "id"],
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).

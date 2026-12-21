@@ -2778,6 +2778,22 @@ export const AgentReplyRequest = z.object({
   /** As in AssignRequest; in a conversation an API key took over, the name it took over with. */
   displayName: VisibleLine().min(1).max(80).optional(),
 });
+/**
+ * A reply by e-mail to the address a visitor left with the leave-a-contact form (1.0.55): the text, as in a reply. It is
+ * sent in the organization's name and also kept in the conversation.
+ */
+export const MailReplyRequest = z.object({
+  content: z.string().trim().min(1).max(8000).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")),
+});
+/** Whether a reply by e-mail can be sent in a conversation, and if not, why (the 409 reasons of the reply). */
+export const MailReplyState = z.object({
+  available: z.boolean(),
+  /** `mail_not_configured`: this server sends no e-mail; `no_contact_email`: the person left no e-mail address. */
+  reason: z.enum(["mail_not_configured", "no_contact_email"]).nullable(),
+  /** The sender's name the e-mail carries: the organization's. */
+  from: z.string(),
+});
+export type MailReplyState = z.infer<typeof MailReplyState>;
 export const ReleaseRequest = z.object({
   /** Mark the handoff as resolved (default) or put it back in the waiting queue. */
   resolve: z.boolean().default(true),

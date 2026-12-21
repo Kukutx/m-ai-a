@@ -3166,5 +3166,14 @@
 "Line while a person answers (optional)": "Riga mentre risponde una persona (facoltativa)",
 "A person from the team is answering you, not the AI.": "Ti risponde una persona del team, non l'intelligenza artificiale.",
 "Under the input box while someone from the team handles the conversation. Empty: the built-in line.": "Sotto la casella di testo mentre un operatore segue la conversazione. Vuota: la riga predefinita.",
-"For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back.": "Ad esempio quali documenti inviare o quale ufficio risponde. Segue il link all'informativa. Quando torna a rispondere l'assistente, torna anche l'avviso sull'IA."
+"For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back.": "Ad esempio quali documenti inviare o quale ufficio risponde. Segue il link all'informativa. Quando torna a rispondere l'assistente, torna anche l'avviso sull'IA.",
+"Send by e-mail": "Invia per e-mail",
+"Reply by e-mail": "Rispondi per e-mail",
+"This server does not send e-mail. Ask whoever runs the server to set up e-mail; until then, call or write to the person yourself.": "Questo server non invia e-mail. Chiedi a chi gestisce il server di configurarle; nel frattempo, chiama o scrivi tu alla persona.",
+"The person left no e-mail address.": "La persona non ha lasciato un indirizzo e-mail.",
+"The mail server did not take the e-mail. Try again in a few minutes.": "Il server di posta non ha accettato l'e-mail. Riprova tra qualche minuto.",
+"Sent by e-mail to {0}.": "Inviata per e-mail a {0}.",
+"To {0}, from {1}, in the person's language.": "A {0}, da {1}, nella lingua della persona.",
+"To {0}, in the person's language.": "A {0}, nella lingua della persona.",
+"It ends with a line saying it answers the request left on the site. It is also kept in this conversation; the request stays as it is.": "Termina con una riga che dice che risponde alla richiesta lasciata sul sito. Resta anche in questa conversazione; la richiesta non cambia stato."
 }

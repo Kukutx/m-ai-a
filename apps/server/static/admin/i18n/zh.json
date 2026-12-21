@@ -3166,5 +3166,14 @@
 "Line while a person answers (optional)": "人工回复时的提示（可选）",
 "A person from the team is answering you, not the AI.": "现在由工作人员回复您，而不是人工智能。",
 "Under the input box while someone from the team handles the conversation. Empty: the built-in line.": "工作人员处理对话时显示在输入框下方。留空：使用内置文字。",
-"For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back.": "例如说明要发送哪些文件，或由哪个部门回复。后面跟着隐私声明链接。助手重新回答时，AI 提示会恢复。"
+"For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back.": "例如说明要发送哪些文件，或由哪个部门回复。后面跟着隐私声明链接。助手重新回答时，AI 提示会恢复。",
+"Send by e-mail": "通过电子邮件发送",
+"Reply by e-mail": "通过电子邮件回复",
+"This server does not send e-mail. Ask whoever runs the server to set up e-mail; until then, call or write to the person yourself.": "此服务器不发送电子邮件。请联系服务器管理员设置电子邮件；在此之前，请自行致电或写信给对方。",
+"The person left no e-mail address.": "对方没有留下电子邮件地址。",
+"The mail server did not take the e-mail. Try again in a few minutes.": "邮件服务器未接收此邮件。请几分钟后重试。",
+"Sent by e-mail to {0}.": "已通过电子邮件发送至 {0}。",
+"To {0}, from {1}, in the person's language.": "发送至 {0}，发件人 {1}，使用对方的语言。",
+"To {0}, in the person's language.": "发送至 {0}，使用对方的语言。",
+"It ends with a line saying it answers the request left on the site. It is also kept in this conversation; the request stays as it is.": "邮件末尾会注明这是对网站上所留请求的回复。回复也会保存在此对话中；请求状态保持不变。"
 }
