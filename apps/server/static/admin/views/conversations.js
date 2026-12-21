@@ -378,7 +378,14 @@ function traceDialog(t) {
             : "",
       t.guardrail ? notice(tx("Stopped by a guardrail: {0}{1}", GUARDRAIL_LABELS[t.guardrail.kind] ?? t.guardrail.kind, t.guardrail.detail ? ` (${t.guardrail.detail})` : "")) : "",
       t.handoff ? notice(tx("Handed off to a person.")) : "",
-      t.handoffProposed ? notice(tx("Asked the person whether they want to talk to someone on the team: nothing reached the team before their Yes.")) : "",
+      // While nobody from the team could answer (1.0.54), the card asked nothing: it said so and offered to leave the request.
+      t.handoffProposed
+        ? notice(
+            t.handoffAway
+              ? tx("Told the person that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.")
+              : tx("Asked the person whether they want to talk to someone on the team: nothing reached the team before their Yes."),
+          )
+        : "",
       section(
         tx("Knowledge used"),
         h(

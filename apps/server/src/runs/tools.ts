@@ -81,9 +81,9 @@ export const searchToolDef: ToolDef = {
 export const handoffToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
-    "Hand the conversation over to a human from the team. Use it right away when the user explicitly asks for a person. " +
-    "When they ask for an office, or you cannot solve their problem and a person could, offer it first and use it only if they accept. " +
-    "The team receives the transcript, and the user sees a confirmation in the chat: do not repeat or paraphrase it. " +
+    "Pass the user's request to the team. Use it right away when the user explicitly asks for a person. " +
+    "When they ask for an office, or you cannot solve their problem and the team could, offer it first and use it only if they accept. " +
+    "A request passed on reaches the team with the transcript; the user sees in the chat what became of it (and the office's contacts when nobody from the team can answer now): do not repeat or paraphrase it. " +
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: {
     type: "object",
@@ -100,9 +100,9 @@ export const handoffToolDef: ToolDef = {
 export const proposeToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
-    "Offer the user a person from the team: the chat shows them a card where they choose, and nothing reaches the team unless they accept. " +
-    "Use it right away when the user asks for a person, and when they ask to talk to or write to an office or you cannot solve their problem and a person could. " +
-    "Do not ask them yourself whether they want a person, and do not write the card's question. " +
+    "Offer the user a person from the team, or, when nobody from the team can answer now, show them that with the office's contacts: the chat shows them a card where they choose, and nothing reaches the team unless they accept. " +
+    "Use it right away when the user asks for a person, and when they ask to talk to or write to an office or you cannot solve their problem and the team could. " +
+    "Do not ask them yourself whether they want a person, and do not write the card's text. " +
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: handoffToolDef.parameters,
 };
@@ -113,13 +113,16 @@ export const handoffToolFor = (confirm: boolean): ToolDef => (confirm ? proposeT
 /**
  * The result of proposeToolDef: the user sees the card (its question and buttons, in their language); nothing was sent
  * to the team, so the model must not say so, nor repeat the question. Anything else it writes is in the question's
- * language (`answerIn`, when known).
+ * language (`answerIn`, when known). `away` (1.0.54): nobody from the team can answer now, and the card says so.
  */
-export function proposalResult(answerIn: string | undefined): string {
+export function proposalResult(answerIn: string | undefined, away = false): string {
   const language = answerIn ? `in ${answerIn}, the language of their question` : "in the language of their question";
   return (
-    "The user now sees a card in the chat asking whether they want to talk to a person from the team. Nothing has been sent to the team: " +
-    "do not say that the team was notified or that someone will reply, and do not repeat the card's question. " +
+    (away
+      ? "The user now sees a card in the chat saying that nobody from the team is available right now, with the office's contacts and a button to leave their request to the team. Nothing has been sent to the team: " +
+        "do not say that the team was notified or that someone will reply, do not offer a person yourself, and do not repeat the card's text or contacts. "
+      : "The user now sees a card in the chat asking whether they want to talk to a person from the team. Nothing has been sent to the team: " +
+        "do not say that the team was notified or that someone will reply, and do not repeat the card's question. ") +
     `If the user asked only for a person, write nothing more. If they also asked something else, answer only that, ${language}.`
   );
 }
@@ -148,7 +151,13 @@ export function handoffResult(...args: [HandoffOutcome, string | undefined, bool
       `Do not say that the team was notified or that someone will reply, and do not repeat, paraphrase or translate it${url ? " or the link" : ""}. ` +
       `If the sources give the office's own contacts or opening hours, give them, ${language}. If the user also asked something else, answer only that, ${language}.`
     );
-  const later = r.recorded && r.available === false ? "Nobody can reply before the team is back (the message says when): do not promise a quick reply. " : "";
+  // Outside the hours, the message says when the team is back; within them, nobody is online now (1.0.54).
+  const later =
+    r.recorded && r.available === false
+      ? r.opensAt
+        ? "Nobody can reply before the team is back (the message says when): do not promise a quick reply. "
+        : "Nobody from the team is online right now: do not promise a reply or say when one will come. "
+      : "";
   return (
     later +
     `The team has been notified. The user already sees this confirmation in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +

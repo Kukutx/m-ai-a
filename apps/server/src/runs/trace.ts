@@ -123,8 +123,8 @@ export function toTrace(r: RunRow, events: EventRow[], model?: TraceModel | null
   let deltaCount = 0;
   let sources: RunTrace["sources"] = [];
   let handoff = false;
-  /** The run offered the visitor a person (1.0.47): the card, not an answer. */
-  let proposed = false;
+  /** The run offered the visitor a person (1.0.47): the card, not an answer; `away` while nobody could answer (1.0.54). */
+  let proposed: false | "ask" | "away" = false;
   const timeline: RunTrace["timeline"] = [];
   const tools = new Map<string, RunTrace["tools"][number]>();
   for (const e of events) {
@@ -143,7 +143,8 @@ export function toTrace(r: RunRow, events: EventRow[], model?: TraceModel | null
         handoff = true;
         break;
       case "handoff.proposed":
-        proposed = true;
+        // While nobody from the team could answer, the card said so and offered to leave the request (its `leave`).
+        proposed = e.data.leave ? "away" : "ask";
         break;
       case "tool.started":
       case "tool.input_required":
@@ -187,6 +188,7 @@ export function toTrace(r: RunRow, events: EventRow[], model?: TraceModel | null
     tools: [...tools.values()],
     handoff,
     ...(proposed ? { handoffProposed: true } : {}),
+    ...(proposed === "away" ? { handoffAway: true as const } : {}),
     guardrail: r.guardrail ? { kind: r.guardrail as GuardrailKind, detail: r.guardrail_detail } : null,
     error: r.error_code ? { code: r.error_code, message: r.error_message } : null,
     timeline,

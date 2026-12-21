@@ -61,9 +61,31 @@ export interface Messages {
    * Asking before passing the visitor to a person (1.0.47): the card's question, its line on what "yes" leads to (true in
    * every case: no promise of a reply), its two buttons, the button that cancels a waiting request, and the line shown
    * when nobody joined within the limit. Sent to clients in the public config (`languages[L].handoff`) and with the
-   * `handoff.proposed` run event.
+   * `handoff.proposed` run event. While nobody of the team can answer now (1.0.54): `away` leads the office's contacts,
+   * `leave` and `stay` replace yes and no, `leaveNote` says under them what leaving the request leads to (under both
+   * buttons, so as a condition, «If you leave your request», before the widget's own line on when the team answers), and
+   * `none` replaces `busy` after a wait nobody could answer.
    */
-  handoffCard: { question: string; line: string; yes: string; no: string; cancel: string; busy: string };
+  handoffCard: {
+    question: string;
+    line: string;
+    yes: string;
+    no: string;
+    cancel: string;
+    busy: string;
+    away: string;
+    leave: string;
+    stay: string;
+    none: string;
+    leaveNote: string;
+  };
+  /**
+   * The office's contacts on the card of a run while nobody of the team can answer (1.0.54, the `handoff.proposed` run
+   * event's `contacts`), so the card is all in the visitor's language: the contact page (when the assistant gives its link
+   * no text of its own), a phone call, an e-mail, and what screen readers hear after a link that opens a new tab. The
+   * widget's own words, word for word.
+   */
+  contactNames: { page: string; call: string; mail: string; newTab: string };
   /** Operator hours (1.0.47): a request for a person outside them, when it is not recorded. */
   handoffUnavailable: string;
   /** When the team is back: `{when}` is the opening, from `when.at` (i18n/phrases.ts whenText). */
@@ -72,8 +94,10 @@ export interface Messages {
   availableNow: string;
   /** While open and closing soon: `{time}` is the closing time ("18:00"). */
   availableUntil: string;
-  /** A request recorded outside hours: `{when}` is when replies start, from `when.from` (never a promise of a reply at that time). */
+  /** A request recorded outside hours: `{when}` is when the team is back, from `when.at` (no reply promised at that time). */
   handoffRecorded: string;
+  /** A request recorded within the hours while nobody of the team is online (1.0.54): as the widget's strip says, no time. */
+  handoffRecordedSoon: string;
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;
   /** Answer languages (1.0.47): the question is in a language the widget does not answer in. `{languages}`: the list of languageInList, joined as the language joins a list. */
@@ -148,13 +172,10 @@ export interface WhenTexts {
 }
 
 export interface WhenMessages {
-  /** As nextAvailable says it: the team is back then ("on Monday at 9:00"). */
+  /** As nextAvailable and handoffRecorded say it: the team is back then ("on Monday at 9:00"). */
   at: WhenTexts;
-  /** As handoffRecorded says it: replies from then on ("from Monday at 9:00"). */
-  from: WhenTexts;
   /** For a time from 1:00 to 1:59: the texts that change where the language says it in the singular (it all'1:00, es a la 1:00). */
   atOne?: Partial<WhenTexts>;
-  fromOne?: Partial<WhenTexts>;
   /** availableUntil for such a time ("fino all'1:30"). */
   untilOne?: string;
   /** The first day of a month, when the language does not write it as a plain 1 (fr "1er"). */

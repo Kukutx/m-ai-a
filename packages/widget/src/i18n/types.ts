@@ -205,6 +205,8 @@ export interface Strings {
   textCut: string;
   /** Footer notice when the assistant has none of its own. */
   disclaimerDefault: string;
+  /** The footer notice while a person from the team answers (1.0.54), in place of the assistant's. */
+  personFooter: string;
   /** Under an answer made of passages only (daily budget used up, or no model available). */
   quotesOnly: string;
   /** Read out with the badge on the button: a person wrote while the chat was closed. */
@@ -221,11 +223,19 @@ export interface Strings {
   handoffMeanwhile: string;
   /** Above the input while a request for a person waits (1.0.47): `{n}`, the whole minutes waited, by the server's time. */
   handoffWaitingFor: string;
+  /** Above the input instead, while nobody from the team can answer now or the request has no limit (1.0.54): it waits for the team, nobody is waited for. */
+  requestLeft: string;
+  /** The input's placeholder while a request is left for the team and the visitor has not written since (1.0.54): an invitation, no promise. */
+  writeNeed: string;
+  /** The strip's button that cancels a waiting request (1.0.54; the server's `handoff.cancel`, in the request's language). */
+  cancelRequest: string;
   /** The visitor cancelled their request for a person (1.0.47). */
   handoffCancelled: string;
   /** What stays of an answered card (1.0.47): the visitor asked for a person, or said No. */
   offerYes: string;
   offerNo: string;
+  /** What stays of the card answered while nobody from the team could answer (1.0.54): the request was left for the team. */
+  offerLeft: string;
   /** The office's contacts offered when nobody joined in time (1.0.47): the contact page, a phone call, an e-mail. */
   contactPage: string;
   contactCall: string;
@@ -244,6 +254,9 @@ export interface Strings {
   contactFormSend: string;
   contactFormNeeded: string;
   contactFormInvalid: string;
+  /** Under the field that is wrong (1.0.54). */
+  contactFormEmailInvalid: string;
+  contactFormPhoneInvalid: string;
   contactFormFailed: string;
   contactFormSent: string;
   contactFormTaken: string;

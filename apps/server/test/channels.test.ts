@@ -534,25 +534,99 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await admin("PUT", "/operator-hours", { hours: closedNow() }, 200);
     try {
       await play([msg("+390070", "I want to talk to a person")], { widget: w.id, secret: w.secret });
-      const [offer] = await waitFor(() => sentTo("+390070", w.id).length === 1 && sentTo("+390070", w.id));
-      // The card says when the team is back.
-      const card = offer!.split("\n\n").at(-1)!.split("\n");
-      expect(card.slice(0, 2)).toEqual([EN.handoffCard.question, EN.handoffCard.line]);
-      expect(card).toHaveLength(3);
-      await pickOption("+390070", EN.handoffCard.yes, w);
-      await waitFor(() => sentTo("+390070", w.id).length === 2);
-      const closed = sentTo("+390070", w.id)[1]!;
+      // No card to confirm (1.0.54: a "yes" would reach nobody): when the team is back and the office's contacts at once.
+      const [closed] = await waitFor(() => sentTo("+390070", w.id).length === 1 && sentTo("+390070", w.id));
+      expect(closed).toContain(EN.handoffUnavailable);
+      expect(closed).not.toContain(EN.handoffCard.question);
       expect(closed).toContain("Phone: +1 555 0100");
       expect(optionsOf("+390070", w.id).map((c) => c.label)).toEqual([T.leaveRequest]);
       const conv = (await threadOf("+390070", w.id))!.conversation_id!;
       // Not recorded by the request alone (contact mode).
       expect((await sql`SELECT handoff_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_at).toBeNull();
       await pickOption("+390070", T.leaveRequest, w);
-      await waitFor(() => sentTo("+390070", w.id).length === 3);
-      expect(sentTo("+390070", w.id)[2]).toBe(T.leaveRequestSent);
+      await waitFor(() => sentTo("+390070", w.id).length === 2);
+      expect(sentTo("+390070", w.id)[1]).toBe(T.leaveRequestSent);
       const [row] = await sql`SELECT handoff_at, handoff_outside_at FROM conversations WHERE id = ${conv}`;
       expect(row!.handoff_at).not.toBeNull();
       expect(row!.handoff_outside_at).not.toBeNull();
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
+  it("within the hours with nobody of the team online, the card says so, gives the contacts and offers to leave the request (1.0.54)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Away",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, phone: "+1 555 0100", email: null },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("Away desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    const always = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: always, outsideHours: "contact" } }, 200);
+    try {
+      await play([msg("+390072", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [offer] = await waitFor(() => sentTo("+390072", w.id).length === 1 && sentTo("+390072", w.id));
+      expect(offer).not.toContain(EN.handoffCard.question);
+      // What leaving the request leads to, as a condition before the options (pressing Continue records nothing).
+      expect(offer).toContain(`${EN.handoffUnavailable}\n\n${EN.handoffCard.away}\nPhone: +1 555 0100\n\n${EN.handoffCard.leaveNote}`);
+      expect(optionsOf("+390072", w.id).map((c) => c.label)).toEqual([EN.handoffCard.leave, EN.handoffCard.stay]);
+      // Left: recorded for the team, and the person is told nobody is there now.
+      await pickOption("+390072", EN.handoffCard.leave, w);
+      await waitFor(() => sentTo("+390072", w.id).length === 2);
+      expect(sentTo("+390072", w.id)[1]).toContain(EN.handoffRecordedSoon);
+      const conv = (await threadOf("+390072", w.id))!.conversation_id!;
+      expect((await sql`SELECT handoff_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_at).not.toBeNull();
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
+  it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.54)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Gone",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: "https://example.com/contact", urlLabel: "Help desk form", label: null, phone: "+1 555 0100", email: null },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("Gone desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    const always = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: always } }, 200);
+    const user = await createUser(sql, tenantId, { email: "gone-agent@example.com", name: "Agent", role: "agent" });
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    try {
+      await play([msg("+390073", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390073", w.id).length === 1);
+      await pickOption("+390073", EN.handoffCard.yes, w);
+      await waitFor(() => sentTo("+390073", w.id).length === 2);
+      expect(sentTo("+390073", w.id)[1]).toBe("A person will write to you here.\n\nHelp desk form: https://example.com/contact");
+      const conv = (await threadOf("+390073", w.id))!.conversation_id!;
+      // Everyone of the team left meanwhile; nobody joined within the limit.
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes' WHERE user_id = ${user!.id}`;
+      await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${conv}`;
+      expect(await expireWaits({ sql, bus: s.bus, log: s.log })).toBe(1);
+      await waitFor(() => sentTo("+390073", w.id).length === 3, 10_000, "the end at the limit");
+      expect(sentTo("+390073", w.id)[2]).toBe(`${EN.handoffCard.none}\n\nHelp desk form: https://example.com/contact\nPhone: +1 555 0100`);
+      // Someone writing in Italian, which the assistant has no version of: its card, all in Italian, names the link in
+      // Italian, not by the English text.
+      await play([msg("+390074", "Vorrei parlare con un operatore, per favore")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo("+390074", w.id).length === 1 && sentTo("+390074", w.id));
+      expect(card).toContain(`${messages("it").handoffCard.away}\n${messages("it").channel.contactPage}: https://example.com/contact`);
+      expect(card).not.toContain("Help desk form");
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);
     }

@@ -21,8 +21,6 @@ import {
   handoffEndedAt,
   handoffOf,
   insertMessage,
-  operatorOnline,
-  tenantOperatorHours,
   toConversation,
   toMessage,
   touchConversation,
@@ -35,16 +33,16 @@ import {
 import type { Services } from "../http/env.js";
 import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
-import { publicTextsOf } from "../i18n/versions.js";
+import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
 import { recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
-import { requestHandoff } from "../runs/handoff.js";
+import { requestHandoff, teamNow } from "../runs/handoff.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
-import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
+import { availabilityText } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
@@ -889,11 +887,11 @@ export class ChannelService {
     parts.push({ text: r.message, convert: (x) => toChannelText(x, ctx.markup) });
     let choices: StoredChoice[] | null = null;
     if (r.recorded === false) {
-      const contacts = this.contactLines(ctx, t);
+      const contacts = await this.contactLines(ctx, t);
       if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
       if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave" } }];
     } else {
-      if (r.url) parts.push({ text: `${t.contactPage}: ${r.url}`, convert: this.plain(ctx) });
+      if (r.url) parts.push({ text: `${await this.pageName(ctx, t)}: ${r.url}`, convert: this.plain(ctx) });
       const conv = ctx.conv;
       if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
         choices = [{ id: choiceId(), label: messages(await this.language(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
@@ -904,9 +902,17 @@ export class ChannelService {
   }
 
   /** The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. */
-  private contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): string[] {
+  private async contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string[]> {
     const h = handoffOf(ctx.assistant.handoff);
-    return [h.url ? `${t.contactPage}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+    return [h.url ? `${await this.pageName(ctx, t)}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+  }
+
+  /**
+   * The contact link's name, as the widget's card names it: the assistant's own in the person's language (1.0.54), else
+   * the channel's, in that language (never the main text in another one).
+   */
+  private async pageName(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string> {
+    return urlLabelIn(ctx.assistant, ctx.widget.default_locale, await this.language(ctx)) ?? t.contactPage;
   }
 
   /** A question the server did not take: it waits and is asked again; after a minute one line asks to try later. */
@@ -1036,20 +1042,28 @@ export class ChannelService {
     return [{ text: line ? `${notice}\n${line}` : notice, convert: this.plain(ctx) }];
   }
 
-  /** The card offering a person (1.0.47), as text with its two options; outside operator hours, when the team is back. */
+  /**
+   * The card offering a person (1.0.47), as text with its two options. While nobody from the team can answer (1.0.54):
+   * that line (when the team is back, outside the hours), the office's contacts, what leaving the request leads to, and
+   * the options to leave it or go on with the assistant.
+   */
   private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
-    const hours = await tenantOperatorHours(this.s.sql, ctx.t.tenant_id);
     const now = new Date();
-    const scheduled = hours ? hoursStatus(hours, now) : null;
-    const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(this.s.sql, ctx.t.tenant_id)) : scheduled;
-    const back = status && !status.open ? availabilityText(status, hours!.timeZone, lang, now) : null;
+    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now);
+    const away = team && !team.status.open ? messages(lang).handoffCard : null;
+    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now) : null;
+    const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
     return {
-      parts: [{ text: [c.question, c.line, back].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      parts: [
+        { text: (away ? [back] : [c.question, c.line]).filter(Boolean).join("\n"), convert: this.plain(ctx) },
+        ...(contacts.length ? [{ text: [away!.away, ...contacts].join("\n"), convert: this.plain(ctx) }] : []),
+        ...(away ? [{ text: away.leaveNote, convert: this.plain(ctx) }] : []),
+      ],
       choices: [
-        { id: choiceId(), label: c.yes, action: { type: "handoff", proposalId } },
-        { id: choiceId(), label: c.no, action: { type: "no" } },
+        { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
+        { id: choiceId(), label: away?.stay ?? c.no, action: { type: "no" } },
       ],
     };
   }
@@ -1241,10 +1255,12 @@ export class ChannelService {
     const at = handoffEndedAt(conv) ?? conv.updated_at;
     const source = `end:${conv.id}:${ended}:${at.getTime()}`;
     if (ended === "expired") {
-      // Nobody joined within the limit: the busy line and the office's contacts, as the widget (and the option to leave
-      // the request to the team, with the leave-a-contact form on).
-      const busy = messages(await this.language(ctx)).handoffCard.busy;
-      await this.handoffText(ctx, source, { message: busy, url: null, recorded: false }, [], "ended");
+      // Nobody joined within the limit: that they are busy, or that nobody could answer while nobody of the team is online
+      // now (1.0.54), and the office's contacts, as the widget (and the option to leave the request to the team, with the
+      // leave-a-contact form on).
+      const card = messages(await this.language(ctx)).handoffCard;
+      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date());
+      await this.handoffText(ctx, source, { message: team && !team.status.open ? card.none : card.busy, url: null, recorded: false }, [], "ended");
     } else {
       const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;
       await this.queue(ctx, { source, kind: "ended", parts: [{ text, convert: plain }] });

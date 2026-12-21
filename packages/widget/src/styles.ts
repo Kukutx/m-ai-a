@@ -183,7 +183,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-notice-text{flex:1;min-width:0;overflow-wrap:anywhere}
 .ga-icon-btn[data-open]{position:relative}
-.ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
+.ga-icon-btn[data-open]::after{content:"";position:absolute;top:4px;inset-inline-end:4px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-header-bg)}
 .ga-icon-btn[data-open=true]::after{background:#16a34a}
 .ga-contact-form{display:flex;flex-direction:column;gap:8px;margin:6px 0;padding:12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-bg);font-size:var(--ga-fs-sm)}
 .ga-contact-form p{margin:0}
@@ -479,8 +479,9 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* The team's message keeps its own lines; a line in the visitor's language before it is small and grey, as notices are. */
 .ga-handoff>span{white-space:pre-line}
 .ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin-bottom:-4px}
-.ga-handoff a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
-.ga-handoff a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:3px;vertical-align:-.1em}
+/* The office's contacts look the same wherever they show (a notice, the card while nobody can answer; 1.0.54): compact, the name in the link colour, small icons. */
+:is(.ga-handoff,.ga-contacts) a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
+:is(.ga-handoff,.ga-contacts) a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:3px;vertical-align:-.1em}
 .ga-system{text-align:center;color:var(--ga-muted);font-size:var(--ga-fs-xs);margin:4px 0}
 .ga-msg-notice+.ga-welcome{padding-top:4px}
 /* The visitor's answer to an offer under the assistant's words: a row of its own, spaced as a notice between messages. */
@@ -497,6 +498,11 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-propose .ga-propose-line{margin-top:2px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}
 /* the answers one under the other, as wide as the card: easy to tap, and long labels in any language fit */
 .ga-propose .ga-confirm-row{flex-direction:column;margin-top:10px}
+.ga-propose .ga-propose-note{margin-top:8px}
+/* the office's contacts, the answers and the note under them as wide as the card, under its icon too: one left edge, a
+   value stays on one line as in a notice, and long labels fit (1.0.54) */
+.ga-propose :is(.ga-contacts,.ga-confirm-row,.ga-propose-note){margin-inline-start:-38px}
+.ga-propose .ga-contacts{margin-top:8px}
 .ga-propose .ga-btn{min-height:40px}
 /* "Continue your previous conversation?" at an open (1.0.50): a quiet card under the greeting (1.0.54: the start's
    one choice, no list over or under it), the two answers side by side. */
@@ -504,7 +510,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-resume-q{margin:0;font-weight:600}
 .ga-resume .ga-confirm-row{flex-wrap:wrap}
 .ga-resume .ga-btn{min-height:36px}
-.ga-busy .ga-links{align-self:stretch;margin-top:2px}
+.ga-contacts{align-self:stretch;margin-top:2px;font-size:var(--ga-fs-sm)}
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 /* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset. */
 .ga-followups{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
@@ -532,7 +538,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-search-input::placeholder{color:var(--ga-faint)}
 .ga-search-input:focus-visible{outline:none}
 /* Phones zoom into fields under 16px: at least 16px on touch and small screens. After the rules above, which reset the font. */
-@media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input{font-size:max(16px,1em)}}
+@media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input,.ga-contact-field :is(input,textarea){font-size:max(16px,1em)}}
 /* the answers to "Continue your previous conversation?" on phones and touch screens: 44 px targets */
 @media (pointer:coarse),(max-width:640px){.ga-resume .ga-btn{min-height:44px}}
 .ga-help{display:flex;flex-direction:column;gap:10px}

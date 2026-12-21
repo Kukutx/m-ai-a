@@ -337,7 +337,7 @@ for (const [clock, behind] of [["", 0], [" with the device's clock 3 minutes beh
 
 test("asked again some minutes after a hand-back, the wait ends while no page is open: the next page shows the busy text and no card", async ({ page, request }) => {
   // Asked first at the next page (resumeConversation "ask"; the default since 1.0.54 starts a new conversation).
-  const w = await handoffWidget(request, {}, { resumeConversation: "ask" });
+  const w = await handoffWidget(request, {}, { theme: { resumeConversation: "ask" } });
   try {
     const { panel, person } = await openChat(page, w.widget.id);
     await person.click();

@@ -29,6 +29,6 @@ export function localized(cfg: PublicWidgetConfig, lang: string): PublicWidgetCo
     theme,
     signInMessage: v.signInMessage ?? cfg.signInMessage,
     signInUrl: v.signInUrl ?? cfg.signInUrl,
-    ...(cfg.handoff ? { handoff: { ...cfg.handoff, label: v.handoffLabel ?? cfg.handoff.label } } : {}),
+    ...(cfg.handoff ? { handoff: { ...cfg.handoff, label: v.handoffLabel ?? cfg.handoff.label, urlLabel: v.handoffUrlLabel ?? cfg.handoff.urlLabel } } : {}),
   };
 }

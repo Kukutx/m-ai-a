@@ -8,13 +8,31 @@ export interface ToolChip {
   state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
 }
 
-/** The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language. */
+/**
+ * The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language; while nobody
+ * from the team can answer (1.0.54), that line and what the card offers instead, and from a run the office's contacts'
+ * names in that language (see the run event handoff.proposed).
+ */
 export interface ProposalTexts {
   question: string;
   line: string;
   yes: string;
   no: string;
   lang?: string;
+  availability?: string;
+  away?: string;
+  leave?: string;
+  stay?: string;
+  leaveNote?: string;
+  contacts?: ContactNames;
+}
+
+/** The words of the office's contacts (1.0.54): the contact page, a phone call, an e-mail, a link that opens a new tab. */
+export interface ContactNames {
+  page: string;
+  call: string;
+  mail: string;
+  newTab: string;
 }
 
 /**
@@ -28,7 +46,8 @@ export interface Proposal {
   focus?: boolean;
   /** Opened with a pointer: keeps screen-reader/Esc focus without drawing a card outline. */
   quiet?: boolean;
-  said?: "y" | "n" | undefined;
+  /** `l`: Yes to the card while nobody from the team could answer (1.0.54), the request left for the team. */
+  said?: "y" | "n" | "l" | undefined;
   texts?: ProposalTexts;
 }
 
@@ -85,6 +104,8 @@ export interface Handoff {
   lead?: { text: string; lang: string };
   /** Not passed on to the team (outside operator hours, 1.0.49): the message is followed by the office's contacts. */
   recorded?: boolean;
+  /** Passed on while nobody from the team could answer (1.0.54): the leave-a-contact form follows, when on. */
+  available?: boolean;
 }
 
 /** The handoff as the server sent it: only the parts it has. */
@@ -94,7 +115,11 @@ export const handoffOf = (r: Handoff): Handoff => ({
   ...(r.lang ? { lang: r.lang } : {}),
   ...(r.lead ? { lead: r.lead } : {}),
   ...(r.recorded === false ? { recorded: false } : {}),
+  ...(r.available === false ? { available: false } : {}),
 });
+
+/** The visitor's language in a request's notice (1.0.54): its line before a text in another language, else its text's. */
+export const langOf = (ho?: Handoff | null) => ho?.lead?.lang ?? ho?.lang;
 
 /** A text shown or read out, with its language when the server gave one. */
 export interface Part {

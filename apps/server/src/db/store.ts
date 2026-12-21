@@ -491,6 +491,7 @@ export function handoffOf(h: HandoffConfig): Assistant["handoff"] {
     afterWait: h.afterWait ?? "contacts",
     phone: h.phone ?? null,
     email: h.email ?? null,
+    urlLabel: h.urlLabel ?? null,
   };
 }
 
@@ -587,6 +588,8 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffAskedAt: isoOrNull(askedAt(r)),
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
+  // Whether the open request has a contact (1.0.54): only that, never the contact.
+  ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
@@ -840,7 +843,7 @@ export async function updateAssistant(
           ...patch.handoff,
           agentName: patch.handoff.agentName !== undefined ? patch.handoff.agentName : (current.handoff.agentName ?? null),
           messages: patch.handoff.messages ?? current.handoff.messages ?? {},
-          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email"]),
+          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel"]),
         })
       : current.handoff,
     followUps: patch.followUps ?? current.follow_ups,
@@ -1269,7 +1272,10 @@ export const channelProvider = (sql: Tx, table = "c") =>
 
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
 
-/** `contact`: with the person's name and address on a channel (for those who may reply to visitors). */
+/**
+ * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
+ * reply to visitors; the others see neither.
+ */
 export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({
   id: r.id,
   assistantId: r.assistant_id,
@@ -1284,7 +1290,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffReleasedAt: isoOrNull(r.handoff_released_at ?? null),
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
-  ...(r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
+  ...(contact && r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
   handoffEnded: handoffEnded(r),
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),
@@ -1314,7 +1320,7 @@ export interface ConversationFilter {
   staleHours?: number | undefined;
   /** The sites the caller works on; null or absent: every site. */
   scope?: string[] | null | undefined;
-  /** With the person's name and address on a channel (toAdminConversation). */
+  /** With the person's name and address on a channel and the contact a visitor left (toAdminConversation). */
   contact?: boolean | undefined;
 }
 
