@@ -3161,5 +3161,10 @@
 "The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "已保存的密钥只用于保存时的服务器：此服务器不需要密钥，保存时会将其删除。",
 "Enter the key again for the server shown above.": "请为上方显示的服务器重新输入密钥。",
 "The server's address changed: read what that changes above, then save again.": "服务器地址已更改：请先阅读上方说明的变化，然后再次保存。",
-"No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。"
+"No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。",
+"Line while a person answers": "人工回复时的提示",
+"Line while a person answers (optional)": "人工回复时的提示（可选）",
+"A person from the team is answering you, not the AI.": "现在由工作人员回复您，而不是人工智能。",
+"Under the input box while someone from the team handles the conversation. Empty: the built-in line.": "工作人员处理对话时显示在输入框下方。留空：使用内置文字。",
+"For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back.": "例如说明要发送哪些文件，或由哪个部门回复。后面跟着隐私声明链接。助手重新回答时，AI 提示会恢复。"
 }

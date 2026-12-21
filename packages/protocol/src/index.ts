@@ -162,6 +162,8 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    /** The line under the input box while a person answers (1.0.55). */
+    humanNotice: z.string(),
   })
   .partial();
 export type PublicTextVersion = z.infer<typeof PublicTextVersion>;

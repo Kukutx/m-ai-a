@@ -1314,6 +1314,12 @@ const ThemeExtras = {
   privacyUrl: WebUrl.nullable().optional(),
   /** Acknowledgement of that notice before the first question (1.0.43). Absent = off. */
   privacyAck: PrivacyAckSettings.optional(),
+  /**
+   * The line under the input box while a person of the team handles the conversation (1.0.55), instead of the built-in
+   * one in the visitor's language («A person from the team is answering you, not the AI.»), for example to say which
+   * documents to send. The privacy notice's link still follows it. Absent or null = the built-in line.
+   */
+  humanNotice: OneLine().max(200).nullable().optional(),
   /** Answer feedback as icons or as text buttons. */
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
@@ -1462,6 +1468,8 @@ export const WidgetTextVersion = z
     privacyUrl: WebUrl.refine(linksWhole, LINKS_WHOLE),
     signInMessage: VisibleLine().min(1).max(200),
     signInUrl: WebUrl,
+    // The line while a person answers (1.0.55).
+    humanNotice: OneLine().min(1).max(200),
   })
   .partial();
 export type WidgetTextVersion = z.infer<typeof WidgetTextVersion>;

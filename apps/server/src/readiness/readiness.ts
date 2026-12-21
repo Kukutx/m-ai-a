@@ -490,7 +490,7 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
 }
 
 /** The main texts of a widget a version may have its own of, in the console's order (addresses are not texts). */
-const WIDGET_TEXTS = ["launcherLabel", "teaser", "subtitle", "intro", "suggestionsTitle", "linksTitle", "notice", "links", "signInMessage"] as const satisfies readonly (keyof WidgetTextVersion)[];
+const WIDGET_TEXTS = ["launcherLabel", "teaser", "subtitle", "intro", "suggestionsTitle", "linksTitle", "notice", "links", "humanNotice", "signInMessage"] as const satisfies readonly (keyof WidgetTextVersion)[];
 
 /** The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in visitors. */
 export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
@@ -505,6 +505,7 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     linksTitle: filled(t.linksTitle),
     notice: filled(t.notice),
     links: (t.links?.length ?? 0) > 0,
+    humanNotice: filled(t.humanNotice),
     signInMessage: w.access === "signed-in" && filled(w.sign_in_message),
   };
   return Object.fromEntries(

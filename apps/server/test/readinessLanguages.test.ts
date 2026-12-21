@@ -227,6 +227,10 @@ describe("readiness: what a version lacks of the main texts", () => {
     expect(widgetVersions(w())).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
     expect(widgetVersions(w({ access: "signed-in" }))).toEqual({ en: { missing: ["notice", "links", "signInMessage"], onScreen: true } });
     expect(widgetVersions(w({ texts: { en: { subtitle: "Town", notice: "Closed on the 24th", links: [{ label: "Book", url: "https://www.comune.example/book", description: null }] } } }))).toEqual({ en: { missing: [], onScreen: true } });
+    // The line while a person answers (1.0.55): set in the main texts, a version without it shows the main one.
+    const person = { ...w().theme, humanNotice: "Ti risponde l'Ufficio anagrafe." } as WidgetRow["theme"];
+    expect(widgetVersions(w({ theme: person }))).toEqual({ en: { missing: ["notice", "links", "humanNotice"], onScreen: true } });
+    expect(widgetVersions(w({ theme: person, texts: { en: { subtitle: "Town", humanNotice: "The registry office answers." } } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
   });
 });
 

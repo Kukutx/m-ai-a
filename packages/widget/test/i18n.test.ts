@@ -213,6 +213,15 @@ describe("texts of a language", () => {
     expect(localized(base(), "it").assistant.suggestions).toEqual(["Orari dell'anagrafe"]);
   });
 
+  it("the line while a person answers: the version's, else the main one (1.0.55)", () => {
+    const cfg = base();
+    cfg.theme.humanNotice = "Ti risponde l'ufficio.";
+    (cfg.texts!.en as Record<string, unknown>).humanNotice = "The office answers you.";
+    expect(localized(cfg, "en").theme.humanNotice).toBe("The office answers you.");
+    expect(localized(cfg, "de").theme.humanNotice).toBe("Ti risponde l'ufficio.");
+    expect(localized(cfg, "it").theme.humanNotice).toBe("Ti risponde l'ufficio.");
+  });
+
   it("links replaced as a whole", () => {
     expect(localized(base(), "en").theme.links).toEqual([{ label: "Pay online", url: "https://www.comune.example.com/en/pay", description: null }]);
     expect(localized(base(), "de").theme.links).toHaveLength(2);
