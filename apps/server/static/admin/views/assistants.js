@@ -633,7 +633,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           // The office's contacts together: the link also goes with the message after a request, named by its text.
           row(
             field(tx("Contact link address (optional)"), f.handoffUrl),
-            field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: “Contact page”, in the person's language.")),
+            field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: the text shown here, in the person's language.")),
           ),
           row(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
         ),

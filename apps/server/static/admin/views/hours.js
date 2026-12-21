@@ -3,7 +3,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
-import { field, narrow, row } from "../lib/form.js";
+import { field, narrow } from "../lib/form.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
@@ -497,7 +497,9 @@ export function mailCard(saved) {
             }
           }),
       },
-      row(field(tx("Addresses"), list, tx("One per line. Empty: no e-mail.")), field(tx("Reminder if nobody takes the request"), reminder)),
+      // Two short fields, one under the other: each one column wide, as the time zone above.
+      narrow(field(tx("Addresses (optional)"), list, tx("One per line. Empty: no e-mail."))),
+      narrow(field(tx("Reminder if nobody takes the request"), reminder)),
       msg,
       write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), view.mailConfigured ? test : null) : null,
     );

@@ -74,7 +74,8 @@ test("Operator hours: times in the 24-hour clock with midnight as 24:00, and the
   await zone.selectOption("America/New_York");
   // Midnight goes back as the server's 24:00, the time between quarters as it was.
   await times.nth(2).selectOption("15:00");
-  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  // The hours' own Save (the e-mail to the office has its own form below).
+  await shownPage(page).locator("form").first().getByRole("button", { name: "Save" }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].hours.timeZone).toBe("America/New_York");
   expect(saved[0].hours.weekly.mon).toEqual([{ from: "08:50", to: "13:00" }, { from: "15:00", to: "24:00" }]);
