@@ -1,4 +1,5 @@
 import { expect, seed, test } from "./helpers.js";
+import { handoffWidget, openChat as openHandoffChat } from "./handoff-widget.js";
 
 // The question at the first close whether to keep the conversation on this device (features.keepAsk, 1.0.55), in a real
 // browser, on a widget that keeps the rest only in the open tab: a close by the visitor asks once; No deletes it from
@@ -247,6 +248,112 @@ test("each kept conversation is kept on its own: the next person at this compute
       const res = await request.get(`/v1/conversations/${other}/messages`, { headers });
       expect(res.status(), other).toBe(404);
     }
+  } finally {
+    await w.remove();
+  }
+});
+
+test("a Yes the server answers late, after the visitor moved on: nothing is kept, and the id it closed reaches its own conversation only", async ({ page, request }) => {
+  const w = await askWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  const anon = () => page.evaluate((x) => sessionStorage.getItem(`m-ai-a:${x}:anon`), wid);
+  const reaches = async (anonymousId) => {
+    const s = await request.post("/v1/sessions", { headers: { origin: `http://localhost:${process.env.E2E_PORT ?? 8788}` }, data: { widgetId: wid, anonymousId } });
+    expect(s.ok(), await s.text()).toBe(true);
+    const list = await request.get("/v1/conversations?limit=50", { headers: { authorization: `Bearer ${(await s.json()).token}` } });
+    return (await list.json()).items.map((c) => c.id);
+  };
+  /** close-identity held until the returned function is called (a weak network). */
+  const hold = async () => {
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const state = { held: 0, done: 0 };
+    await page.route(/\/close-identity$/, async (route) => {
+      state.held++;
+      await gate;
+      await route.continue();
+      state.done++;
+    });
+    return { state, release: () => release() };
+  };
+  try {
+    let panel = await openChat(page, wid);
+    await ask(panel, FIRST);
+    const id1 = await conversation(page, wid);
+    const anon1 = await anon();
+    await closeButton(panel).click();
+    await expect(card(panel)).toBeVisible();
+    const yes = await hold();
+    await card(panel).getByRole("button", { name: "Sì, conserva" }).click();
+    await expect.poll(() => yes.state.held).toBe(1);
+    // Nothing seems to happen: the visitor closes, opens again and asks something new.
+    await closeButton(panel).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+    panel = await openChat(page, wid);
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await ask(panel, "Quando è aperto lo sportello?");
+    const id2 = await conversation(page, wid);
+    expect(id2).not.toBe(id1);
+    yes.release();
+    await expect.poll(() => yes.state.done).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await kept(page, wid)).toEqual([]);
+    await expect(panel.locator(".ga-msg-user").filter({ hasText: "Quando è aperto lo sportello?" })).toBeVisible();
+    expect(await reaches(anon1)).toEqual([id1]);
+    expect(await reaches(await anon())).toEqual([id2]);
+    await page.unroute(/\/close-identity$/);
+
+    // The same through the menu's Keep, then New conversation before the answer.
+    const keep = await hold();
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: /Conserva per 7 giorni/ }).click();
+    await expect.poll(() => keep.state.held).toBe(1);
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await expect(card(panel)).toHaveCount(0);
+    await ask(panel, "Quanto costa il rinnovo?");
+    const id3 = await conversation(page, wid);
+    keep.release();
+    await expect.poll(() => keep.state.done).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await kept(page, wid)).toEqual([]);
+    expect(await reaches(await anon())).toEqual([id3]);
+  } finally {
+    await page.unroute(/\/close-identity$/).catch(() => {});
+    await w.remove();
+  }
+});
+
+test("a request for a person, then New conversation: both in History, and the person's reply is there", async ({ page, request }) => {
+  const w = await handoffWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const current = await w.admin("GET", `/widgets/${wid}`);
+    await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
+    const { panel, person } = await openHandoffChat(page, wid);
+    await ask(panel, FIRST);
+    const waiting = await conversation(page, wid);
+    await person.click();
+    await panel.getByRole("button", { name: "Sì, parla con un operatore" }).click();
+    await expect(panel.locator(".ga-wait")).toBeVisible();
+
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await ask(panel, "Quando è aperto lo sportello?");
+    const next = await conversation(page, wid);
+    expect(next).not.toBe(waiting);
+
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(panel.locator(".ga-history-item")).toHaveCount(2);
+
+    await w.admin("POST", `/conversations/${waiting}/assign`, { displayName: "Maria Rossi" });
+    await w.admin("POST", `/conversations/${waiting}/reply`, { content: "Buongiorno, la aiuto io." });
+    await panel.locator(".ga-history-item").filter({ hasText: "carta d'identità" }).first().click();
+    await expect(panel.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
   } finally {
     await w.remove();
   }

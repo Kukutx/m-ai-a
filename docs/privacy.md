@@ -259,16 +259,25 @@ A conversation stays on the device as the widget's storage says (above). What a 
   the line on the server's own keeping and the privacy notice's link always follow.
 
   With the question on, each conversation is kept on its own. Each new conversation in the tab starts under a new
-  anonymous id (and session), and a conversation is offered for keeping, by the card or the menu, only while its id has
-  no other conversation on the server: what the device keeps reaches that conversation and no other. One conversation
-  is kept at a time on the device: keeping another replaces it, and the card and the menu say so. As a result:
+  anonymous id (and session). When the visitor keeps one, by the card or the menu, the server first closes its id to
+  it, and only while that id has no other conversation, counted under the same lock that starts a conversation: from
+  then on the id starts no other conversation and reads no other, whoever holds it, so what the device keeps reaches
+  that conversation and no other. The closure is never lifted. Past its days, or once the visitor deletes the
+  kept conversation from the device (**Delete conversation**), the id gets no session any more. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing,
+  a new conversation, a sign-in or a request for a person) keeps nothing. A record kept on the device without that
+  closure (before 1.0.55, or one the server does not hold) is dropped and not taken up, and the visitor starts under a
+  new id. **No** and **Delete conversation** drop the conversation's id and session from the tab at once; the language
+  chosen, the privacy acknowledgement and another conversation kept on the device stay. One conversation is kept at a
+  time on the device: keeping another replaces it, and the card and the menu say so. As a result:
   - History shows the conversation kept last; earlier ones stay on the server until they expire.
   - In the console, each conversation comes from a visitor of its own, and **Answers used** counts each as one visitor.
   - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
     The limits per address still hold, sessions included (one per conversation instead of one per tab).
   - The language chosen and the privacy acknowledgement stay for the next conversation.
-  - A request for a person that is open in the tab keeps its id, so its reply is not lost; a conversation started
-    meanwhile shares that id and is not offered for keeping.
+  - A request for a person followed in the tab keeps its id, also after **New conversation**, so the conversation the
+    team answers stays in History; a conversation started meanwhile shares that id and is not offered for keeping.
+  - The server's answers on a visitor's session, files included, carry `Cache-Control: no-store`, and the widget reads
+    them past the browser's cache: a conversation deleted from the device leaves no copy there.
 
 None of these deletes the conversation on the server. On kiosks and public computers, keep the conversation only in the
 open tab (`features.storage: "session"`) and leave keeping off. The *Public services* template sets tab storage and `new`
