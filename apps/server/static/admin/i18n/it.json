@@ -2890,7 +2890,7 @@
 "E-mails, phone numbers, tax codes, VAT numbers, card numbers and IBANs.": "Indirizzi e-mail, numeri di telefono, codici fiscali, partite IVA, numeri di carta e IBAN.",
 "Remember signed-in users across conversations": "Ricorda gli utenti autenticati tra una conversazione e l'altra",
 "They can see and erase it in the widget.": "Possono vedere e cancellare i dati nel widget.",
-"Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.": "Le richieste arrivano in Richieste all'operatore e, se lo usi, al webhook «Un visitatore chiede di parlare con un operatore».",
+"Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.": "Le richieste arrivano in Richieste all'operatore e, se lo usi, al webhook che segnala chi chiede di parlare con un operatore.",
 "When the person answering has no name of their own.": "Quando chi risponde non ha un nome proprio.",
 "Refuse harmful requests": "Rifiuta le richieste dannose",
 "Violence, weapons, self-harm, sexual content, hate, illegal activity.": "Violenza, armi, autolesionismo, contenuti sessuali, odio, attività illegali.",

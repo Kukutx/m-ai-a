@@ -2890,7 +2890,7 @@
 "E-mails, phone numbers, tax codes, VAT numbers, card numbers and IBANs.": "邮箱、电话号码、税号、增值税号、银行卡号和 IBAN。",
 "Remember signed-in users across conversations": "跨对话记住已登录用户",
 "They can see and erase it in the widget.": "用户可以在聊天组件里查看和清除。",
-"Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.": "请求会出现在收件箱中；如果你使用 webhook“访客要求联系工作人员”，也会发送到那里。",
+"Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.": "请求会出现在收件箱中；如果你使用在有人要求联系工作人员时发出的 webhook，也会发送到那里。",
 "When the person answering has no name of their own.": "在回答者没有自己的名字时使用。",
 "Refuse harmful requests": "拒绝有害请求",
 "Violence, weapons, self-harm, sexual content, hate, illegal activity.": "暴力、武器、自残、色情、仇恨、违法活动。",
