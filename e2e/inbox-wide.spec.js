@@ -1262,7 +1262,7 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await mine.locator(".ib-input").fill("Testo da non riportare");
       await mine.locator(".ib-head-top .ib-main").click();
       const resolved = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&c=${cid}"]`);
-      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Riapri");
       await expect(resolved.locator(".ib-input"), what).toHaveValue("Testo da non riportare");
       await (size.width > 900 ? resolved.locator('.ib-view[data-view="waiting"]') : resolved.locator(".ib-back")).click();
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
@@ -1270,7 +1270,7 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await leave.getByRole("button", { name: "Esci senza salvare" }).click();
       await expect(page, what).not.toHaveURL(/c=/);
       await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=resolved&c=${cid}`);
-      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Riapri");
       expect(Date.now() - left2, `${what}: back within 10 s`).toBeLessThan(10_000);
       await expect(resolved.locator(".ib-input"), what).toHaveValue("");
     }
@@ -1558,7 +1558,7 @@ test("text typed at once after «Prendi in carico» lands whole in the reply box
   }
 });
 
-test("«Segna come risolta» with nothing being written goes back to the list, which says «Richiesta risolta» with a link to it; with text being written the request stays open in Risolte; a resolved request's «Prendi in carico» is not the main green button; on a phone at 20 px and on a laptop", async ({ page }) => {
+test("«Segna come risolta» with nothing being written goes back to the list, which says «Richiesta risolta» with a link to it; with text being written the request stays open in Risolte; a resolved request's «Riapri» (1.0.55: it takes the request over and opens it again) is not the main green button; on a phone at 20 px and on a laptop", async ({ page }) => {
   const w = made.widgets[6];
   const ids = [];
   for (let n = 0; n < 4; n++) ids.push(await withMessages(await oneRequest(w, (330 + n) * MIN, `Da risolvere ${n + 1}`), [Q, A]));
@@ -1581,7 +1581,7 @@ test("«Segna come risolta» with nothing being written goes back to the list, w
       await expect(note, what).toHaveText(`Richiesta risolta: Da risolvere ${n}. Apri`);
       await note.getByRole("link", { name: "Apri" }).click();
       const opened = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&c=${cid}"]`);
-      await expect(opened.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(opened.locator(".ib-head-top .ib-main"), what).toHaveText("Riapri");
       await expect(opened.locator(".ib-head-top .ib-main"), what).not.toHaveClass(/\bprimary\b/);
       // Something written: the request stays open, in Risolte, with it.
       const other = ids[n++];
