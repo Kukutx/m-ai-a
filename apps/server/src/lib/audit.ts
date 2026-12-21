@@ -71,6 +71,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /me/passkeys": "auth.second-factor-added",
   "PATCH /me/passkeys/:id": "auth.passkey-renamed",
   "DELETE /me/passkeys/:id": "auth.second-factor-removed",
+  // A question to the console's help (who asked and when; the question itself is never stored, see BODY_NOT_RECORDED).
+  "POST /help/ask": "help.asked",
 };
 
 /**
@@ -79,6 +81,8 @@ const NAMED: Record<string, string | [string, string]> = {
  */
 const BODY_NOT_RECORDED = new Set([
   "POST /assistants/preview",
+  // The console's help: staff may type a citizen's name or details into a question.
+  "POST /help/ask",
   // A person's own sign-in: passwords and codes.
   "PUT /me/password",
   "POST /me/totp",
@@ -95,9 +99,10 @@ const AUDITED_READS = new Set(["GET /conversations/export"]);
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
- * and confirming again, which records its own `auth.step-up` without the proof it carries.
+ * confirming again, which records its own `auth.step-up` without the proof it carries, and marking the notice of what
+ * changed as seen (a flag of the console's own display).
  */
-const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm"]);
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen"]);
 
 export interface AuditAction {
   action: string;

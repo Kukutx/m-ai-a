@@ -8,17 +8,29 @@ import { searchGuide, type Guide, type GuideHit, type GuideSection } from "./gui
 
 /** The alias the help call asks for: on the organisation's own connections every alias reaches them (ownConnections). */
 export const HELP_ALIAS = "standard";
-/** Parts given to the model, and the most text of them. */
+/** Parts given to the model, and the most text of them (headings included). */
 const MAX_PARTS = 6;
 const MAX_CHARS = 12_000;
 /** A part longer than this is cut for the model (the panel shows it whole). */
 const PART_CHARS = 3_000;
+/** The most the answer may take, in tokens; a small context window gives it a quarter of the window, at least the least. */
+const OUTPUT_TOKENS = 900;
+const MIN_OUTPUT_TOKENS = 256;
+/**
+ * Characters per token when fitting the prompt into a connection's window: fewer than the usual 4, as Italian and
+ * Markdown take more tokens, so an estimate errs on the side of fitting.
+ */
+const CHARS_PER_TOKEN = 3;
+/** The prompt's own words around the parts and the question. */
+const PROMPT_FRAME = 64;
+/** The least of a part worth sending: a window that cannot hold that much beside the instructions gets no call. */
+const MIN_PART_CHARS = 400;
 
 const LANGUAGE_NAMES: Record<string, string> = { it: "Italian", en: "English", zh: "Simplified Chinese" };
 
 export type HelpOutcome =
   | { answer: string; sources: GuideSection[]; more: GuideSection[] }
-  | { answer: null; reason: "no_model" | "no_match" | "timeout" | "failed" | "empty"; sources: []; more: GuideSection[] };
+  | { answer: null; reason: "no_model" | "no_match" | "timeout" | "failed" | "empty" | "not_in_guide" | "limit"; sources: []; more: GuideSection[] };
 
 /** The instructions: answer only from the guide's parts, short, with their numbers. */
 export function helpSystem(lang: string, page: string | null): string {
@@ -36,17 +48,36 @@ export function helpSystem(lang: string, page: string | null): string {
     .join("\n");
 }
 
-/** The parts numbered for the model, cut to fit. */
-export function helpPrompt(question: string, hits: GuideHit[]): { prompt: string; given: GuideSection[] } {
+/**
+ * How much the call may take for a connection whose window is `contextTokens` (null: not set, the usual sizes): the
+ * answer's tokens, then the characters left for the guide's parts once the instructions and the question are in.
+ */
+export function helpBudget(contextTokens: number | null, system: string, question: string): { maxOutputTokens: number; partChars: number } {
+  if (!contextTokens) return { maxOutputTokens: OUTPUT_TOKENS, partChars: MAX_CHARS };
+  const maxOutputTokens = Math.min(OUTPUT_TOKENS, Math.max(MIN_OUTPUT_TOKENS, Math.floor(contextTokens / 4)));
+  const room = (contextTokens - maxOutputTokens) * CHARS_PER_TOKEN - system.length - question.length - PROMPT_FRAME;
+  return { maxOutputTokens, partChars: Math.max(0, Math.min(MAX_CHARS, room)) };
+}
+
+/**
+ * The parts numbered for the model, in at most `maxChars` (headings included): the best part cut to fit, the next ones
+ * only whole. None when not even the least of a part fits.
+ */
+export function helpPrompt(question: string, hits: GuideHit[], maxChars = MAX_CHARS): { prompt: string; given: GuideSection[] } {
   const given: GuideSection[] = [];
   const parts: string[] = [];
   let total = 0;
   for (const { section } of hits.slice(0, MAX_PARTS)) {
-    const text = section.content.length > PART_CHARS ? `${section.content.slice(0, PART_CHARS)}…` : section.content;
-    if (total + text.length > MAX_CHARS && given.length) break;
-    total += text.length;
+    const head = `[${given.length + 1}] ${[section.guide, ...section.path].join(" › ")}\n`;
+    const room = maxChars - total - head.length;
+    let text = section.content.length > PART_CHARS ? `${section.content.slice(0, PART_CHARS)}…` : section.content;
+    if (text.length > room) {
+      if (given.length || room < MIN_PART_CHARS) break;
+      text = `${text.slice(0, room - 1)}…`;
+    }
+    total += head.length + text.length;
     given.push(section);
-    parts.push(`[${given.length}] ${[section.guide, ...section.path].join(" › ")}\n${text}`);
+    parts.push(`${head}${text}`);
   }
   return { prompt: `Parts of the user guide:\n\n${parts.join("\n\n")}\n\nQuestion: ${question}`, given };
 }
@@ -72,27 +103,35 @@ export function renumber(answer: string, given: GuideSection[], sources: GuideSe
 
 /**
  * Searches the guide and, when a part fits and the organisation's own connection answers, asks it. `models`: the
- * organisation's view with only its own connections (ModelRegistry.ownConnections).
+ * organisation's view with only its own connections (ModelRegistry.ownConnections). `mayAnswer`, asked just before the
+ * call: false when the organisation's written answers are used up (`limit`). An answer that cites none of the parts is
+ * not the guide's: it is not given (`not_in_guide`), only the parts found.
  */
 export async function answerHelp(
   guide: Guide,
   models: ModelRegistry,
   q: { question: string; lang: string; page: string | null },
-  opts: { timeoutMs: number; signal?: AbortSignal },
+  opts: { timeoutMs: number; signal?: AbortSignal; mayAnswer?: () => Promise<boolean> },
 ): Promise<HelpOutcome> {
   const hits = searchGuide(guide, q.question, q.lang, { page: q.page, limit: MAX_PARTS });
   const found = hits.map((h) => h.section);
   if (!hits.length) return { answer: null, reason: "no_match", sources: [], more: [] };
   if (!models.hasLanguageModel(HELP_ALIAS)) return { answer: null, reason: "no_model", sources: [], more: found };
-  const { prompt, given } = helpPrompt(q.question, hits);
+  const system = helpSystem(q.lang, q.page);
+  const { maxOutputTokens, partChars } = helpBudget(models.contextTokens(HELP_ALIAS), system, q.question);
+  const { prompt, given } = helpPrompt(q.question, hits, partChars);
+  // The connection's window cannot hold the instructions, the question and a part of the guide.
+  if (!given.length) return { answer: null, reason: "failed", sources: [], more: found };
+  if (opts.mayAnswer && !(await opts.mayAnswer())) return { answer: null, reason: "limit", sources: [], more: found };
   const r = await models.completeWithReason(HELP_ALIAS, {
-    system: helpSystem(q.lang, q.page),
+    system,
     prompt,
-    maxOutputTokens: 900,
+    maxOutputTokens,
     timeoutMs: opts.timeoutMs,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
   if (r.text === null) return { answer: null, reason: r.reason, sources: [], more: found };
   const sources = citedParts(r.text, given);
+  if (!sources.length) return { answer: null, reason: "not_in_guide", sources: [], more: found };
   return { answer: renumber(r.text, given, sources).replace(/[ \t]+\n/g, "\n").trim(), sources, more: found.filter((s) => !sources.includes(s)) };
 }

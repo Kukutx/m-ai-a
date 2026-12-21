@@ -303,6 +303,11 @@ const EnvSchema = z.object({
    */
   GUIDE_DIR: z.string().optional(),
   /**
+   * Written answers of the console's help per organisation per day (UTC), besides 20 questions per person per minute:
+   * each one is a call to the organisation's own model connection. Past it the help shows the guide's parts only.
+   */
+  HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
+  /**
    * Enables the platform API (`/v1/platform/*`: create, suspend and delete
    * tenants) for this bearer token. Unset = the platform API does not exist.
    */

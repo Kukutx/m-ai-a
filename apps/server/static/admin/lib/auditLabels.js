@@ -5,7 +5,7 @@ import { tx } from "./i18n.js";
 export const RESOURCES = {
   actions: tx("Action"), answers: tx("Verified answer"), assistants: tx("Assistant"), channels: tx("Channel"), conversations: tx("Conversation"),
   "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
-  insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
+  help: tx("Help"), insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
   "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), outgoing: tx("Message to send"),
   playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
@@ -51,6 +51,8 @@ const NAMED = {
   "auth.console-handover": tx("Opened the new console"),
   "auth.console-handover-denied": tx("Opening the new console refused"),
   "tenant.create": tx("Organization created"),
+  // Who asked the console's help and when: the question is not kept.
+  "help.asked": tx("Question asked in Help"),
   // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.
   "examples.create": tx("Ready-made quick replies added"),
   "greeting.upsert": `${tx("Greeting when taking over")}: ${tx("save")}`,

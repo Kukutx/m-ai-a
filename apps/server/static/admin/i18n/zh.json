@@ -3144,5 +3144,8 @@
 "What's new": "新内容",
 "Version {0} is installed.": "已安装版本 {0}。",
 "See what changed for you.": "查看对你有哪些变化。",
-"Close the notice": "关闭通知"
+"Close the notice": "关闭通知",
+"Question asked in Help": "在帮助中提问",
+"Not found in the guide. These are the parts closest to your question.": "指南中未找到。以下是与你的问题最接近的部分。",
+"Your organization's written answers for today are used up: these are the parts of the guide that fit.": "你的组织今天的书面回答已用完：以下是指南中相关的部分。"
 }
