@@ -80,6 +80,11 @@ export interface Messages {
     leaveNote: string;
   };
   /**
+   * The choice of a group on the card (1.0.55, `TeamTexts`): the line over the choices, the mark of the proposed group, the
+   * line of a group nobody of which can answer now, and the general queue. Neutral words: no «office» or «team».
+   */
+  teamCard: { pick: string; suggested: string; unavailable: string; any: string };
+  /**
    * The office's contacts on the card of a run while nobody of the team can answer (1.0.54, the `handoff.proposed` run
    * event's `contacts`), so the card is all in the visitor's language: the contact page (when the assistant gives its link
    * no text of its own), a phone call, an e-mail, and what screen readers hear after a link that opens a new tab. The
@@ -142,6 +147,12 @@ export interface ChannelMessages {
   /** How a request for a person ended (the widget's texts): closed by the team, handed back, cancelled by the person. */
   closed: string;
   released: string;
+  /**
+   * The request moved to another group while a person had it (1.0.55): `{team}` is its name; `movedQueue` when it went
+   * back to the general queue. The widget's texts, word for word.
+   */
+  moved: string;
+  movedQueue: string;
   cancelled: string;
   /** The person chose to go on with the assistant (the card's «no»). */
   offerNo: string;

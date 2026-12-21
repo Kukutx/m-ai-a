@@ -14,6 +14,7 @@ import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
+import { listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
 import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
@@ -124,6 +125,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now) : null;
       const hours = team?.hours ?? null;
       const status = team?.status ?? null;
+      // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
+      const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
+      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now) : null;
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
@@ -131,7 +135,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l) },
+                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l).teamCard } : {}) },
                 ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
               },
             ]),
@@ -186,6 +190,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
             : {}),
           // `recorded` (1.0.54): whether a request made now reaches the team (not outside the hours in contact mode).
           ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded: team!.recorded } } : {}),
+          // Only with groups (1.0.55), so the other configs are as before.
+          ...(groups.length ? { teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })) } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
         // What visitors see while paused; never when or by whom.

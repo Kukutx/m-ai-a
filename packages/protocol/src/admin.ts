@@ -364,6 +364,37 @@ export type OutsideHours = z.infer<typeof OutsideHours>;
 const opensSometime = (h: { weekly: Record<string, unknown[]>; exceptions: { ranges: unknown[] }[] }) =>
   Object.values(h.weekly).some((d) => d.length > 0) || h.exceptions.some((e) => e.ranges.length > 0);
 
+/** The week and the exceptions of a schedule, in local time of `timeZone` (operator hours, and a group's own, 1.0.55). */
+const hoursShape = {
+  timeZone: z
+    .string()
+    .max(64)
+    .refine((tz) => isTimeZone(tz), because(TIME_ZONE_HINT, "time_zone"))
+    .overwrite(fixTimeZoneCase),
+  weekly: z.strictObject({
+    mon: DayRanges.default([]),
+    tue: DayRanges.default([]),
+    wed: DayRanges.default([]),
+    thu: DayRanges.default([]),
+    fri: DayRanges.default([]),
+    sat: DayRanges.default([]),
+    sun: DayRanges.default([]),
+  }),
+  /** Days with other hours; the same day twice (two exact dates, or two yearly ones) is refused with `hours_duplicate_date`. */
+  exceptions: z
+    .array(HoursException)
+    .max(MAX_HOURS_EXCEPTIONS)
+    .default([])
+    .superRefine((list, ctx) => {
+      const seen = new Set<string>();
+      list.forEach((e, i) => {
+        const day = exceptionDay(e);
+        if (seen.has(day)) ctx.addIssue({ code: "custom", ...because("each day once", "hours_duplicate_date"), path: [i, "date"] });
+        seen.add(day);
+      });
+    }),
+};
+
 /**
  * When people of the organization answer requests for a person (1.0.47), in local time of `timeZone` (refused with
  * `time_zone` when unknown, stored as given with its letter case corrected: Europe/Rome). One schedule per organization;
@@ -373,33 +404,7 @@ const opensSometime = (h: { weekly: Record<string, unknown[]>; exceptions: { ran
  */
 export const OperatorHours = z
   .strictObject({
-    timeZone: z
-      .string()
-      .max(64)
-      .refine((tz) => isTimeZone(tz), because(TIME_ZONE_HINT, "time_zone"))
-      .overwrite(fixTimeZoneCase),
-    weekly: z.strictObject({
-      mon: DayRanges.default([]),
-      tue: DayRanges.default([]),
-      wed: DayRanges.default([]),
-      thu: DayRanges.default([]),
-      fri: DayRanges.default([]),
-      sat: DayRanges.default([]),
-      sun: DayRanges.default([]),
-    }),
-    /** Days with other hours; the same day twice (two exact dates, or two yearly ones) is refused with `hours_duplicate_date`. */
-    exceptions: z
-      .array(HoursException)
-      .max(MAX_HOURS_EXCEPTIONS)
-      .default([])
-      .superRefine((list, ctx) => {
-        const seen = new Set<string>();
-        list.forEach((e, i) => {
-          const day = exceptionDay(e);
-          if (seen.has(day)) ctx.addIssue({ code: "custom", ...because("each day once", "hours_duplicate_date"), path: [i, "date"] });
-          seen.add(day);
-        });
-      }),
+    ...hoursShape,
     outsideHours: OutsideHours.default("contact"),
     /**
      * `contact` mode: what the visitor reads instead of the handoff confirmation (main text: for visitors whose language
@@ -471,6 +476,121 @@ export type HandoffMailInput = z.infer<typeof HandoffMailInput>;
 /** POST /v1/admin/handoff-mail/test: how many of the saved addresses the mail server accepted the test e-mail for. */
 export const HandoffMailTest = z.object({ sent: z.number().int(), failed: z.number().int() });
 export type HandoffMailTest = z.infer<typeof HandoffMailTest>;
+
+// Groups of people who answer requests (1.0.55): the offices of a public body, the teams of a company. With no group
+// every request is in the general queue, as before; the feature appears with the first group.
+
+/** At most this many groups per organization. */
+export const MAX_TEAMS = 50;
+/** The longest note sent with a request moved to another group. */
+export const TEAM_NOTE_MAX = 500;
+
+/** The word the console uses for groups: `groups` (the default) or `offices` (set by the public-services setup). */
+export const TeamLabel = z.enum(["groups", "offices"]);
+export type TeamLabel = z.infer<typeof TeamLabel>;
+
+/**
+ * A group's own hours (1.0.55): its week and its exceptions, as operator hours have them (same checks). What a request
+ * outside them gets (`outsideHours`, `message`) stays the organization's. Null on the group: the organization's hours.
+ */
+export const TeamHours = z
+  .strictObject(hoursShape)
+  .refine(opensSometime, { ...because("open at least one time range, on a week day or an exception", "hours_never_open"), path: ["weekly"] });
+export type TeamHours = z.infer<typeof TeamHours>;
+
+/**
+ * The contacts a visitor gets when nobody of the group can answer (1.0.55), in place of the assistant's: its page, phone
+ * and e-mail. The e-mail also gets the group's e-mails about waiting requests (in place of the office's addresses).
+ */
+export const TeamContacts = z.strictObject({
+  url: HttpUrl.nullable().default(null),
+  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().default(null),
+  email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().default(null),
+});
+export type TeamContacts = z.infer<typeof TeamContacts>;
+
+/** Whether someone of a group can answer now: its hours (or the organization's) and its members in the console. */
+export const TeamStatus = z.object({
+  open: z.boolean(),
+  /** When its hours open again; null while open, or not within 400 days. */
+  opensAt: Timestamp.nullable(),
+  /** How many of its members have the console open now. */
+  online: z.number().int(),
+});
+export type TeamStatus = z.infer<typeof TeamStatus>;
+
+export const Team = z.object({
+  id: Id,
+  name: z.string(),
+  /** One sentence on what it handles: the assistant proposes a group from it, and visitors never see it. */
+  description: z.string(),
+  hours: TeamHours.nullable(),
+  contacts: TeamContacts.nullable(),
+  /** Console users in it (those who may reply to visitors). */
+  memberIds: z.array(Id),
+  position: z.number().int(),
+  revision: z.number().int(),
+  updatedAt: Timestamp,
+  status: TeamStatus,
+});
+export type Team = z.infer<typeof Team>;
+
+/** GET /v1/admin/teams: the word for groups and the groups, in their order. */
+export const TeamList = z.object({ label: TeamLabel, teams: z.array(Team) });
+export type TeamList = z.infer<typeof TeamList>;
+
+/**
+ * POST /v1/admin/teams and PUT /v1/admin/teams/{id}: a group, whole. A name already used (any letter case) is refused
+ * with 409 `team_name`; a member who cannot reply to visitors, or not of this organization, with 400 `team_member`.
+ */
+export const TeamInput = z
+  .object({
+    name: VisibleLine().min(1).max(60),
+    description: z.string().trim().max(200).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).default(""),
+    hours: TeamHours.nullable().default(null),
+    /** All three empty is the same as null: the assistant's contacts. */
+    contacts: TeamContacts.nullable().default(null),
+    memberIds: z.array(Id).max(500).transform((list) => [...new Set(list)]).default([]),
+  })
+  .extend(EditRevision);
+export type TeamInput = z.infer<typeof TeamInput>;
+
+/** PUT /v1/admin/team-settings: the word for groups. */
+export const TeamSettingsInput = z.object({ label: TeamLabel });
+export type TeamSettingsInput = z.infer<typeof TeamSettingsInput>;
+
+/** PUT /v1/admin/teams/order: the groups' ids, first to last (others keep their place after them). */
+export const TeamOrder = z.object({ ids: z.array(Id).min(1).max(MAX_TEAMS) });
+
+/**
+ * What happened to a request's group (1.0.55), oldest first: `proposed`, the assistant proposed `team` on a card;
+ * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal;
+ * `transferred`, a person (`actor`) moved it from `from` to `team` (null: the general queue) with `note`. Names are as
+ * they were then.
+ */
+export const TeamEvent = z.object({
+  id: Id,
+  kind: z.enum(["proposed", "chosen", "transferred"]),
+  team: z.object({ id: Id, name: z.string() }).nullable(),
+  from: z.object({ id: Id, name: z.string() }).nullable(),
+  /** With `chosen`: the group proposed then, if any. */
+  proposedTeamId: Id.nullable(),
+  actor: z.object({ id: Id.nullable(), name: z.string() }).nullable(),
+  note: z.string().nullable(),
+  at: Timestamp,
+});
+export type TeamEvent = z.infer<typeof TeamEvent>;
+
+/**
+ * POST /v1/admin/conversations/{id}/transfer: the open request goes to group `teamId` (null: the general queue), with a
+ * note the next group reads. Taken by a person, it leaves them and waits in that group's queue, and the visitor reads that
+ * it moved. 409 `not_open` without an open request, 400 `same_team` to its own group.
+ */
+export const TransferInput = z.object({
+  teamId: Id.nullable(),
+  note: z.string().trim().max(TEAM_NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).optional(),
+});
+export type TransferInput = z.infer<typeof TransferInput>;
 
 export const DEFAULT_REFUSAL_MESSAGE = "Sorry, I can't help with that. Is there something else I can help you with?";
 export const DEFAULT_SUPPORT_MESSAGE =
@@ -2570,6 +2690,8 @@ export const AdminConversation = z.object({
   privacyAcknowledgedAt: Timestamp.nullable().optional(),
   /** The channel the conversation came from (1.0.52); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
   channel: ChannelMark.nullable().optional(),
+  /** The request's group (1.0.55); null: the general queue. */
+  team: z.object({ id: Id, name: z.string() }).nullable().optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

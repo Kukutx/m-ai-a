@@ -15,6 +15,9 @@
  * and records what it mails before sending, so restarts and several servers never send the same event twice; an e-mail
  * every address refused is recorded as not sent and tried again after GAP.
  *
+ * A request of a group whose contacts have an e-mail address (1.0.55) is mailed to that address instead of the office's,
+ * and whether nobody is there is read among the group's members (a group with none: anyone of the team).
+ *
  * The e-mail names the channel, the time and a link to the request, never what the person wrote (handoffMailTexts.ts);
  * logs carry counts only.
  */
@@ -22,6 +25,7 @@ import type { Logger } from "pino";
 import { DEFAULT_HANDOFF_REMINDER_MINUTES, type HandoffMail, type HandoffMailInput, type HandoffMailTest } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { operatorOnline, operatorHoursOf, VISITOR_WAITING } from "../db/store.js";
+import { onlineByTeam } from "../inbox/teams.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { noticeMail, testMail, type NoticeItem, type NoticeKind } from "./handoffMailTexts.js";
 
@@ -99,6 +103,10 @@ interface Candidate {
   first_at: Date | null;
   mailed_contact_at: string | null;
   reminded_at: Date | null;
+  /** 1.0.55: the request's group, its contact address (null: none, or no group) and how many members it has. */
+  team_id?: string | null;
+  team_email?: string | null;
+  team_members?: number;
 }
 
 /** What one round mails about a waiting request, if anything (see the file's comment). */
@@ -144,7 +152,7 @@ interface Claimed {
   addresses: string[];
   organisation: string;
   timeZone: string | null;
-  items: (NoticeItem & { id: string; requestedKey: string; before: { first_at: Date | null; contact_at: string | null; reminded_at: Date | null } })[];
+  items: (NoticeItem & { id: string; requestedKey: string; to: string[]; before: { first_at: Date | null; contact_at: string | null; reminded_at: Date | null } })[];
 }
 
 async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<number> {
@@ -161,7 +169,9 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
       SELECT c.id, w.name AS widget_name, c.handoff_at::text AS requested_key,
         CASE WHEN c.handoff_asked_at >= c.handoff_at THEN c.handoff_asked_at ELSE c.handoff_at END AS since,
         c.handoff_outside_at IS NOT NULL AS outside, c.handoff_contact->>'at' AS contact_at,
-        s.first_at, s.contact_at AS mailed_contact_at, s.reminded_at
+        s.first_at, s.contact_at AS mailed_contact_at, s.reminded_at, c.team_id,
+        (SELECT lower(tm.contacts->>'email') FROM teams tm WHERE tm.tenant_id = c.tenant_id AND tm.id = c.team_id) AS team_email,
+        (SELECT count(*)::int FROM team_members tmm WHERE tmm.tenant_id = c.tenant_id AND tmm.team_id = c.team_id) AS team_members
       FROM conversations c JOIN widgets w ON w.id = c.widget_id
       LEFT JOIN handoff_mail_sent s ON s.conversation_id = c.id AND s.requested_at = c.handoff_at
       WHERE c.tenant_id = ${tenantId} AND c.handoff_at > now() - ${WINDOW}::interval AND c.deleted_at IS NULL
@@ -171,9 +181,12 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
     const fresh = rows.filter((r) => m.since && r.since >= m.since);
     if (!fresh.length) return null;
     const online = await operatorOnline(tx, tenantId);
+    // A group's request (1.0.55): nobody is there when none of its members is online (a group with none: anyone).
+    const byTeam = fresh.some((r) => r.team_id && r.team_members) ? await onlineByTeam(tx, tenantId) : new Map<string, number>();
     const items: Claimed["items"] = [];
     for (const r of fresh) {
-      const kind = eventOf(r, { now: m.now, online, reminderMinutes: m.reminder_minutes });
+      const there = r.team_id && r.team_members ? (byTeam.get(r.team_id) ?? 0) > 0 : online;
+      const kind = eventOf(r, { now: m.now, online: there, reminderMinutes: m.reminder_minutes });
       if (!kind) continue;
       const at = kind === "contact" && r.contact_at && Number.isFinite(Date.parse(r.contact_at)) ? new Date(r.contact_at) : r.since;
       items.push({
@@ -183,6 +196,8 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
         link: requestLink(deps.publicBaseUrl, r.id),
         id: r.id,
         requestedKey: r.requested_key,
+        // The group's own address, when it has one; else the office's.
+        to: r.team_email ? [r.team_email] : m.addresses,
         before: { first_at: r.first_at, contact_at: r.mailed_contact_at, reminded_at: r.reminded_at },
       });
     }
@@ -204,17 +219,27 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
   });
   if (!claimed) return 0;
 
-  const message = noticeMail({ organisation: claimed.organisation, items: claimed.items, timeZone: claimed.timeZone });
+  // One e-mail per set of addresses: the office's, and each group's own (1.0.55), each listing only its requests.
+  const sets = new Map<string, Claimed["items"]>();
+  for (const i of claimed.items) sets.set(i.to.join("\n"), [...(sets.get(i.to.join("\n")) ?? []), i]);
   let sent = 0;
-  for (const to of claimed.addresses) if (await trySend(deps.mailer, deps.log, "handoff", { to, ...message })) sent++;
-  if (sent === 0) {
-    // Every address refused: the events count as not mailed, and are tried again after GAP (last_sent_at stays).
-    for (const i of claimed.items) {
-      await deps.sql`
-        UPDATE handoff_mail_sent SET first_at = ${i.before.first_at}, contact_at = ${i.before.contact_at}, reminded_at = ${i.before.reminded_at}
-        WHERE conversation_id = ${i.id} AND requested_at = ${i.requestedKey}::text::timestamptz`;
+  let addresses = 0;
+  for (const [key, items] of sets) {
+    const message = noticeMail({ organisation: claimed.organisation, items, timeZone: claimed.timeZone });
+    const to = key.split("\n");
+    addresses += to.length;
+    let here = 0;
+    for (const address of to) if (await trySend(deps.mailer, deps.log, "handoff", { to: address, ...message })) here++;
+    sent += here;
+    if (here === 0) {
+      // Every address of this set refused: its events count as not mailed, and are tried again after GAP (last_sent_at stays).
+      for (const i of items) {
+        await deps.sql`
+          UPDATE handoff_mail_sent SET first_at = ${i.before.first_at}, contact_at = ${i.before.contact_at}, reminded_at = ${i.before.reminded_at}
+          WHERE conversation_id = ${i.id} AND requested_at = ${i.requestedKey}::text::timestamptz`;
+      }
     }
   }
-  deps.log.info({ tenantId, requests: claimed.items.length, addresses: claimed.addresses.length, sent }, "handoff e-mail to the office");
+  deps.log.info({ tenantId, requests: claimed.items.length, addresses, sent }, "handoff e-mail to the office");
   return sent;
 }

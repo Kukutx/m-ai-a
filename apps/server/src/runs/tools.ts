@@ -78,6 +78,9 @@ export const searchToolDef: ToolDef = {
   },
 };
 
+/** The handoff tool's one required argument. */
+const REASON = { type: "string", maxLength: 500, description: "One sentence: what the user needs help with." };
+
 export const handoffToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
@@ -87,7 +90,7 @@ export const handoffToolDef: ToolDef = {
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: {
     type: "object",
-    properties: { reason: { type: "string", maxLength: 500, description: "One sentence: what the user needs help with." } },
+    properties: { reason: REASON },
     required: ["reason"],
     additionalProperties: false,
   },
@@ -107,8 +110,32 @@ export const proposeToolDef: ToolDef = {
   parameters: handoffToolDef.parameters,
 };
 
-/** The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. */
-export const handoffToolFor = (confirm: boolean): ToolDef => (confirm ? proposeToolDef : handoffToolDef);
+/**
+ * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. With groups
+ * (1.0.55, asking first only) it may name the group that handles the request, from each group's sentence: the card then
+ * proposes it, and the visitor chooses.
+ */
+export function handoffToolFor(confirm: boolean, groups: { name: string; description: string }[] = []): ToolDef {
+  if (!confirm) return handoffToolDef;
+  if (!groups.length) return proposeToolDef;
+  const list = groups.map((g) => (g.description.trim() ? `${g.name}: ${g.description.trim()}` : g.name)).join("; ");
+  return {
+    ...proposeToolDef,
+    parameters: {
+      type: "object",
+      properties: {
+        reason: REASON,
+        team: {
+          type: "string",
+          enum: groups.map((g) => g.name),
+          description: `The group of the team that handles what the user needs, only when one clearly fits; leave it out when unsure. The groups: ${list}.`,
+        },
+      },
+      required: ["reason"],
+      additionalProperties: false,
+    },
+  };
+}
 
 /**
  * The result of proposeToolDef: the user sees the card (its question and buttons, in their language); nothing was sent

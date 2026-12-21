@@ -12,7 +12,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
-import { ErrorCode, isTerminalEvent, type Citation, type HandoffResult } from "@m-ai-a/protocol";
+import { ErrorCode, isTerminalEvent, type Citation, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
 import {
   channelSubject,
   createConversation,
@@ -25,6 +25,7 @@ import {
   toMessage,
   touchConversation,
   VISITOR_WAITING,
+  visitorWaitingSince,
   waitExpiry,
   type AssistantRow,
   type ConversationRow,
@@ -32,6 +33,7 @@ import {
 } from "../db/store.js";
 import type { Services } from "../http/env.js";
 import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
 import { recordAudit } from "../lib/audit.js";
@@ -40,7 +42,8 @@ import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
-import { requestHandoff, teamNow } from "../runs/handoff.js";
+import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
+import { listTeams, teamsNow } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { availabilityText } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
@@ -91,11 +94,14 @@ interface InboundRow {
  */
 export type ChoiceAction =
   | { type: "ask" }
-  | { type: "handoff"; proposalId: string | null }
+  | { type: "handoff"; proposalId: string | null; teamId?: string | null }
   | { type: "no" }
   | { type: "ack"; version: string }
   | { type: "cancel" }
   | { type: "leave" };
+
+/** The card's texts as a run's `handoff.proposed` stored them, with its groups (1.0.55). */
+type CardData = { question: string; line: string; yes: string; no: string; teams?: PublicTeam[]; proposedTeamId?: string };
 
 export interface StoredChoice extends Choice {
   action: ChoiceAction;
@@ -869,6 +875,8 @@ export class ChannelService {
       trigger: a.proposalId ? "assistant" : "visitor",
       subject,
       locales,
+      // A group chosen among the card's numbered options (1.0.55); absent on a card without groups.
+      ...(a.teamId !== undefined ? { teamId: a.teamId, proposalId: a.proposalId } : {}),
     });
     ctx.conv = (await this.conversation(conv.tenant_id, conv.id)) ?? conv;
     await this.handoffText(ctx, `in:${r.id}`, result);
@@ -1047,11 +1055,15 @@ export class ChannelService {
    * that line (when the team is back, outside the hours), the office's contacts, what leaving the request leads to, and
    * the options to leave it or go on with the assistant.
    */
-  private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+  private async card(ctx: Ctx, data: CardData | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
     const now = new Date();
     const team = await teamNow(this.s.sql, ctx.t.tenant_id, now);
+    // Groups (1.0.55): one option each, the proposed one first and marked, a group nobody of which can answer now said so,
+    // then the general queue; the run's list (as the card showed it then), else the groups now.
+    const groups = data?.teams ?? (await this.groupsNow(ctx));
+    if (groups.length) return this.groupCard(ctx, lang, c, groups, data?.proposedTeamId ?? null, proposalId, team, now);
     const away = team && !team.status.open ? messages(lang).handoffCard : null;
     const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now) : null;
     const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
@@ -1064,6 +1076,40 @@ export class ChannelService {
       choices: [
         { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
         { id: choiceId(), label: away?.stay ?? c.no, action: { type: "no" } },
+      ],
+    };
+  }
+
+  /** The organization's groups as the card offers them, with whether someone of each can answer now (none without groups). */
+  private async groupsNow(ctx: Ctx): Promise<PublicTeam[]> {
+    if (!handoffOf(ctx.assistant.handoff).confirm) return [];
+    const rows = await listTeams(this.s.sql, ctx.t.tenant_id);
+    if (!rows.length) return [];
+    const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows);
+    return rows.map((r) => ({ id: r.id, name: r.name, open: now.get(r.id)?.open ?? true }));
+  }
+
+  /**
+   * The card with groups (1.0.55), as text with numbered options: the question (or, while no group can answer, that
+   * nobody can now), the line «A chi vuoi scrivere?», one option per group (the proposed one first, marked; one nobody of
+   * which can answer now, said so), the general queue, and No (or going on with the assistant).
+   */
+  private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+    const m = messages(lang);
+    const words = m.teamCard;
+    const open = groups.some((g) => g.open);
+    const back = !open ? (team && !team.status.open ? availabilityText(team.status, team.hours.timeZone, lang, now) : m.handoffUnavailable) : null;
+    const ordered = [...groups].sort((a, b) => Number(b.id === proposedId) - Number(a.id === proposedId));
+    return {
+      parts: [{ text: [...(open ? [c.question, c.line] : [back]), words.pick].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      choices: [
+        ...ordered.map((g) => ({
+          id: choiceId(),
+          label: g.id === proposedId ? `${g.name} (${words.suggested})` : g.open ? g.name : `${g.name} (${words.unavailable})`,
+          action: { type: "handoff" as const, proposalId, teamId: g.id },
+        })),
+        { id: choiceId(), label: words.any, action: { type: "handoff", proposalId, teamId: null } },
+        { id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" } },
       ],
     };
   }
@@ -1188,7 +1234,7 @@ export class ChannelService {
           SELECT type, data FROM run_events WHERE run_id = ${m.run_id} AND type IN ('handoff.requested', 'handoff.proposed') ORDER BY seq`
       : [];
     const requested = events.find((e) => e.type === "handoff.requested")?.data as (HandoffResult & { message?: string }) | undefined;
-    const proposed = events.find((e) => e.type === "handoff.proposed")?.data as { question: string; line: string; yes: string; no: string } | undefined;
+    const proposed = events.find((e) => e.type === "handoff.proposed")?.data as CardData | undefined;
     const declined = (m.tool_calls ?? []).some((c) => c.declined);
     const parts: Part[] = [...(await this.noticeParts(ctx))];
     if (m.content.trim()) parts.push({ text: m.content, convert: (x) => toChannelText(x, ctx.markup) });
@@ -1251,6 +1297,13 @@ export class ChannelService {
       return;
     }
     const ended = handoffEnded(conv);
+    // Moved to another group while a person had it (1.0.55): told once, with the group's name; the person waits for it.
+    if (!ended && conv.handoff_transferred_at && visitorWaitingSince(conv)) {
+      const [g] = conv.team_id ? await this.s.sql<{ name: string }[]>`SELECT name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
+      const text = g ? t.moved.replace("{team}", g.name) : t.movedQueue;
+      await this.queue(ctx, { source: `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}`, kind: "note", parts: [{ text, convert: plain }] });
+      return;
+    }
     if (!ctx.t.handoff_open || !ended) return;
     const at = handoffEndedAt(conv) ?? conv.updated_at;
     const source = `end:${conv.id}:${ended}:${at.getTime()}`;

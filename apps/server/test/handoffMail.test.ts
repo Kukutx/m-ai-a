@@ -404,4 +404,107 @@ describe.skipIf(!DB)("e-mail to the office (postgres)", () => {
     expect((await sql<{ last_sent_at: Date | null }[]>`SELECT last_sent_at FROM handoff_mail_settings WHERE tenant_id = ${tenantId}`)[0]!.last_sent_at).toBeNull();
     await s2.executor.shutdown(1000);
   });
+
+  it("mails nothing for a suspended organization", async () => {
+    await setAddresses(["ufficio@example.org"]);
+    await waiting();
+    await pass(GATHER_SECONDS + 1);
+    await sql`UPDATE tenants SET status = 'suspended' WHERE id = ${tenantId}`;
+    try {
+      expect(await round()).toBe(0);
+      expect(mail.sent).toHaveLength(0);
+    } finally {
+      await sql`UPDATE tenants SET status = 'active' WHERE id = ${tenantId}`;
+    }
+    expect(await round()).toBe(1);
+  });
+
+  it("checks the gap again under the lock: a round that found the organization due before another server mailed sends nothing", async () => {
+    await setAddresses(["ufficio@example.org"]);
+    await waiting();
+    await pass(GATHER_SECONDS + 1);
+    // This round reads which organizations are due, then waits here, before it takes the organization's row.
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let read!: () => void;
+    const hasRead = new Promise<void>((r) => (read = r));
+    let first = true;
+    const slow = new Proxy(sql, {
+      apply(target, self, args: unknown[]) {
+        if (!first) return Reflect.apply(target, self, args);
+        first = false;
+        return (async () => {
+          const rows = await Reflect.apply(target, self, args);
+          read();
+          await gate;
+          return rows;
+        })();
+      },
+    });
+    const late = round(mail, slow);
+    await hasRead;
+    // Another server mails meanwhile; then a new request is ready to mail.
+    expect(await round()).toBe(1);
+    const next = await waiting();
+    const d = `${GATHER_SECONDS + 1} seconds`;
+    await sql`UPDATE conversations SET handoff_at = handoff_at - ${d}::interval, handoff_asked_at = handoff_asked_at - ${d}::interval WHERE id = ${next}`;
+    open();
+    expect(await late).toBe(0);
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("mails a group's request to the group's own address when it has one, the others to the office", async () => {
+    await setAddresses(["ufficio@example.org"]);
+    const team = await admin("POST", "/teams", { name: "Tributi", description: "Tasse e tributi locali", hours: null, contacts: { url: null, phone: null, email: "Tributi@Example.org" }, memberIds: [] }, 201);
+    const plain = await admin("POST", "/teams", { name: "Anagrafe", description: "Certificati e residenza", hours: null, contacts: { url: null, phone: null, email: null }, memberIds: [] }, 201);
+    try {
+      const a = await waiting();
+      const b = await waiting();
+      const c = await waiting();
+      await sql`UPDATE conversations SET team_id = ${team.id} WHERE id = ${a}`;
+      await sql`UPDATE conversations SET team_id = ${plain.id} WHERE id = ${b}`;
+      await pass(GATHER_SECONDS + 1);
+      expect(await round()).toBe(2);
+      const to = Object.fromEntries(mail.sent.map((m) => [m.to, m.text]));
+      expect(Object.keys(to).sort()).toEqual(["tributi@example.org", "ufficio@example.org"]);
+      expect(to["tributi@example.org"]).toContain(`c=${a}`);
+      expect(to["tributi@example.org"]).not.toContain(`c=${b}`);
+      expect(to["ufficio@example.org"]).toContain(`c=${b}`);
+      expect(to["ufficio@example.org"]).toContain(`c=${c}`);
+      expect(to["ufficio@example.org"]).not.toContain(`c=${a}`);
+      clean();
+    } finally {
+      await closeAll();
+      await admin("DELETE", `/teams/${team.id}`, undefined, 204);
+      await admin("DELETE", `/teams/${plain.id}`, undefined, 204);
+    }
+  });
+
+  it("a group's request waits for the group: someone of another group online does not count", async () => {
+    await setAddresses(["ufficio@example.org"]);
+    const other = await createUser(sql, tenantId, { email: `altro-${Math.random().toString(36).slice(2, 8)}@example.org`, name: "Altro", role: "agent" });
+    await redeemLoginCode(sql, await createLoginCode(sql, other!.id), 1, { ip: null, userAgent: null });
+    const team = await admin("POST", "/teams", { name: "Tributi", description: "", hours: null, contacts: { url: null, phone: null, email: null }, memberIds: [agentUserId] }, 201);
+    try {
+      const conv = await waiting();
+      await sql`UPDATE conversations SET team_id = ${team.id} WHERE id = ${conv}`;
+      await pass(GATHER_SECONDS + 1);
+      // The other person is online, the group's member is not: the office is told.
+      await sql`UPDATE console_sessions SET last_seen_at = now() WHERE user_id = ${other!.id}`;
+      expect(await round()).toBe(1);
+      await closeAll();
+      mail.sent = [];
+      await pass(GAP_SECONDS + 1);
+      // The group's member online: nothing.
+      const two = await waiting();
+      await sql`UPDATE conversations SET team_id = ${team.id} WHERE id = ${two}`;
+      await online(true);
+      await pass(GATHER_SECONDS + 1);
+      expect(await round()).toBe(0);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${other!.id}`;
+      await closeAll();
+      await admin("DELETE", `/teams/${team.id}`, undefined, 204);
+    }
+  });
 });
