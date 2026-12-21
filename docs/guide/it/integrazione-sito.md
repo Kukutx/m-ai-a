@@ -195,7 +195,7 @@ Comunica poi all'amministratore della console la data di pubblicazione, perché 
 
 ## Pagine con il codice di una versione precedente
 
-Prima della 1.0.45 i nomi erano diversi. Dalla 1.0.54 quelli vecchi non funzionano più: una pagina, un foglio di stile o un backend che ne usa ancora uno deve passare al nome nuovo.
+Prima della 1.0.45 i nomi erano diversi. Dalla 1.0.56 quelli vecchi non funzionano più: una pagina, un foglio di stile o un backend che ne usa ancora uno deve passare al nome nuovo.
 
 | Prima della 1.0.45 | Ora |
 |---|---|

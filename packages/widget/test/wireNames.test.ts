@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Names that sites embed: the snippet, the page API, the attributes, the CSS tokens, the storage keys. Sites are not
 // updated with the server. Since 1.0.45 the names are m-ai-a (short name ga); the old ones (EmbedAssistant,
-// embed-assistant, ea) were read as aliases until 1.0.53 and are no longer read since 1.0.54 (CHANGELOG): the tests of
+// embed-assistant, ea) were read as aliases until 1.0.55 and are no longer read since 1.0.56 (CHANGELOG): the tests of
 // the old names check that a page written for them gets nothing.
 // Every expected value is written out here on purpose: never derive it from the code under test.
 import { readFileSync, readdirSync, statSync } from "node:fs";

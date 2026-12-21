@@ -195,7 +195,7 @@ Then tell the console administrator the date of going live, so they watch the **
 
 ## Pages with the code of an older version
 
-Before 1.0.45 the names were different. Since 1.0.54 the old ones no longer work: a page, stylesheet or backend that still uses one must switch to the new one.
+Before 1.0.45 the names were different. Since 1.0.56 the old ones no longer work: a page, stylesheet or backend that still uses one must switch to the new one.
 
 | Before 1.0.45 | Now |
 |---|---|

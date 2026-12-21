@@ -15,7 +15,7 @@
 # DIR         install directory (default: /opt/m-ai-a).
 #
 # Safe to run again: it keeps the existing .env, database and certificates. An install made before
-# 1.0.45 goes through 1.0.53 first (its install.sh), which moves it to the names of today.
+# 1.0.45 goes through 1.0.55 first (its install.sh), which moves it to the names of today.
 set -euo pipefail
 
 DIR=${DIR:-/opt/m-ai-a}
@@ -71,7 +71,7 @@ mkdir -p "$DIR" && cd "$DIR"
 if [ -f .env ] && ! grep -q '^POSTGRES_DB=' .env; then
   project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -1 | tr -d "\"' ")
   if docker volume inspect "${project:-$(project_of "$DIR")}_db-data" >/dev/null 2>&1; then
-    echo "This install was made before 1.0.45: upgrade it to 1.0.53 first with the install.sh of 1.0.53 (VERSION=1.0.53), keep it running for 10 minutes, then run this again. Nothing was changed in $DIR."
+    echo "This install was made before 1.0.45: upgrade it to 1.0.55 first with the install.sh of 1.0.55 (VERSION=1.0.55), keep it running for 10 minutes, then run this again. Nothing was changed in $DIR."
     exit 1
   fi
 fi
