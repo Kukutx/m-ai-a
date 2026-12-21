@@ -368,10 +368,12 @@ export class Client {
 
   /**
    * Each conversation is kept on its own (1.0.55): the close question is on where the settings keep conversations, and
-   * this tab's visitor is anonymous, whatever a page's sign-in provider gave (none, null, or an error).
+   * this tab's visitor is anonymous, whatever a page's sign-in provider gave (none, null, an error, or a token the server
+   * refused).
    */
   get isolated(): boolean {
-    return this.askKeep && this.keepFor > 0 && !this.signedInOnly && (this.get("who") ?? "a")[0] === "a";
+    // A refused token's visitor ("r…") is anonymous too: only a signed-in user's state ("u…") is not.
+    return this.askKeep && this.keepFor > 0 && !this.signedInOnly && this.get("who")?.[0] !== "u";
   }
 
   /**

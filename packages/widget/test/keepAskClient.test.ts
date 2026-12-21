@@ -16,6 +16,10 @@ let closed: Record<string, string> = {};
 let closeGate: Promise<void> | null = null;
 /** The end close-identity gives (the server's days), else 7 days from now. */
 let closeUntil: number | null = null;
+/** The server refuses the page's sign-in token (expired, wrong secret): 401. */
+let refuseUser = false;
+/** The anonymous ids the server was asked to end (revoke-identity), by the id whose session asked. */
+let ended: string[] = [];
 
 function stub(features: object) {
   vi.stubGlobal(
@@ -27,6 +31,7 @@ function stub(features: object) {
       const anon = String((init?.headers as Record<string, string> | undefined)?.authorization ?? "").replace("Bearer tok_", "");
       if (path.endsWith("/config")) return json({ widgetId: "wgt_1", theme: {}, features });
       if (path === "/v1/sessions") {
+        if (body.userToken && refuseUser) return json({ error: { code: "unauthorized", message: "refused" } }, 401);
         if (body.userToken) return json({ token: "tok_user", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "user:42", kind: "user", name: null } });
         anonIds.push(body.anonymousId);
         return json({ token: `tok_${body.anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${body.anonymousId}`, kind: "anonymous", name: null }, closedTo: closed[body.anonymousId!] ?? null });
@@ -36,6 +41,10 @@ function stub(features: object) {
         if (closeGate) await closeGate;
         closed[anon] = close[1]!;
         return json({ conversationId: close[1], until: new Date(closeUntil ?? Date.now() + 7 * 86_400_000).toISOString() });
+      }
+      if (/^\/v1\/conversations\/[^/]+\/revoke-identity$/.test(path)) {
+        ended.push(anon);
+        return new Response(null, { status: 204 });
       }
       if (path === "/v1/conversations" && closed[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
       if (path === "/v1/conversations") return json({ id: `conv_${++n}`, title: null, createdAt: OLD, updatedAt: OLD });
@@ -59,6 +68,8 @@ beforeEach(() => {
   closed = {};
   closeGate = null;
   closeUntil = null;
+  refuseUser = false;
+  ended = [];
 });
 
 afterEach(() => {
@@ -156,6 +167,24 @@ describe("each conversation on its own whatever the page's sign-in gives (the se
     await c.createConversation();
     expect(anonIds).toHaveLength(2);
     expect(anonIds[1]).not.toBe(anonIds[0]);
+    warn.mockRestore();
+  });
+
+  it("a sign-in token the server refuses (the visitor goes on anonymously, apart): one id per conversation, and Delete leaves nothing of it and ends it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    refuseUser = true;
+    const c = await client();
+    c.setTokenProvider(async () => "refused-token");
+    await c.createConversation();
+    expect(c.get("who")?.[0]).toBe("r");
+    const b = await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+    const { gone, ended: told } = c.forget(b.id);
+    expect(gone).toBe(true);
+    for (const k of ["anon", "session", "who"]) expect(c.get(k), k).toBeNull();
+    expect(await told).toBe(true);
+    expect(ended).toEqual([anonIds[1]]);
     warn.mockRestore();
   });
 
