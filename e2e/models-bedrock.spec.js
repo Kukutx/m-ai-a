@@ -1,6 +1,6 @@
 // Claude on AWS Bedrock in the classic console's model form (1.0.55). Nothing here calls AWS or Anthropic: AWS's
 // refusals are answers of the test route replayed in the browser.
-import { expect, expectAccessible, openPage, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, signIn, test } from "./helpers.js";
 
 const BEDROCK = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
 const PROFILE = "eu.anthropic.claude-haiku-5-5";
@@ -14,6 +14,9 @@ function connectionPosts(page) {
   });
   return sent;
 }
+
+/** The server's 400 for details its rules refuse, which the browser logs: expected where a test provokes one. */
+const refusalsExpected = (page) => allowConsoleError(page, /status of 400 \(Bad Request\) \S+\/v1\/admin\/model-connections(?:\/test)?$/);
 
 /** A connection test that answers as AWS's refusal would come back. */
 const answerTest = (page, body) =>
@@ -71,6 +74,7 @@ test("the AWS Bedrock kind calls Bedrock's address with an EU profile, and never
 });
 
 test("says what to fix on AWS when Bedrock refuses the test", async ({ page }) => {
+  refusalsExpected(page);
   const dialog = await bedrockForm(page);
   await dialog.getByLabel("Model", { exact: true }).selectOption(PROFILE);
   await dialog.getByLabel(/^API key/).fill(KEY);
@@ -122,6 +126,7 @@ test("asks for the key before a test, and gives AWS's advice only when AWS answe
 });
 
 test("says in Italian why a Bedrock region, address or key is refused, at a field on screen", async ({ page }) => {
+  refusalsExpected(page);
   const dialog = await bedrockForm(page, { lang: "it" });
   const save = dialog.locator('button[type="submit"]');
   // The message next to a control marked as wrong.
