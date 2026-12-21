@@ -359,6 +359,9 @@ async function buildVectorIndex(sql: Sql, dim: number, log?: Logger): Promise<bo
   // CONCURRENTLY cannot run in a transaction: a connection of its own, outside one.
   const conn = await sql.reserve();
   try {
+    // A build on many passages, and its waits for other transactions, may take longer than the pool's statement
+    // limit: lifted on this connection, and back to the pool's before it returns there.
+    await conn`SET statement_timeout = 0`;
     // The key 1.0.44 takes too: never two builds of one dimension.
     const [lock] = await conn<{ ok: boolean }[]>`SELECT pg_try_advisory_lock(${VECTOR_INDEX_LOCK}::int, ${dim}::int) AS ok`;
     if (!lock?.ok) return false;
@@ -408,6 +411,7 @@ async function buildVectorIndex(sql: Sql, dim: number, log?: Logger): Promise<bo
       await conn`SELECT pg_advisory_unlock(${VECTOR_INDEX_LOCK}::int, ${dim}::int)`.catch(() => {});
     }
   } finally {
+    await conn`RESET statement_timeout`.catch(() => {});
     conn.release();
   }
 }

@@ -1589,6 +1589,8 @@ export async function dueSources(sql: Sql, limit = 50): Promise<{ id: string; te
 /** Deletes it and takes it off the assistants that use it (a new version of each, by `by`). */
 export async function deleteSource(sql: Tx, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
+    // Without the pool's statement limit: the delete takes all the source's pages and passages, however many.
+    await tx`SET LOCAL statement_timeout = 0`;
     const [gone] = await tx<{ name: string }[]>`DELETE FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING name`;
     if (gone) await detachFromAssistants(tx, tenantId, "source_ids", id, { by, note: `Removed with the deleted source "${gone.name}"` });
     if (gone) await detachFeed(tx, tenantId, id, { by, note: `Removed with the deleted source "${gone.name}"` });

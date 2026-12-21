@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Changed
+
+- **The server limits how long a database statement may run and how long a request waits for a database connection, and `/readyz` asks the database on a connection of its own.** A statement of a request or a background job that runs longer than `DATABASE_STATEMENT_TIMEOUT_MS` (60 s, the time a reverse proxy commonly waits for an answer) is stopped by PostgreSQL, and a request that finds every connection of the pool in use waits at most `DATABASE_POOL_WAIT_MS` (10 s) for one; either way it gets the server's usual 503 `busy` with `Retry-After: 5` and is counted in `ga_rejected_total` (`database_statement`, `database_wait`). Migrations, vector index builds, maintenance tasks (retention, clean-ups, scheduled crawls), the conversations export and deleting a knowledge source or an organization run without the limit; maintenance tasks now run their statements on the connection that holds their lock, so they never wait for the pool. `/readyz` answers within `READYZ_TIMEOUT_MS` (2 s) whatever the pool is doing, and says not ready when the database does not answer in that time. `0` turns the statement or the wait limit off. Before upgrading: each instance keeps one more database connection (`DATABASE_POOL_MAX + 4` in all). The limit is sent as `statement_timeout` when a connection opens; behind PgBouncer, which refuses a parameter it does not know, the server stops at start and says so: set `DATABASE_STATEMENT_TIMEOUT_MS=0` there, or list the parameter in PgBouncer's `ignore_startup_parameters` (either leaves statements without the limit). During a rolling update, instances of both versions still run each maintenance task one at a time. The API's codes are unchanged.
+
 ## 1.0.54
 
 ### Before you upgrade
