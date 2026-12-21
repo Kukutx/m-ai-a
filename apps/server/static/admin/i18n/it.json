@@ -594,7 +594,7 @@
 "Prompt injection attempt": "Tentativo di aggirare le istruzioni dell'assistente",
 "Publication date field (optional)": "Campo della data di pubblicazione (facoltativo)",
 "published {0}": "pubblicato il {0}",
-"Queries typed in a search box using the search API that matched no knowledge.": "Ricerche fatte nel campo di ricerca di un sito collegato all'assistente che non hanno trovato contenuti.",
+"Queries typed in a search box using the search API that matched no knowledge.": "Ricerche fatte in un campo di ricerca collegato all'assistente che non hanno trovato contenuti.",
 "Query parameter": "Parametro della query",
 "Query rewriting": "Riscrittura della query",
 "Question": "Domanda",
