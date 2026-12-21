@@ -317,3 +317,106 @@ test.describe("a landscape phone with its keyboard open, at 200 % text, with eve
     });
   }
 });
+
+/** ResizeObserver loop errors the page's window receives (window.__loops), as a host page's error log would. */
+const loops = () => {
+  window.__loops = [];
+  window.addEventListener("error", (e) => /ResizeObserver loop/.test(e.message) && window.__loops.push(e.message));
+};
+
+/**
+ * At 200 % text (the browser's default font 32 px), a request for a person waiting and an error: the panel opened in
+ * Italian with both lines above the message box. Returns its panel and message box.
+ */
+async function waitingWithError(page, widgetId) {
+  const { panel, person } = await openChat(page, widgetId);
+  const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
+  if (!(await card.isVisible())) await person.click();
+  await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
+  await expect(panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" })).toBeVisible();
+  // The network error, as the widget draws it (app.ts, showBanner): while a request waits with no one on duty, a
+  // question goes to the assistant, so no request of this test can fail into a banner by itself.
+  await panel.evaluate((p) => {
+    const banner = document.createElement("div");
+    banner.className = "ga-banner";
+    banner.setAttribute("role", "alert");
+    const text = document.createElement("span");
+    text.className = "ga-banner-text";
+    text.textContent = "Problema di rete: verificare la connessione a internet e riprovare.";
+    const close = document.createElement("button");
+    close.className = "ga-icon-btn";
+    close.type = "button";
+    close.setAttribute("aria-label", "Chiudi");
+    close.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg>';
+    banner.append(text, close);
+    p.querySelector(".ga-banner-slot").replaceChildren(banner);
+  });
+  await expect(panel.locator(".ga-banner")).toBeVisible();
+  return { panel, input: panel.getByRole("textbox").last() };
+}
+
+/** The message box and Send can be seen and pressed, and the box shows a whole line of its own text. */
+async function usable(panel, at) {
+  for (const sel of [".ga-input", ".ga-send"]) {
+    const r = await panel.locator(sel).evaluate((el) => window.__reach(el));
+    expect(r, `${at}: ${sel}: ${r.why}`).toMatchObject({ ok: true });
+  }
+  const box = await panel.locator(".ga-input").evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { high: el.getBoundingClientRect().height, line: parseFloat(s.lineHeight) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom) };
+  });
+  expect(box.high, `${at}: the message box's height against one line of its text`).toBeGreaterThanOrEqual(box.line - 0.5);
+}
+
+test.describe("at 200 % text, a request waiting for a person and an error above the message box", () => {
+  test("a 390 px phone with its keyboard open keeps the message box and Send usable at 300-540 px", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const w = await handoffWidget(request);
+    try {
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 13 } });
+      await page.addInitScript(fakeViewport);
+      await page.addInitScript(reachable);
+      await page.addInitScript(loops);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const { panel, input } = await waitingWithError(page, w.widget.id);
+      for (const visible of [540, 440, 360, 300]) {
+        const at = `${visible}px`;
+        await page.evaluate(([v]) => window.__keyboard(v, 0), [visible]);
+        await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height)), at).toBe(visible);
+        // Lines typed one by one: the box grows while the footer is at its smallest.
+        await input.fill("");
+        await input.focus();
+        for (let i = 0; i < 3; i++) {
+          if (i) await page.keyboard.press("Shift+Enter");
+          await page.keyboard.type(`Riga ${i + 1}`);
+        }
+        await page.waitForTimeout(100);
+        await usable(panel, at);
+        const cancel = await panel.locator(".ga-wait .ga-link-btn").evaluate((el) => window.__reach(el));
+        expect(cancel, `${at}: cancel: ${cancel.why}`).toMatchObject({ ok: true });
+      }
+      expect(await page.evaluate(() => window.__loops), "ResizeObserver loops").toEqual([]);
+    } finally {
+      await w.remove();
+    }
+  });
+
+  test("the floating panel of a computer's window 560 px high keeps them usable too", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const w = await handoffWidget(request);
+    try {
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 13 } });
+      await page.addInitScript(reachable);
+      await page.addInitScript(loops);
+      await page.setViewportSize({ width: 1000, height: 560 });
+      const { panel, input } = await waitingWithError(page, w.widget.id);
+      // Not full screen: the window is wider than 640 px and higher than 500 px.
+      expect(await panel.evaluate((p) => Math.round(p.getBoundingClientRect().width))).toBeLessThan(1000);
+      await input.fill("Una domanda");
+      await usable(panel, "floating");
+      expect(await page.evaluate(() => window.__loops), "ResizeObserver loops").toEqual([]);
+    } finally {
+      await w.remove();
+    }
+  });
+});

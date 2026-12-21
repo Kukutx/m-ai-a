@@ -42,6 +42,15 @@ const STREAM_SILENCE_MS = 45_000;
 /** The browser says it has no network. */
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
+/**
+ * An error in reading what an opened stream sent, not the network's (a lost or stopped connection is a TypeError or an
+ * AbortError; a refusal an ApiError): opening the stream again cannot mend it.
+ */
+const readFault = (err: unknown) => !(err instanceof ApiError) && !(err instanceof TypeError) && !(err instanceof DOMException);
+/** Read faults in a row after which a stream is given up, as an error the visitor sees. */
+const READ_FAULTS = 3;
+const unreadable = () => new ApiError(500, "stream_unreadable", "the stream could not be read");
+
 /** Waits until the browser is back online (or `signal` aborts); at most 30 s, in case it never says so. */
 function backOnline(signal: AbortSignal): Promise<void> {
   const wake = new AbortController();
@@ -1031,6 +1040,9 @@ export class Client {
   async streamRun(runId: string, onEvent: (e: RunEvent) => void, signal: AbortSignal, onConnection?: (lost: boolean) => void): Promise<void> {
     let lastSeq = 0;
     let attempt = 0;
+    // Not reset as the stream opens, only by an event read: a stream that opens and fails as it is read every time
+    // would otherwise be asked for again forever (1.0.55).
+    let faults = 0;
     let lost = false;
     const setLost = (v: boolean) => {
       if (v !== lost) onConnection?.((lost = v));
@@ -1068,6 +1080,7 @@ export class Client {
         for await (const e of parseSse(res.body, alive)) {
           if (!e.data) continue;
           const event = JSON.parse(e.data) as RunEvent;
+          faults = 0;
           if (event.seq <= lastSeq) continue;
           lastSeq = event.seq;
           onEvent(event);
@@ -1077,6 +1090,7 @@ export class Client {
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 429) throw err;
+        if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         if (offline()) {
           // Offline: attempts do not count; the stream resumes when the browser is back online.
           setLost(true);
@@ -1109,6 +1123,8 @@ export class Client {
   ): Promise<void> {
     let lastId: string | null = from && /^\d+$/.test(from) ? from : null;
     let attempt = 0;
+    // As in streamRun: reset only by an event read, so a stream that cannot be read ends as an error (1.0.55).
+    let faults = 0;
     while (!signal.aborted) {
       try {
         const session = await this.ensureSession();
@@ -1128,6 +1144,7 @@ export class Client {
         for await (const e of parseSse(res.body)) {
           if (e.id) lastId = e.id;
           if (e.data) onEvent(JSON.parse(e.data) as ConversationEvent);
+          faults = 0;
           // Also the position the stream starts from (its session is this visitor's).
           if (e.id) onPosition?.(e.id);
         }
@@ -1136,6 +1153,7 @@ export class Client {
         // Retrying cannot help: the caller shows the sign-in screen.
         if (needsSignIn(err)) throw err;
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) throw err;
+        if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         attempt++;
       }
       // The server ends streams after a few minutes; reconnect (with backoff after errors).

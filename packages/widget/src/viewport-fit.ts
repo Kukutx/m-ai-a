@@ -9,10 +9,91 @@
  * is shorter, and never more than the room it lost. The keyboard closing (the box losing focus) and a turned phone
  * (the window's size) are looked at again, Safari's late figures a moment later too.
  */
-/** Under this height (px) the full-screen panel is short (a landscape phone with its keyboard open): `ga-short`. */
+/** Under this height (px) the full-screen panel is short whatever it holds (a landscape phone with its keyboard open). */
 export const SHORT_PANEL = 320;
+/** Lines of the conversation that stay in view before the lines above the message box fold. */
+const KEEP_LINES = 2;
 
-export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, full: () => boolean): () => void {
+/** Puts a box at `top` at once, not with the conversation's smooth scrolling. */
+function scrollAt(b: HTMLElement, top: number) {
+  // scrollTop with the style, not scrollTo({ behavior: "instant" }): browsers before 2023 refuse that value with a TypeError.
+  const smooth = b.style.scrollBehavior;
+  b.style.scrollBehavior = "auto";
+  b.scrollTop = top;
+  b.style.scrollBehavior = smooth;
+}
+
+/**
+ * The panel short of room (1.0.55): `ga-short` folds the line of a request waiting for a person and an error to one
+ * line each and lets the footer scroll down to its message box (styles/across.ts), so the box and the send button stay
+ * in the panel. Full screen, the panel is short under SHORT_PANEL whatever it holds. Any panel that is not part of the
+ * page (full screen or floating) is short too when what it holds at full size leaves the conversation less than
+ * KEEP_LINES lines: the header, those lines, and the footer (at its smallest full screen, where it scrolls; whole in the
+ * floating panel). Measured, so larger text, a longer waiting text or an error fold it sooner. The panel is always
+ * measured at full size, the class taken off and put back in the same task (nothing is drawn in between, and the
+ * boxes keep where they were scrolled), or folding would undo itself. Sizes that change are measured in the next frame,
+ * not in the observer: a size changed there is a loop the host page's error log would show.
+ */
+export function watchRoom(panel: HTMLElement, body: () => HTMLElement | null, full: () => boolean): { check: () => void; stop: () => void } {
+  const px = (v: string) => parseFloat(v) || 0;
+  /** The height (px) the panel needs at full size for the conversation to keep its lines. */
+  const need = () => {
+    const b = body();
+    let sum = 0;
+    for (const c of panel.children) {
+      const s = getComputedStyle(c);
+      if (s.display === "none" || s.position === "absolute" || s.position === "fixed") continue;
+      if (c === b) sum += KEEP_LINES * (px(s.lineHeight) || px(s.fontSize) * 1.5) + px(s.paddingTop) + px(s.paddingBottom);
+      else if (full() && c.classList.contains("ga-footer")) sum += (c.querySelector<HTMLElement>(".ga-composer")?.offsetHeight ?? 0) + px(s.paddingTop) + px(s.paddingBottom);
+      else sum += (c as HTMLElement).offsetHeight + px(s.marginTop) + px(s.marginBottom);
+    }
+    return sum;
+  };
+  const check = () => {
+    // Not laid out (no layout at all, as in a test document): nothing to measure.
+    if (!panel.clientHeight) {
+      panel.classList.remove("ga-short");
+      return;
+    }
+    if (full() && panel.offsetHeight < SHORT_PANEL) {
+      panel.classList.add("ga-short");
+      return;
+    }
+    const was = panel.classList.contains("ga-short");
+    const kept = was ? [...panel.children].map((c) => [c as HTMLElement, c.scrollTop] as const) : [];
+    panel.classList.remove("ga-short");
+    const short = need() > panel.clientHeight + 0.5;
+    panel.classList.toggle("ga-short", short);
+    if (short) for (const [c, top] of kept) if (c.scrollTop !== top) scrollAt(c, top);
+  };
+  let frame = 0;
+  const later = () => {
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      check();
+    });
+  };
+  // The panel's height, and everything in it but the conversation, which takes what is left.
+  const watch = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
+  if (watch) {
+    watch.observe(panel);
+    for (const c of panel.children) if (c !== body()) watch.observe(c);
+    const row = panel.querySelector(".ga-composer");
+    if (row) watch.observe(row);
+  }
+  check();
+  return {
+    check,
+    stop: () => {
+      watch?.disconnect();
+      cancelAnimationFrame(frame);
+      panel.classList.remove("ga-short");
+    },
+  };
+}
+
+/** `fold` measures the room again once the panel has its new height (watchRoom). */
+export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, full: () => boolean, fold: () => void = () => {}): () => void {
   const vv = window.visualViewport;
   if (!vv) return () => {};
   let frame = 0;
@@ -28,14 +109,8 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     panel.style.removeProperty("--ga-vv-top");
     panel.style.removeProperty("--ga-vv-height");
   };
-  const toEnd = (b: HTMLElement) => {
-    // At once, not with the conversation's smooth scrolling: the last message stays where it was. scrollTop with the
-    // style, not scrollTo({ behavior: "instant" }): browsers before 2023 refuse that value with a TypeError.
-    const smooth = b.style.scrollBehavior;
-    b.style.scrollBehavior = "auto";
-    b.scrollTop = b.scrollHeight;
-    b.style.scrollBehavior = smooth;
-  };
+  // At once: the last message stays where it was.
+  const toEnd = (b: HTMLElement) => scrollAt(b, b.scrollHeight);
   // A newer event or measurement: the correction still waiting for its frame is for the one before.
   const supersede = () => {
     generation++;
@@ -49,8 +124,6 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     // Only the keyboard (or the browser's own bars) took room: at the page's normal scale, shorter than the window.
     const fit = full() && Math.abs(vv.scale - 1) < 0.01 && lost > 1;
     const top = `${Math.min(Math.max(0, vv.offsetTop), lost)}px`;
-    // Short: the waiting and error lines fold to one, so the message box keeps its row (styles/across.ts).
-    panel.classList.toggle("ga-short", full() && (fit ? vv.height : window.innerHeight) < SHORT_PANEL);
     // The same height as before (the page scrolled under the keyboard, a check that finds nothing new): at most the
     // top moves, and the conversation stays where the visitor has it.
     if (fit ? fitted !== null && Math.abs(vv.height - fitted) < 1 : fitted === null) {
@@ -65,6 +138,8 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
       panel.classList.add("ga-vv");
       fitted = vv.height;
     } else clear();
+    // With its new height, whether the lines above the message box fold.
+    fold();
     if (!atEnd || !b) return;
     toEnd(b);
     // Once more after the layout has settled (the notice folding, a late reflow), unless the visitor has scrolled up
@@ -102,6 +177,5 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     window.removeEventListener("resize", dismissed);
     panel.removeEventListener("focusout", dismissed);
     clear();
-    panel.classList.remove("ga-short");
   };
 }

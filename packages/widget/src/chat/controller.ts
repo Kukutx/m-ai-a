@@ -861,8 +861,8 @@ export class ChatController {
       }
       vm.status = "failed";
       vm.phase = null;
-      vm.error = errorText(env.t, err);
       vm.retryText = content;
+      vm.error = errorText(env.t, err, !!content);
       if (files.length) vm.retryFiles = files;
       ctx.emit("error", {
         code: err instanceof ApiError ? err.code : "unknown",
@@ -962,8 +962,8 @@ export class ChatController {
         if (needsSignIn(err)) return view.signIn();
         vm.status = "failed";
         vm.phase = null;
-        vm.error = errorText(this.d.env.t, err);
         vm.retryText = this.precedingUserText(vm);
+        vm.error = errorText(this.d.env.t, err, !!vm.retryText);
       } finally {
         run.open = false;
         end();

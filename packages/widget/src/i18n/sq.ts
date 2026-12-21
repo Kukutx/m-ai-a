@@ -29,6 +29,7 @@ export default {
   noConversations: "Nuk keni ende biseda.",
   deleteConversation: "Fshi bisedën",
   errorGeneric: "Ndodhi një gabim.",
+  errorTryAgain: "Ndodhi një gabim. Ju lutemi provoni sërish.",
   errorRateLimited: "Keni dërguar shumë mesazhe në pak kohë. Prisni disa sekonda dhe provoni sërish.",
   errorBusy: "Për momentin asistenti është shumë i ngarkuar. Provoni sërish pas disa sekondash.",
   maskedData: "e dhënë e fshehur",

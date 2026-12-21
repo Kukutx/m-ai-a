@@ -49,7 +49,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
-import { fitViewport } from "./viewport-fit.js";
+import { fitViewport, watchRoom } from "./viewport-fit.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -555,7 +555,19 @@ class App {
     this.applyTheme();
     this.panel.classList.add("ga-open");
     this.panel.setAttribute("aria-hidden", "false");
-    this.unfit = fitViewport(this.panel, () => this.body, () => !this.ctx.options.inline && !!this.mediaFull?.matches);
+    // Full screen, the panel follows the visible part of the page; not part of the page, it folds what it must for the
+    // message box to stay in it.
+    const full = () => !this.ctx.options.inline && !!this.mediaFull?.matches;
+    const room = this.ctx.options.inline ? null : watchRoom(this.panel, () => this.body, full);
+    // A new height: folded or not, then the footer's row measured, in the same frame (no frame with the old minimum).
+    const unfit = fitViewport(this.panel, () => this.body, full, () => {
+      room?.check();
+      this.composer.measureRow();
+    });
+    this.unfit = () => {
+      unfit();
+      room?.stop();
+    };
     this.syncLauncher();
     this.pushHistory();
     this.ctx.emit("open");
@@ -1209,7 +1221,7 @@ class App {
       const current = () => this.chat.conversationId === id && this.helped() === was;
       const until = await client.keep(id, current);
       if (!current()) return;
-      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorGeneric)); // or storage full or blocked meanwhile
+      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorTryAgain)); // or storage full or blocked meanwhile
       said = t.kept.replace("{date}", this.untilText(until)) + (replaces ? ` ${this.replacesText()}` : "");
     }
     this.syncKeep();
@@ -1816,7 +1828,7 @@ class App {
         if (!current()) return;
         // Owned with others now, or storage full or blocked meanwhile: said, and the card stays under it.
         if (until === null) {
-          this.showBanner(t.errorGeneric);
+          this.showBanner(t.errorTryAgain);
           this.bannerSlot.append(card);
           this.keepCard = card;
           return void yes.focus({ preventScroll: true });
@@ -1863,7 +1875,7 @@ class App {
     this.composer.discard();
     this.newChat();
     if (gone) this.announce(this.env.t.chatCleared);
-    else this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
+    else this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
   }
 
   /**

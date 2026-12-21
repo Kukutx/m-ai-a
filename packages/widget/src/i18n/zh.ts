@@ -29,6 +29,7 @@ export default {
   noConversations: "还没有对话。",
   deleteConversation: "删除对话",
   errorGeneric: "出了点问题。",
+  errorTryAgain: "出了点问题，请稍后重试。",
   errorRateLimited: "发送太频繁了，请稍等片刻。",
   errorBusy: "助手现在比较繁忙，请过几秒再试。",
   maskedData: "已隐藏",

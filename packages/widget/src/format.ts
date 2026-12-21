@@ -36,8 +36,11 @@ export const fileKind = (name: string | null) => /\.([a-z0-9]{1,5})$/i.exec(name
 /** The server's markers for masked personal data ("[tax id]", "[email]"...), in the widget's language. */
 export const maskedData = (t: Strings, text: string) => text.replace(/\[(?:email|tax id|iban|vat|card|phone)\]/g, `[${t.maskedData}]`);
 
-/** What went wrong, in words for the visitor. */
-export function errorText(t: Strings, err: unknown): string {
+/**
+ * What went wrong, in words for the visitor. `retry`: a Retry button is beside it (a failed answer), so an error with no
+ * cause of its own says what happened alone; elsewhere it also says to try again.
+ */
+export function errorText(t: Strings, err: unknown, retry = false): string {
   if (err instanceof ApiError) {
     if (err.status === 0) return t.errorNetwork;
     if (err.code === "busy") return t.errorBusy;
@@ -49,7 +52,7 @@ export function errorText(t: Strings, err: unknown): string {
     // The server's text is technical and in English.
     if (err.code === "conflict") return t.errorConflict;
   }
-  return t.errorGeneric;
+  return retry ? t.errorGeneric : t.errorTryAgain;
 }
 
 /** Why the server did not take a file, by error code. */

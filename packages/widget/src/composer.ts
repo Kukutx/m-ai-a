@@ -164,18 +164,20 @@ export class Composer {
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
     const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
     this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
-    // Full screen, the footer scrolls when it holds more than fits and the message box stays at its bottom
-    // (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it.
+    // Full screen and short of room, the footer scrolls when it holds more than fits and the message box stays at its
+    // bottom (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it. Sizes
+    // that change are measured in the next frame, not in the observer: the footer's minimum changed there would resize
+    // an observed box again, a loop the host page's error log would show. A new height of the panel is measured at once
+    // (measureRow, from app.ts).
     if (typeof ResizeObserver === "function") {
-      const sized = () => {
-        const f = getComputedStyle(this.footer);
-        const high = row.offsetHeight;
-        this.footer.style.setProperty("--ga-row", `${high}px`);
-        this.footer.style.setProperty("--ga-footer-min", `${high + parseFloat(f.paddingTop) + parseFloat(f.paddingBottom)}px`);
-        // No room for a control above the row (about 44px).
-        this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + parseFloat(f.paddingTop) + parseFloat(f.paddingBottom));
-      };
-      const watch = new ResizeObserver(sized);
+      let frame = 0;
+      const watch = new ResizeObserver(() => {
+        if (!frame)
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            this.measureRow();
+          });
+      });
       watch.observe(row);
       watch.observe(this.footer);
     }
@@ -241,6 +243,18 @@ export class Composer {
         if (!chat.answering) this.submit();
       }
     });
+  }
+
+  /** The message box's row and the footer's smallest height, for the footer that scrolls (styles/across.ts). */
+  measureRow() {
+    const row = this.input.parentElement!;
+    const f = getComputedStyle(this.footer);
+    const pad = parseFloat(f.paddingTop) + parseFloat(f.paddingBottom);
+    const high = row.offsetHeight;
+    this.footer.style.setProperty("--ga-row", `${high}px`);
+    this.footer.style.setProperty("--ga-footer-min", `${high + pad}px`);
+    // No room for a control above the row (about 44px).
+    this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + pad);
   }
 
   /** Files dropped anywhere on the panel. */

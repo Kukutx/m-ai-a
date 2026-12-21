@@ -46,6 +46,8 @@ export class MessageView {
   following = false;
   private readonly els = new Map<ViewMessage, HTMLElement>();
   private readonly queued = new Set<ViewMessage>();
+  /** Answers held while they stream (hold): each with what stops watching the focus in its words. */
+  private readonly held = new Map<ViewMessage, () => void>();
   private raf = 0;
   /** Whether the visitor was at the end at the last scroll: content that grows since leaves no scroll event (1.0.54). */
   private atEnd = true;
@@ -75,6 +77,21 @@ export class MessageView {
       { passive: true },
     );
     for (const type of ["animationend", "transitionend"]) body.addEventListener(type, () => this.atEnd && this.showCard());
+    // The view made shorter under a conversation read to its very end (the AI notice back under the message box once the
+    // visitor leaves it, a keyboard, a line above the box): its end stays in view. Where it was before, from its old
+    // height: the content and the scroll are as they were.
+    if (typeof ResizeObserver === "function") {
+      let high = body.clientHeight;
+      new ResizeObserver(() => {
+        const was = high;
+        high = body.clientHeight;
+        if (high >= was || body.scrollHeight - body.scrollTop - was > 1) return;
+        const smooth = body.style.scrollBehavior;
+        body.style.scrollBehavior = "auto";
+        body.scrollTop = body.scrollHeight;
+        body.style.scrollBehavior = smooth;
+      }).observe(body);
+    }
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A pen hovers
     // as a mouse does; either counts as a tap where the device's main pointer cannot hover (a tablet with a trackpad):
@@ -181,7 +198,7 @@ export class MessageView {
       const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
       for (const m of this.queued) {
         const el = this.els.get(m);
-        if (el) fillMessage(this.d, el, m);
+        if (el && !this.hold(el, m)) fillMessage(this.d, el, m);
       }
       this.queued.clear();
       if (stick) this.followAnswer();
@@ -189,6 +206,34 @@ export class MessageView {
       if (written) this.following = false;
       if (stick || atEnd) this.showCard();
     });
+  }
+
+  /**
+   * An answer still streaming with the focus in its words (a link, a source number, a table's box) is not drawn again
+   * (1.0.55): each new piece would put the focus on a new control, which screen readers announce again each time, and
+   * the controls can change places as it grows. It is drawn once written, or as soon as the focus leaves its words.
+   */
+  private hold(el: HTMLElement, m: ViewMessage): boolean {
+    const words = el.querySelector<HTMLElement>(":scope > .ga-content");
+    const active = (el.getRootNode() as Document | ShadowRoot).activeElement;
+    if (m.status !== "streaming" || !words || !active || !words.contains(active)) {
+      this.held.get(m)?.();
+      return false;
+    }
+    if (!this.held.has(m)) {
+      const left = (e: FocusEvent) => {
+        if (e.relatedTarget instanceof Node && words.contains(e.relatedTarget)) return;
+        stop();
+        this.update(m);
+      };
+      const stop = () => {
+        words.removeEventListener("focusout", left);
+        this.held.delete(m);
+      };
+      words.addEventListener("focusout", left);
+      this.held.set(m, stop);
+    }
+    return true;
   }
 
   /** The last message, when it is an answer written in full. */
@@ -354,7 +399,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const md = collapseCitations(vm.content);
   const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
   if (vm.content) {
-    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
+    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap, n) })));
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
@@ -432,34 +477,50 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
 const WORDS_FOCUS = "a[href],button,[tabindex]";
 
 /**
- * Where the visitor was in an answer's words before they are drawn again (the answer streams on, 1.0.55): the control
- * with the focus, by its place among those of the words, and how far each box was scrolled sideways.
+ * Where the visitor was in an answer's words before they are drawn again (1.0.55): the control with the focus, and how
+ * far each box was scrolled sideways. The control is known by what it is, not by its place, which changes as the answer
+ * grows (one marker per source in a paragraph: an earlier one goes when the same source comes again): a source number
+ * by its source, a table's box by its table, a link by its address and words; `nth` among those that are the same.
  */
 interface WordsPlace {
-  at: number;
-  tag: string;
-  href: string | null;
+  key: string;
+  nth: number;
   scrolled: number[];
+}
+
+function wordsKey(el: Element, regions: Element[]): string {
+  if (el.classList.contains("ga-cite")) return `cite ${el.getAttribute("data-source")}`;
+  if (el.getAttribute("role") === "region") return `region ${regions.indexOf(el)}`;
+  return `${el.tagName} ${el.getAttribute("href")} ${el.textContent}`;
+}
+
+/** The controls of the words that are `key`. */
+function sameAs(words: Element, key: string): HTMLElement[] {
+  const regions = [...words.querySelectorAll("[role=region]")];
+  return [...words.querySelectorAll<HTMLElement>(WORDS_FOCUS)].filter((e) => wordsKey(e, regions) === key);
 }
 
 function wordsPlace(wrap: HTMLElement, active: Element | null): WordsPlace | undefined {
   const old = wrap.querySelector<HTMLElement>(":scope > .ga-content");
   if (!old) return undefined;
-  const scrolled = [...old.querySelectorAll<HTMLElement>("[role=region]")].map((r) => r.scrollLeft);
-  const at = active && old.contains(active) ? [...old.querySelectorAll(WORDS_FOCUS)].indexOf(active) : -1;
-  if (at < 0 && !scrolled.some(Boolean)) return undefined;
-  return { at, tag: active?.tagName ?? "", href: active?.getAttribute("href") ?? null, scrolled };
+  const regions = [...old.querySelectorAll<HTMLElement>("[role=region]")];
+  const scrolled = regions.map((r) => r.scrollLeft);
+  const key = active && old.contains(active) && active.matches(WORDS_FOCUS) ? wordsKey(active, regions) : "";
+  const nth = key ? sameAs(old, key).indexOf(active as HTMLElement) : -1;
+  if (nth < 0 && !scrolled.some(Boolean)) return undefined;
+  return { key, nth, scrolled };
 }
 
-/** The same place in the words drawn again: each box's sideways scroll, and the focus on the same kind of control there. */
+/** The same place in the words drawn again: each box's sideways scroll, and the focus on the same control there. */
 function backInPlace(content: HTMLElement, p: WordsPlace) {
   const boxes = content.querySelectorAll<HTMLElement>("[role=region]");
   p.scrolled.forEach((x, i) => {
     if (x && boxes[i]) boxes[i].scrollLeft = x;
   });
-  if (p.at < 0) return;
-  const next = content.querySelectorAll<HTMLElement>(WORDS_FOCUS)[p.at];
-  if (next && next.tagName === p.tag && next.getAttribute("href") === p.href) next.focus({ preventScroll: true });
+  if (p.nth < 0) return;
+  // The same one, or the last left of its kind (the earlier marker of a source gone).
+  const same = sameAs(content, p.key);
+  same[Math.min(p.nth, same.length - 1)]?.focus({ preventScroll: true });
 }
 
 /**
@@ -665,12 +726,13 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
   );
 }
 
-function citationChip(d: MessageDeps, n: number, c: Citation | undefined, wrap: HTMLElement): Node | null {
+/** `source`: the number in the answer's text, which stays while the shown number `n` may change (wordsPlace). */
+function citationChip(d: MessageDeps, n: number, c: Citation | undefined, wrap: HTMLElement, source: number): Node | null {
   if (d.env.cfg?.features.sources === false) return document.createTextNode("");
   const label = c ? `${n}: ${c.title}` : String(n);
   const href = c?.url ? safeUrl(c.url) : null;
-  if (href) return link(d.env.t, href, "plain", { class: "ga-cite", title: label, "aria-label": label }, String(n));
-  const b = h("button", { class: "ga-cite", type: "button", title: label, "aria-label": label, text: String(n) });
+  if (href) return link(d.env.t, href, "plain", { class: "ga-cite", title: label, "aria-label": label, "data-source": String(source) }, String(n));
+  const b = h("button", { class: "ga-cite", type: "button", title: label, "aria-label": label, "data-source": String(source), text: String(n) });
   b.addEventListener("click", () => {
     const target = wrap.querySelector<HTMLElement>(`.ga-source[data-index="${n}"]`);
     if (!target) return;

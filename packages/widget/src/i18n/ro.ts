@@ -29,6 +29,7 @@ export default {
   noConversations: "Nu aveți încă nicio conversație.",
   deleteConversation: "Ștergeți conversația",
   errorGeneric: "A apărut o eroare.",
+  errorTryAgain: "A apărut o eroare. Vă rugăm să încercați din nou.",
   errorRateLimited: "Ați trimis prea multe mesaje într-un timp scurt. Așteptați câteva secunde și încercați din nou.",
   errorBusy: "În acest moment asistentul este foarte solicitat. Încercați din nou peste câteva secunde.",
   maskedData: "date ascunse",

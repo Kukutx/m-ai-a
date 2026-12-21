@@ -29,6 +29,7 @@ export default {
   noConversations: "Aún no hay conversaciones.",
   deleteConversation: "Eliminar conversación",
   errorGeneric: "Algo salió mal.",
+  errorTryAgain: "Algo salió mal. Inténtalo de nuevo.",
   errorRateLimited: "Estás enviando mensajes demasiado rápido. Espera un momento.",
   errorBusy: "El asistente está muy ocupado en este momento. Inténtalo de nuevo en unos segundos.",
   maskedData: "dato oculto",

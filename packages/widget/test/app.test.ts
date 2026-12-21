@@ -385,38 +385,72 @@ describe("focus", () => {
     expect([send.disabled, send.hasAttribute("aria-disabled")]).toEqual([true, false]);
   });
 
-  it("a link or a table box with the focus keeps it, and a box its sideways scroll, while the answer streams on (1.0.55)", async () => {
+  it("an answer with the focus in its words is not drawn again while it streams: drawn once the focus leaves or once written (1.0.55)", async () => {
     const { w, s } = streaming();
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => s.push);
     s.push!("message.started", { messageId: "msg_a" });
-    s.push!("message.delta", { messageId: "msg_a", text: "| Ufficio | [Prenota](https://www.example.com/prenota) |\n| --- | --- |\n| Anagrafe | 9:00 |\n" });
+    const table = "| Ufficio | [Prenota](https://www.example.com/prenota) |\n| --- | --- |\n| Anagrafe | 9:00 |\n";
+    s.push!("message.delta", { messageId: "msg_a", text: table });
     const words = () => w.$(".ga-msg-assistant .ga-content")?.textContent ?? "";
     await until(() => w.$(".ga-msg-assistant .ga-table a"));
     const link = w.$<HTMLAnchorElement>(".ga-msg-assistant .ga-table a")!;
     link.focus();
+    // More of the answer: the link keeps the focus, the same control (no new one to announce on every piece).
     s.push!("message.delta", { messageId: "msg_a", text: "| Tributi | 10:00 |\n\nIl resto della risposta." });
-    await until(() => words().includes("Il resto"));
-    const again = w.$<HTMLAnchorElement>(".ga-msg-assistant .ga-table a")!;
-    expect(again).not.toBe(link); // drawn again
-    expect(w.root.activeElement).toBe(again);
-    // The table's own box, scrolled sideways.
+    await tick();
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect([w.$(".ga-msg-assistant .ga-table a") === link, w.root.activeElement === link, words().includes("Il resto")]).toEqual([true, true, false]);
+    // The focus to another control of the same words: still held.
     const box = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
     box.focus();
-    box.scrollLeft = 40;
-    s.push!("message.delta", { messageId: "msg_a", text: " Ancora." });
-    await until(() => words().includes("Ancora"));
-    const box2 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
-    expect(box2).not.toBe(box);
-    expect([w.root.activeElement === box2, box2.scrollLeft]).toEqual([true, box.scrollLeft]);
-    // Elsewhere (the message box), the focus stays where it is.
+    await tick();
+    expect(words().includes("Il resto")).toBe(false);
+    // Out of the words (the message box): the answer drawn with what came, the focus where the visitor put it.
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     input.focus();
-    s.push!("message.delta", { messageId: "msg_a", text: " Fine." });
-    await until(() => words().includes("Fine"));
+    await until(() => words().includes("Il resto"));
     expect(w.root.activeElement).toBe(input);
+    // The table's box again, scrolled sideways, then the answer written: drawn once more, the focus on the same box,
+    // its sideways scroll kept.
+    const box2 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    box2.focus();
+    box2.scrollLeft = 40;
+    const content = `${table}| Tributi | 10:00 |\n\nIl resto della risposta. Fine.`;
+    const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: OLD };
+    s.push!("message.completed", { message });
+    s.push!("run.completed", { usage: null });
+    s.end!();
+    await until(() => words().includes("Fine."));
+    const box3 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    expect(box3).not.toBe(box2);
+    expect([w.root.activeElement === box3, box3.scrollLeft]).toEqual([true, box2.scrollLeft]);
+  });
+
+  it("the focus on a source number goes back to the same source once the answer is written, whatever moved (1.0.55)", async () => {
+    const { w, s } = streaming();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("message.delta", { messageId: "msg_a", text: "A [1]. B [2]." });
+    await until(() => w.$$(".ga-msg-assistant .ga-cite").length === 2);
+    const two = w.$$(".ga-msg-assistant .ga-cite")[1]!;
+    expect(two.textContent).toBe("2");
+    two.focus();
+    // One marker per source in a paragraph: «C [1].» takes the first [1] away, so [2] comes first.
+    s.push!("message.delta", { messageId: "msg_a", text: " C [1]." });
+    const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "A [1]. B [2]. C [1].", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    s.push!("message.completed", { message });
+    s.push!("run.completed", { usage: null });
+    s.end!();
+    await until(() => (w.$(".ga-msg-assistant .ga-content")?.textContent ?? "").includes("C"));
+    const cites = w.$$(".ga-msg-assistant .ga-cite");
+    expect(cites.map((c) => c.getAttribute("data-source"))).toEqual(["2", "1"]);
+    expect(w.root.activeElement).toBe(cites[0]);
   });
 
   it("a switch to another window and back keeps Stop's fix: the button stays focusable (W04)", async () => {
@@ -627,6 +661,24 @@ describe("views", () => {
     await until(() => w.$(".ga-banner"));
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.value).toBe("Orari dell'anagrafe");
     expect(w.$<HTMLButtonElement>(".ga-send")!.disabled).toBe(false);
+    // No Retry beside a banner: its text says what to do next (1.0.55).
+    expect(w.$(".ga-banner-text")!.textContent).toBe(IT.errorTryAgain);
+  });
+
+  it("an error beside Retry says what happened in one sentence; a banner with no Retry says to try again (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path, method) =>
+      path === "/v1/conversations/conv_1/runs" && method === "POST" ? json({ error: { code: "internal_error", message: "x" } }, 500) : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-error .ga-link-btn"));
+    expect([w.$(".ga-error span")!.textContent, w.$(".ga-error .ga-link-btn")!.textContent]).toEqual([IT.errorGeneric, IT.retry]);
+    for (const [lang, t] of Object.entries(STRINGS)) {
+      expect(t.errorTryAgain, lang).not.toBe(t.errorGeneric);
+      expect(t.errorTryAgain.length, lang).toBeGreaterThan(t.errorGeneric.length);
+    }
+    expect(STRINGS.en.errorTryAgain).toBe("Something went wrong. Please try again.");
   });
 
   it("while a person answers the input says to write a message, without their name (the header has it) or a preposition", async () => {
@@ -2910,6 +2962,89 @@ describe("phones", () => {
     const rule = STYLES.match(/@media \(pointer:coarse\)[^{]*\{[^}]*\}\}/g)!.find((r) => /\.ga-input[,{]/.test(r))!;
     expect(rule).toContain("font-size");
     expect(winningFontSize(rule + STYLES.replace(rule, ""), ".ga-input", phone)).toBe("inherit");
+  });
+
+  it("full screen and short of room, the message box keeps one line of its own text at any size: no fixed 36 px (1.0.55)", () => {
+    // 1.5em of line and 12px of padding: 55.5px at 200 % text, where 36px cut the line being written.
+    const floor = "calc(1.5em + 12px)";
+    expect(STYLES.match(/\.ga-panel:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},min(150px,calc(var(--ga-vv-height,100vh) - 160px)))`);
+    expect(STYLES.match(/\.ga-panel\.ga-short:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},calc(var(--ga-vv-height,100vh) - 180px))`);
+    expect(STYLES).not.toMatch(/\.ga-input\{max-height:max\(36px/);
+  });
+
+  it("the footer's sizes are measured in the next frame, not in the observer, so the host page logs no ResizeObserver loop (1.0.55)", async () => {
+    // Observers as the browser has them, called here by hand.
+    const observers: { call: () => void; targets: Element[] }[] = [];
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      targets: Element[] = [];
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ call: () => cb([], this as never), targets: this.targets });
+      }
+      observe(el: Element) {
+        this.targets.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const footer = w.$(".ga-footer")!;
+      const panel = w.$(".ga-panel")!;
+      const watching = observers.filter((o) => o.targets.includes(footer));
+      expect(watching.length).toBeGreaterThan(0);
+      const before = [footer.getAttribute("style"), footer.className, panel.className];
+      for (const o of watching) o.call();
+      // Nothing written while the observer is delivering.
+      expect([footer.getAttribute("style"), footer.className, panel.className]).toEqual(before);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      expect(footer.style.getPropertyValue("--ga-footer-min")).toMatch(/px$/);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
+  });
+
+  it("a conversation read to its very end stays there when the view gets shorter (the AI notice back under the box), not one scrolled up (1.0.55)", async () => {
+    const observers: { call: () => void; targets: Element[] }[] = [];
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      targets: Element[] = [];
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ call: () => cb([], this as never), targets: this.targets });
+      }
+      observe(el: Element) {
+        this.targets.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const body = w.$(".ga-body")!;
+      // A conversation 1,000 px long in a view 300 px high.
+      let high = 300;
+      let top = 700;
+      Object.defineProperty(body, "scrollHeight", { value: 1000, configurable: true });
+      Object.defineProperty(body, "clientHeight", { get: () => high, configurable: true });
+      Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = Math.min(v, 1000 - high)), configurable: true });
+      const resized = () => observers.filter((o) => o.targets.includes(body)).forEach((o) => o.call());
+      resized();
+      // At its end, the view 23 px shorter: the end in view again.
+      high = 277;
+      resized();
+      expect(top).toBe(723);
+      // Scrolled up by the visitor, shorter again: where they are.
+      top = 500;
+      high = 254;
+      resized();
+      expect(top).toBe(500);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
   });
 });
 
