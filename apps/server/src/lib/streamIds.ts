@@ -76,11 +76,12 @@ const NUMBERS_UNTIL = "stream-numbers-until";
  * an older server could have given. Recorded once, at the first start; the function answers that number.
  */
 export function numbersBefore(sql: Sql): () => Promise<number> {
-  const recorded = Promise.resolve(
-    sql`INSERT INTO instance_settings (key, value)
+  // Never fails the start: without it no old number is taken.
+  const recorded = (async () => {
+    await sql`INSERT INTO instance_settings (key, value)
       SELECT ${NUMBERS_UNTIL}, jsonb_build_object('id', coalesce(max(id), 0)) FROM conversation_events
-      ON CONFLICT (key) DO NOTHING`,
-  ).catch(() => {});
+      ON CONFLICT (key) DO NOTHING`;
+  })().catch(() => {});
   return async () => {
     await recorded;
     const [row] = await sql<{ id: string | null }[]>`SELECT value->>'id' AS id FROM instance_settings WHERE key = ${NUMBERS_UNTIL}`;
