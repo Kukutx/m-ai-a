@@ -201,7 +201,7 @@ describe.skipIf(!DB)("robots.txt rules in a sync (postgres)", () => {
       },
     });
     const tenantId = await createTenant(sql, "Comune di esempio");
-    const src = await createSource(sql, tenantId, { name: "Sito", type: "website", url: `${base}/docs/` });
+    const src = await createSource(sql, tenantId, { name: "Sito", type: "website", url: `${base}/docs/`, access: ["public"], maxPages: 10 });
     await ingestSource({ ...s.ingest, log: createLogger("warn", out) }, tenantId, src.id);
     expect(lines).toContainEqual(expect.objectContaining({ msg: "robots.txt has rules past the limits read; those were skipped", sourceId: src.id, origin: base, tooLong: 1, overLimit: 0, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }));
     const docs = await sql<{ url: string }[]>`SELECT url FROM documents WHERE source_id = ${src.id}`;
