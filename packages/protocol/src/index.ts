@@ -276,7 +276,7 @@ export const PublicWidgetConfig = z.object({
      */
     keepAsk: z.boolean().optional(),
     /**
-     * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
+     * The leave-a-contact form (1.0.49), with handoff on: offered with the contacts after the wait limit and
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
     contactForm: z.boolean().optional(),

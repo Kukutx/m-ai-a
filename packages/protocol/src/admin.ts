@@ -236,9 +236,9 @@ export const HandoffConfig = z.object({
   waitMinutes: z.number().int().min(1).max(60).optional(),
   /** What the visitor gets after the limit (1.0.47). Omitted on create: `contacts`; on update: unchanged. Always present in responses. */
   afterWait: HandoffAfterWait.optional(),
-  /** The office's phone number, offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
+  /** The phone number offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().optional(),
-  /** The office's e-mail address, offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
+  /** The e-mail address offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().optional(),
 });
 export type HandoffConfig = z.infer<typeof HandoffConfig>;
@@ -1308,7 +1308,7 @@ export const Widget = z.object({
     /** Home, Messages and Help tabs at the bottom of the panel, with the knowledge browsable as articles. */
     helpCenter: z.boolean(),
     /**
-     * The leave-a-contact form (1.0.49): where the visitor would only get the office's contacts (after the wait limit,
+     * The leave-a-contact form (1.0.49): where the visitor would only get the contacts (after the wait limit,
      * or outside operator hours when a request is not passed on), they may leave an e-mail or phone and a short message
      * for the team. Off by default: turn it on once the privacy notice covers it.
      */

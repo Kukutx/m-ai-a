@@ -118,9 +118,11 @@ function randomId(): string {
 /**
  * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
  * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed); "asked": the
- * conversations asked about keeping at a close (see Client.keepAsk).
+ * conversations asked about keeping at a close (see Client.keepAsk); "previous": in this tab only (see Client.previous).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked", "previous"];
+/** Kept in this tab only, whatever the storage setting. */
+const TAB_ONLY = ["previous"];
 
 const DAY = 86_400_000;
 /** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
@@ -226,6 +228,7 @@ export class Client {
   private keepFor = 0;
   /** Asked at the first close whether to keep the conversation (features.keepAsk, 1.0.55). */
   private askKeep = false;
+  private readonly askedHere = new Set<string>();
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -293,6 +296,7 @@ export class Client {
   }
   /** `where`: that storage, whatever the widget's setting ("session": this tab only). */
   get(name: string, where?: StorageKind): string | null {
+    where ??= TAB_ONLY.includes(name) ? "session" : undefined;
     try {
       return (where ? storage(where) : this.store)?.getItem(this.key(name)) ?? null;
     } catch {
@@ -302,6 +306,7 @@ export class Client {
   set(name: string, value: string | null, where?: StorageKind): void {
     // Someone else uses this browser now (signed out or in from another tab): nothing more is kept for this page.
     if (value !== null && this.me && OWN.includes(name) && this.get("who") !== this.me) return;
+    where ??= TAB_ONLY.includes(name) ? "session" : undefined;
     const s = where ? storage(where) : this.store;
     try {
       if (value === null) s?.removeItem(this.key(name));
@@ -309,6 +314,8 @@ export class Client {
     } catch {
       /* storage full or blocked: degrade to in-memory */
     }
+    // A conversation in use here: the one an open left is offered no more (see previous).
+    if (name === "conversation" && value) this.set("previous", null);
     // A tab that took up a kept conversation lists the ones used in it too (see listed).
     const shown = name === "conversation" && value ? this.shown() : null;
     if (shown && !shown.includes(value!)) this.set("shown", JSON.stringify([...shown, value]));
@@ -327,16 +334,37 @@ export class Client {
    * conversation in this storage. True also marks it asked.
    */
   keepAsk(id: string): boolean {
+    if (!this.askKeep || !this.keepDays || this.keptUntil(id) !== null || this.askedIds().includes(id)) return false;
+    this.asked(id);
+    return true;
+  }
+
+  /** Conversation `id` is asked about keeping no more (keepAsk): also in memory, where the storage is full or blocked. */
+  asked(id: string) {
+    const list = this.askedIds();
+    this.askedHere.add(id);
+    if (!list.includes(id)) this.set("asked", JSON.stringify([...list, id].slice(-KEPT_MAX)));
+  }
+
+  private askedIds(): unknown[] {
     let asked: unknown;
     try {
       asked = JSON.parse(this.get("asked") ?? "[]");
     } catch {
       /* a damaged record: asked afresh */
     }
-    const list = Array.isArray(asked) ? asked : [];
-    if (!this.askKeep || !this.keepDays || this.keptUntil(id) !== null || list.includes(id)) return false;
-    this.set("asked", JSON.stringify([...list, id].slice(-KEPT_MAX)));
-    return true;
+    return [...(Array.isArray(asked) ? asked : []), ...this.askedHere];
+  }
+
+  /**
+   * The conversation an open left for a new one (theme.resumeConversation `new`), which the start screen leads back to:
+   * in this tab, also on its next pages (1.0.55), until a conversation is in use here or the visitor starts a new one.
+   */
+  get previous(): string | null {
+    return this.get("previous");
+  }
+  set previous(id: string | null) {
+    this.set("previous", id);
   }
 
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */

@@ -163,8 +163,16 @@ class App {
    * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
    */
   private resumed = false;
-  /** The conversation the last open left for a new one (theme.resumeConversation `new`): the start screen leads back. */
-  private previous: string | null = null;
+  /**
+   * The conversation an open left for a new one (theme.resumeConversation `new`): the start screen leads back, also after a
+   * reload or on another page of the site in this tab (Client.previous).
+   */
+  private get previous(): string | null {
+    return this.client.previous;
+  }
+  private set previous(id: string | null) {
+    this.client.previous = id;
+  }
   /** The announcement about to be read out (announce). */
   private announcing = 0;
   /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
@@ -364,6 +372,8 @@ class App {
       syncHandoff: () => this.syncHandoff(),
       modeChanged: () => {
         if (!this.built) return;
+        // A person answers, or a request for one waits: nothing asked about keeping (leave).
+        if (this.chat.human.mode === "human" || this.chat.human.pending) this.keepCard?.remove();
         this.composer.syncPlaceholder();
         this.composer.syncNotice();
         this.syncHandoff();
@@ -634,7 +644,6 @@ class App {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
     this.resumed = false;
-    this.keepCard?.remove();
     this.gateSeq++;
     this.decided();
     this.markActive(true);
@@ -654,6 +663,8 @@ class App {
       if (this.pointerInput) active.blur();
       else this.ctx.launcher?.focus({ preventScroll: true });
     }
+    // After the focus moved: the card's button had it.
+    this.keepCard?.remove();
   }
 
   /** Full screen: a history entry, so the phone's Back button closes the chat instead of leaving the page. */
@@ -1087,6 +1098,7 @@ class App {
     let said: string;
     if (this.client.keptUntil(id) !== null) {
       this.client.unkeep(id);
+      this.client.asked(id); // chosen: not asked at the close
       said = t.unkept;
     } else {
       const until = this.client.keep(id);
@@ -1594,7 +1606,8 @@ class App {
    * conversation with a question and its answer, a card in the panel asks whether to keep it on this device: Yes keeps it
    * (as the menu does), No is Delete conversation (this device only; the server keeps it under the site's rules); either
    * then goes on. Never while a request for a person waits or a person answers, once kept, or asked before: closing again
-   * without choosing goes on at once. A tab or browser closed asks nothing: the storage setting decides.
+   * without choosing goes on at once. Nor while the open still decides, on the paused screen, or in a widget in the page.
+   * A tab or browser closed asks nothing: the storage setting decides.
    */
   private leave(close: boolean) {
     const { chat, client } = this;
@@ -1602,6 +1615,9 @@ class App {
     const go = () => (close ? this.close() : this.newChat());
     if (
       !this.opened ||
+      this.deciding ||
+      (close && this.ctx.options.inline) ||
+      this.nav.view === "paused" ||
       !id ||
       chat.isHeld ||
       chat.human.mode === "human" ||
@@ -1614,7 +1630,7 @@ class App {
     const t = this.env.t;
     const days = client.keepDays;
     const privacy = webUrl(this.env.cfg?.theme?.privacyUrl);
-    const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.keepAskYes });
+    const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.keepAskYes, "aria-describedby": "ga-keep-d" });
     const no = h("button", { class: "ga-btn", type: "button", text: t.keepAskNo });
     const card = (this.keepCard = h(
       "div",
@@ -1624,16 +1640,21 @@ class App {
       h("div", { class: "ga-confirm-row" }, yes, no),
     ));
     yes.addEventListener("click", () => {
-      // Storage full or blocked meanwhile: said, and the card stays.
-      if (client.keep(id) === null) return void this.showBanner(t.errorGeneric);
-      card.remove();
+      // Storage full or blocked meanwhile: said, and the card stays under it.
+      if (client.keep(id) === null) {
+        this.showBanner(t.errorGeneric);
+        this.bannerSlot.append(card);
+        return void yes.focus({ preventScroll: true });
+      }
       this.syncKeep();
-      go();
+      go(); // removes the card, after the focus moved
     });
     no.addEventListener("click", () => {
-      card.remove();
-      if (chat.conversationId === id) this.clearChat();
+      // A person took it up meanwhile: it stays.
+      const human = chat.human.mode === "human" || chat.human.pending;
+      if (!human && chat.conversationId === id) this.clearChat();
       if (close) this.close();
+      card.remove();
     });
     if (this.nav.view !== "chat") this.renderChat();
     // A banner belongs to its view (chrome): so does the card, gone when the visitor moves on.

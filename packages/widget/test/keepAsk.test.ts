@@ -35,6 +35,9 @@ function sse(text: string): Response {
   return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
 }
 
+/** The site's widget paused from now on (its settings say so and no question is taken). */
+let pausedNow = false;
+
 /** The server; `conv`: more of conv_1 (a person asked for or answering); `theme`: more of the widget's look; `failing`: no answer comes. */
 function server(features: Json, conv: Json = {}, theme: Json = {}, failing = false) {
   const sent: { method: string; path: string; body: unknown }[] = [];
@@ -60,6 +63,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
           defaultLocale: "it",
           features,
           protocolVersion: "1",
+          ...(pausedNow ? { paused: { mode: "notice" } } : {}),
         });
       if (path === "/v1/sessions") {
         const { anonymousId, userToken } = body as { anonymousId?: string; userToken?: string };
@@ -71,6 +75,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
       if (path === "/v1/conversations/conv_1" && method === "GET") return json(one("conv_1", "Orari"));
       if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: messages, nextCursor: null });
       if (path === "/v1/conversations/conv_1/runs" && failing) return json({ error: { code: "invalid_request", message: "no" } }, 400);
+      if (path === "/v1/conversations/conv_1/runs" && pausedNow) return json({ error: { code: "widget_paused", message: "paused" } }, 403);
       if (path === "/v1/conversations/conv_1/runs") {
         const { content } = body as { content: string };
         return json({ run: { id: "run_1", conversationId: "conv_1", status: "running", createdAt: OLD }, userMessage: { ...messages[0], content } });
@@ -91,15 +96,16 @@ async function until(test: () => unknown, ms = 3000) {
 }
 
 const mounted: { destroy(): void }[] = [];
-function mount(identify: (() => Promise<string>) | null = null) {
+/** `own`: embed options over the defaults; `withLauncher`: a launcher button, as the loader adds one. */
+function mount(identify: (() => Promise<string>) | null = null, own: Json = {}, withLauncher = false) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
   const handle = window.__mAiAMount!({
-    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale: "it", launcher: false, open: false, pageContext: false } as never,
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale: "it", launcher: false, open: false, pageContext: false, ...own } as never,
     root,
     host,
-    launcher: null,
+    launcher: withLauncher ? root.appendChild(Object.assign(document.createElement("button"), { className: "ga-launcher" })) : null,
     emit: () => {},
     initial: { context: {}, identify },
     tools: new Map(),
@@ -121,6 +127,33 @@ const menuItem = (w: W, text: string) => {
   return w.$$("[role=menuitem]").find((b) => b.textContent === text)!;
 };
 const kept = () => JSON.parse(window.localStorage.getItem(KEPT_KEY) ?? "[]") as { c: string }[];
+const esc = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+/** The phone's Back: the entry the chat added is gone. */
+const back = () => {
+  history.replaceState(null, "");
+  window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+};
+const phone = () =>
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 640px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+const REAL = { localStorage: Object.getOwnPropertyDescriptor(window, "localStorage"), sessionStorage: Object.getOwnPropertyDescriptor(window, "sessionStorage") };
+/** Writing `…key` into this browser's `kind` fails (full or blocked); read as before. */
+const failing = (kind: keyof typeof REAL, key: string) => {
+  const real = window[kind];
+  const fake = {
+    getItem: (k: string) => real.getItem(k),
+    setItem: (k: string, v: string) => {
+      if (String(k).endsWith(key)) throw new DOMException("full", "QuotaExceededError");
+      real.setItem(k, v);
+    },
+    removeItem: (k: string) => real.removeItem(k),
+    key: (i: number) => real.key(i),
+    clear: () => real.clear(),
+    get length() {
+      return real.length;
+    },
+  };
+  Object.defineProperty(window, kind, { configurable: true, get: () => fake });
+};
 
 async function ask(w: W) {
   w.handle.open();
@@ -132,12 +165,14 @@ async function ask(w: W) {
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
+  pausedNow = false;
 });
 
 afterEach(() => {
   for (const h of mounted.splice(0)) h.destroy();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  for (const [k, d] of Object.entries(REAL)) if (d) Object.defineProperty(window, k, d);
 });
 
 describe("the question at the first close whether to keep the conversation (keepAsk)", () => {
@@ -167,6 +202,8 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(yes(w).textContent).toBe(IT.keepAskYes);
     expect(no(w).textContent).toBe(IT.keepAskNo);
     expect(w.root.activeElement).toBe(yes(w));
+    // Read out with the line under the question.
+    expect(yes(w).getAttribute("aria-describedby")).toBe("ga-keep-d");
     expect(w.$(".ga-msg-assistant")).not.toBeNull();
     expect(kept()).toEqual([]);
 
@@ -229,7 +266,6 @@ describe("the question at the first close whether to keep the conversation (keep
     server(ASK);
     const w = mount();
     await ask(w);
-    const esc = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
     esc(w.$(".ga-input")!);
     expect(opened(w)).toBe(true);
     expect(card(w)).not.toBeNull();
@@ -369,5 +405,176 @@ describe("the question at the first close whether to keep the conversation (keep
     closeBtn(w).click();
     expect(add.mock.calls.some(([type]) => type === "beforeunload" || type === "unload")).toBe(false);
     add.mockRestore();
+  });
+
+  for (const choice of ["yes", "no", "escape"] as const)
+    it(`keyboard: ${choice} on the card closes the chat with the focus back on the launcher`, async () => {
+      server(ASK);
+      const w = mount(null, {}, true);
+      await ask(w);
+      esc(w.$(".ga-input")!);
+      expect(w.root.activeElement).toBe(yes(w));
+      if (choice === "yes") yes(w).click();
+      else if (choice === "no") no(w).click();
+      else esc(yes(w));
+      expect(opened(w)).toBe(false);
+      expect(card(w)).toBeNull();
+      expect(w.root.activeElement).toBe(w.$(".ga-launcher"));
+    });
+
+  it("the asked record cannot be written (storage full): asked once all the same in this page", async () => {
+    server(ASK);
+    failing("sessionStorage", ":asked");
+    const w = mount();
+    await ask(w);
+    closeBtn(w).click();
+    expect(card(w)).not.toBeNull();
+    closeBtn(w).click();
+    expect(opened(w)).toBe(false);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    closeBtn(w).click();
+    expect(card(w)).toBeNull();
+    expect(opened(w)).toBe(false);
+  });
+
+  it("Yes cannot keep it (storage full): said, the card stays with the focus on Yes; the chat stays open", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    closeBtn(w).click();
+    failing("localStorage", ":kept");
+    yes(w).click();
+    expect(w.$(".ga-banner")!.textContent).toContain(IT.errorGeneric);
+    expect(card(w)).not.toBeNull();
+    expect(w.root.activeElement).toBe(yes(w));
+    expect(opened(w)).toBe(true);
+    expect(kept()).toEqual([]);
+  });
+
+  it("Stop keeping in the menu is a choice: the next close asks nothing", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    const keepItem = () => {
+      w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+      return w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!;
+    };
+    keepItem().click();
+    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+    keepItem().click();
+    expect(kept()).toEqual([]);
+    closeBtn(w).click();
+    expect(card(w)).toBeNull();
+    expect(opened(w)).toBe(false);
+  });
+
+  it("the paused screen (the site paused the assistant meanwhile): not asked, nor the input brought back", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    pausedNow = true;
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "E il sabato?";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$("#ga-paused-text"));
+    closeBtn(w).click();
+    expect(card(w)).toBeNull();
+    expect(opened(w)).toBe(false);
+  });
+
+  it("a widget in the page (inline) is never closed: its launcher press asks nothing", async () => {
+    server(ASK);
+    const w = mount(null, { inline: true });
+    await ask(w);
+    w.handle.toggle();
+    expect(card(w)).toBeNull();
+  });
+
+  it("phone: Back asks in the full-screen chat; the next Back closes it", async () => {
+    phone();
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    back();
+    expect(opened(w)).toBe(true);
+    expect(card(w)).not.toBeNull();
+    back();
+    expect(opened(w)).toBe(false);
+    expect(card(w)).toBeNull();
+    expect(kept()).toEqual([]);
+  });
+});
+
+describe("the way back to the conversation an open left for a new one (theme.resumeConversation new, 1.0.55)", () => {
+  const BASIC = { feedback: true, sources: true, history: true };
+  const NEW = { resumeConversation: "new" };
+  const PREVIOUS = "m-ai-a:wgt_1:previous";
+  /** This browser has conv_1 from a visit a moment ago. */
+  const visited = () => {
+    window.localStorage.setItem("m-ai-a:wgt_1:anon", "a".repeat(24));
+    window.localStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+  };
+  const decided = (w: W) => !w.$(".ga-body")!.hasAttribute("aria-busy");
+
+  it("stays on the start screen after a reload and on the site's next page in this tab, until it is opened", async () => {
+    visited();
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    expect(w.$(".ga-msg-assistant")).toBeNull();
+    w.handle.close();
+    w.handle.destroy();
+    // Reloaded, or another page of the site: the tab's storage still has it; nothing asked.
+    for (let page = 0; page < 2; page++) {
+      server(BASIC, {}, NEW);
+      const next = mount();
+      next.handle.open();
+      await until(() => decided(next) && next.$(".ga-welcome"));
+      expect(next.$(".ga-previous"), `page ${page}`).not.toBeNull();
+      expect(next.$(".ga-resume")).toBeNull();
+      if (page === 0) {
+        next.handle.close();
+        next.handle.destroy();
+        continue;
+      }
+      next.$<HTMLButtonElement>(".ga-previous")!.click();
+      await until(() => next.$(".ga-msg-assistant"));
+      expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+    }
+    // Not in another tab (nor after the browser closed): this tab's only.
+    expect(window.localStorage.getItem(PREVIOUS)).toBeNull();
+  });
+
+  it("gone once the visitor asks something, or chooses New conversation", async () => {
+    visited();
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBe("conv_1");
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+    w.handle.destroy();
+
+    window.sessionStorage.clear();
+    window.localStorage.clear();
+    visited();
+    server(BASIC, {}, NEW);
+    const other = mount();
+    other.handle.open();
+    await until(() => decided(other) && other.$(".ga-previous"));
+    menuItem(other, IT.newChat).click();
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+    other.handle.close();
+    other.handle.destroy();
+    server(BASIC, {}, NEW);
+    const next = mount();
+    next.handle.open();
+    await until(() => decided(next) && next.$(".ga-welcome"));
+    expect(next.$(".ga-previous")).toBeNull();
   });
 });

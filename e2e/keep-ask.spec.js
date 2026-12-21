@@ -168,3 +168,37 @@ test("off by default: the close closes", async ({ page, request }) => {
     await w.remove();
   }
 });
+
+test("default `new` start: the way back to the last conversation stays after a reload and on another page of the site, until it is opened", async ({ page, request }) => {
+  const w = await askWidget(request, { history: true });
+  noDialogs(page);
+  const back = (panel) => panel.getByRole("button", { name: "Continua la conversazione precedente" });
+  const previous = () => page.evaluate((id) => sessionStorage.getItem(`m-ai-a:${id}:previous`), w.widget.id);
+  try {
+    const panel = await openChat(page, w.widget.id);
+    await ask(panel, FIRST);
+    await closeButton(panel).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+    // Opened again: a new start, with one row leading back.
+    await openChat(page, w.widget.id);
+    await expect(back(panel)).toBeVisible();
+    await expect(panel.locator(".ga-msg-user")).toHaveCount(0);
+    await closeButton(panel).click();
+
+    // Reloaded: still there, nothing asked.
+    await page.reload();
+    const reloaded = await openChat(page, w.widget.id);
+    await expect(back(reloaded)).toBeVisible();
+    await expect(reloaded.locator(".ga-resume")).toHaveCount(0);
+    await closeButton(reloaded).click();
+
+    // Another page of the site in this tab: still there; it opens the conversation, and then it is gone.
+    await page.goto(`/demo?widget=${w.widget.id}&locale=it&page=2`);
+    const other = await openChat(page, w.widget.id);
+    await back(other).click();
+    await expect(other.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
+    expect(await previous()).toBeNull();
+  } finally {
+    await w.remove();
+  }
+});
