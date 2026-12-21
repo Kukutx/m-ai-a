@@ -51,7 +51,9 @@ const EXEMPT: Record<string, string> = {
   "POST /v1/platform/support-grants/{id}/cancel": "withdraws a support request still waiting: takes a way in away",
   "POST /v1/platform/support-grants/{id}/end": "ends a support grant and its sessions: takes a way in away",
   "PATCH /v1/platform/tenants/{id}": "an organisation's name, reference or status: no credential",
-  "DELETE /v1/platform/tenants/{id}": "deletes an organisation: takes ways in away",
+  "DELETE /v1/platform/tenants/{id}/deletion": "cancels an organisation's scheduled deletion: no credential",
+  "POST /v1/platform/recoveries/{id}/cancel": "cancels a recovery of access: takes a way in away",
+  "PUT /v1/platform/tenants/{id}/token-ceiling": "a limit on an organisation's use: no credential",
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
   "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
   "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
@@ -60,9 +62,7 @@ const EXEMPT: Record<string, string> = {
 };
 
 /** Actions whose routes come with another part of the same release, with which; each fails here once a route uses it. */
-const PENDING_ACTIONS: Record<string, string> = {
-  "platform.tenant-delete": "the scheduled deletion of an organisation (tenant lifecycle)",
-};
+const PENDING_ACTIONS: Record<string, string> = {};
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */
 const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "mcp"> = {

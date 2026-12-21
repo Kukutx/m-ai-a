@@ -21,6 +21,7 @@ import { inboxRoutes } from "./routes/inbox.js";
 import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
 import { platformAuth, platformRoutes } from "./routes/platform.js";
+import { platformLifecycleRoutes } from "./routes/platformLifecycle.js";
 import { platformRuleRefusal } from "../platform/organization.js";
 import { adminAgentRoutes } from "./routes/adminAgent.js";
 import { mcpRoutes } from "../mcp/server.js";
@@ -75,6 +76,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   playbookRoutes(app, s);
   supportRoutes(app, s);
   platformRoutes(app, s);
+  platformLifecycleRoutes(app, s);
   mcpRoutes(app, s);
 }
 /** apps/server/{src,dist}/http -> repository root */

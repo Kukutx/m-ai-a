@@ -13,6 +13,7 @@ import { metrics } from "../lib/metrics.js";
 import { redactPii } from "../lib/pii.js";
 import { ackGiven, ackVersion, type PrivacyAck } from "../lib/privacyAck.js";
 import { budgetUsedUp as usedUp } from "../lib/rateLimit.js";
+import { tokenCeilingReached } from "../platform/tokenCeiling.js";
 import { messages } from "../i18n/messages.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { RefusedRun, RunSubject } from "./executor.js";
@@ -88,6 +89,23 @@ async function budgetUsedUp(s: Services, tenantId: string, widgetId: string, wid
   return true;
 }
 
+/** Organizations already reported today as past their daily token ceiling (UTC day), so the warning is logged once a day. */
+const ceilingWarned = new Map<string, string>();
+
+/** Whether the organization reached the daily token ceiling its provider set (then the run answers in extractive mode). */
+async function ceilingReached(s: Services, tenantId: string): Promise<boolean> {
+  const over = await tokenCeilingReached(s.sql, tenantId);
+  if (!over) return false;
+  metrics.budgetFallbacks.inc();
+  const day = new Date().toISOString().slice(0, 10);
+  if (ceilingWarned.get(tenantId) !== day) {
+    for (const [t, d] of ceilingWarned) if (d !== day) ceilingWarned.delete(t);
+    ceilingWarned.set(tenantId, day);
+    s.log.warn({ tenantId, used: over.used, ceiling: over.ceiling }, "the organization's daily token ceiling is reached; answering in extractive mode until the next UTC day");
+  }
+  return true;
+}
+
 /**
  * Store a question and start its answer. The caller checked the conversation's owner, its mode and the privacy
  * acknowledgement. Throws the API's errors: 503 while the server stops, 429 when a limit is reached or the server is
@@ -99,8 +117,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
   if (!s.executor.accepting) throw refusedRun("draining");
 
   await s.limiter.hit(`run:sub:${p.limits.subject}`, s.cfg.RATE_LIMIT_RUNS_PER_MINUTE, 60);
-  // Past the daily token budget, answers come from the extractive mode, which uses no tokens.
-  const extractiveOnly = await budgetUsedUp(s, widget.tenant_id, widget.id, widget.daily_token_budget);
+  // Past the site's daily token budget, or the organization's daily token ceiling, answers come from the extractive
+  // mode, which uses no tokens.
+  const extractiveOnly = (await budgetUsedUp(s, widget.tenant_id, widget.id, widget.daily_token_budget)) || (await ceilingReached(s, widget.tenant_id));
 
   const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
   if (!assistant) throw notFound("assistant");

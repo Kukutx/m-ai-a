@@ -3,14 +3,15 @@
  * operators, platform keys and the shared token, each with platform permissions; http/platformAuth.ts). Off unless
  * PLATFORM_API is on (or, unset, PLATFORM_ADMIN_TOKEN is set). Every change is written to the platform log and to the
  * affected customer's audit log (actor `operator`, or `system` for the token), so customers see what the provider did.
- * The platform organization itself is never listed, changed or deleted here.
+ * A customer's scheduled deletion, its recovery of access and its daily token ceiling are in platformLifecycle.ts. The
+ * platform organization itself is never listed, changed or deleted here.
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { CreatedApiKey, CreatedTenant, PlatformKeyInput, PlatformTenant, PlatformTenantList, TenantHealthQuery, TenantInput, TenantManagement, TenantPatch, TenantStatus, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
 import { redactForAudit } from "../../lib/audit.js";
 import { conflictBecause, notFound } from "../../lib/errors.js";
-import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenants, toPlatformTenant, toTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
+import { createTenantWithKey, getTenant, issueAdminKey, listTenants, toPlatformTenant, toTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
 import { healthDeps, withHealth } from "../../platform/health.js";
 import { recordCustomerAudit, recordPlatformLog } from "../../platform/log.js";
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
@@ -94,7 +95,11 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "patch", path: "/v1/platform/tenants/{id}", tag: T, summary: "Rename, relabel, suspend or reactivate a tenant",
-      description: "A suspended tenant keeps its data, but its widgets, admin API, console sign-in and MCP endpoint stop working until it is reactivated.",
+      description:
+        "A suspended tenant keeps its data, but its widgets, admin API, console sign-in and MCP endpoint stop working until it is reactivated; its " +
+        "answers in progress end and its queued jobs wait. `suspensionReason` (a category and a text) goes with `status: suspended` (400 " +
+        "`not_suspended` otherwise), is kept while it is suspended and cleared on reactivation. Reactivating is refused while its deletion is " +
+        "scheduled (409 `deletion_scheduled`: cancel it first).",
       auth: "platform", permission: "platform:tenants.write", body: TenantPatch, response: { status: 200, schema: PlatformTenant },
     },
     async (c, { body }) => {
@@ -109,21 +114,6 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       await audit(c, t.id, action, 200, body);
       if (action !== "tenant.update") s.log.warn({ tenant: t.id, status: t.status }, `platform: ${action}`);
       return c.json(toPlatformTenant(t));
-    });
-
-  route(app, {
-      method: "delete", path: "/v1/platform/tenants/{id}", tag: T, summary: "Delete a tenant and all its data",
-      description: "Permanent. The tenant must be suspended first (409 otherwise), so a single mistaken call cannot erase an active customer.",
-      auth: "platform", permission: "platform:tenants.delete", response: { status: 204 },
-    },
-    async (c) => {
-      if (!customer(await getTenant(sql, param(c, "id")))) throw notFound("tenant");
-      const r = await deleteTenant(sql, param(c, "id"));
-      if (r === "not_found") throw notFound("tenant");
-      if (r === "active") throw conflictBecause("suspend the tenant before deleting it", "tenant_active");
-      await recordPlatformLog(sql, c, { action: "tenant.delete", status: 204, tenantId: param(c, "id"), customerLog: false });
-      s.log.warn({ tenant: param(c, "id") }, "platform: tenant deleted");
-      return c.body(null, 204);
     });
 
   route(app, { method: "get", path: "/v1/platform/vendor", tag: "Platform: vendor", summary: "Vendor settings of the installation", auth: "platform", permission: "platform:vendor.read", response: { status: 200, schema: VendorSettingsView } },

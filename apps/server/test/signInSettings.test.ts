@@ -15,6 +15,7 @@ import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR } from "../src/lib/instanceSettings.js";
 import { signInPageFor, type StoredSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -306,7 +307,8 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     const gone = await createTenant(sql, "Comune Chiuso");
     await sql`UPDATE instance_settings SET updated_by_tenant = ${gone}, updated_by = 'owner user' WHERE key = 'sign-in-page'`;
     expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${gone}`, { status: "suspended" })).status).toBe(200);
-    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${gone}`)).status).toBe(204);
+    // Deleted as its scheduled deletion does (1.0.55: DELETE schedules it; platformLifecycle.test.ts).
+    expect(await deleteTenant(sql, gone)).toBe("deleted");
     const [row] = await sql`SELECT updated_by, updated_by_tenant FROM instance_settings WHERE key = 'sign-in-page'`;
     expect(row).toEqual({ updated_by: null, updated_by_tenant: null });
     expect(await page(adminKey)).toMatchObject({ logo: null, logoName: null });
