@@ -1,6 +1,6 @@
 // The readiness check sends a person to where an item is fixed (1.0.55): the text names the widget editor's category by
 // the editor's own label, and «Open Widgets» opens the editor on that category, with the field in view.
-import { expect, seed, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -29,5 +29,26 @@ test("the privacy notice item names «Texts for visitors» and opens the widget 
     await expect(editor.getByRole("textbox", { name: /^Privacy notice/ }).first()).toBeVisible();
   } finally {
     await done();
+  }
+});
+
+test("after an assistant's save, the readiness dialog says which widget is not ready, and why it is shown", async ({ page }) => {
+  const name = `Places assistant e2e ${Date.now().toString(36)}`;
+  const assistant = await (await page.request.post("/v1/admin/assistants", { headers: auth(), data: { name } })).json();
+  const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name: `${name} widget`, assistantId: assistant.id, defaultLocale: "en", allowedOrigins: ["https://www.example.com"] } });
+  expect(res.ok(), await res.text()).toBe(true);
+  const widget = await res.json();
+  try {
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+    const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${assistant.id}`));
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    await checked;
+    const shown = page.getByRole("dialog", { name: `Readiness of ${name} widget` });
+    await expect(shown.locator("p").first()).toHaveText(`Saved. The widget “${name} widget”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.`);
+  } finally {
+    await page.request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+    await page.request.delete(`/v1/admin/assistants/${assistant.id}`, { headers: auth() });
   }
 });

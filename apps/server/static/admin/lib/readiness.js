@@ -539,7 +539,13 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
   for (const r of open) shown[r.widgetId] = blocking(r);
   keepShown(shown);
   if (!open.length) return;
-  const body = h("div", {}, h("p", { class: "muted", text: tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.") }));
+  // After an assistant's save, the widgets listed are other objects: the first line says why they are shown.
+  const intro = widgetId
+    ? tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.")
+    : open.length > 1
+      ? tx("Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open.length)
+      : tx("Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open[0].widgetName);
+  const body = h("div", {}, h("p", { class: "muted", dir: "auto", text: intro }));
   for (const r of open) {
     const box = h("div", { class: "rd-widget" }, open.length > 1 ? h("h3", { dir: "auto", text: r.widgetName }) : null);
     const reload = async () => box.lastChild.replaceWith(readinessPanel(await readinessOf(r.widgetId), reload));

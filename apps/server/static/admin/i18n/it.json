@@ -1765,6 +1765,8 @@
 "Readiness check": "Verifica prima della pubblicazione",
 "Checking…": "Verifica in corso…",
 "Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.": "Salvato. Prima che i visitatori usino la chat, completa questi punti. L'elenco resta disponibile in Widget → Incorpora.",
+"Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.": "Salvato. {0} widget che usano questo assistente non sono ancora pronti per i visitatori. Completa questi punti; l'elenco resta disponibile in Widget → Incorpora.",
+"Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.": "Salvato. Il widget «{0}», che usa questo assistente, non è ancora pronto per i visitatori. Completa questi punti; l'elenco resta disponibile in Widget → Incorpora.",
 "Readiness of {0}": "Verifica prima della pubblicazione: {0}",
 "Was available until {0}: connect another model.": "Era utilizzabile fino al {0}: collega un altro modello.",
 "ending soon": "in scadenza",

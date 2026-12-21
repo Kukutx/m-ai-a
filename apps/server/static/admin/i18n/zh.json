@@ -1765,6 +1765,8 @@
 "Readiness check": "上线前检查",
 "Checking…": "正在检查…",
 "Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.": "已保存。在访客使用聊天前，请完成以下事项。你可以在“聊天组件 → 嵌入”中再次查看此清单。",
+"Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.": "已保存。使用此助手的 {0} 个聊天组件尚未准备好面向访客。请完成以下事项；你可以在“聊天组件 → 嵌入”中再次查看此清单。",
+"Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.": "已保存。使用此助手的聊天组件“{0}”尚未准备好面向访客。请完成以下事项；你可以在“聊天组件 → 嵌入”中再次查看此清单。",
 "Readiness of {0}": "上线前检查：{0}",
 "Was available until {0}: connect another model.": "可用期限已于 {0} 结束：请连接其他模型。",
 "ending soon": "即将到期",
