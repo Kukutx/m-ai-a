@@ -85,3 +85,84 @@ describe("markers moved as the answer streams", () => {
     }
   });
 });
+
+describe("a marker never moves off the page that states its claim", () => {
+  const office = passage(1, "https://comune.example/anagrafe", "Ufficio Anagrafe", "Ufficio Anagrafe, via Roma 1. Si ritirano i certificati dal lunedì al venerdì, dalle 9 alle 12.");
+  const fee = passage(2, "https://comune.example/bollo", "Certificati", "Certificato anagrafico in bollo: euro 16,00.");
+  const free = passage(2, "https://comune.example/dichiarazioni", "Dichiarazioni", "La dichiarazione sostitutiva è gratuita.");
+  // The office page also names a certificate's cost, but not this figure: only the number keeps the marker.
+  const priced = passage(1, "https://comune.example/anagrafe", "Ufficio Anagrafe", "Ufficio Anagrafe, via Roma 1: si ritirano i certificati; il certificato costa in euro secondo il tipo, dal lunedì al venerdì, dalle 9 alle 12.");
+  // The office page with the fee, and a page about something else.
+  const whole = passage(1, "https://comune.example/anagrafe", "Ufficio Anagrafe", "Ufficio Anagrafe, via Roma 1: il certificato in bollo costa euro 16,00 e si ritira dal lunedì al venerdì, dalle 9.00 alle 12.30.");
+  const other = passage(2, "https://comune.example/rifiuti", "Rifiuti", "Calendario della raccolta differenziata dei rifiuti.");
+  const cost = passage(2, "https://comune.example/costi", "Costi", "Il certificato costa euro 16,00.");
+
+  it("keeps a fee, a fact or a figure on the page that states it, though another page says the rest", () => {
+    const sentence = "Il certificato in bollo costa 16 euro e si ritira all'Ufficio Anagrafe di via Roma 1, dal lunedì al venerdì dalle 9 alle 12 [2].";
+    expect(repointedMarks(sentence, [office, fee])).toBe(sentence);
+    const gratis = "La dichiarazione è gratuita e si presenta all'Ufficio Anagrafe in via Roma 1, dal lunedì al venerdì dalle 9 alle 12 [2].";
+    expect(repointedMarks(gratis, [office, free])).toBe(gratis);
+    const figure = "Il certificato costa 16 euro e si ritira all'Ufficio Anagrafe di via Roma 1, dal lunedì al venerdì, dalle 9 alle 12 [2].";
+    expect(repointedMarks(figure, [priced, cost])).toBe(figure);
+    // The same sentence without its figure goes to the page that says it.
+    expect(repointedMarks("Il certificato si ritira all'Ufficio Anagrafe di via Roma 1, dal lunedì al venerdì, dalle 9 alle 12 [2].", [priced, cost])).toMatch(/\[1\]\.$/);
+    // A figure written otherwise is the same figure: «16 euro» is «euro 16,00», «9:00» is «9.00», «12:30» is «12.30».
+    const written = "Il certificato in bollo costa 16 euro e si ritira all'Ufficio Anagrafe di via Roma 1, dal lunedì al venerdì dalle 9:00 alle 12:30 [2].";
+    expect(repointedMarks(written, [whole, other])).toBe(written.replace("[2]", "[1]"));
+    expect(repointedMarks(written.replace("16 euro", "17 euro"), [whole, other])).toBe(written.replace("16 euro", "17 euro"));
+  });
+
+  it("moves no marker off a law text's passage, nor onto one: the law check judged the markers as written", () => {
+    const lawPage = { ...police, index: 14, law: { provider: "test", actKey: "act-1", article: "5", commi: [], whole: true } } as SourcePassage;
+    const steps = "Sporgere denuncia presso un ufficio di Polizia e consegnarla all'Ufficio Anagrafe";
+    // Onto: without the law flag the marker would go to page 14.
+    expect(repointedMarks(`${steps} [2].`, [law, care, faq, pin, cie, police])).toBe(`${steps} [14].`);
+    expect(repointedMarks(`${steps} [2].`, [law, care, faq, pin, cie, lawPage])).toBe(`${steps} [2].`);
+    // Off: a marker on the law passage stays, though another page says more of it.
+    const onLaw = { ...law, law: { provider: "test", actKey: "act-2", article: "64", commi: [], whole: true } } as SourcePassage;
+    expect(repointedMarks(`${steps} [1].`, [law, care, faq, pin, cie, police])).toBe(`${steps} [14].`);
+    expect(repointedMarks(`${steps} [1].`, [onLaw, care, faq, pin, cie, police])).toBe(`${steps} [1].`);
+  });
+});
+
+describe("a long run of markers cut while it streams", () => {
+  // Twenty passages: the first nineteen say nothing of it, the twentieth says it.
+  const filler = Array.from({ length: 19 }, (_, i) =>
+    passage(i + 1, `https://comune.example/notizia-${i + 1}`, `Notizia ${i + 1}`, `Calendario della raccolta dei rifiuti e orari della biblioteca civica, settimana ${i + 1}.`),
+  );
+  const says = { ...police, index: 20 } as SourcePassage;
+  const twenty = [...filler, says];
+  const claim = "Per la carta smarrita devi sporgere denuncia presso un ufficio di Polizia e consegnarla all'Ufficio Anagrafe";
+  const run = (ns: number[]) => ns.map((n) => `[${n}]`).join(", ");
+  // The first twelve are a law text's passages: their markers stay, the thirteenth's goes to the page that says it.
+  const laws = twenty.map((s) => (s.index <= 12 ? ({ ...s, law: { provider: "test", actKey: `act-${s.index}`, article: "1", commi: [], whole: true } } as SourcePassage) : s));
+  const answers = [
+    // The page that says it comes last in the run: the whole run stays as written.
+    `${claim} ${run([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20])}. Fine.`,
+    // It comes first.
+    `${claim} ${run([20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])}. Fine.`,
+    // No page of the run says it: each marker goes to the page that does, once.
+    `${claim} ${run([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])}. Fine.`,
+  ];
+  const streamed = (pieces: string[], sources: SourcePassage[]) => {
+    const marks = streamedMarks(() => sources);
+    return pieces.map((p) => marks.take(p)).join("") + marks.take("", true);
+  };
+  const cases: [string, SourcePassage[]][] = [...answers.map((a): [string, SourcePassage[]] => [a, twenty]), [answers[2]!, laws]];
+
+  it("sends the stored numbers wherever the pieces are cut", () => {
+    for (const [answer, sources] of cases) {
+      const stored = citedAnswer(answer, sources).text;
+      expect(streamed([answer], sources), answer).toBe(stored);
+      expect(streamed([...answer], sources), answer).toBe(stored);
+      for (let at = 1; at < answer.length; at++) expect(streamed([answer.slice(0, at), answer.slice(at)], sources), `${answer} @${at}`).toBe(stored);
+      const start = claim.length - 4;
+      for (let a = start; a < answer.length; a += 3) {
+        for (let b = a + 1; b < answer.length; b += 2) expect(streamed([answer.slice(0, a), answer.slice(a, b), answer.slice(b)], sources), `${answer} @${a},${b}`).toBe(stored);
+      }
+    }
+    expect(citedAnswer(answers[0]!, twenty).text).toContain("[1], [2]");
+    expect(citedAnswer(answers[2]!, twenty).text).toBe(`${claim} [20]. Fine.`);
+    expect(citedAnswer(answers[2]!, laws).text).toBe(`${claim} ${run([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20])}. Fine.`);
+  });
+});

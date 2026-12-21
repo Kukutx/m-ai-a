@@ -672,13 +672,61 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
 const TABLE_TOTAL_MIN = 5;
 /** A column groups the rows when it has at most this many values (a category, a state), shown with their counts. */
 const GROUP_MAX = 30;
-/** Query parameters that turn the pages of a listing ("?page=2", "?start=20"). */
-const PAGE_PARAM = /^(page|pagina|pag|pg|p|start|offset|from)$/i;
+/**
+ * Row counts that are one page's worth of a longer list: a table of that many rows may be the first page of a list
+ * whose pager the page's scripts draw, so it states no total.
+ */
+const PAGE_SIZES = new Set([10, 12, 15, 20, 24, 25, 30, 50, 100]);
+/** Query parameters that turn the pages of a listing ("?page=2", "?start=20", a portlet's "…_cur=2"). */
+const PAGE_PARAM = /^(page|pagina|pag|pg|p|paged|start|offset|from|cur|delta)$|_(cur|page|delta)$/i;
+/** The end of an address that may be a later page of a listing ("/page/2", "/pagina/3", "/2"). */
+const PAGE_PATH = /\/(?:(?:page|pagina|pag|p|seite|strona)\/)?\d{1,3}\/?$/i;
+/** What a link adds to a listing's path for a later page ("/page/2", "/pagina/3"). */
+const PAGE_SUFFIX = /^\/(?:page|pagina|pag|p|seite|strona)\/\d{1,4}$/i;
+/** A pager by its class or id ("pagination", "wp-pagenavi", "lfr-pagination", "page-numbers", "load-more"). */
+const PAGER_CLASS = /(?:^|[-_])(?:pagination|paginazione|paginacion|paginierung|paginate|paging|pager|pagenavi|page-?numbers|page-?nav|load-?more|show-?more|carica-?altri|infinite-?scroll)(?:$|[-_])/i;
+/** A pager by its label ("Paginazione", "Navigazione pagine", "Page navigation"). */
+const PAGER_LABEL =
+  /paginat|paginaz|paginac|paginaç|paginier|paginare|paginacij|pager|seitennavigation|navigazione (?:delle |tra le )?pagine|pages? navigation|navigation des pages|navegaci[oó]n de p[aá]ginas|navega[cç][aã]o de p[aá]ginas|пагінац|分页|ページ送り|ページネーション|ترقيم/iu;
+/** A carousel, whose dots and arrows turn slides, not pages. */
+const CAROUSEL = /swiper|splide|slick|owl-|glide|carousel|slider|slideshow|flickity/i;
+/** A link's or button's words for the page after or before ("Successiva", "Pagina precedente", "Next"), whole. */
+const PAGER_WORD = new RegExp(
+  `^(?:(?:pagina|page|seite|página|pagină)\\s+)?(?:${[
+    "successiv[ao]", "precedente", "avanti", "next", "prev(?:ious)?", "older(?: posts| entries)?", "newer(?: posts| entries)?",
+    "weiter", "nächste", "vorherige", "suivante?", "précédente?", "siguiente", "anterior", "próxim[ao]", "seguinte",
+    "următoare(?:a)?", "anterioar[ăa]", "naslednja", "naprej", "prejšnja", "tjetra", "e mëparshme", "наступна", "попередня",
+    "下一页", "上一页", "次へ", "前へ", "次のページ", "前のページ", "التالي", "السابق",
+  ].join("|")})(?:\\s+(?:pagina|page|seite|página|pagină))?$`,
+  "iu",
+);
+/** The arrows a pager's links may hold alone ("»", "›"), stripped around its words. */
+const PAGER_ARROWS = /^[\s«»‹›<>←→|]+|[\s«»‹›<>←→|]+$/gu;
+/** A page's number as a pager writes it ("2", "Pagina 2", "第2页"); `word`: with a word that says it is a page. */
+const PAGE_NUMBER = /^(?:(?<word>pagina|pag\.?|page|p\.|seite|página|pagină|stran|faqja|сторінка|第)\s*)?\d{1,4}(?:\s*页)?$/iu;
+/** A control that shows more of the list, or all of it elsewhere ("Carica altri", "Load more", "Vedi tutti"). */
+const MORE_WORDS =
+  /^(?:(?:carica|mostra|visualizza|vedi)\s+(?:altr[ieoa]|ancora|di più|tutt[ieoa])|altri risultati|(?:load|show|see|view)\s+(?:more|all)|more results|(?:mehr|weitere|alle)\s+(?:laden|anzeigen|ergebnisse)|(?:voir|afficher|charger)\s+(?:plus|tout)|plus de résultats|(?:cargar|ver|mostrar)\s+(?:más|tod[oa]s)|(?:carregar|ver|mostrar)\s+(?:mais|tod[oa]s)|(?:încarcă|afișează|arată)\s+(?:mai mult|tot)|(?:naloži|prikaži)\s+(?:več|vse)|(?:ngarko|shfaq|shiko)\s+(?:më shumë|të gjitha)|(?:показати|завантажити)\s+(?:більше|ще|всі)|加载更多|显示更多|查看更多|查看全部|もっと見る|さらに表示|すべて表示|(?:عرض|تحميل)\s+(?:المزيد|الكل))/iu;
+/** "Pagina 1 di 5", "Page 1 of 5", "Risultati 1-10 di 57", "Showing 1 to 10 of 57", "10 per pagina": a list shown a page at a time. */
+const PAGE_OF =
+  /(?<![\p{L}\p{N}])(?:(?:pagina|page|seite|página|pagină|stran|faqja|сторінка)\s+\d+\s*(?:di|of|von|de|sur|din|od|nga|з|\/)\s*\d+|\d+\s*(?:[-–—]|to)\s*\d+\s+(?:di|su|of|von|de|sur|din|od|nga|з)\s+\d+|(?:elementi|risultati|voci|righe|items|results|entries|rows|einträge|ergebnisse|éléments|résultats|elementos|resultados|itens|elemente|rezultate|rezultati)\s+(?:per|pro|par|por|pe)\s+(?:pagina|page|seite|página|pagină))(?![\p{L}\p{N}])/iu;
+
+/** Whether an element is in a carousel (by its or an outer element's class, or a label that says slide). */
+function inCarousel(el: HTMLElement): boolean {
+  for (let e: HTMLElement | null = el; e?.tagName; e = e.parentNode as HTMLElement | null) {
+    if (CAROUSEL.test(e.getAttribute("class") ?? "") || /carousel|slide/i.test(`${e.getAttribute("aria-roledescription") ?? ""} ${e.getAttribute("aria-label") ?? ""}`)) return true;
+  }
+  return false;
+}
 
 /**
- * A listing's own unfiltered address: no query (a filter, a search, a sort or a later page) and no pager that turns its
- * pages. Only there is a table's row count how many there are; a table on a filtered page or on one page of several
- * is a part of the list.
+ * A listing's own unfiltered address: no query (a filter, a search, a sort or a later page), no later page in its path,
+ * and nothing on the page that turns or extends its pages: a link or element named next or previous, a pager by its
+ * class, id or label (a blog's page navigation, a portlet's pager, "Navigazione pagine"), a same-site link to this path with a page
+ * number in its path or a number in its query, a run of page numbers or a current page's number, a link to the page
+ * after ("Successiva", "»"), a "load more" or "see all" control, or a "Pagina 1 di 5" line. Only there is a table's
+ * row count how many there are; a table on a filtered page or on one page of several is a part of the list. In doubt,
+ * it is not one: a total stated for a part is a wrong count stated with confidence.
  */
 export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
   let page: URL;
@@ -687,76 +735,132 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
   } catch {
     return false;
   }
-  if (page.search || /\/page\/\d+\/?$/i.test(page.pathname)) return false;
-  if (root.querySelectorAll("link[rel], a[rel]").some((e) => /\b(next|prev)\b/i.test(e.getAttribute("rel") ?? ""))) return false;
-  // A pager by its class ("pagination", "pager"; a carousel's "swiper-pagination" is not one) or label, with links in it.
-  for (const e of root.querySelectorAll("nav, ul, ol, div")) {
-    const classes = (e.getAttribute("class") ?? "").toLowerCase().split(/\s+/);
-    const pager = classes.some((c) => c === "pagination" || c === "pager" || c === "pagination-wrapper") || /^(pagination|pager|paginazione|paginierung)$/i.test(e.getAttribute("aria-label") ?? "");
-    if (pager && e.querySelector("a[href]")) return false;
-  }
-  for (const a of root.querySelectorAll("a[href]")) {
-    // A pager's link carries its page in the query.
-    if (!a.getAttribute("href")!.includes("?")) continue;
-    const href = resolve(a.getAttribute("href")!, baseUrl);
-    if (!href) continue;
-    const u = new URL(href);
-    if (u.origin !== page.origin || u.pathname.replace(/\/$/, "") !== page.pathname.replace(/\/$/, "")) continue;
-    if ([...u.searchParams].some(([k, v]) => PAGE_PARAM.test(k) && /^\d+$/.test(v))) return false;
+  if (page.search || PAGE_PATH.test(page.pathname)) return false;
+  // The page's text: the parser keeps none of its scripts' and styles' (TEXT_ELEMENTS).
+  if (PAGE_OF.test(plain(root.text))) return false;
+  const path = page.pathname.replace(/\/+$/, "");
+  /** Bare page numbers, by the element around them: two in one are a pager's run. */
+  const numbers = new Map<HTMLElement | null, number>();
+  for (const el of root.querySelectorAll("*")) {
+    const tag = el.tagName.toLowerCase();
+    const attr = (name: string) => el.getAttribute(name) ?? "";
+    if (/\b(next|prev)\b/i.test(attr("rel"))) return false;
+    const control = (tag === "a" && el.hasAttribute("href")) || tag === "button" || (tag === "input" && /^(button|submit)$/i.test(attr("type")));
+    const named = `${attr("class")} ${attr("id")}`.split(/\s+/).some((c) => PAGER_CLASS.test(c) && !CAROUSEL.test(c)) || PAGER_LABEL.test(attr("aria-label"));
+    if (named && (control || el.querySelector("a[href], button")) && !inCarousel(el)) return false;
+    const current = /^(page|true)$/i.test(attr("aria-current"));
+    if (!control && !current) continue;
+    const text = plain(tag === "input" ? attr("value") : el.text);
+    const label = plain(attr("aria-label") || attr("title"));
+    if (control && (MORE_WORDS.test(text) || MORE_WORDS.test(label))) return false;
+    if (tag === "a" && control) {
+      const href = attr("href");
+      const target = resolve(href, baseUrl);
+      if (target) {
+        const u = new URL(target);
+        if (u.origin === page.origin) {
+          const to = u.pathname.replace(/\/+$/, "");
+          // This list with a number in the query (its page, a portlet's "_cur") or a later page in the path.
+          if (to === path && [...u.searchParams].some(([k, v]) => /^\d+$/.test(v) || (PAGE_PARAM.test(k) && v !== ""))) return false;
+          if (to.startsWith(`${path}/`) && PAGE_SUFFIX.test(to.slice(path.length))) return false;
+        } else if (!/^\s*(#|javascript:)/i.test(href)) continue;
+      } else if (!/^\s*(#|javascript:)/i.test(href)) continue;
+    }
+    const arrows = /^[\s«»‹›<>←→]+$/u.test(text) && text !== "";
+    const word = (s: string) => PAGER_WORD.test(s.replace(PAGER_ARROWS, ""));
+    if (control && (arrows || word(text) || (!text && word(label))) && !inCarousel(el)) return false;
+    const number = PAGE_NUMBER.exec(text);
+    if (!number || el.closest("sup") || inCarousel(el)) continue;
+    // "Pagina 2", or the number of the page shown, is a pager by itself.
+    if (number.groups?.word || current) return false;
+    const around = el.closest("tr, ul, ol, nav, p, div, section, footer, header, aside, form");
+    const seen = (numbers.get(around) ?? 0) + 1;
+    if (seen >= 2) return false;
+    numbers.set(around, seen);
   }
   return true;
 }
 
-/** The words of a table's total line, by language (English for any other). */
+/** The words of a table's total line, by language (English for any other). `rows` empty: the count closes the line's first words. */
 export const TOTAL_WORDS: Record<string, { total: string; rows: string; by: string }> = {
   it: { total: "Totale", rows: "voci", by: "Per" },
   en: { total: "Total", rows: "items", by: "By" },
-  de: { total: "Gesamt", rows: "Einträge", by: "Nach" },
+  de: { total: "Gesamt", rows: "Einträge", by: "" },
   fr: { total: "Total", rows: "éléments", by: "Par" },
   es: { total: "Total", rows: "elementos", by: "Por" },
   pt: { total: "Total", rows: "itens", by: "Por" },
+  ro: { total: "Număr de elemente", rows: "", by: "După" },
+  sl: { total: "Število postavk", rows: "", by: "" },
+  sq: { total: "Numri i zërave", rows: "", by: "" },
+  uk: { total: "Кількість позицій", rows: "", by: "" },
+  ar: { total: "عدد العناصر", rows: "", by: "" },
   ja: { total: "合計", rows: "件", by: "" },
   zh: { total: "合计", rows: "项", by: "按" },
 };
 
+/** A first cell that makes a row a total or subtotal, not an item ("Totale", "Gesamt", "合计"…). */
+const TOTAL_ROW =
+  /^(?:sub)?(?:tot(?:ale|ali|al|als|\.)?|gesamt|insgesamt|summe|zwischensumme|somma|totaal|ukupno|skupaj|gjithsej|totalul|всього|усього|разом|合计|总计|小计|合計|総計|小計|المجموع|الإجمالي|الاجمالي)(?![\p{L}])/iu;
+/** The days of the week, whole or short (an opening-hours table has them as rows or columns). */
+const WEEKDAY =
+  /^(?:lun(?:edì|edi)?|mar(?:tedì|tedi)?|mer(?:coledì|coledi)?|gio(?:vedì|vedi)?|ven(?:erdì|erdi)?|sab(?:ato)?|dom(?:enica)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo|segunda|ter[çc]a|quarta|quinta|sexta|luni|mar[țt]i|miercuri|joi|vineri|s[âa]mb[ăa]t[ăa]|duminic[ăa]|ponedeljek|torek|sreda|[čc]etrtek|petek|sobota|nedelja|e h[ëe]n[ëe]|e mart[ëe]|e m[ëe]rkur[ëe]|e enjte|e premte|e shtun[ëe]|e diel|понеділок|вівторок|середа|четвер|п['’]ятниця|субота|неділя)(?![\p{L}])|^(?:星期|周|週)[一二三四五六日天]|^[月火水木金土日]曜|^(?:ال)?(?:اثنين|ثلاثاء|أربعاء|خميس|جمعة|سبت|أحد)/iu;
+
 /**
- * "Totale: 129 voci (Nome, Categoria, Stato). Per categoria: Autorizzazioni 14, Ambiente 9. Per stato: Servizio attivo
- * 129." for a table with column names and at least TABLE_TOTAL_MIN rows in its body; null otherwise. Rows of a table
- * inside it are its own; the rows of its head and foot are not counted.
+ * "Totale: 129 voci (Nome, Categoria, Stato). Per categoria: Autorizzazioni (14), Ambiente (9). Per stato: Servizio
+ * attivo (129)." for a table that is clearly a list of items; null for any other, and whenever its shape leaves the
+ * count in doubt. A list here: one row of column names (a head with one row, or a first row of header cells), then at
+ * least TABLE_TOTAL_MIN rows of as many cells, no cell spanning rows or columns (section rows, merged cells, a grouped
+ * head), no total row, no days of the week (opening hours), not a page's worth of rows (PAGE_SIZES), and most rows
+ * (four in five) linking each to a page of its own. Rows without text are left out; the rows of a table inside it are
+ * its own; a foot's rows are not counted. A column groups the rows when its values repeat and are words: never
+ * numbers, amounts, dates or times.
  */
 export function tableTotal(table: HTMLElement, lang: string | undefined): string | null {
-  const rows = table.querySelectorAll("tr").filter((tr) => tr.closest("table") === table);
+  const own = (el: HTMLElement) => el.closest("table") === table;
   const cells = (tr: HTMLElement) => tr.childNodes.filter((n): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE && /^(td|th)$/i.test((n as HTMLElement).tagName));
-  const part = (tr: HTMLElement) => {
-    const p = tr.parentNode as HTMLElement | null;
-    return p?.tagName?.toLowerCase() ?? "";
+  const part = (tr: HTMLElement) => (tr.parentNode as HTMLElement | null)?.tagName?.toLowerCase() ?? "";
+  // A row without text or anything in it (a spacer) is no item.
+  const rows = table.querySelectorAll("tr").filter((tr) => own(tr) && part(tr) !== "tfoot" && (plain(tr.text) || tr.querySelector("img, a[href], input")));
+  if (rows.some((tr) => cells(tr).some((c) => Number(c.getAttribute("colspan") ?? 1) > 1 || Number(c.getAttribute("rowspan") ?? 1) > 1))) return null;
+  const headerRow = (tr: HTMLElement) => {
+    const c = cells(tr).filter((x) => plain(x.text));
+    return c.length > 0 && c.every((x) => x.tagName.toLowerCase() === "th");
   };
-  // The header: the head's first row, else a row whose cells with text are all headers (an empty corner cell may be a td).
-  const head =
-    rows.find((tr) => part(tr) === "thead") ??
-    rows.find((tr) => {
-      const c = cells(tr).filter((x) => plain(x.text));
-      return c.length > 0 && c.every((x) => x.tagName.toLowerCase() === "th");
-    });
-  // Rows of the body only: not the head's, not a foot's ("Totale" rows), each with a data cell.
-  const data = rows.filter((tr) => tr !== head && part(tr) !== "thead" && part(tr) !== "tfoot" && cells(tr).some((x) => x.tagName.toLowerCase() === "td"));
-  if (data.length < TABLE_TOTAL_MIN || !head) return null;
+  // The header: the head's row, else the first row whose cells with text are all headers (an empty corner may be a td).
+  const inHead = rows.filter((tr) => part(tr) === "thead");
+  if (inHead.length > 1) return null;
+  const at = inHead.length ? rows.indexOf(inHead[0]!) : rows.findIndex(headerRow);
+  if (at < 0) return null;
+  const head = rows[at]!;
+  const data = rows.slice(at + 1).filter((tr) => part(tr) !== "thead");
+  // Rows before the header, a second header row, or rows of another shape: not one list.
+  if (rows.slice(0, at).some((tr) => part(tr) !== "thead") || headerRow(data[0] ?? head)) return null;
+  const width = cells(head).length;
+  if (data.length < TABLE_TOTAL_MIN || PAGE_SIZES.has(data.length) || data.some((tr) => cells(tr).length !== width)) return null;
   const names = cells(head).map((c) => plain(c.text));
   const shown = names.filter(Boolean);
   // A table without column names lays out a page (contacts, a form), it does not list things.
   if (!shown.length) return null;
+  const values = data.map((tr) => cells(tr).map((c) => plain(c.text).slice(0, 80)));
+  if (values.some((v) => TOTAL_ROW.test(v[0] ?? "") || TOTAL_ROW.test(v.find(Boolean) ?? ""))) return null;
+  // Opening hours: days as rows or as columns.
+  if (names.filter((n) => WEEKDAY.test(n)).length >= 3 || names.some((_, col) => values.filter((v) => WEEKDAY.test(v[col] ?? "")).length >= 3)) return null;
+  // Most rows link each to a page of its own.
+  const links = data.map((tr) => tr.querySelectorAll("a[href]").find((a) => own(a) && !/^\s*(#|mailto:|tel:|javascript:)/i.test(a.getAttribute("href")!))?.getAttribute("href")?.trim()).filter((h): h is string => !!h);
+  if (links.length * 5 < data.length * 4 || new Set(links).size !== links.length) return null;
   const w = TOTAL_WORDS[(lang ?? "").toLowerCase().split(/[-_]/)[0]!] ?? TOTAL_WORDS.en!;
-  const parts = [`${w.total}: ${data.length}${w.rows.length > 1 ? " " : ""}${w.rows}${shown.length ? ` (${shown.join(", ")})` : ""}.`];
+  const count = w.rows ? `${data.length}${w.rows.length > 1 ? " " : ""}${w.rows}` : String(data.length);
+  const parts = [`${w.total}: ${count} (${shown.join(", ")}).`];
   for (let col = 0; col < names.length; col++) {
     if (!names[col]) continue;
+    const column = values.map((v) => v[col] ?? "").filter(Boolean);
+    // Numbers, amounts, dates and times are no groups.
+    if (column.filter((v) => /\d/.test(v)).length * 2 > column.length) continue;
     const counts = new Map<string, number>();
-    for (const tr of data) {
-      const v = plain(cells(tr)[col]?.text ?? "").slice(0, 80);
-      if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
-    }
-    // A grouping column: few values, and values that repeat (names, dates and links are each their own).
-    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size === data.length) continue;
-    const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => `${v} ${n}`);
+    for (const v of column) if (!/\d/.test(v)) counts.set(v, (counts.get(v) ?? 0) + 1);
+    // A grouping column: few values, and some repeat (names and links are each their own).
+    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size >= data.length || Math.max(...counts.values()) < 2) continue;
+    const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => `${v} (${n})`);
     parts.push(`${w.by ? `${w.by} ${names[col]!.toLowerCase()}` : names[col]}: ${list.join(", ")}.`);
   }
   return parts.join(" ");

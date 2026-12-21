@@ -19,7 +19,7 @@ const catalogue = (lang: string, rows = cats) => `<!doctype html><html lang="${l
 describe("a list-like table states its total", () => {
   it("counts the data rows and the values of the grouping columns, in the page's language", () => {
     const text = extractPage(catalogue("it"), "https://comune.example.it/servizi/tutti-i-servizi").text;
-    expect(text).toContain("Totale: 7 voci (Nome, Categoria, Stato). Per categoria: Tributi 3, Autorizzazioni 2, Ambiente 1, Anagrafe 1. Per stato: Servizio attivo 7.");
+    expect(text).toContain("Totale: 7 voci (Nome, Categoria, Stato). Per categoria: Tributi (3), Autorizzazioni (2), Ambiente (1), Anagrafe (1). Per stato: Servizio attivo (7).");
     // Before the rows, so the first passage of the table carries it.
     expect(text.indexOf("Totale: 7")).toBeLessThan(text.indexOf("Servizio 1"));
   });
@@ -37,7 +37,8 @@ describe("a list-like table states its total", () => {
 
   it("counts only its own rows, not those of a table inside it", () => {
     const inner = `<table><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr><tr><td>e</td></tr><tr><td>f</td></tr></table>`;
-    const root = parse(`<table><tr><th>K</th></tr><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>${inner}</td></tr></table>`);
+    const item = (i: number, more = "") => `<tr><td><a href="/k/${i}">Voce ${i}</a>${more}</td></tr>`;
+    const root = parse(`<table><tr><th>K</th></tr>${[1, 2, 3, 4].map((i) => item(i)).join("")}${item(5, inner)}</table>`);
     const outer = root.querySelector("table")!;
     expect(tableTotal(outer, "en")).toBe("Total: 5 items (K).");
     // The inner table has no column names: it lays out, it does not list.
@@ -45,10 +46,10 @@ describe("a list-like table states its total", () => {
   });
 
   it("takes the head's row as the header, also with td cells, and counts no head or foot rows", () => {
-    const body = Array.from({ length: 6 }, (_, i) => `<tr><td>Servizio ${i}</td><td>${i % 2 ? "Tributi" : "Anagrafe"}</td></tr>`).join("");
+    const body = Array.from({ length: 6 }, (_, i) => `<tr><td><a href="/s/${i}">Servizio ${i}</a></td><td>${i % 2 ? "Tributi" : "Anagrafe"}</td></tr>`).join("");
     const t = (html: string) => tableTotal(parse(html).querySelector("table")!, "it");
     expect(t(`<table><thead><tr><td>Nome</td><td>Categoria</td></tr></thead><tbody>${body}</tbody><tfoot><tr><td>Totale</td><td>6</td></tr></tfoot></table>`)).toBe(
-      "Totale: 6 voci (Nome, Categoria). Per categoria: Anagrafe 3, Tributi 3.",
+      "Totale: 6 voci (Nome, Categoria). Per categoria: Anagrafe (3), Tributi (3).",
     );
     // An empty corner cell does not hide the header.
     expect(t(`<table><tr><td></td><th>Categoria</th></tr>${body}</table>`)).toMatch(/^Totale: 6 voci \(Categoria\)\./);
@@ -69,6 +70,96 @@ describe("a list-like table states its total", () => {
     expect(at("https://comune.example.it/servizi", `<div class="swiper-pagination"><a href="#slide-2">2</a></div>`)).toContain("Totale: 7 voci");
     // A link to another page with a page number is not this list's pager; a sort link is not a page.
     expect(at("https://comune.example.it/servizi", `<p><a href="/notizie?page=2">Notizie</a> <a href="/servizi?order=name">Ordina</a></p>`)).toContain("Totale: 7 voci");
+  });
+
+  it("states no total on one page of several, however the pager is written", () => {
+    const at = (extra: string, url = "https://comune.example.it/servizi") => extractPage(catalogue("it").replace("</main>", `${extra}</main>`), url).text;
+    // A later page in the address.
+    expect(at("", "https://comune.example.it/servizi/pagina/2")).not.toContain("Totale:");
+    expect(at("", "https://comune.example.it/servizi/2")).not.toContain("Totale:");
+    // A blog's page navigation, a path pager, a portlet's pager, a labelled nav with "Pagina successiva".
+    expect(at(`<div class="wp-pagenavi"><span aria-current="page">1</span><a href="https://comune.example.it/servizi/page/2/">2</a></div>`)).not.toContain("Totale:");
+    expect(at(`<ul class="paginazione"><li><a href="/servizi/pagina/2">2</a></li></ul>`)).not.toContain("Totale:");
+    expect(at(`<div class="lfr-pagination"><a href="/servizi?_portlet_INSTANCE_ab12_cur=2">2</a></div>`)).not.toContain("Totale:");
+    expect(at(`<nav aria-label="Navigazione pagine"><a href="/servizi/2">Pagina successiva</a></nav>`)).not.toContain("Totale:");
+    // Each sign alone: a pager's class, its label, a later page's path, a number in this list's query, a run of page
+    // numbers, the number of the page shown, "Pagina 2", the page after, an arrow, "load more", "see all", "1 di 5".
+    expect(at(`<ul class="lfr-pagination-buttons"><li><a href="javascript:;">Prima</a></li></ul>`)).not.toContain("Totale:");
+    expect(at(`<nav aria-label="Paginazione"><button type="button">Vai</button></nav>`)).not.toContain("Totale:");
+    expect(at(`<p><a href="/servizi/pagina/2">Altri servizi</a></p>`)).not.toContain("Totale:");
+    expect(at(`<p><a href="/servizi?_portlet_INSTANCE_ab12_x=2">Altri</a></p>`)).not.toContain("Totale:");
+    expect(at(`<ul><li><a href="#">1</a></li><li><a href="#">2</a></li></ul>`)).not.toContain("Totale:");
+    expect(at(`<p><span aria-current="page">1</span></p>`)).not.toContain("Totale:");
+    expect(at(`<p><a href="#">Pagina 2</a></p>`)).not.toContain("Totale:");
+    expect(at(`<p><a href="/servizi/x">Successiva</a></p>`)).not.toContain("Totale:");
+    expect(at(`<p><a href="/servizi/x">»</a></p>`)).not.toContain("Totale:");
+    expect(at(`<p><button type="button">Carica altri risultati</button></p>`)).not.toContain("Totale:");
+    expect(at(`<p><a href="/archivio-servizi">Vedi tutti</a></p>`)).not.toContain("Totale:");
+    expect(at(`<p>Pagina 1 di 5</p>`)).not.toContain("Totale:");
+    expect(at(`<p>Risultati 1-7 di 57</p>`)).not.toContain("Totale:");
+    // Not a pager: a menu's current page, a carousel's dots and arrows, footnotes, a script's words.
+    expect(at(`<nav><a href="/servizi" aria-current="page">Servizi</a></nav>`)).toContain("Totale: 7 voci");
+    expect(at(`<div class="swiper"><div class="swiper-pagination"><a href="#s1">1</a><a href="#s2">2</a></div><button class="swiper-button-next" aria-label="Next slide">›</button></div>`)).toContain("Totale: 7 voci");
+    expect(at(`<p>Nota<sup><a href="#n1">1</a></sup> e nota<sup><a href="#n2">2</a></sup></p>`)).toContain("Totale: 7 voci");
+    expect(at(`<script>var t = "Pagina 1 di 5";</script>`)).toContain("Totale: 7 voci");
+  });
+
+  it("states a total only for a table that is clearly a list of items", () => {
+    const names = ["Carta d'identità", "Passaporto", "Residenza", "Certificati", "IMU", "TARI"];
+    const cats = ["Anagrafe", "Anagrafe", "Anagrafe", "Anagrafe", "Tributi", "Tributi"];
+    const item = (i: number, more = "") => `<tr><td><a href="/servizi/s${i}">${names[i]}</a></td><td>${cats[i]}</td>${more}</tr>`;
+    const items = (more = (_: number) => "") => names.map((_, i) => item(i, more(i))).join("");
+    const t = (body: string, head = "<thead><tr><th>Nome</th><th>Categoria</th></tr></thead>", lang = "it") =>
+      tableTotal(parse(`<table>${head}<tbody>${body}</tbody></table>`).querySelector("table")!, lang);
+    expect(t(items())).toBe("Totale: 6 voci (Nome, Categoria). Per categoria: Anagrafe (4), Tributi (2).");
+    // A total row in the body, a section row, a merged cell, a grouped head of two rows, a row of another shape.
+    expect(t(`${items()}<tr><td><strong>Totale</strong></td><td>5</td></tr>`)).toBeNull();
+    expect(t(`<tr><td colspan="2"><b>Tributi</b></td></tr>${items()}`)).toBeNull();
+    expect(t(items().replace("<td>Anagrafe</td>", `<td rowspan="4">Anagrafe</td>`))).toBeNull();
+    expect(t(items(), `<thead><tr><th colspan="2">Servizi</th></tr><tr><th>Nome</th><th>Categoria</th></tr></thead>`)).toBeNull();
+    expect(t(items(), `<thead><tr><th>Servizi</th><th>Uffici</th></tr><tr><th>Nome</th><th>Categoria</th></tr></thead>`)).toBeNull();
+    expect(t(`${items()}<tr><td><a href="/servizi/altro">Altro</a></td></tr>`)).toBeNull();
+    // An empty spacer row is no item.
+    expect(t(items().replace("</tr><tr>", "</tr><tr><td></td><td></td></tr><tr>"))).toBe("Totale: 6 voci (Nome, Categoria). Per categoria: Anagrafe (4), Tributi (2).");
+    // Amounts, dates and times are no groups.
+    const fee = (i: number) => `<td>€ ${i < 3 ? "16,00" : "1.234,56"}</td><td>${i < 3 ? "01/02/2026" : "9:00-12:00"}</td>`;
+    expect(t(items(fee), "<thead><tr><th>Nome</th><th>Categoria</th><th>Importo</th><th>Scadenza</th></tr></thead>")).toBe(
+      "Totale: 6 voci (Nome, Categoria, Importo, Scadenza). Per categoria: Anagrafe (4), Tributi (2).",
+    );
+    // A column of amounts with a few words: no group; a column of words with a few amounts: the words only.
+    const mixed = (i: number) => `<td>${i < 4 ? "€ 16,00" : "Gratuito"}</td><td>${i < 4 ? "Gratuito" : "€ 16,00"}</td>`;
+    expect(t(items(mixed), "<thead><tr><th>Nome</th><th>Categoria</th><th>Importo</th><th>Costo</th></tr></thead>")).toBe(
+      "Totale: 6 voci (Nome, Categoria, Importo, Costo). Per categoria: Anagrafe (4), Tributi (2). Per costo: Gratuito (4).",
+    );
+    // Values each of their own, one cell empty: no group.
+    const places = ["Nord", "Sud", "Est", "Ovest", "Centro", ""];
+    expect(t(items((i) => `<td>${places[i]}</td>`), "<thead><tr><th>Nome</th><th>Categoria</th><th>Sede</th></tr></thead>")).toBe(
+      "Totale: 6 voci (Nome, Categoria, Sede). Per categoria: Anagrafe (4), Tributi (2).",
+    );
+    // Opening hours, as rows (each day linked to its booking page) or as columns.
+    const days = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì"];
+    const hours = days.map((d, i) => `<tr><td><a href="/prenota/${i}">${d}</a></td><td>Mattina</td><td>Ufficio aperto</td></tr>`).join("");
+    expect(t(hours, "<thead><tr><th>Giorno</th><th>Mattina</th><th>Pomeriggio</th></tr></thead>")).toBeNull();
+    expect(t(items(() => "<td>9-12</td><td>Chiuso</td>"), "<thead><tr><th>Ufficio</th><th>Lunedì</th><th>Martedì</th><th>Mercoledì</th></tr></thead>")).toBeNull();
+    // No links to their own pages: a table of names and numbers, not a catalogue; two rows to one page are no list either.
+    expect(t(items().replace(/<a href="[^"]*">|<\/a>/g, ""))).toBeNull();
+    expect(t(items().replace("/servizi/s1", "/servizi/s0"))).toBeNull();
+    // A page's worth of rows may be the first page of a longer list.
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `<tr><td><a href="/servizi/v${i}">Voce</a></td><td>${i % 2 ? "Tributi" : "Anagrafe"}</td></tr>`).join("");
+    expect(t(many(10))).toBeNull();
+    expect(t(many(11))).toMatch(/^Totale: 11 voci/);
+  });
+
+  it("writes the total line in the 13 languages, without a case a column name cannot take", () => {
+    const names = ["Alfa", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"];
+    const body = names.map((n, i) => `<tr><td><a href="/s/${i}">${n}</a></td><td>${i % 2 ? "B" : "A"}</td></tr>`).join("");
+    const t = (lang: string) => tableTotal(parse(`<table><tr><th>Name</th><th>Kategorie</th></tr>${body}</table>`).querySelector("table")!, lang);
+    expect(t("de")).toBe("Gesamt: 6 Einträge (Name, Kategorie). Kategorie: A (3), B (3).");
+    expect(t("ro")).toBe("Număr de elemente: 6 (Name, Kategorie). După kategorie: A (3), B (3).");
+    expect(t("sl")).toMatch(/^Število postavk: 6 \(Name, Kategorie\)\. Kategorie: A \(3\)/);
+    expect(t("sq")).toMatch(/^Numri i zërave: 6 \(/);
+    expect(t("uk")).toMatch(/^Кількість позицій: 6 \(/);
+    expect(t("ar")).toMatch(/^عدد العناصر: 6 \(/);
   });
 
   it("writes no space before a counter word of one character", () => {
