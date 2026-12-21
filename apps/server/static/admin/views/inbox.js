@@ -217,8 +217,16 @@ function savedViews() {
     return [];
   }
 }
+/** How many views a person keeps in this browser. */
+const VIEWS_MAX = 30;
+/** Keeps `list` in this browser: false when it refuses (storage off or full), and then nothing changed. */
 function storeViews(list) {
-  try { localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, 30))); } catch {}
+  try {
+    localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, VIEWS_MAX)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Sound and browser notification for new requests, chosen per browser; both off at first. In a dialog, behind a click. */
@@ -652,7 +660,16 @@ export async function inbox(main) {
       e.preventDefault();
       const name = saveName.value.trim();
       if (!name) return saveName.focus();
-      storeViews([...savedViews().filter((v) => v.name !== name), { name, tab: view.id, site, assistant, q }]);
+      const others = savedViews().filter((v) => v.name !== name);
+      // Said «saved» only once it is: a view past the limit, or one the browser refuses, keeps the name typed.
+      if (others.length >= VIEWS_MAX) {
+        toast(tx("You have {0} views: remove one before saving another.", VIEWS_MAX), { tone: "warn" });
+        return saveName.focus();
+      }
+      if (!storeViews([...others, { name, tab: view.id, site, assistant, q }])) {
+        toast(tx("The view could not be saved: this browser keeps no more data for the console."), { tone: "warn" });
+        return saveName.focus();
+      }
       toast(tx("View saved."));
       route();
     } },

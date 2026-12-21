@@ -12,10 +12,7 @@ import { iso } from "../lib/time.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
 import { countedRun, unansweredRun } from "./unanswered.js";
-import { answeredGaps } from "../knowledge/answerLinks.js";
-
-/** The gaps the overview checks for a verified answer saved since: the most asked; a gap past them counts as open. */
-const GAPS_CHECKED = 500;
+import { answeredGaps, GAPS_CHECKED } from "../knowledge/answerLinks.js";
 
 /**
  * True for an IANA zone name (or UTC); otherwise the caller falls back to UTC. UTC offsets are refused:

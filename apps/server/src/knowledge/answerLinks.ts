@@ -5,8 +5,8 @@
  * is also "in use".
  *
  * Answers saved before the links existed, or written on the Knowledge page, are found by their question: a question
- * line equal to the one asked (masked as a saved visitor question is, any case and spacing), and only when exactly one
- * such answer is read by the assistants the question was asked in; two of them leave it unmarked rather than guess. A
+ * line equal to the whole question asked (masked as a saved visitor question is, any case and spacing), and only when
+ * exactly one such answer is read by the assistants the question was asked in; two of them leave it unmarked rather than guess. A
  * link also holds when the team rewrote the question, which the text cannot show. An answer counts for a question only
  * where every assistant it was asked in reads the answer's source.
  *
@@ -18,9 +18,16 @@ import { redactPii } from "../lib/pii.js";
 import { iso } from "../lib/time.js";
 import type { Sql } from "../db/pool.js";
 import { answerKey } from "./answers.js";
+import { questionLines } from "./answerText.js";
 
-/** A question's text as the comparison reads it: masked like a saved visitor question, its first line, any case and spacing. */
-export const askedKey = (question: string) => answerKey(redactPii(question));
+/**
+ * A visitor's question as the comparison reads it: masked like a saved visitor question, all its lines (a message
+ * of two lines is one question, not its first line), any case and spacing.
+ */
+export const askedKey = (question: string) => questionLines(redactPii(question)).join(" ").toLowerCase().replace(/\s+/g, " ");
+
+/** Knowledge gaps checked for a verified answer saved since, the most asked first (Insights, the overview); a gap past them counts as open. */
+export const GAPS_CHECKED = 500;
 
 /** The hash a link keeps of a question (and the `key` of a gap in Insights); null for a question with no words. */
 export function questionHash(question: string): string | null {
@@ -30,7 +37,8 @@ export function questionHash(question: string): string | null {
 
 /**
  * Links a saved answer to what it was written for: the reply `messageId` (an assistant message of this organisation; the
- * question before it is linked too), and a gap's key. Unknown ids link nothing. Saving again links nothing twice.
+ * question before it is linked too), and a gap's key. Unknown ids link nothing. Saving again links nothing twice; the
+ * links of one save are written together or not at all.
  */
 export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, origin: { messageId?: string | undefined; gapKey?: string | undefined }): Promise<void> {
   const keys = new Set<string>();
@@ -53,14 +61,32 @@ export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, o
     : messageId
       ? [{ message_id: messageId, question_key: null }]
       : [];
-  for (const r of rows) {
-    await sql`
-      INSERT INTO verified_answer_links (tenant_id, answer_id, message_id, question_key)
-      SELECT ${tenantId}, ${answerId}, ${r.message_id}, ${r.question_key}
-      WHERE EXISTS (SELECT 1 FROM verified_answers WHERE tenant_id = ${tenantId} AND id = ${answerId})
-        AND NOT EXISTS (SELECT 1 FROM verified_answer_links WHERE tenant_id = ${tenantId} AND answer_id = ${answerId}
-          AND message_id IS NOT DISTINCT FROM ${r.message_id} AND question_key IS NOT DISTINCT FROM ${r.question_key})`;
-  }
+  if (!rows.length) return;
+  await sql.begin(async (tx) => {
+    for (const r of rows) {
+      await tx`
+        INSERT INTO verified_answer_links (tenant_id, answer_id, message_id, question_key)
+        SELECT ${tenantId}, ${answerId}, ${r.message_id}, ${r.question_key}
+        WHERE EXISTS (SELECT 1 FROM verified_answers WHERE tenant_id = ${tenantId} AND id = ${answerId})
+          AND NOT EXISTS (SELECT 1 FROM verified_answer_links WHERE tenant_id = ${tenantId} AND answer_id = ${answerId}
+            AND message_id IS NOT DISTINCT FROM ${r.message_id} AND question_key IS NOT DISTINCT FROM ${r.question_key})`;
+    }
+  });
+}
+
+/**
+ * Whether the assistant reply `messageId` counts as corrected now (correctedReplies): what the console shows on the reply
+ * right after a correction is saved, when it cannot tell which assistants read the answer. False for an unknown reply.
+ */
+export async function replyCorrected(sql: Sql, tenantId: string, messageId: string): Promise<boolean> {
+  const [m] = await sql<{ id: string; created_at: Date; assistant_id: string; question: string | null }[]>`
+    SELECT m.id, m.created_at, cv.assistant_id,
+      (SELECT q.content FROM messages q WHERE q.tenant_id = m.tenant_id AND q.conversation_id = m.conversation_id AND q.role = 'user'
+         AND (q.created_at, q.id) < (m.created_at, m.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
+    FROM messages m JOIN conversations cv ON cv.id = m.conversation_id AND cv.tenant_id = m.tenant_id
+    WHERE m.tenant_id = ${tenantId} AND m.id = ${messageId} AND m.role = 'assistant'`;
+  if (!m) return false;
+  return (await correctedReplies(sql, tenantId, [{ id: m.id, question: m.question, createdAt: m.created_at, assistantId: m.assistant_id }])).length > 0;
 }
 
 interface Found {
@@ -144,10 +170,11 @@ export async function answeredGaps(
 }
 
 /**
- * Assistant replies a verified answer was saved for after they were written. One saved from the reply («Correct this
- * answer») counts always, the latest. Otherwise the answer must be read by the reply's assistant and be saved after the
- * reply (one saved before was there to be used): one written for the question asked before it (a link), the latest, or
- * else an answer with that question as one of its lines, only when exactly one is found. `question` is null when not known.
+ * Assistant replies a verified answer was saved for after they were written, read now by the reply's assistant (an
+ * answer that assistant does not read corrects nothing it says). One saved from the reply («Correct this answer») counts
+ * first, the latest. Otherwise the answer must be saved after the reply (one saved before was there to be used): one
+ * written for the question asked before it (a link), the latest, or else an answer with that question as one of its
+ * lines, only when exactly one is found. `question` is null when not known.
  */
 export async function correctedReplies(
   sql: Sql,
@@ -167,8 +194,8 @@ export async function correctedReplies(
     readers(sql, tenantId, replies.map((r) => r.assistantId)),
   ]);
   return replies.flatMap((r, i) => {
-    const own = byMessage.filter((l) => l.message_id === r.id).map((l): Found => ({ id: l.id, source_id: l.source_id, at: l.at }));
     const read = (f: Found) => reads(f, [r.assistantId]);
+    const own = byMessage.filter((l) => l.message_id === r.id).map((l): Found => ({ id: l.id, source_id: l.source_id, at: l.at })).filter(read);
     const linked = hashes[i] ? links.filter((l) => l.hash === hashes[i] && read(l.found)).map((l) => l.found) : [];
     const matched = keys[i] ? text.filter((t) => t.keys.has(keys[i]!) && read(t.found)).map((t) => t.found) : [];
     const other = linked.length ? latest(linked) : onlyOne(matched);

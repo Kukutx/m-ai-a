@@ -2,7 +2,7 @@
 // changes» while it has, a refused save keeps what was typed with the reason, «Saved at …» once saved. Save stays in view
 // on a long page form and in a dialog; leaving a changed form offers Save. A knowledge gap answered moves to «Answered»
 // and a corrected reply says so in Conversations, also once the page is read again. A Team row shows one action and «⋯».
-import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -425,6 +425,100 @@ test("a reply corrected from Conversations says «Corrected on …» with the an
     await expect(page.locator("dialog[open]").last().locator('textarea[name="answer"]')).toHaveValue("Online, con la carta d'identità elettronica.");
   } finally {
     await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("a gap answered by an editor, who cannot see which assistants read the answer, stays open while none does, as the server says", async ({ page, baseURL }) => {
+  const word = unique();
+  const question = `Dove si paga la mensa ${word}?`;
+  const source = await adminApi(page, "POST", "/sources", { name: `Editor answers ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await askAsVisitor(page, baseURL, question);
+    await signInAs(page, "editor");
+    await openPage(page, "insights");
+    const card = shown(page).locator(".card", { has: page.getByRole("heading", { name: "Knowledge gaps" }) });
+    const open = card.locator("table:not(details table) tr", { hasText: word });
+    await open.getByRole("button", { name: "Write the answer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    // An editor does not see the assistants: nothing to tick, and no assistant reads this source.
+    await expect(dialog.getByRole("group", { name: "Used by" })).toHaveCount(0);
+    await dialog.locator('textarea[name="answer"]').fill("Alla cassa della scuola.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toast(page)).toHaveText(new RegExp(`^Verified answer saved at ${TIME}: in use from the next question wherever “${source.name}” is read\\.$`));
+    // Read again as the server says: still open.
+    await expect(shown(page).locator(".card", { has: page.getByRole("heading", { name: "Knowledge gaps" }) }).locator("table:not(details table) tr", { hasText: word })).toBeVisible();
+    await expect(card.locator("details.gaps-done tr", { hasText: word })).toHaveCount(0);
+    await openPage(page, "overview");
+    await openPage(page, "insights");
+    await expect(open).toBeVisible();
+  } finally {
+    await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("a reply corrected into knowledge its assistant does not read keeps «Correct this answer», and the toast says why", async ({ page, baseURL }) => {
+  const word = unique();
+  const question = `Quando apre la piscina ${word}?`;
+  const source = await adminApi(page, "POST", "/sources", { name: `Unread answers ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await askAsVisitor(page, baseURL, question);
+    await signIn(page);
+    await openPage(page, "conversations");
+    const openTranscript = async () => {
+      await page.getByRole("button", { name: question }).first().click();
+      const reply = page.locator("dialog[open]").last().locator(".msg").nth(1);
+      await expect(reply).toBeVisible();
+      return reply;
+    };
+    let reply = await openTranscript();
+    await reply.getByRole("button", { name: "Correct this answer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    // The assistant that replied is ticked: left out here, so it will not read the answer.
+    const [assistant] = await adminApi(page, "GET", "/assistants");
+    await dialog.getByRole("checkbox", { name: assistant.name, exact: true }).uncheck();
+    await dialog.locator('textarea[name="answer"]').fill("Dalle 9 alle 19.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toast(page)).toHaveText(new RegExp(`^Verified answer saved at ${TIME}, but no assistant reads “${source.name}” yet`));
+    await expect(reply.getByRole("button", { name: "Correct this answer" })).toBeVisible();
+    await expect(reply).not.toContainText(/Corrected on /);
+    // Opened again, as the server says: not corrected.
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    reply = await openTranscript();
+    await expect(reply.getByRole("button", { name: "Correct this answer" })).toBeVisible();
+    await expect(reply).not.toContainText(/Corrected on /);
+  } finally {
+    await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("Insights says every gap has an answer only when none is open, listed or not", async ({ page }) => {
+  const now = new Date().toISOString();
+  let open = 3;
+  // The server's Insights with one gap listed, answered, and `open` gaps of the period still open.
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const answered = { question: "Dove si vota?", count: 2, lastAskedAt: now, gapKey: "ab12", assistantIds: [], answer: { sourceId: "src_none", answerId: "va_none", at: now } };
+    await route.fulfill({ response, json: { ...json, quotesWithheld: false, knowledgeGaps: [answered], knowledgeGapsOpen: open } });
+  });
+  try {
+    await signIn(page);
+    await openPage(page, "insights");
+    const card = shown(page).locator(".card", { has: page.getByRole("heading", { name: "Knowledge gaps" }) });
+    await expect(card).toContainText("Gaps still open, asked less often: 3.");
+    await expect(card.getByText("Every gap of this period has an answer.")).toBeHidden();
+    open = 0;
+    await openPage(page, "overview");
+    await openPage(page, "insights");
+    await expect(card.getByText("Every gap of this period has an answer.")).toBeVisible();
+    await expect(card.getByText(/^Gaps still open/)).toBeHidden();
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   }
 });
 

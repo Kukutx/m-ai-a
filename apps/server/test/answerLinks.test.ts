@@ -215,6 +215,69 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     expect(replies).toEqual([expect.objectContaining({ messageId: "msg_before", answerId: saved.id })]);
   });
 
+  it("keeps two questions of several lines apart when they share their first line", async () => {
+    const renew = "Good morning\nHow do I renew my permit?";
+    const cancel = "Good morning\nHow do I cancel my appointment?";
+    expect(questionHash(renew)).not.toBe(questionHash(cancel));
+    // An answer to the greeting alone answers neither; one written for the first gap answers only it.
+    await answer(ids.a, "Good morning");
+    const linked = await answer(ids.a, "Permit renewal", { origin: { gapKey: questionHash(renew)! } });
+    const [r, c] = await answeredGaps(sql, tenantId, [renew, cancel].map((question) => ({ question, lastAskedAt: before, assistantIds: [ids.one] })));
+    expect(r).toMatchObject({ answerId: linked.id });
+    expect(c).toBeUndefined();
+    const replies = await correctedReplies(sql, tenantId, [{ id: "msg_cancel", question: cancel, createdAt: before, assistantId: ids.one }]);
+    expect(replies).toEqual([]);
+  });
+
+  it("marks a reply corrected only while its assistant reads the answer, also one saved from the reply; a rated reply names its assistant", async () => {
+    const conv = await ask("Who opens the zkvw library?");
+    const reply = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).items.find((m: { role: string }) => m.role === "assistant");
+    await sql`UPDATE messages SET feedback = 'down' WHERE id = ${reply.id}`;
+    const rated = async () => ((await admin("GET", "/insights?days=30", undefined, 200)).downvoted as { messageId: string; assistantId?: string; corrected?: unknown }[]).find((d) => d.messageId === reply.id)!;
+    expect((await rated()).assistantId).toBe(ids.one);
+    // Saved in answers B, which assistant one (the one that replied) does not read: nothing is corrected.
+    const saved = await admin("PUT", `/sources/${ids.b}/answers`, { question: "Who opens the library?", answer: "The librarian, at 9.", origin: { messageId: reply.id } }, 200);
+    expect(saved.origin).toEqual({ linked: true, corrected: false });
+    expect((await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).corrections).toBeUndefined();
+    expect((await rated()).corrected).toBeUndefined();
+    // Once assistant one reads answers B the reply is corrected; taken away again, it is not.
+    await sql`UPDATE assistants SET source_ids = array_append(source_ids, ${ids.b}) WHERE id = ${ids.one}`;
+    try {
+      expect((await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).corrections).toEqual([expect.objectContaining({ messageId: reply.id, answerId: saved.id })]);
+      expect((await rated()).corrected).toMatchObject({ answerId: saved.id });
+    } finally {
+      await sql`UPDATE assistants SET source_ids = array_remove(source_ids, ${ids.b}) WHERE id = ${ids.one}`;
+    }
+    expect((await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).corrections).toBeUndefined();
+  });
+
+  it("says when an answer was saved but its link was not, and saving it again links it", async () => {
+    const conv = await ask("Where is the zqpw pool?");
+    const reply = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).items.find((m: { role: string }) => m.role === "assistant");
+    const body = { question: "Where is the pool?", answer: "By the park.", origin: { messageId: reply.id } };
+    // The links cannot be written (their table is away for a moment): the answer is saved, the link is said to have failed.
+    await sql`ALTER TABLE verified_answer_links RENAME TO verified_answer_links_away`;
+    let saved: { id: string; origin?: unknown };
+    try {
+      saved = await admin("PUT", `/sources/${ids.a}/answers`, body, 200);
+    } finally {
+      await sql`ALTER TABLE verified_answer_links_away RENAME TO verified_answer_links`;
+    }
+    expect(saved.origin).toEqual({ linked: false, corrected: false });
+    expect((await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).corrections).toBeUndefined();
+    const again = await admin("PUT", `/sources/${ids.a}/answers`, { ...body, id: saved.id }, 200);
+    expect(again.origin).toEqual({ linked: true, corrected: true });
+    // Without an origin the answer is as before.
+    expect((await answer(ids.a, "Where is the gym?")).origin).toBeUndefined();
+  });
+
+  it("counts the open gaps of the period, listed or not, as the overview does", async () => {
+    const ins = await admin("GET", "/insights?days=30", undefined, 200);
+    const overview = await admin("GET", "/overview?days=30&tz=UTC", undefined, 200);
+    expect(ins.knowledgeGapsOpen).toBe(overview.attention.knowledgeGaps);
+    expect(ins.knowledgeGapsOpen).toBeGreaterThanOrEqual((ins.knowledgeGaps as { answer?: unknown }[]).filter((g) => !g.answer).length);
+  });
+
   it("links nothing across organisations", async () => {
     const otherTenant = await createTenant(sql, "Other");
     const [src] = await sql<{ id: string }[]>`SELECT id FROM knowledge_sources WHERE id = ${ids.a}`;

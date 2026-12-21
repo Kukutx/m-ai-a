@@ -432,18 +432,27 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             savedForm?.();
             dlg.close();
             // Saved answers are used at once (the server indexes them with the save, no cache): said with the time, and
-            // whether an assistant reads it. Without the assistants list (a role that cannot read it) nothing is known.
+            // whether the assistants concerned read it: the one that gave the reply corrected, else those the question
+            // was asked in. Without the assistants list (a role that cannot read it) the server says it for a reply.
+            const known = useIn.length > 0;
+            const concerned = assistantId ? [assistantId] : askedIn;
             const using = useIn.filter(({ a }) => a.sourceIds.includes(sourceId));
-            const left = using.length ? useIn.filter(({ a }) => askedIn.includes(a.id) && !a.sourceIds.includes(sourceId)).map(({ a }) => a.name) : [];
+            const reads = (id) => useIn.some(({ a }) => a.id === id && a.sourceIds.includes(sourceId));
+            const leftIds = known ? concerned.filter((id) => !reads(id)) : [];
+            const left = useIn.filter(({ a }) => leftIds.includes(a.id)).map(({ a }) => a.name);
+            const linked = saved.origin?.linked !== false;
             const written = { sourceId, answerId: saved.id, at: saved.updatedAt };
             const see = { label: tx("See the answer"), run: () => openAnswer(sourceId, saved.id).catch(showError) };
             const at = clock(new Date(saved.updatedAt));
-            if (!useIn.length) toast(tx("Verified answer saved at {0}: in use from the next question wherever “{1}” is read.", at, where), { action: see });
+            // `inUse`: every assistant concerned reads it; null when this console cannot tell (the page asks the server).
+            const inUse = !linked ? false : known ? (concerned.length ? !leftIds.length : using.length > 0) : (saved.origin?.corrected ?? null);
+            if (!linked) toast(tx("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", at), { tone: "warn", action: see });
+            else if (!known && inUse === false) toast(tx("Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.", at, where), { tone: "warn", action: see });
+            else if (!known) toast(tx("Verified answer saved at {0}: in use from the next question wherever “{1}” is read.", at, where), { action: see });
             else if (!using.length) toast(tx("Verified answer saved at {0}, but no assistant reads “{1}” yet: add it to an assistant's knowledge.", at, where), { tone: "warn", action: see });
             else if (left.length) toast(tx("Verified answer saved at {0}, but {1} does not read “{2}” yet: the question asked there stays open.", at, new Intl.ListFormat(LANG, { type: "conjunction" }).format(left), where), { tone: "warn", action: see });
             else toast(tx("Verified answer saved at {0}: in use from the next question.", at), { action: see });
-            // `inUse`: every assistant the question was asked in reads it (as far as this console can tell).
-            onSaved?.(written, { inUse: !useIn.length || (using.length > 0 && !left.length) });
+            onSaved?.(written, { inUse });
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dlg.querySelector("form")));
           }
@@ -504,7 +513,8 @@ export function correctButton(msgs, i, assistantId, trace, corrections = []) {
         assistantId,
         fromVisitor: true,
         origin: { messageId: m.id },
-        onSaved: (w) => slot.replaceChildren(writtenMark(w, { corrected: true })),
+        // Marked only once the reply's assistant reads the answer (the dialog's toast says why not).
+        onSaved: (w, { inUse }) => inUse && slot.replaceChildren(writtenMark(w, { corrected: true })),
       }),
     ),
   });

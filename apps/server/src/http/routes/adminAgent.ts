@@ -81,12 +81,14 @@ import { listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
-import { answeredGaps, correctedReplies, questionHash } from "../../knowledge/answerLinks.js";
+import { answeredGaps, correctedReplies, GAPS_CHECKED, questionHash } from "../../knowledge/answerLinks.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
 
-/** Knowledge gaps read for Insights: the 20 open ones shown are found among them after the answered ones are set apart. */
-const GAPS_READ = 60;
+/**
+ * Knowledge gaps listed in Insights: the 20 open and the 20 answered most asked, found among the GAPS_CHECKED most asked
+ * after the answered ones are set apart (as the overview counts the open ones).
+ */
 const GAPS_SHOWN = 20;
 /** The first 20 open gaps and the first 20 answered ones (1.0.55), each in the order read (most asked first). */
 export function shownGaps<T extends { answer?: unknown }>(gaps: T[]): T[] {
@@ -766,8 +768,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [
-        () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string }[]>`
+        () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string; gaps: number }[]>`
           SELECT
+            (SELECT count(DISTINCT ${norm}) FROM runs r JOIN messages m ON m.id = r.user_message_id
+               WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)})::int AS gaps,
             (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
@@ -782,7 +786,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last, array_agg(DISTINCT cv.assistant_id) AS assistants
           FROM runs r JOIN messages m ON m.id = r.user_message_id JOIN conversations cv ON cv.id = r.conversation_id
           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
-          GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT ${GAPS_READ}`,
+          GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT ${GAPS_CHECKED}`,
         !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
             (SELECT cv.assistant_id FROM conversations cv WHERE cv.id = a.conversation_id) AS assistant_id,
@@ -853,11 +857,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             ...(gapAnswers[i] ? { answer: gapAnswers[i] } : {}),
           })),
         ),
+        // Without the list (quotes withheld) nothing was checked: every gap counts as open.
+        knowledgeGapsOpen: Math.max(0, k.gaps - gapAnswers.filter(Boolean).length),
         downvoted: down.map((r) => {
           const corrected = fixedReplies.find((x) => x.messageId === r.id);
           return {
             conversationId: r.conversation_id,
             messageId: r.id,
+            ...(r.assistant_id ? { assistantId: r.assistant_id } : {}),
             question: r.question ?? "",
             answer: r.answer,
             comment: r.comment,

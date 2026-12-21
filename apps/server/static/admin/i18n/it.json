@@ -3125,5 +3125,10 @@
 "The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "La chiave salvata resta al server per cui è stata salvata: salvando viene tolta, perché questo server non richiede una chiave.",
 "Enter the key again for the server shown above.": "Inserisci di nuovo la chiave per il server indicato sopra.",
 "The server's address changed: read what that changes above, then save again.": "L'indirizzo del server è cambiato: leggi sopra che cosa cambia, poi salva di nuovo.",
-"No free time left on this day for another range.": "In questo giorno non resta tempo libero per un'altra fascia."
+"No free time left on this day for another range.": "In questo giorno non resta tempo libero per un'altra fascia.",
+"Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.": "Risposta verificata salvata alle {0}, ma non è stato possibile segnarla come scritta per questa domanda: salvala di nuovo per segnarla.",
+"Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.": "Risposta verificata salvata alle {0}, ma l'assistente che ha dato questa risposta non usa «{1}»: un amministratore può aggiungerla alle sue fonti.",
+"Gaps still open, asked less often: {0}.": "Lacune ancora aperte, chieste meno spesso: {0}.",
+"You have {0} views: remove one before saving another.": "Hai {0} viste: rimuovine una prima di salvarne un'altra.",
+"The view could not be saved: this browser keeps no more data for the console.": "Impossibile salvare la vista: questo browser non conserva altri dati per la console."
 }

@@ -2056,6 +2056,15 @@ export const VerifiedAnswerInput = z.object({
 export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
 
 /**
+ * A verified answer as a save returns it. `origin` (1.0.55), with an `origin` sent: `linked`, whether the answer was
+ * linked to it (false: the answer is saved, the link is not; saving it again with the same `origin` tries again);
+ * `corrected`, for a `messageId`, whether that reply counts as corrected now, as the conversation will say (its
+ * assistant reads the answer's source).
+ */
+export const VerifiedAnswerSaved = VerifiedAnswer.extend({ origin: z.object({ linked: z.boolean(), corrected: z.boolean().optional() }).optional() });
+export type VerifiedAnswerSaved = z.infer<typeof VerifiedAnswerSaved>;
+
+/**
  * A verified answer written for a question or a reply (1.0.55): the source and answer to open, and when it took
  * effect (saved, or linked when saved again unchanged). Verified answers are used from the moment they are saved.
  */
@@ -3384,10 +3393,21 @@ export const Insights = z.object({
   /** Share of rated answers that were rated up (0..1), null without ratings. */
   satisfaction: z.number().nullable(),
   topQuestions: z.array(CountedQuestion),
-  /** Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. */
+  /**
+   * Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. From 1.0.55 the
+   * 20 most asked open ones and the 20 most asked answered ones (with `answer`), among the 500 most asked.
+   */
   knowledgeGaps: z.array(GapQuestion),
-  /** Answers rated down, most recent first; `corrected` (1.0.55): a verified answer saved for it since (see AdminMessageList). */
-  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp, corrected: AnswerWritten.optional() })),
+  /**
+   * Knowledge gaps of the period still open (1.0.55): all of them, less those of the 500 most asked a verified answer was
+   * saved for since (as the overview counts them). More than the open ones in `knowledgeGaps` when not all are listed.
+   */
+  knowledgeGapsOpen: z.number().int().optional(),
+  /**
+   * Answers rated down, most recent first; `assistantId` (1.0.55), the assistant that answered; `corrected` (1.0.55): a
+   * verified answer saved for it since, read by that assistant (see AdminMessageList).
+   */
+  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, assistantId: Id.optional(), question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp, corrected: AnswerWritten.optional() })),
   tools: z.array(z.object({ name: z.string(), calls: z.number().int(), errors: z.number().int() })),
   /** Questions refused or answers replaced by guardrails, by rule. */
   guardrails: z.array(z.object({ kind: GuardrailKind, count: z.number().int() })),

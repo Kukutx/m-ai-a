@@ -2,6 +2,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
+import { route } from "../lib/nav.js";
 import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
@@ -104,7 +105,7 @@ function withheldCard(ins) {
 /** Knowledge gaps, searches without results, answers rated not helpful and top questions, as visitors wrote them. */
 function quoteLists(ins, { list, question, act }) {
   return [
-    gapsCard(ins.knowledgeGaps, { question, act }),
+    gapsCard(ins.knowledgeGaps, { question, act, open: ins.knowledgeGapsOpen }),
     ins.searches?.count
       ? list(
           tx("Searches without results ({0} of {1} searches)", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
@@ -138,7 +139,8 @@ function quoteLists(ins, { list, question, act }) {
                   assistantId: d.assistantId ?? null,
                   fromVisitor: true,
                   origin: { messageId: d.messageId },
-                  onSaved: (w) => document.querySelector(`[data-rated="${CSS.escape(d.messageId)}"] td.row`)?.replaceChildren(writtenMark(w, { corrected: true })),
+                  // Marked once the assistant that answered reads the answer, as the server will say.
+                  onSaved: (w, { inUse }) => inUse && document.querySelector(`[data-rated="${CSS.escape(d.messageId)}"] td.row`)?.replaceChildren(writtenMark(w, { corrected: true })),
                 })))
               : null,
         ),
@@ -167,22 +169,31 @@ function quoteLists(ins, { list, question, act }) {
  * Knowledge gaps (1.0.55): the open ones, each with Write the answer; those a verified answer was saved for since go to
  * «Answered», folded under the list, with the date and the answer to open. Writing one moves its row there at once
  * (the server says the same the next time the page is read). Asked again without an answer after that, a gap is open again.
+ * `open`: how many gaps of the period are open, listed or not (the server's count): «every gap has an answer» only at
+ * none. When this console cannot tell whether the assistants read the answer, or the last open gap listed is answered
+ * while others are open, the page is read again.
  */
-function gapsCard(gaps, { question, act }) {
+function gapsCard(gaps, { question, act, open: openTotal }) {
   const openBody = h("tbody");
   const doneBody = h("tbody");
   const doneCount = h("span");
   const done = h("details", { class: "gaps-done" }, h("summary", {}, doneCount), h("table", { class: "stacked gap-table" }, doneBody));
   const empty = h("p", { class: "muted", text: tx("No gaps in this period.") });
   const allDone = h("p", { class: "muted", text: tx("Every gap of this period has an answer.") });
+  const more = h("p", { class: "muted" });
   const openTable = h("table", { class: "stacked gap-table" }, openBody);
+  // Open gaps not listed: asked less often than those listed (an older server says nothing of them).
+  let left = openTotal ?? gaps.filter((q) => !q.answer).length;
   const refresh = () => {
     const n = doneBody.children.length;
+    const listed = openBody.children.length;
     doneCount.textContent = tx("Answered ({0})", fmtNumber(n));
     done.hidden = !n;
-    openTable.hidden = !openBody.children.length;
-    empty.hidden = !!(openBody.children.length || n);
-    allDone.hidden = !!openBody.children.length || !n;
+    openTable.hidden = !listed;
+    empty.hidden = !!(listed || n || left);
+    allDone.hidden = !!listed || !n || left > 0;
+    more.textContent = tx("Gaps still open, asked less often: {0}.", fmtNumber(left));
+    more.hidden = !!listed || left <= 0;
   };
   const answeredRow = (q, w) =>
     h("tr", { "data-gap": q.gapKey ?? "" }, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "row" }, writtenMark(w)));
@@ -210,11 +221,16 @@ function gapsCard(gaps, { question, act }) {
                 askedIn: q.assistantIds ?? [],
                 // Answered once every assistant it was asked in reads the answer; otherwise it stays open (the toast says why).
                 onSaved: (w, { inUse }) => {
+                  // Not known here (a role that cannot read the assistants): as the server reads it.
+                  if (inUse === null) return route();
                   if (!inUse) return;
                   row.remove();
                   doneBody.prepend(answeredRow(q, w));
                   done.open = true;
+                  left = Math.max(0, left - 1);
                   refresh();
+                  // The last open gap listed is answered while others are open: the next ones.
+                  if (!openBody.children.length && left > 0) route();
                 },
               }),
             )
@@ -235,6 +251,7 @@ function gapsCard(gaps, { question, act }) {
     ),
     empty,
     allDone,
+    more,
     openTable,
     done,
   );
