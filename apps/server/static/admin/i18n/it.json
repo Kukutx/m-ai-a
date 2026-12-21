@@ -3039,5 +3039,19 @@
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
 "Context window": "Finestra di contesto",
-"e.g. {0}": "es. {0}"
+"The key typed was removed: the provider or the server changed. Enter it again.": "La chiave inserita è stata tolta: il fornitore o il server è cambiato. Inseriscila di nuovo.",
+"The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.": "Il fornitore o il server è cambiato: «Autorizzato ai dati riservati» e {0} non sono più spuntati. Spuntali di nuovo in Impostazioni avanzate se valgono anche per questo.",
+"e.g. {0}": "es. {0}",
+"The saved key stays with the server it was saved for: enter the key for this one.": "La chiave salvata resta al server per cui è stata salvata: inserisci quella per questo server.",
+"The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.": "La chiave salvata resta al server per cui è stata salvata e verrà tolta al salvataggio: inseriscine una se questo server la chiede.",
+"Empty: Anthropic's own API.": "Vuoto: l'API di Anthropic.",
+"Other time…": "Altro orario…",
+"Type a time from 00:01 to 24:00, for example 17:55.": "Scrivi un orario da 00:01 a 24:00, ad esempio 17:55.",
+"Type a time from 00:00 to 23:59, for example 08:55.": "Scrivi un orario da 00:00 a 23:59, ad esempio 08:55.",
+"Choose the start and the end of this range.": "Scegli l'ora di inizio e di fine di questa fascia.",
+"A relay or gateway that passes the calls on to Anthropic's API: its address without the API version at the end (no /v1). Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.": "Un relay o un gateway che inoltra le chiamate all'API di Anthropic: il suo indirizzo senza la versione dell'API alla fine (niente /v1). Gli indirizzi di una rete privata (come 192.168.… o localhost) funzionano solo se chi gestisce il server li ha consentiti.",
+"The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "La chiave salvata resta al server per cui è stata salvata: salvando viene tolta, perché questo server non richiede una chiave.",
+"Enter the key again for the server shown above.": "Inserisci di nuovo la chiave per il server indicato sopra.",
+"The server's address changed: read what that changes above, then save again.": "L'indirizzo del server è cambiato: leggi sopra che cosa cambia, poi salva di nuovo.",
+"No free time left on this day for another range.": "In questo giorno non resta tempo libero per un'altra fascia."
 }
