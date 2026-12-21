@@ -3,6 +3,7 @@ import { withTestDatabase } from "./helpers.js";
 import {
   answerWithReplies,
   ask,
+  BUTTONS,
   endAnswer,
   expectInOrder,
   expectTextRating,
@@ -375,45 +376,81 @@ for (const { label, locale, settings, text } of STAMP_SWEEP) {
 
 // A person on the team: their dot and their name stay under their reply, the name cut with "…" where it is long (whole
 // on hover), never "· 11:39" alone.
-test("under a reply by a person on the team with a long name, their dot and name stay, cut where long, whole on hover", async ({ page }) => {
-  await page.setViewportSize({ width: 312, height: 675 });
+const PERSON = "Maria Cristina dell'Ufficio Relazioni con il Pubblico";
+/** A reply by a person on the team named `name` after the visitor's question, the conversation `daysAgo` days back. */
+async function personReply(page, { locale = "it", name = PERSON, daysAgo = 0 } = {}) {
   const { widgetId } = seed();
+  const names = BUTTONS[locale];
   await withSettings(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, resumeConversation: "ask" } });
-  await page.goto(`/demo?widget=${widgetId}&locale=it`);
-  const launcher = page.getByRole("button", { name: "Assistente virtuale" });
+  await page.goto(`/demo?widget=${widgetId}&locale=${locale}`);
+  const launcher = page.getByRole("button", { name: names.launcher });
   await launcher.click();
   await ask(page, ["How do I add the assistant to my website?"]);
   const id = await page.evaluate((w) => localStorage.getItem(`m-ai-a:${w}:conversation`), widgetId);
-  const name = "Maria Cristina dell'Ufficio Relazioni con il Pubblico";
-  await withTestDatabase(
-    (sql) => sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name)
+  await withTestDatabase(async (sql) => {
+    await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name)
       SELECT ${`msg_e2eperson${Date.now()}`}, tenant_id, conversation_id, 'assistant', 'Buongiorno, la aiuto io.', 'complete', ${name}
-      FROM messages WHERE conversation_id = ${id} ORDER BY created_at DESC LIMIT 1`,
-  );
-  await page.getByRole("button", { name: "Chiudi la chat" }).first().click();
+      FROM messages WHERE conversation_id = ${id} ORDER BY created_at DESC LIMIT 1`;
+    if (daysAgo) await sql`UPDATE messages SET created_at = created_at - make_interval(days => ${daysAgo}) WHERE conversation_id = ${id}`;
+  });
+  await page.getByRole("button", { name: names.close }).first().click();
   await launcher.click();
-  await page.getByRole("button", { name: "Continua", exact: true }).click();
+  await page.getByRole("button", { name: names.resume, exact: true }).click();
   const reply = page.locator(".ga-msg-person").last();
   await expect(reply).toContainText("Buongiorno, la aiuto io.");
-  const seen = () =>
-    reply.locator(".ga-meta").evaluate((line) => {
-      const box = line.getBoundingClientRect();
-      const inLine = (e) => {
-        const r = e.getBoundingClientRect();
-        return r.width > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5;
-      };
-      const b = line.querySelector("b");
-      return { dot: inLine(line.querySelector(".ga-author-dot")), name: inLine(b) && b.getBoundingClientRect().width > 40, cut: b.scrollWidth > b.clientWidth, time: inLine(line.querySelector("time")) };
-    });
-  expect(await seen()).toEqual({ dot: true, name: true, cut: true, time: true });
+  return reply;
+}
+/** The dot, the name (more than 40 px of it) and the time in the line, the line within the reply, nothing to scroll sideways. */
+const personSeen = (reply) =>
+  reply.locator(".ga-meta").evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const inLine = (e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5;
+    };
+    const b = line.querySelector("b");
+    const msg = line.closest(".ga-msg").getBoundingClientRect();
+    const body = line.closest(".ga-body");
+    return {
+      dot: inLine(line.querySelector(".ga-author-dot")),
+      name: inLine(b) && b.getBoundingClientRect().width > 40,
+      cut: b.scrollWidth > b.clientWidth,
+      time: inLine(line.querySelector("time")),
+      inside: box.left >= msg.left - 0.5 && box.right <= msg.right + 0.5 && body.scrollWidth <= body.clientWidth,
+    };
+  });
+
+test("under a reply by a person on the team with a long name, their dot and name stay, cut where long, whole on hover", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  const reply = await personReply(page);
+  expect(await personSeen(reply)).toEqual({ dot: true, name: true, cut: true, time: true, inside: true });
   await reply.locator(".ga-meta b").hover();
-  await expect(reply.locator(".ga-meta b")).toHaveAttribute("title", name);
-  expect(await reply.locator(":scope > .ga-sr").first().textContent()).toBe(`${name}:`);
-  // Where it fits, whole.
-  await page.setViewportSize({ width: 900, height: 700 });
-  await expect.poll(async () => (await seen()).cut).toBe(false);
-  expect(await seen()).toEqual({ dot: true, name: true, cut: false, time: true });
+  await expect(reply.locator(".ga-meta b")).toHaveAttribute("title", PERSON);
+  expect(await reply.locator(":scope > .ga-sr").first().textContent()).toBe(`${PERSON}:`);
+  // Where it fits, whole: the panel made wider (Espandi) on a wide window, where the name and the time take less than
+  // the line (measured, whatever the font).
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.getByRole("button", { name: "Espandi" }).click();
+  await expect
+    .poll(() => reply.locator(".ga-meta").evaluate((line) => line.querySelector("b").scrollWidth + line.querySelector(".ga-stamp").offsetWidth + 40 < line.clientWidth))
+    .toBe(true);
+  await expect.poll(async () => (await personSeen(reply)).cut).toBe(false);
+  expect(await personSeen(reply)).toEqual({ dot: true, name: true, cut: false, time: true, inside: true });
 });
+
+// With the browser's text at 200 % in a narrow column and a date in the time, the name keeps about six letters with its
+// dot and the time goes onto the next line, in both directions.
+for (const locale of ["it", "ar"]) {
+  test(`under a person's reply the day before, with text at 200 % at 240 px, the dot, the name and the time all stay (${locale})`, async ({ page, context }) => {
+    await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    await page.setViewportSize({ width: 312, height: 675 });
+    const reply = await personReply(page, { locale, daysAgo: 1 });
+    await page.setViewportSize({ width: 240, height: 675 });
+    await frames(page);
+    await reply.locator(".ga-meta").scrollIntoViewIfNeeded();
+    expect(await personSeen(reply)).toEqual({ dot: true, name: true, cut: true, time: true, inside: true });
+  });
+}
 
 // The header's buttons on a touch screen: each its own box, 44 px high and 44 px wide (36 px on a narrow phone with
 // large text), none over its neighbour: a touch anywhere in one reaches that one.

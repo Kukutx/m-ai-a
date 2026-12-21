@@ -20,9 +20,12 @@ export const MESSAGES = /* css */ `
 .ga-stamp{order:-1;display:flex;flex-wrap:wrap;gap:0 6px;flex:none;width:max-content;max-width:100%}
 .ga-stamp>time{white-space:normal}
 .ga-meta b{font-weight:400}
-/* A person on the team: the dot and the name stay, the name cut with "…" where it is long (whole on hover, app.ts). */
-.ga-meta-person{flex-wrap:nowrap}
-.ga-meta-person>.ga-who{flex:0 1 auto;min-width:0}
+/* A person on the team: the dot and the name stay, the name cut with "…" where it is long (whole on hover, app.ts),
+   about six letters wide at least: where the time does not fit beside that (very large text, a date in the time), it
+   goes onto the next line. Laid out from the start, the name's box with its height. */
+.ga-meta-person{flex-direction:row;justify-content:flex-start}
+.ga-meta-person>.ga-stamp{order:0}
+.ga-meta-person>.ga-who{flex:1 1 6em;max-width:max-content;min-width:0;margin-bottom:0}
 .ga-meta-person b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* The line under an answer sits in the row with its copy button (message-view.ts): after the copy and rating icons, or,
    with rating as text, at the start of the copy button's part, the button at its end. Under the whole answer, in one

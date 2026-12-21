@@ -2204,10 +2204,11 @@ describe("the AI notice", () => {
     }
     // The name under a message is not read out there (it is read before the message), so neither is its tooltip.
     expect(w.$(".ga-meta-person b")!.closest("[aria-hidden=true]")).not.toBeNull();
-    // A person's name stays on the line, cut where it is long, with its dot; only the assistant's goes as a whole.
+    // A person's name stays on the line, cut where it is long, with its dot, about six letters at least (the time goes
+    // onto the next line before that); only the assistant's goes as a whole.
     const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(css).toContain(".ga-meta-person{flex-wrap:nowrap}");
-    expect(css).toContain(".ga-meta-person>.ga-who{flex:0 1 auto;min-width:0}");
+    expect(css).toContain(".ga-meta-person{flex-direction:row;justify-content:flex-start}");
+    expect(css).toContain(".ga-meta-person>.ga-who{flex:1 1 6em;max-width:max-content;min-width:0;margin-bottom:0}");
     expect(css).toContain(".ga-meta-person b{min-width:0;overflow:hidden;text-overflow:ellipsis}");
   });
 

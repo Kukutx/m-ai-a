@@ -35,7 +35,7 @@ export async function ask(page, questions) {
 }
 
 /** The widget's buttons that `answerWithReplies` uses, in the languages it opens the widget in. */
-const BUTTONS = {
+export const BUTTONS = {
   en: { launcher: "Virtual assistant", close: "Close chat", resume: "Continue" },
   it: { launcher: "Assistente virtuale", close: "Chiudi la chat", resume: "Continua" },
   ar: { launcher: "المساعد الافتراضي", close: "إغلاق المحادثة", resume: "متابعة" },
