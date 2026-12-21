@@ -383,16 +383,18 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(v.mode).toBe("assistant");
       // The next group's member reads the note; taking it ends the moved state for the visitor.
       expect((await admin("GET", `/conversations/${conv}/teams`, undefined, 200, people.tributi.token)).at(-1)).toMatchObject({ kind: "transferred", note: "Per la TARI" });
+      const seenWaiting = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
       await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.tributi.token);
       expect(await visitorConv(token, conv)).not.toHaveProperty("handoffTransfer");
       // Moved or closed only as the caller saw it handled: a colleague's request is theirs (409, nothing changes).
       expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
       expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: null }, 409, people.anagrafe.token))).toContain("already_handled");
-      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seenWaiting }, 409, people.anagrafe.token))).toContain("already_handled");
       expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: tributi.id, name: "Tributi" });
       // As seen by the one handling it: moved back, then closed as seen (waiting, nobody handles it).
       await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.tributi.id, note: "Era per l'anagrafe" }, 200, people.tributi.token);
-      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifHandledBy: null }, 200, people.anagrafe.token)).mode).toBe("assistant");
+      const seen = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
+      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seen }, 200, people.anagrafe.token)).mode).toBe("assistant");
     } finally {
       await sql`UPDATE conversations SET mode = 'assistant', handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();

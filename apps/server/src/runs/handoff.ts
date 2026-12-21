@@ -2,7 +2,7 @@ import type { HandoffContactLeft, HandoffResult, OperatorHours, PageContext } fr
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { getAssistant, handoffOf, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { assignmentOf, getAssistant, handoffOf, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
@@ -71,8 +71,9 @@ export interface TeamNow {
 
 /**
  * Whether someone from the team can answer now (1.0.49) and whether a request made now reaches the team (1.0.54): the
- * same for the public config, the run (its prompt and offer) and the request. Null without operator hours. With a group
- * (1.0.55), `widgetId` is the request's site: only people who may answer it there count (eligible.ts).
+ * same for the public config, the run (its prompt and offer) and the request. Null without operator hours. `widgetId` is
+ * the request's site, for the general queue and a group alike (1.0.55): only people who may answer it there count
+ * (eligible.ts); null: anyone on any site.
  */
 export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamRow | null, widgetId: string | null = null): Promise<TeamNow | null> {
   const general = await tenantOperatorHours(sql, tenantId);
@@ -87,7 +88,7 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamR
   const hours = general;
   if (!hours) return null;
   const scheduled = hoursStatus(hours, now);
-  const status = scheduled.open ? withPresence(scheduled, await operatorOnline(sql, tenantId)) : scheduled;
+  const status = scheduled.open ? withPresence(scheduled, await operatorOnline(sql, tenantId, widgetId)) : scheduled;
   return { hours, scheduled, status, recorded: scheduled.open || hours.outsideHours !== "contact" };
 }
 
@@ -200,7 +201,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     let row: ConversationRow | undefined;
     if (conv.fresh) {
       [row] = await tx<ConversationRow[]>`
-        UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_released_at = NULL,
+        UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL,
           handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END,
           handoff_contact = ${contact}, team_id = ${group?.id ?? null}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
@@ -298,7 +299,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const open = state?.notify;
   if (!open) return result(state?.at);
   // The people who answer, on their computers (1.0.55), before the summary below is written.
-  await queueOperatorAlert(sql, open, "request", deps.log);
+  await queueOperatorAlert(sql, open, "request", deps.log, { entry: assignmentOf(open) });
 
   const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date }[]>`
     SELECT id, role, content, author_name, citations, created_at FROM messages

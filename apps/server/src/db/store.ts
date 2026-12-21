@@ -55,6 +55,7 @@ import { storedText } from "../i18n/messages.js";
 import { refuseOlderRevision } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { eligible } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
@@ -330,6 +331,8 @@ export interface ConversationRow {
   /** 057: when the visitor's latest wait for a person started (see askedAt). */
   handoff_asked_at?: Date | null;
   handoff_resolved_at?: Date | null;
+  /** 092: who closed it (a person's name in the console, or a key's); null when nobody did or it is open again. */
+  handoff_resolved_by?: string | null;
   handoff_released_at?: Date | null;
   mode: "assistant" | "human";
   assignee_id: string | null;
@@ -339,6 +342,8 @@ export interface ConversationRow {
   assignee_key_at?: Date | null;
   assignee_name: string | null;
   assigned_at?: Date | null;
+  /** 092: raised by every change of who handles it or of the request's state (see assignmentOf). */
+  assignment_rev?: number;
   /** The visitor's acknowledgement of the privacy notice (1.0.43): when, and which version. */
   privacy_ack_at?: Date | null;
   privacy_ack_version?: string | null;
@@ -587,6 +592,12 @@ export function handoffEndedAt(r: Pick<ConversationRow, EndedFields>): Date | nu
   const ended = handoffEnded(r);
   return ended === null ? null : ended === "released" ? r.handoff_released_at! : r.handoff_resolved_at!;
 }
+
+/**
+ * SQL on a conversations row: in the Inbox's «Waiting» list (asked for, not closed, nobody on it), also after a hand-back
+ * while the visitor talks to the assistant again. The list, its counts and the operators' alerts read it from here.
+ */
+export const INBOX_WAITING = "handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AND mode = 'assistant'";
 
 /** SQL on a conversations row, before an UPDATE changes it: the visitor waits for a person (as visitorWaitingSince). */
 export const VISITOR_WAITING =
@@ -1328,6 +1339,17 @@ export const channelProvider = (sql: Tx, table = "c") =>
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
 
 /**
+ * How the request is handled now, as an opaque token (1.0.55, AdminConversation `assignment`): who handles it (a person or
+ * a key), since when, when it was last asked for, handed back or closed, and the count of such changes (assignment_rev,
+ * raised under the row lock by each of them and by every take-over: two take-overs within one millisecond differ too).
+ */
+export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev">): string => {
+  const at = (d: Date | null | undefined) => (d ? String(d.getTime()) : "");
+  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at), String(r.assignment_rev ?? 0)];
+  return sha256(parts.join("|")).subarray(0, 12).toString("base64url");
+};
+
+/**
  * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
  * reply to visitors; the others see neither.
  */
@@ -1342,6 +1364,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffRequestedAt: isoOrNull(r.handoff_at),
   handoffReason: r.handoff_reason ?? null,
   handoffResolvedAt: isoOrNull(r.handoff_resolved_at ?? null),
+  handoffResolvedBy: r.handoff_resolved_at ? (r.handoff_resolved_by ?? null) : null,
   handoffReleasedAt: isoOrNull(r.handoff_released_at ?? null),
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
@@ -1352,6 +1375,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffAskedAt: isoOrNull(askedAt(r)),
   mode: r.mode,
   assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
+  assignment: assignmentOf(r),
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
   channel:
     r.channel_provider && threadOfSubject(r.subject_id)
@@ -1440,7 +1464,7 @@ export async function adminListConversations(
     WHERE c.tenant_id = ${tenantId}
       ${page}
       ${h === "any" ? sql`AND c.handoff_at IS NOT NULL` : sql``}
-      ${h === "waiting" ? sql`AND c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'` : sql``}
+      ${h === "waiting" ? sql`AND ${sql.unsafe(INBOX_WAITING)}` : sql``}
       ${h === "active" ? sql`AND c.mode = 'human'` : sql``}
       ${h === "resolved" ? sql`AND c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant'` : sql``}
       ${filter.assigneeId ? sql`AND (c.assignee_id = ${filter.assigneeId} OR (c.assignee_key_id = ${filter.assigneeId} AND c.assignee_key_at = c.assigned_at))` : sql``}
@@ -1459,7 +1483,7 @@ export async function inboxCounts(
   filter: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">,
 ): Promise<{ waiting: number; unanswered: number; active: number; mine: number; resolved: number; waitingBySite: Record<string, number>; staleHours: number }> {
   const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
-  const waiting = sql`c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'`;
+  const waiting = sql.unsafe(INBOX_WAITING);
   const [[n], bySite] = await Promise.all([
     sql<{ waiting: string; unanswered: string; active: string; mine: string; resolved: string }[]>`
       SELECT

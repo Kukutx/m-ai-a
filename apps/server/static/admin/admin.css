@@ -1099,3 +1099,12 @@ tbody tr td{transition:background-color .1s}
   .hint-more::after{content:"";position:absolute;inset:-9px -13px}
   .mobilebar{padding-block:2px}
 }
+
+/* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
+.alerts-panel>p{margin:0 0 var(--space-2)}
+.alerts-panel>.row{margin-bottom:var(--space-2)}
+/* A long label (Italian, large text on a phone) wraps inside its button instead of widening the panel past its card or dialog. */
+.alerts-panel .btn{white-space:normal;max-width:100%;text-align:start}
+.alerts-panel>p[role=status]:empty{display:none}
+.alerts-panel>p.alerts-device:empty{display:none}
+.alerts-panel>p.alerts-device.warn{color:var(--warn);background:var(--warn-soft);padding:var(--space-2) var(--space-3);border-radius:var(--radius-small)}
