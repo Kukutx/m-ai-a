@@ -18,9 +18,10 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { streamAccess } from "../src/http/streamAccess.js";
+import { rotateSecrets, type RotationReport } from "../src/ops/rotateSecrets.js";
 import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, type AlertDeps } from "../src/inbox/alerts.js";
 import { generateVAPIDKeys } from "web-push";
-import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
+import { decrypt, deriveKey, encrypt, isCurrent, keyring, sha256 } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { streamIds } from "../src/lib/streamIds.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -283,6 +284,26 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await sql`DELETE FROM console_users WHERE tenant_id = ${tenantId}`;
   });
 
+  it("registers one computer once when its tabs, or two sign-ins in it, register at the same time", async () => {
+    const anna = await person("anna23@shop.example", "agent");
+    const bruno = await person("bruno23@shop.example", "agent");
+    const b = browser(`${pushUrl}/send/same23`);
+    const put = (token: string, sub = b.subscription) => req("PUT", "/v1/admin/me/alerts/device", { token, body: { subscription: sub, language: "it" } });
+    const rows = (sub = b.subscription) => sql<{ id: string; user_id: string }[]>`SELECT id, user_id FROM operator_push_devices WHERE endpoint_hash = ${sha256(sub.endpoint)}`;
+    // Anna's tabs, restored together, each register the browser's one subscription.
+    expect((await Promise.all(Array.from({ length: 6 }, () => put(anna.token)))).map((r) => r.status)).toEqual(Array(6).fill(200));
+    const [first, ...more] = await rows();
+    expect([first?.user_id, more.length]).toEqual([anna.id, 0]);
+    // Once more from one of them: the same registration, not a new one.
+    await register(anna.token, b.subscription);
+    expect((await rows()).map((r) => r.id)).toEqual([first!.id]);
+    // People signed in to one browser (a tab each) turn alerts on at once: no error, one of them has the computer.
+    const shared = browser(`${pushUrl}/send/shared23`).subscription;
+    const people = [anna, bruno, await person("carla23@shop.example", "agent"), await person("dario23@shop.example", "agent")];
+    expect((await Promise.all(people.map((x) => put(x.token, shared)))).map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(await rows(shared)).toHaveLength(1);
+  });
+
   it("registers a computer for a person who answers, with this sign-in only, and keeps its address encrypted", async () => {
     const anna = await person("anna2@shop.example", "agent");
     const edo = await person("edo2@shop.example", "editor");
@@ -533,13 +554,14 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const before = await read();
     const next = keyring(deriveKey("the-new-secret-key-of-this-test-0123456789ab", "alerts-test"), [s.secretsKey]);
     const counts = [
-      { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1 },
-      { table: "instance_settings", total: 1, rotated: 1, unreadable: 0 },
+      { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1, remade: true },
+      { table: "instance_settings", total: 1, rotated: 1, unreadable: 0, remade: true },
     ];
-    // A dry run counts and writes nothing.
-    expect(await rotateAlertSecrets(sql, next, { dryRun: true })).toMatchObject(counts);
+    // The rotation every caller runs (the command, an upgrade) does it with the other secrets: a dry run counts, writes nothing.
+    const alertsOf = (report: RotationReport[]) => report.filter((r) => r.remade);
+    expect(alertsOf(await rotateSecrets(sql, next, { dryRun: true }))).toMatchObject(counts);
     expect(await read()).toEqual(before);
-    expect(await rotateAlertSecrets(sql, next)).toMatchObject(counts);
+    expect(alertsOf(await rotateSecrets(sql, next))).toMatchObject(counts);
     const after = await read();
     expect(isCurrent(next, after.anna) && isCurrent(next, after.pair)).toBe(true);
     expect(decrypt(next, after.anna)).toBe(decrypt(s.secretsKey, before.anna));
@@ -843,6 +865,40 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
     expect((await close(back.id, first, 409)).error.details).toMatchObject({ reason: "request_changed" });
     for (const id of [keyed.id, back.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("says who closed a request: a person by their name, a key by its name, nobody while it is open again", async () => {
+    const anna = await person("anna24@shop.example", "agent");
+    const closedBy = async (id: string) => (await admin("GET", `/conversations/${id}`)).handoffResolvedBy;
+    // Closed with nobody closing it, as an idle channel's request or a wait that ran out is.
+    const closedByNobody = (id: string) =>
+      sql`UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_name = NULL, assigned_at = NULL, handoff_resolved_at = now() WHERE id = ${id}`;
+    const r = await request();
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await releaseAs(anna.token, r.id, true);
+    expect(await closedBy(r.id)).toBe("anna24");
+    // Taken over again, so open again: nobody has closed it, also once it is closed by nobody.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    expect(await closedBy(r.id)).toBeNull();
+    await closedByNobody(r.id);
+    expect(await closedBy(r.id)).toBeNull();
+    // A key that handled it under a name closes it: that name.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: adminKey, body: { displayName: "Sportello" } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    expect(await closedBy(r.id)).toBe("Sportello");
+    // The person asks again: open, nobody has closed it, also once it is closed by nobody.
+    await json(req("POST", `/v1/conversations/${r.id}/handoff`, { token: r.token, body: { reason: "Ancora io" } }), 200);
+    expect(await closedBy(r.id)).toBeNull();
+    await closedByNobody(r.id);
+    expect(await closedBy(r.id)).toBeNull();
+    // A key that never handled it closes it: the key's own name. Handed back: nobody.
+    await json(req("POST", `/v1/conversations/${r.id}/handoff`, { token: r.token, body: { reason: "Di nuovo" } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    expect(await closedBy(r.id)).toBe("bridge");
+    const back = await request();
+    await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
+    await releaseAs(anna.token, back.id, false);
+    expect(await closedBy(back.id)).toBeNull();
   });
 
   it("tells a take-over from one in the same millisecond, and is not changed by what does not change the handling", async () => {

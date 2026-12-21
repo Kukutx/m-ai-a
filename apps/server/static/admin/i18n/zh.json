@@ -2860,6 +2860,7 @@
 "The last alerts did not reach this computer: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.": "最近的提醒未到达这台电脑：服务器无法把它们交给浏览器的通知服务。问题解决之前，只有控制台在某个标签页中打开时才会收到提醒。",
 "Last alert sent to this computer: {0}": "最近一次发送到这台电脑的提醒：{0}",
 "Resolved request": "请求已解决",
+"Resolved by {0}: {1}": "由 {0} 解决：{1}",
 "Resolved: {0}": "已解决：{0}",
 "Handled by {0}": "由 {0} 处理",
 "Handled by someone on the team": "由工作人员处理",

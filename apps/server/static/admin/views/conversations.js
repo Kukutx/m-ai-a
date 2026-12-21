@@ -16,10 +16,14 @@ const MESSAGE_STATUS = { streaming: tx("in progress"), failed: tx("error"), canc
 /** An answer's (or a run's) state; one stopped by a pause of the widget (its run's code) says so, apart from one the visitor stopped. */
 const answerState = (status, t) => (status === "cancelled" && t?.error?.code === "widget_paused" ? tx("stopped by the pause") : (MESSAGE_STATUS[status] ?? status));
 
-/** How the latest request for a person ended (1.0.47; closed by the team, with when, since 1.0.55), in words; null otherwise. */
+/** How the latest request for a person ended (1.0.47; closed by the team, with when and by whom, since 1.0.55), in words; null otherwise. */
 export const endedText = (c) =>
   c.handoffEnded === "resolved"
-    ? c.handoffResolvedAt ? tx("Resolved: {0}", fmtDate(c.handoffResolvedAt)) : tx("Resolved request")
+    ? c.handoffResolvedAt
+      ? c.handoffResolvedBy
+        ? tx("Resolved by {0}: {1}", c.handoffResolvedBy, fmtDate(c.handoffResolvedAt))
+        : tx("Resolved: {0}", fmtDate(c.handoffResolvedAt))
+      : tx("Resolved request")
     : (({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null);
 /** The badge of a request: done when resolved; plain when the visitor cancelled (their own choice); a warning otherwise. */
 export const endedBadge = (c) => (c.handoffEnded === "resolved" ? "badge ok" : c.handoffEnded === "cancelled" ? "badge" : "badge warn");

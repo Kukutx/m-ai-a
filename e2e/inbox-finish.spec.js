@@ -384,6 +384,10 @@ test("bulk «Segna come risolta» leaves out a request a colleague took over whi
     expect(by.get(ids[0]).handoff_resolved_at).not.toBeNull();
     expect(by.get(ids[1]).handoff_resolved_at).toBeNull();
     expect(by.get(ids[1]).mode).toBe("human");
+    // Among the resolved ones it says who closed it, with when.
+    const me = (await (await page.request.get("/v1/admin/me", { headers: { authorization: `Bearer ${await page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"))}` } })).json()).name;
+    const resolved = await inboxAt(page, `#/inbox?tab=resolved&site=${w.id}`);
+    await expect(resolved.locator(".ib-list .ib-item").filter({ hasText: "Da chiudere insieme 1" }).locator(".badge.ok")).toHaveText(new RegExp(`^Risolta da ${me}: `));
   } finally {
     await drop(ids);
   }

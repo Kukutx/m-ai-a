@@ -330,6 +330,8 @@ export interface ConversationRow {
   /** 057: when the visitor's latest wait for a person started (see askedAt). */
   handoff_asked_at?: Date | null;
   handoff_resolved_at?: Date | null;
+  /** 092: who closed it (a person's name in the console, or a key's); null when nobody did or it is open again. */
+  handoff_resolved_by?: string | null;
   handoff_released_at?: Date | null;
   mode: "assistant" | "human";
   assignee_id: string | null;
@@ -1339,6 +1341,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffRequestedAt: isoOrNull(r.handoff_at),
   handoffReason: r.handoff_reason ?? null,
   handoffResolvedAt: isoOrNull(r.handoff_resolved_at ?? null),
+  handoffResolvedBy: r.handoff_resolved_at ? (r.handoff_resolved_by ?? null) : null,
   handoffReleasedAt: isoOrNull(r.handoff_released_at ?? null),
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
