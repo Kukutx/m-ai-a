@@ -555,6 +555,30 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("the start screen gives a return time only when the general queue and every group are closed by their hours", async () => {
+    const ALL_WEEK = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, exceptions: [] };
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const opensTomorrow = { timeZone: "UTC", weekly: {}, exceptions: [{ date: tomorrow, ranges: [{ from: "09:00", to: "10:00" }] }] };
+    const availability = async () => (await config("main")).handoff.availability as { open: boolean; opensAt: string | null };
+    // Nobody is online.
+    await openAllWeek();
+    await team("Tributi", { hours: opensTomorrow });
+    try {
+      // Within the general hours with nobody online: nobody now (a request is recorded), not the group's later time.
+      expect(await availability()).toMatchObject({ open: false, opensAt: null });
+      // The general queue closed by its hours, a group within its own with nobody online: nobody now, not the general time.
+      await admin("PUT", "/operator-hours", { hours: { ...closedHours(), outsideHours: "contact" } }, 200);
+      const within = await team("Anagrafe", { hours: ALL_WEEK });
+      expect(await availability()).toMatchObject({ open: false, opensAt: null });
+      // Every one closed by its hours: the earliest reopening, the group's tomorrow before the general queue's.
+      await admin("DELETE", `/teams/${within.id}`, undefined, 204);
+      expect(await availability()).toMatchObject({ open: false, opensAt: `${tomorrow}T09:00:00.000Z` });
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await removeTeams();
+    }
+  });
+
   it("keeps organizations apart: another organization's group or person is never reached", async () => {
     const mine = await team("Tributi");
     const theirs = await admin("POST", "/teams", { name: "Tributi", memberIds: [otherUserId] }, 201, otherKey);

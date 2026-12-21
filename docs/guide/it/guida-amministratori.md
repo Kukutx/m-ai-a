@@ -528,7 +528,7 @@ La pagina indica se il team è disponibile in questo momento. La schermata inizi
 In fondo a **Orari degli operatori**, **E-mail all'ufficio** avvisa la casella del tuo ufficio quando qualcuno attende un operatore e nessuno lo vede. Resta spenta finché non inserisci un indirizzo.
 
 - **Indirizzi (facoltativi)**: uno per riga, fino a dieci (per esempio la casella dell'ufficio). Vuoto: nessuna e-mail.
-- Parte un'e-mail quando una persona attende da 30 secondi e nessuno che risponde in **Richieste all'operatore** ha la console aperta (la stessa regola del pallino verde del widget), e quando una persona lascia un contatto, anche se qualcuno è collegato.
+- Parte un'e-mail quando una persona attende da 30 secondi e nessuno che può rispondere a quella richiesta sul suo sito ha la console aperta (la regola degli avvisi: chi risponde solo su un altro sito non conta), e quando una persona lascia un contatto, anche se qualcuno è collegato.
 - **Promemoria se nessuno prende in carico la richiesta**: un'altra e-mail, una sola volta, se la richiesta aspetta ancora (di base 15 minuti dopo l'inizio dell'attesa; da 5 minuti a 4 ore, oppure **Nessun promemoria**). Non per le richieste lasciate fuori orario.
 - Le richieste ravvicinate arrivano in un'unica e-mail, al massimo una ogni 2 minuti. Una richiesta presa in carico, chiusa, restituita all'assistente o annullata prima dell'e-mail non ne fa partire nessuna. Le richieste già in attesa quando inserisci il primo indirizzo non vengono segnalate.
 - L'e-mail indica il canale, l'ora e un link alla richiesta in **Richieste all'operatore**. **Non contiene mai** quello che la persona ha scritto né i suoi dati, neppure il contatto lasciato: si leggono solo nella console. È nella lingua delle altre e-mail della console.

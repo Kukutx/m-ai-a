@@ -528,7 +528,7 @@ The page says whether the team is available now. The widget's start screen shows
 At the bottom of **Operator hours**, **E-mail to the office** tells your office's mailbox when someone waits for a person and nobody sees it. It stays off until you enter an address.
 
 - **Addresses (optional)**: one per line, up to ten (the office's mailbox, for example). Empty: no e-mail.
-- An e-mail goes when someone has waited 30 seconds and nobody who answers in the Inbox has the console open (the same rule as the widget's green dot), and when someone leaves a contact, even with someone online.
+- An e-mail goes when someone has waited 30 seconds and nobody who may answer it on its site has the console open (the rule of the alerts: someone who may answer only on another site does not count), and when someone leaves a contact, even with someone online.
 - **Reminder if nobody takes the request**: one more e-mail, once, if the request still waits (by default 15 minutes after the wait started; from 5 minutes to 4 hours, or **No reminder**). Not for requests left outside hours.
 - Requests close together come in one e-mail, at most one every 2 minutes. A request taken, closed, handed back or cancelled before its e-mail sends none. Requests already waiting when you enter the first address are not mailed about.
 - The e-mail names the channel, the time and a link to the request in the Inbox. It **never** holds what the person wrote or their details, not even the contact they left: those are read in the console only. It is in the language of the console's other e-mails.
