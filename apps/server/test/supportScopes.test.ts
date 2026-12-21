@@ -29,9 +29,12 @@ const key = (r: { method: string; path: string }) => `${r.method.toUpperCase()} 
 const concrete = (path: string) => path.replace(/\{[^}]+\}/g, "zz9");
 
 /** A support session's row, as the lookup gives it. */
-const row = (scope: SupportScope, sites: string[] | null = null): SessionRow => ({
+const row = (scope: SupportScope, sites: string[] | null = null, byManagement = false): SessionRow => ({
   id: "sps_1", grant_id: "sgr_1", tenant_id: "ten_1", operator_id: "usr_op", operator_name: "Operator", scope, sites, expires_at: new Date(Date.now() + 3600_000), last_seen_at: new Date(),
+  by_management: byManagement,
 });
+/** Reads that hold visitors' words: quality-test cases and runs (copied from them). */
+const VISITOR_WORDS = ["GET /evals/{id}/cases", "GET /evals/{id}/runs", "GET /eval-runs/{id}"];
 
 /** Reads of people's security outside the two reads `configuration` lists (people with masked addresses, the audit log). */
 const SECURITY_READS = new Set(["GET /users", "GET /audit-log"]);
@@ -122,9 +125,29 @@ describe("support scopes", () => {
     }
   });
 
-  it("refuses in the guard alone what a scope does not list, whatever the route layer would do", async () => {
+  it("reads quality-test cases and runs only with an owner's approval, never on a grant the management approved", () => {
+    // An owner's approval of conversations or write reads them; the same scopes approved by the management never do.
+    for (const scope of ["conversations", "write"] as const) expect(VISITOR_WORDS.filter((r) => !scopeRoutes(scope).includes(r)), scope).toEqual([]);
     for (const scope of SCOPES) {
-      const actor = { ...supportActor(row(scope)), allows: undefined };
+      expect(VISITOR_WORDS.filter((r) => scopeRoutes(scope, true).includes(r)), scope).toEqual([]);
+      // Nothing else is taken away: the management's list is the owner's without those reads.
+      expect(scopeRoutes(scope).filter((r) => !VISITOR_WORDS.includes(r) && !scopeRoutes(scope, true).includes(r)), scope).toEqual([]);
+      const actor = supportActor(row(scope, null, true));
+      expect(actor.supportByManagement).toBe(true);
+      for (const entry of VISITOR_WORDS) {
+        const [method, path] = entry.split(" ") as [string, string];
+        expect([scope, entry, actor.allows!(method, `/v1/admin${path}`), requestAllowed(scope, method, `/v1/admin${concrete(path)}`, admin, true)]).toEqual([scope, entry, false, false]);
+      }
+      expect(admin.filter((r) => actor.allows!(r.method, r.path) !== scopeAllows(scope, r.method, r.path, true)).map(key), scope).toEqual([]);
+    }
+    const owners = supportActor(row("write"));
+    expect(owners.allows!("GET", "/v1/admin/evals/{id}/cases")).toBe(true);
+    expect(requestAllowed("write", "GET", "/v1/admin/evals/ev_1/cases", admin)).toBe(true);
+  });
+
+  it("refuses in the guard alone what a scope does not list, whatever the route layer would do", async () => {
+    for (const [scope, byManagement] of [...SCOPES.map((x) => [x, false] as const), ["write", true] as const]) {
+      const actor = { ...supportActor(row(scope, null, byManagement)), allows: undefined };
       const app = new Hono<AppEnv>();
       app.onError((err, c) => c.json({ reason: ((err as ApiError).details as { reason?: string } | undefined)?.reason ?? null }, ((err as ApiError).status ?? 500) as 403));
       app.use("*", async (c, next) => {
@@ -133,7 +156,9 @@ describe("support scopes", () => {
       });
       app.use("/v1/admin/*", supportGuard(s));
       app.all("*", (c) => c.text("reached"));
-      for (const [method, path] of [["GET", "/v1/admin/keys"], ["GET", "/v1/admin/sso"], ["POST", "/v1/admin/widgets"], ["DELETE", "/v1/admin/users/usr_1"], ["GET", "/v1/admin/conversations/export"], ["GET", "/v1/admin/no-such-route"]] as const) {
+      const refused = [["GET", "/v1/admin/keys"], ["GET", "/v1/admin/sso"], ["POST", "/v1/admin/widgets"], ["DELETE", "/v1/admin/users/usr_1"], ["GET", "/v1/admin/conversations/export"], ["GET", "/v1/admin/no-such-route"]] as [string, string][];
+      if (byManagement) refused.push(["GET", "/v1/admin/evals/ev_1/cases"], ["GET", "/v1/admin/evals/ev_1/runs"], ["GET", "/v1/admin/eval-runs/run_1"]);
+      for (const [method, path] of refused) {
         const r = await app.request(path, { method });
         expect([scope, method, path, r.status, ((await r.json()) as { reason: string }).reason]).toEqual([scope, method, path, 403, "support_scope"]);
       }

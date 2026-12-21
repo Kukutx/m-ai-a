@@ -33,6 +33,7 @@ const NAMED: Record<string, string | [string, string]> = {
   "DELETE /keys/:id": "keys.revoke",
   "GET /conversations/export": "conversations.export",
   "POST /logout": "auth.logout",
+  "POST /support/management/allow": "support.management-allow",
   "POST /evals/:id/runs": "evals.run",
   "POST /insights/topics": "insights.analyze-topics",
   "POST /evals/:id/cases": "eval-cases.create",

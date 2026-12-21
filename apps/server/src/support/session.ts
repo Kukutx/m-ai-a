@@ -4,9 +4,10 @@
  * console session in the platform organization (either carrier): signing out there removes it (ON DELETE CASCADE).
  *
  * Every request reads it again with its grant, its customer and the operator's session: it is refused (401) once any of
- * them ends: the grant revoked, ended or past its time, the session left, the operator's session ended or the operator
- * disabled, the customer suspended (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, support access off for it
- * (SUPPORT_ACCESS off and the customer not managed by the provider).
+ * them ends: the grant revoked, ended or past its time, the session left or unused for its idle limit
+ * (SUPPORT_IDLE_MINUTES when it opened), the operator's session ended or the operator disabled, the customer suspended
+ * (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, support access off for it (SUPPORT_ACCESS off and the
+ * customer not managed by the provider).
  */
 import type { Permission, SupportScope, SupportSessionInfo } from "@m-ai-a/protocol";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformRole, SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
@@ -46,11 +47,17 @@ export interface SessionRow {
   sites: string[] | null;
   expires_at: Date;
   last_seen_at: Date;
+  /** Its grant was approved by the management agreement (not by an owner). */
+  by_management: boolean;
 }
 
-/** The support actor of a session: no role of the customer's (`viewer` for any check still reading one), never an owner. */
+/**
+ * The support actor of a session: no role of the customer's (`viewer` for any check still reading one), never an owner.
+ * A grant the management approved reaches what its scope lists without what holds visitors' words (scopes.ts).
+ */
 export function supportActor(r: SessionRow): Actor {
   const scope = r.scope;
+  const byManagement = r.by_management;
   return {
     type: "support",
     id: r.operator_id,
@@ -63,17 +70,20 @@ export function supportActor(r: SessionRow): Actor {
     owner: false,
     grantId: r.grant_id,
     supportScope: scope,
+    supportByManagement: byManagement,
     supportSessionId: r.id,
-    allows: (method: string, path: string) => scopeAllows(scope, method, path),
+    allows: (method: string, path: string) => scopeAllows(scope, method, path, byManagement),
   };
 }
 
 /**
  * Opens a support session on `grant` (locked by `enterable`) for the operator's own session `operatorSession` (its
- * console_sessions.token_hash). It ends when the grant ends or the operator's session does, whichever is first.
+ * console_sessions.token_hash). It ends when the grant ends or the operator's session does, whichever is first, or
+ * once unused for `rules.SUPPORT_IDLE_MINUTES`.
  */
 export async function openSession(
   tx: Tx,
+  rules: Pick<SupportRules, "SUPPORT_IDLE_MINUTES">,
   grant: GrantRow,
   operatorSession: Buffer,
   meta: { ip: string | null; userAgent: string | null },
@@ -85,9 +95,9 @@ export async function openSession(
   const token = SUPPORT_SESSION_PREFIX + randomToken(32);
   const id = `sps_${ulid()}`;
   const [row] = await tx<{ expires_at: Date }[]>`
-    INSERT INTO support_sessions (id, token_hash, grant_id, tenant_id, operator_id, operator_session, expires_at, ip, user_agent)
+    INSERT INTO support_sessions (id, token_hash, grant_id, tenant_id, operator_id, operator_session, expires_at, idle_minutes, ip, user_agent)
     VALUES (${id}, ${sha256(token)}, ${grant.id}, ${grant.tenant_id}, ${grant.operator_id}, ${operatorSession},
-      LEAST(${grant.expires_at!}::timestamptz, ${os.expires_at}::timestamptz), ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null})
+      LEAST(${grant.expires_at!}::timestamptz, ${os.expires_at}::timestamptz), ${rules.SUPPORT_IDLE_MINUTES}, ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null})
     RETURNING expires_at`;
   return { token, expiresAt: row!.expires_at, id };
 }
@@ -100,7 +110,8 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
   if (!token.startsWith(SUPPORT_SESSION_PREFIX)) return null;
   const hash = sha256(token);
   const [r] = await sql<SessionRow[]>`
-    SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at
+    SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at,
+      coalesce(g.instruction->>'by' = 'management', false) AS by_management
     FROM support_sessions s
       JOIN support_grants g ON g.id = s.grant_id
       JOIN tenants t ON t.id = s.tenant_id
@@ -108,12 +119,14 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
       JOIN console_users u ON u.id = os.user_id
     WHERE s.token_hash = ${hash}
       AND s.expires_at > now()
+      AND s.last_seen_at > now() - make_interval(mins => s.idle_minutes)
       AND g.status = 'approved' AND g.expires_at > now()
       AND g.tenant_id = s.tenant_id AND g.operator_id = s.operator_id
       AND os.expires_at > now() AND u.id = s.operator_id AND NOT u.disabled AND u.platform_role IN ${sql(SUPPORT_ROLES)}
       AND (t.status = 'active' OR ${rules.SUPPORT_WHEN_SUSPENDED})
       AND (${everywhere} OR t.management = 'managed')
       AND NOT EXISTS (SELECT 1 FROM support_policies p WHERE p.tenant_id = s.tenant_id AND p.mode = 'off')`;
+  // Used now: written at most once a minute, well within the shortest idle limit (5 minutes).
   if (r && Date.now() - r.last_seen_at.getTime() > 60_000) {
     await sql`UPDATE support_sessions SET last_seen_at = now() WHERE id = ${r.id}`;
   }
@@ -140,7 +153,8 @@ export async function closeSession(sql: Tx, id: string): Promise<boolean> {
 export async function sessionInfo(sql: Tx, actor: Actor): Promise<SupportSessionInfo | null> {
   if (actor.type !== "support" || !actor.supportSessionId) return null;
   const [r] = await sql<(SessionRow & { tenant_name: string })[]>`
-    SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at, t.name AS tenant_name
+    SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at,
+      coalesce(g.instruction->>'by' = 'management', false) AS by_management, t.name AS tenant_name
     FROM support_sessions s JOIN support_grants g ON g.id = s.grant_id JOIN tenants t ON t.id = s.tenant_id
     WHERE s.id = ${actor.supportSessionId}`;
   if (!r) return null;

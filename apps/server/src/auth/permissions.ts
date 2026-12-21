@@ -48,6 +48,8 @@ export interface Actor {
   /** Support access: the grant, its scope and the support session. */
   grantId?: string;
   supportScope?: "configuration" | "conversations" | "write";
+  /** Support access whose grant the management agreement approved: its scope without what holds visitors' words. */
+  supportByManagement?: boolean;
   supportSessionId?: string;
 }
 

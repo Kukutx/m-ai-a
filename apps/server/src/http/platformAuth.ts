@@ -1,8 +1,10 @@
 /**
  * Who may call the platform API (1.0.55), set as `c.get("operator")`:
  * - an operator: a console session (in Authorization, or the browser's cookie with CONSOLE_PREVIEW) of a person of the
- *   platform organization, enabled, with a second factor (403 `second_factor_required` until they set one up in My
- *   account). A customer's session is 403 `platform_operator`: customers never reach /v1/platform.
+ *   platform organization, enabled, with an authenticator app (403 `second_factor_required` until they set one up in
+ *   My account). A passkey alone is not enough here: every marked call (entering a customer's console, making a
+ *   customer managed) is confirmed with a fresh code of the app, claimed once, and the console has no passkey proof for
+ *   a single call. A customer's session is 403 `platform_operator`: customers never reach /v1/platform.
  * - a named platform key (`ga_platform_…`): alive, with its role.
  * - the installation's PLATFORM_ADMIN_TOKEN, while it is set (scripts).
  * Off (PLATFORM_API), every route answers 404, as if it did not exist. Each caller is limited per minute, and failed
@@ -32,25 +34,29 @@ export const PLATFORM_LIMITS = { perCaller: { limit: 600, seconds: 60 }, failure
 
 interface OperatorFacts {
   platform_role: PlatformRole | null;
-  has_factor: boolean;
+  /** An authenticator app: what confirms each marked call (codeConfirmation). */
+  has_app: boolean;
 }
 
 async function operatorFacts(s: Services, userId: string): Promise<OperatorFacts | null> {
   const [r] = await s.sql<OperatorFacts[]>`
-    SELECT u.platform_role, (u.totp_secret_enc IS NOT NULL OR EXISTS (SELECT 1 FROM console_passkeys p WHERE p.user_id = u.id)) AS has_factor
+    SELECT u.platform_role, u.totp_secret_enc IS NOT NULL AS has_app
     FROM console_users u JOIN tenants t ON t.id = u.tenant_id WHERE u.id = ${userId} AND t.kind = 'platform'`;
   return r ?? null;
 }
 
 const notOperator = () => forbidden("only the provider's operators use the platform API", { reason: "platform_operator" });
 const noFactor = () =>
-  forbidden("set up a second factor (an authenticator app or a passkey) in My account before using the platform", { reason: "second_factor_required" });
+  forbidden("set up an authenticator app in My account before using the platform: its codes confirm entering a customer's console", {
+    reason: "second_factor_required",
+    factor: "totp",
+  });
 
 /** The operator of a person's session, or a refusal. */
 async function operatorOf(s: Services, user: { id: string; email: string; tenant_id: string }, session: PlatformActor["session"]): Promise<PlatformActor> {
   const facts = await operatorFacts(s, user.id);
   if (!facts?.platform_role) throw notOperator();
-  if (!facts.has_factor) throw noFactor();
+  if (!facts.has_app) throw noFactor();
   return {
     kind: "operator", id: user.id, name: user.email, email: user.email, role: facts.platform_role,
     permissions: platformRolePermissions(facts.platform_role), tenantId: user.tenant_id, session,
@@ -64,7 +70,7 @@ function codeConfirmation(c: Context<AppEnv>, s: Services, operatorId: string): 
     const code = c.req.header(PLATFORM_CODE_HEADER)?.trim();
     const account = await signIns(s).account(operatorId);
     if (!account) throw sessionEnded();
-    if (!code) throw confirmRequired(action, account.totp_secret_enc ? ["totp"] : []);
+    if (!code) throw confirmRequired(action, ["totp"]);
     await secondFactorService(s).stepUp(account, { code, proofs: ["totp"] }, `platform ${action}`, requestMeta(c));
     c.set("confirmed", true);
     return null;

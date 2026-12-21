@@ -11,7 +11,9 @@
  * - `conversations`: `configuration` and the reads of `conversations:read`, the quality tests' cases and runs too.
  *   Never an export.
  * - `write`: `configuration` and a listed set of changes: assistants (not deleting one: owners only), knowledge
- *   sources, documents and verified answers, playbooks, quality tests. Never widgets (a new or rotated identity secret
+ *   sources, documents and verified answers, playbooks, quality tests. Approved by an owner, it reads the quality
+ *   tests' cases and runs; approved by the management agreement (no owner asked), it does not: they hold visitors'
+ *   words, as conversations do. Never widgets (a new or rotated identity secret
  *   opens visitors' conversations), widget access rules, webhooks, actions, MCP servers, model connections, model
  *   orders, channels, quick replies, opening hours, people, keys, settings, erasure, exports, or a test that sends
  *   credentials to an address (`/sources/test-api`, `/sources/test-feed`). Sources of type `api` and `suggestions`
@@ -88,6 +90,9 @@ const CONVERSATIONS: readonly Entry[] = [
   "GET /subjects/{subjectId}/memories",
 ];
 
+/** Reads that hold visitors' words (quality-test cases are copied from them): never without an owner's approval. */
+const VISITOR_WORDS: readonly Entry[] = ["GET /evals/{id}/cases", "GET /evals/{id}/runs", "GET /eval-runs/{id}"];
+
 const WRITE: readonly Entry[] = [
   "POST /assistants",
   "PATCH /assistants/{id}",
@@ -99,9 +104,6 @@ const WRITE: readonly Entry[] = [
   "PATCH /sources/{id}",
   "DELETE /sources/{id}",
   "POST /sources/{id}/sync",
-  "GET /evals/{id}/cases",
-  "GET /evals/{id}/runs",
-  "GET /eval-runs/{id}",
   "PUT /sources/{id}/answers",
   "POST /sources/{id}/answers/import",
   "POST /sources/{id}/answers/import-file",
@@ -126,12 +128,23 @@ const WRITE: readonly Entry[] = [
 const LISTS: Record<SupportScope, ReadonlySet<string>> = {
   configuration: new Set([...ALWAYS, ...CONFIGURATION]),
   conversations: new Set([...ALWAYS, ...CONFIGURATION, ...CONVERSATIONS]),
-  // Writing needs reading what is written: the quality tests' cases and runs are in the list above. Conversations are not.
-  write: new Set([...ALWAYS, ...CONFIGURATION, ...WRITE]),
+  // Writing needs reading what is written: an owner's approval of `write` reads the quality tests' cases and runs too.
+  // Conversations are not.
+  write: new Set([...ALWAYS, ...CONFIGURATION, ...WRITE, ...VISITOR_WORDS]),
 };
 
+/** The same scopes approved by the management agreement: nothing that holds visitors' words. */
+const withoutVisitorWords = (list: ReadonlySet<string>): ReadonlySet<string> => new Set([...list].filter((e) => !(VISITOR_WORDS as readonly string[]).includes(e)));
+const BY_MANAGEMENT: Record<SupportScope, ReadonlySet<string>> = {
+  configuration: withoutVisitorWords(LISTS.configuration),
+  conversations: withoutVisitorWords(LISTS.conversations),
+  write: withoutVisitorWords(LISTS.write),
+};
+
+const listOf = (scope: SupportScope, byManagement: boolean) => (byManagement ? BY_MANAGEMENT : LISTS)[scope];
+
 /** The routes of a scope, as `METHOD /path` below /v1/admin (for the tests and the API reference). */
-export const scopeRoutes = (scope: SupportScope): readonly string[] => [...LISTS[scope]].sort();
+export const scopeRoutes = (scope: SupportScope, byManagement = false): readonly string[] => [...listOf(scope, byManagement)].sort();
 
 /** `/v1/admin/widgets/:id` or `/v1/admin/widgets/{id}` → `/widgets/{id}`; null outside /v1/admin. */
 function relative(path: string): string | null {
@@ -139,10 +152,13 @@ function relative(path: string): string | null {
   return path.slice("/v1/admin".length).replace(/:(\w+)/g, "{$1}");
 }
 
-/** Whether `scope` allows `method path`, the route's declared path (OpenAPI `{id}` or Hono `:id` style). */
-export function scopeAllows(scope: SupportScope, method: string, path: string): boolean {
+/**
+ * Whether `scope` allows `method path`, the route's declared path (OpenAPI `{id}` or Hono `:id` style); `byManagement`:
+ * the grant was approved by the management agreement.
+ */
+export function scopeAllows(scope: SupportScope, method: string, path: string, byManagement = false): boolean {
   const rel = relative(path);
-  return rel !== null && LISTS[scope].has(`${method.toUpperCase()} ${rel}`);
+  return rel !== null && listOf(scope, byManagement).has(`${method.toUpperCase()} ${rel}`);
 }
 
 const templates = new Map<string, RegExp>();
@@ -162,7 +178,14 @@ function templatePattern(rel: string): RegExp {
  * declared route matches is refused. This runs before the route's own check, so a support session reaches no route that
  * is not on its list, declared through route() or not.
  */
-export function requestAllowed(scope: SupportScope, method: string, requestPath: string, declared: readonly { method: string; path: string }[]): boolean {
+export function requestAllowed(
+  scope: SupportScope,
+  method: string,
+  requestPath: string,
+  declared: readonly { method: string; path: string }[],
+  byManagement = false,
+): boolean {
+  const list = listOf(scope, byManagement);
   const rel = relative(requestPath.replace(/\/+$/, "") || requestPath);
   if (rel === null) return false;
   const m = method.toUpperCase();
@@ -172,7 +195,7 @@ export function requestAllowed(scope: SupportScope, method: string, requestPath:
     const t = relative(r.path);
     if (t === null || !templatePattern(t).test(rel)) continue;
     matched = true;
-    if (!LISTS[scope].has(`${m} ${t}`)) return false;
+    if (!list.has(`${m} ${t}`)) return false;
   }
   return matched;
 }

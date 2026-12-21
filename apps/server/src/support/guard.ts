@@ -84,7 +84,7 @@ export function supportGuard(s: Services): MiddlewareHandler<AppEnv> {
     if (actor?.type !== "support" || !actor.supportScope) return next();
     const scope = actor.supportScope;
     const method = c.req.method.toUpperCase();
-    if (!requestAllowed(scope, method, c.req.path, routeRegistry())) {
+    if (!requestAllowed(scope, method, c.req.path, routeRegistry(), actor.supportByManagement === true)) {
       throw forbidden(`support access (${scope}) does not reach this`, { reason: "support_scope", scope });
     }
     if (scope === "write") {
