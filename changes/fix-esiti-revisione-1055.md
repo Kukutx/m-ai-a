@@ -5,9 +5,11 @@
 ### Fixes
 
 - **The model editor forgets a typed API key when the provider or the server changes.** The key goes only to the provider and server it was typed for, and a hidden key field sends nothing; the model list asked for meanwhile is dropped. The approval for confidential data and **Private** are unticked too, and a line under the provider says so. The model list, which loads by itself, shows its problems under the key and no longer replaces the result of **Test the connection**.
+- **A language added to the privacy acknowledgement with its text left empty no longer stops the widget from saving.** That language is left out of `texts`, so its visitors read the built-in text, as the hint says; a text without a language is still refused.
 
 ## Per i clienti
 
 ### Correzioni
 
 - **Collega un modello dimentica la chiave inserita quando cambi fornitore o indirizzo del server.** La chiave va solo al fornitore e al server per cui l'hai inserita. Anche «Autorizzato ai dati riservati» e **Privato** vengono tolti, e una riga sotto il fornitore lo dice: spuntali di nuovo se valgono anche per il nuovo servizio. L'elenco dei modelli, che si carica da solo, non copre più il risultato di **Prova la connessione**.
+- **Una lingua aggiunta alla conferma dell'informativa sulla privacy, con il testo lasciato vuoto, non blocca più il salvataggio del widget.** Per quella lingua i visitatori leggono il testo predefinito.

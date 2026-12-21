@@ -641,9 +641,12 @@ function privacyAckEditor(initial) {
       }
       return null;
     },
-    /** Undefined while never set and left off, so widgets that do not use it stay as they were. */
+    /**
+     * Undefined while never set and left off, so widgets that do not use it stay as they were. A language whose text is
+     * left empty is left out, so it gets the built-in text; a text without its language is sent, and refused there.
+     */
     value: () => {
-      const texts = Object.fromEntries([...rows.children].map((r) => r.ackValue()).filter(([lang, text]) => lang || text));
+      const texts = Object.fromEntries([...rows.children].map((r) => r.ackValue()).filter(([, text]) => text));
       const reaskDays = reask.value ? Number(reask.value) : null;
       const also = Object.entries(before).flatMap(([k, box]) => (box.checked ? [k] : []));
       if (!initial && !enabled.checked && !Object.keys(texts).length && reaskDays === null && !also.length) return undefined;
