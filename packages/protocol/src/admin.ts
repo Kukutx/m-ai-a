@@ -2338,6 +2338,11 @@ export const ModelConnection = z.object({
   apiKeyHint: z.string().nullable(),
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
+  /**
+   * The stored key's version: a short hash of its encrypted form (never of the key), which changes whenever another key
+   * is saved or the key is removed; null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
+   */
+  apiKeyVersion: z.string().nullable().optional(),
   /** Aliases this model serves, before the server's own models for them. */
   aliases: z.array(z.string()),
   vision: z.boolean(),
@@ -2347,7 +2352,8 @@ export const ModelConnection = z.object({
    * An outside service trusted with the data of `private` assistants: a contracted provider your
    * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
    * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
-   * the key saved then: a change that sends `apiKey` (a new key or `null`) drops it too, unless it sets it again (1.0.56).
+   * the key saved then: a change that sends another key (a new one, or `null` to remove it) drops it too, unless it sets it again; the
+   * key stored sent again changes nothing (1.0.55).
    */
   trustedPrivate: z.boolean(),
   /**
@@ -2427,17 +2433,24 @@ export const ModelConnectionInput = z.object({
 });
 export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
 /**
- * Where the connection's calls went when it was read, sent back with a change (1.0.56): it is saved only while the
- * connection still has this provider (`expectedProvider`) and address (`expectedBaseUrl`, as read; null for the
- * provider's own API), checked under the lock the save takes. Otherwise 409 `conflict` with
- * `details: { reason: "destination_changed", provider, baseUrl }`, the current ones, and nothing is saved; so a new
- * `apiKey` never lands on a server it was not given for. Left out: no check, as before.
+ * The connection as it was read, sent back with a change (1.0.55), each checked under the lock the save takes; left
+ * out, no check, as before. Otherwise 409 `conflict` and nothing is saved:
+ * - `expectedProvider` and `expectedBaseUrl` (as read; null for the provider's own API): where its calls go. Another
+ *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
+ *   never lands on a server it was not given for.
+ * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
+ *   `details: { reason: "key_changed" }`.
+ * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
+ *   Another one gives `details: { reason: "approval_changed" }`; so an approval taken back meanwhile is not given again
+ *   by someone who did not see that.
  */
-const ExpectedDestination = {
+const AsRead = {
   expectedProvider: ModelProvider.optional(),
   expectedBaseUrl: z.string().max(2048).nullable().optional(),
+  expectedApiKeyVersion: z.string().max(64).nullable().optional(),
+  expectedTrustedPrivate: z.boolean().optional(),
 };
-export const ModelConnectionPatch = z.object(ModelConnectionFields).partial().extend(ExpectedDestination);
+export const ModelConnectionPatch = z.object(ModelConnectionFields).partial().extend(AsRead);
 export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 
 /** Connection details to try before saving; `connectionId` reuses a saved connection's key when `apiKey` is left out. */

@@ -831,13 +831,25 @@ function modelForm(x, names, markings, first, taken = []) {
   // Taken back for another key as its field was left by pressing Save (whose click comes after the field's change) or
   // by Enter, so not read yet: that Save waits for a second one.
   let keyApprovalUnread = false;
+  // What another key took back, and the key it was given for: given back once that key is back (the field cleared,
+  // the removal unticked), as nothing then changes. Not after the person ticked or unticked them, nor another server.
+  let keyTook = null;
   /** Unticks what was given for other details; says whether anything ticked was taken back. */
   const approvalsFollow = () => {
     bindTo(approvedFor);
     const moved = movedFrom(approvedFor);
     if (!moved && approvedFor.key === keyNow()) return false;
+    if (!moved && keyTook?.key === keyNow()) {
+      f.trusted.checked = keyTook.trusted;
+      syncPrivate();
+      if (privateBox) privateBox.checked = keyTook.private;
+      approved();
+      return false;
+    }
     // Another server: the approval and Private. Another key: the approval, and Private where it needs it (syncPrivate).
     const had = moved ? f.trusted.checked || !!privateBox?.checked : outside() && f.trusted.checked;
+    if (moved) keyTook = null;
+    else if (had && !keyTook) keyTook = { key: approvedFor.key, trusted: true, private: !!privateBox?.checked };
     f.trusted.checked = false;
     if (moved && privateBox) privateBox.checked = false;
     approvedFor = { ...destination(), key: keyNow() };
@@ -850,6 +862,7 @@ function modelForm(x, names, markings, first, taken = []) {
     approvalNote.remove();
     keyApprovalNote.remove();
     keyApprovalUnread = false;
+    keyTook = null;
   };
   /**
    * After the server's address was changed and left: what was given or found for another server goes, a key typed
@@ -1113,8 +1126,11 @@ function modelForm(x, names, markings, first, taken = []) {
           // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
           forgetList();
           msg.replaceChildren();
-          // For the provider and address it was opened with: saved only while it still has them (a key above all).
-          const asRead = x ? { expectedProvider: x.provider, expectedBaseUrl: x.baseUrl } : {};
+          // For what it was opened with: saved only while the model still has its provider and address (a key above
+          // all), its key and, to approve, the approval it was read with.
+          const asRead = x
+            ? { expectedProvider: x.provider, expectedBaseUrl: x.baseUrl, expectedTrustedPrivate: x.trustedPrivate, ...(x.apiKeyVersion !== undefined && { expectedApiKeyVersion: x.apiKeyVersion }) }
+            : {};
           try {
             const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", { ...body, ...asRead });
             // The admin's region stayed in the form, but the new address or model set it back to automatic.
@@ -1125,6 +1141,8 @@ function modelForm(x, names, markings, first, taken = []) {
           } catch (err) {
             if (err?.code === "conflict" && err.details?.reason === "destination_changed")
               return msg.replaceChildren(notice(tx("Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again."), true));
+            if (err?.code === "conflict" && ["key_changed", "approval_changed"].includes(err.details?.reason))
+              return msg.replaceChildren(notice(tx("Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again."), true));
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
