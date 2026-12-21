@@ -37,7 +37,7 @@ export const fileKind = (name: string | null) => /\.([a-z0-9]{1,5})$/i.exec(name
 export const maskedData = (t: Strings, text: string) => text.replace(/\[(?:email|tax id|iban|vat|card|phone)\]/g, `[${t.maskedData}]`);
 
 /** Where a sentence ends: a full-width stop, or a stop before a space or the end; a line break ends a line of its own. */
-const SENTENCE_END = /[。！？]|[.!?…]+(?=\s|$)|\n/g;
+const SENTENCE_END = /[\u3002\uFF01\uFF1F]|[.!?\u2026]+(?=\s|$)|\n/g;
 
 /**
  * The first sentence of a text, read out for a new answer (XC-21): up to its first stop or line break after a few words
