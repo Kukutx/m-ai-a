@@ -245,6 +245,24 @@ test("«Add an answer» never saves over the answer open in the editor, and mark
     await expect(dlg.locator("tbody tr")).toHaveCount(2);
     const saved = (await answers()).map((a) => `${a.question} | ${a.answer}`).sort();
     expect(saved).toEqual(["How do I renew an identity card? | Book it at the registry office.", "Where do I pay the waste tax? | At the tax office, or online."]);
+
+    // «Edit» on another answer, with the open one changed: asked first as well. «Edit» on the open one keeps the changes.
+    const rowOf = (text) => dlg.locator("tbody tr", { hasText: text });
+    await rowOf("Where do I pay the waste tax?").getByRole("button", { name: "Edit" }).click();
+    await expect(question).toHaveValue("Where do I pay the waste tax?");
+    await answer.fill("At the tax office, online, or by post.");
+    await rowOf("How do I renew an identity card?").getByRole("button", { name: "Edit" }).click();
+    await leave.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toHaveValue("Where do I pay the waste tax?");
+    await expect(answer).toHaveValue("At the tax office, online, or by post.");
+    await rowOf("Where do I pay the waste tax?").getByRole("button", { name: "Edit" }).click();
+    await expect(question).toBeFocused();
+    await expect(leave).toHaveCount(0);
+    await expect(answer).toHaveValue("At the tax office, online, or by post.");
+    await rowOf("How do I renew an identity card?").getByRole("button", { name: "Edit" }).click();
+    await leave.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(question).toHaveValue("How do I renew an identity card?");
+    expect((await answers()).map((a) => `${a.question} | ${a.answer}`).sort()).toEqual(saved);
   } finally {
     await page.request.delete(`/v1/admin/sources/${source.id}`, { headers: auth() });
   }
@@ -266,8 +284,19 @@ test("Insights on a wide screen: short lists side by side, the others across the
   // The top questions reach the gutter like the cards above them; only running text keeps a reading width.
   const top = await box("Top questions");
   expect(Math.abs(top.x + top.width - (down.x + down.width))).toBeLessThan(2);
-  const paragraphs = shown.locator(".card.ins-read p");
-  for (const width of await paragraphs.evaluateAll((els) => els.map((el) => getComputedStyle(el).maxInlineSize))) expect(width).not.toBe("none");
+  // 72ch of each paragraph's own font, measured beside it: the wide screens' 66ch of other cards does not apply here.
+  const widths = await shown.locator(".card.ins-read p:not(.notice)").evaluateAll((els) =>
+    els.map((el) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;inline-size:72ch";
+      el.append(probe);
+      const ch72 = probe.getBoundingClientRect().width;
+      probe.remove();
+      return { max: parseFloat(getComputedStyle(el).maxInlineSize), ch72 };
+    }),
+  );
+  expect(widths.length).toBeGreaterThan(0);
+  for (const { max, ch72 } of widths) expect(Math.abs(max - ch72)).toBeLessThan(1);
   await expect(shown.locator(".stat", { hasText: "Positive / negative ratings" }).locator(".v")).toHaveText(/^\d+ \/ \d+$/);
   await expect(shown).not.toContainText("👍");
 
@@ -295,92 +324,170 @@ test("the user menu offers the API reference only to those who can make API keys
   }
 });
 
-// A refused Save never says nothing: when the first field the browser refuses is in a part of the form hidden now
-// (left over from a choice changed since), the words stay in sight by Save. Each case passes either way: once the
-// page itself no longer checks the hidden field, the save simply goes through.
-/** Waits for the Save to be answered: saved (`done()`) or refused with words in sight; returns the refusal's line or null. */
-async function savedOrSaid(page, done) {
-  const note = page.locator("[data-refused-note]");
-  await expect.poll(async () => (await done()) || (await note.count()) > 0, { timeout: 15_000 }).toBe(true);
-  if (await done()) return null;
-  await expect(note).toHaveCount(1);
-  await expect(note).toBeVisible();
-  await expect(note).toBeInViewport();
-  await expect(note).toContainText("It is in a part of the form that is not shown now.");
-  return note;
-}
+/** Lets the timers the page set run (the console re-checks its marks once a page has done its part of an event). */
+const settled = (page) => page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
 
-test("operator hours: a special day left without a date, then «At any time», is said by Save", async ({ page }) => {
+test("a refused field in a part of the form that is hidden is named by Save, in sight, until it is valid", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "playbooks");
+  await page.getByRole("button", { name: "New playbook" }).click();
+  const dlg = page.getByRole("dialog", { name: "New playbook" });
+  await dlg.getByLabel("When to use").fill("When someone asks to book an appointment at an office.");
+  await dlg.getByLabel("Steps").fill("1. Ask which service it is for.");
+  // A page that hides a field without turning it off (here the test hides the title): its mark beside it is not seen.
+  const title = dlg.getByLabel("Title");
+  await title.evaluate((el) => (el.closest("label").hidden = true));
+  await dlg.getByRole("button", { name: "Create" }).click();
+  const note = dlg.locator("[data-refused-note]");
+  await expect(note).toHaveText("«Title»: Fill in this field. 1 more field to correct. It is in a part of the form that is not shown now.");
+  await expect(note).toHaveAttribute("role", "alert");
+  await expect(note).toBeInViewport();
+  // Valid again, however it got there: the line goes.
+  await title.evaluate((el) => {
+    el.closest("label").hidden = false;
+    el.value = "Booking";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(note).toHaveCount(0);
+});
+
+test("a server's mark on the code name stays through a later refusal by the browser, and through a title that leaves the name as typed", async ({ page }) => {
+  const t = tag();
+  await post(page, "/playbooks", { name: `taken-${t}`, title: `Taken ${t}`, description: "Saved first, from another tab.", instructions: "1. Answer." });
+  try {
+    await signIn(page);
+    await openPage(page, "playbooks");
+    await page.getByRole("button", { name: "New playbook" }).click();
+    const dlg = page.getByRole("dialog", { name: "New playbook" });
+    const name = dlg.locator('input[name="name"]');
+    const steps = dlg.getByLabel("Steps");
+    // A title that gives no code name: the browser refuses the empty name.
+    await dlg.getByLabel("Title").fill("2026");
+    await dlg.getByLabel("When to use").fill("When someone asks for the same name twice.");
+    await steps.fill("1. Answer.");
+    await dlg.getByRole("button", { name: "Create" }).click();
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    // Typed by hand, a name taken meanwhile: the server's mark.
+    await name.fill(`taken-${t}`);
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/playbooks/);
+    await dlg.getByRole("button", { name: "Create" }).click();
+    const inUse = "This name is already in use: choose another one.";
+    await expect(dlg.locator("[data-field-error]")).toHaveText([inUse]);
+    // Another field left empty: the browser refuses it, and the server's mark on the unchanged name stays.
+    await steps.fill("");
+    await dlg.getByRole("button", { name: "Create" }).click();
+    await expect(steps).toHaveAttribute("aria-invalid", "true");
+    await settled(page);
+    await expect(dlg.locator("[data-field-error]")).toHaveText(["Fill in this field.", inUse]);
+    // A new title: the name typed by hand does not follow it, so its mark stays too.
+    await dlg.getByLabel("Title").fill(`Taken again ${t}`);
+    await settled(page);
+    await expect(name).toHaveValue(`taken-${t}`);
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(dlg.locator("[data-field-error]")).toHaveText(["Fill in this field.", inUse]);
+    // Another name and the steps: it saves.
+    await steps.fill("1. Answer.");
+    await name.fill(`taken-${t}-2`);
+    await dlg.getByRole("button", { name: "Create" }).click();
+    await expect(dlg).toBeHidden();
+  } finally {
+    const { items } = await (await page.request.get("/v1/admin/playbooks", { headers: auth() })).json();
+    for (const x of items.filter((p) => p.name.startsWith(`taken-${t}`))) await page.request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
+  }
+});
+
+// A value the page sets itself fires no input event on that field: the mark of a refused Save still goes once the
+// field is valid, or no longer checked.
+test("models: a model name refused while «Other…» was chosen loses its mark once a model is picked from the list", async ({ page }) => {
+  // No provider is called: the server's model list is answered here.
+  await page.route(/\/v1\/admin\/model-connections\/models(\?|$)/, (route) => route.fulfill({ json: { models: ["claude-opus-5-5", "claude-sonnet-5-5"] } }));
+  await signIn(page);
+  await openPage(page, "models");
+  await page.getByRole("button", { name: "Connect a model" }).click();
+  const dlg = page.getByRole("dialog", { name: "Connect a model" });
+  await dlg.getByLabel("Provider").selectOption("anthropic");
+  // A key typed loads the list once the field is left; «Other…» is chosen after that, so the list does not replace it.
+  const key = dlg.getByLabel("API key");
+  await key.fill("sk-e2e-not-a-real-key-0123456789");
+  await key.blur();
+  await expect(dlg.getByText("2 models on the server.")).toBeVisible();
+  const pick = dlg.getByLabel("Model", { exact: true });
+  const typed = dlg.getByLabel("Model name", { exact: true });
+  await pick.selectOption({ label: "Other…" });
+  await expect(typed).toBeVisible();
+  await dlg.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(typed).toHaveAttribute("aria-invalid", "true");
+  const mark = await typed.getAttribute("data-error-id");
+  await expect(dlg.locator(`[id="${mark}"]`)).toHaveText("Fill in this field.");
+  await pick.selectOption("claude-sonnet-5-5");
+  await expect(typed).toBeHidden();
+  await expect(dlg.locator(`[id="${mark}"]`)).toHaveCount(0);
+  await expect(typed).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("quick setup: a name refused empty loses its mark once another template fills it in", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "assistants");
+  await page.getByRole("button", { name: "Quick setup" }).click();
+  const dialog = page.getByRole("dialog", { name: "Quick setup" });
+  const templates = dialog.getByRole("radio");
+  await templates.first().check();
+  const name = dialog.getByLabel(/^Name/);
+  await name.fill("");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog).not.toContainText("Your assistant is ready.");
+  await templates.nth(1).check();
+  await expect(name).not.toHaveValue("");
+  await expect(name).not.toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.locator("[data-field-error]")).toHaveCount(0);
+});
+
+test("knowledge: a cursor path refused empty loses its mark once another pagination turns it off", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "knowledge");
+  await page.getByRole("button", { name: "Add knowledge" }).click();
+  const dlg = page.getByRole("dialog", { name: "Add knowledge" });
+  await dlg.getByLabel("Type").selectOption("api");
+  await dlg.locator("details.fm-more > summary").click();
+  const pagination = dlg.getByLabel("Pagination", { exact: true });
+  const cursor = dlg.getByLabel("Cursor in the response", { exact: true });
+  await pagination.selectOption("cursor");
+  await dlg.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(cursor).toHaveAttribute("aria-invalid", "true");
+  // No pagination: the field is off, and its mark goes; back to «Cursor», it is empty again but not marked.
+  await pagination.selectOption("none");
+  await expect(cursor).not.toHaveAttribute("aria-invalid", "true");
+  await pagination.selectOption("cursor");
+  await expect(cursor).toBeVisible();
+  await expect(cursor).not.toHaveAttribute("aria-invalid", "true");
+  await expect(cursor).toHaveValue("");
+});
+
+test("operator hours: a range without its times is said once, under it, by the page and not again by the console", async ({ page }) => {
+  // A range stored without its times (older data, or the API); nothing is saved.
   const saved = [];
+  const weekly = { mon: [{ from: "", to: "" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
   await page.route("**/v1/admin/operator-hours", async (route) => {
-    if (route.request().method() !== "PUT") return route.fulfill({ json: { hours: null, status: null } });
-    saved.push(route.request().postDataJSON());
-    return route.fulfill({ json: { hours: route.request().postDataJSON().hours, status: null } });
+    if (route.request().method() !== "GET") {
+      saved.push(route.request().postDataJSON());
+      return route.fulfill({ json: { hours: route.request().postDataJSON().hours, status: null } });
+    }
+    return route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly, exceptions: [] }, status: null } });
   });
   await signIn(page);
   await openPage(page, "hours");
   const shown = page.locator("section.page:not(.pending)");
-  await shown.getByRole("radio", { name: /On a weekly schedule/ }).check();
-  await shown.getByRole("button", { name: "Add a special day" }).click();
-  await shown.getByRole("radio", { name: /At any time/ }).check();
   await shown.getByRole("button", { name: "Save" }).click();
-  const note = await savedOrSaid(page, async () => saved.length > 0);
-  if (!note) return expect(saved[0]).toEqual({ hours: null });
-  await expect(note).toContainText("«Special day 1: date»: Fill in this field.");
-  // Back on the schedule with the date given: the line goes, and the save goes through.
-  await shown.getByRole("radio", { name: /On a weekly schedule/ }).check();
-  await shown.getByLabel("Special day 1: date").fill("2027-01-06");
-  await expect(note).toHaveCount(0);
-  await shown.getByRole("button", { name: "Save" }).click();
-  await expect.poll(() => saved.length).toBe(1);
-  expect(saved[0].hours.exceptions[0].date).toBe("2027-01-06");
+  await expect(shown.locator("[data-field-error]")).toHaveText(["Choose the start and the end of this range."]);
+  await settled(page);
+  await expect(shown.locator("[data-field-error]")).toHaveCount(1);
+  await expect(page.locator("[data-refused-note]")).toHaveCount(0);
+  expect(await page.evaluate(() => !!document.activeElement?.closest(".hours-range"))).toBe(true);
+  expect(saved).toEqual([]);
 });
 
-test("models: a context window of 1, then an Anthropic model, is said by Connect", async ({ page }) => {
-  // No provider is called: the server's model list and the connection test are answered here.
-  await page.route(/\/v1\/admin\/model-connections\/models(\?|$)/, (route) => route.fulfill({ json: { models: ["claude-opus-5-5", "claude-sonnet-5-5"] } }));
-  await page.route(/\/v1\/admin\/model-connections\/test(\?|$)/, (route) => route.fulfill({ json: { ok: true, durationMs: 420, reply: "OK" } }));
-  const name = `Hidden context ${tag()}`;
-  const mine = async () => (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).filter((c) => c.name === name);
-  try {
-    await signIn(page);
-    await openPage(page, "models");
-    await page.getByRole("button", { name: "Connect a model" }).click();
-    const dlg = page.getByRole("dialog", { name: "Connect a model" });
-    await dlg.getByLabel("Provider").selectOption("ollama");
-    await dlg.locator("details.fm-more > summary").click();
-    await dlg.getByLabel("Name", { exact: true }).fill(name);
-    await dlg.getByLabel("Context window (optional)").fill("1");
-    await dlg.getByLabel("Provider").selectOption("anthropic");
-    await dlg.getByLabel("API key").fill("sk-e2e-not-a-real-key-0123456789");
-    await dlg.getByRole("button", { name: "Connect", exact: true }).click();
-    const note = await savedOrSaid(page, async () => (await mine()).length > 0);
-    if (note) await expect(note).toContainText("«Context window»: At least");
-  } finally {
-    for (const c of await mine()) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
-  }
-});
-
-test("knowledge: a malformed address, then Verified answers, is said by Add", async ({ page }) => {
-  const name = `Hidden address ${tag()}`;
-  const mine = async () => (await (await page.request.get("/v1/admin/sources", { headers: auth() })).json()).filter((s) => s.name === name);
-  try {
-    await signIn(page);
-    await openPage(page, "knowledge");
-    await page.getByRole("button", { name: "Add knowledge" }).click();
-    const dlg = page.getByRole("dialog", { name: "Add knowledge" });
-    await dlg.getByLabel("Name", { exact: true }).fill(name);
-    await dlg.getByLabel("URL", { exact: true }).fill("not an address");
-    await dlg.getByLabel("Type").selectOption("answers");
-    await dlg.getByRole("button", { name: "Add", exact: true }).click();
-    const note = await savedOrSaid(page, async () => (await mine()).length > 0);
-    if (note) await expect(note).toContainText("«URL»: Enter a full address, starting with https://.");
-  } finally {
-    for (const s of await mine()) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: auth() });
-  }
-});
-
-test("a refused Save is said once to screen readers, by its first field, with how many more there are", async ({ page }) => {
+test("a refused Save is said once to screen readers: the first field's reason with its focus, then how many more there are", async ({ page }) => {
   await signIn(page);
   await openPage(page, "playbooks");
   await page.getByRole("button", { name: "New playbook" }).click();
@@ -388,7 +495,9 @@ test("a refused Save is said once to screen readers, by its first field, with ho
   await dlg.getByRole("button", { name: "Create" }).click();
   await expect(dlg.getByLabel("Title")).toBeFocused();
   // The status line inside the dialog (a modal dialog hides the page behind it from screen readers).
-  await expect(dlg.locator('[role="status"][aria-live="polite"]')).toHaveText("«Title»: Fill in this field. 3 more fields to correct.");
+  // The focused field's own reason is read with it (its description); the status line adds only the count.
+  await expect(dlg.getByLabel("Title")).toHaveAccessibleDescription(/Fill in this field\./);
+  await expect(dlg.locator('[role="status"][aria-live="polite"]')).toHaveText("3 more fields to correct.");
   // Its words in sight are the marks by the fields: no line by Create.
   await expect(dlg.locator("[data-refused-note]")).toHaveCount(0);
 });

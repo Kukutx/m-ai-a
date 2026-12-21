@@ -604,6 +604,8 @@ export function errorNotice(err, form) {
 }
 
 let fieldMessages = 0;
+/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
+const browserMarks = new WeakSet();
 /** Marks one control as wrong, with the reason next to it (after `at`: a box's label); typing in it clears the mark. */
 export function markField(el, text, at = el) {
   unmarkField(el);
@@ -618,6 +620,8 @@ export function markField(el, text, at = el) {
 }
 /** Clears markField's mark. */
 export function unmarkField(el) {
+  // A mark set again later (the server's, say) is not the browser's.
+  browserMarks.delete(el);
   const id = el.dataset.errorId;
   if (!id) return;
   document.getElementById(id)?.remove();
@@ -707,48 +711,86 @@ export function validityText(el) {
 // bubble; the first in the page's order gets the focus, with the folds and tabs around it opened (a field under
 // «Advanced settings» seemed to make Save do nothing). The browser sends one "invalid" per control, in that order, in
 // one go; the hidden-tab handlers (languages.js, sections.js) show the first one's tab during it, so the focus moves
-// once they are done. Each refused submit is said once, to screen readers, by its first control; when that control
-// cannot be shown (in a part of the form hidden now, such as a schedule while «At any time» is chosen), the same
-// words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
+// once they are done. Screen readers hear the first control's reason with the focus, and how many more there are.
+// A part of a form whose page says and focuses its own refusals carries data-own-validity and is left to that page.
+// Should the first control be in a part of the form hidden now (a page that hides a field without turning it off), the
+// same words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
 let refused = null;
-/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
-const browserMarks = new WeakSet();
 document.addEventListener(
   "invalid",
   (e) => {
     const el = e.target;
     if (!(el instanceof HTMLElement)) return;
+    if (!refused) {
+      clearValidMarks(el.form ?? el.closest("form"));
+      refused = [];
+      // The page's own refusal first: the page gives the focus and says it, the others are only marked.
+      refused.ownFirst = !!el.closest("[data-own-validity]");
+      setTimeout(sayRefused);
+    }
+    if (el.closest("[data-own-validity]")) return;
     e.preventDefault();
     // One mark for a group of radio buttons, under the group's first.
-    if (el.type === "radio" && refused?.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
-    if (!refused) clearValidMarks(el.form ?? el.closest("form"));
+    if (el.type === "radio" && refused.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
     markField(el, validityText(el), el.type === "checkbox" || el.type === "radio" ? (el.closest("label") ?? el) : el);
     browserMarks.add(el);
-    if (refused) return void refused.push(el);
-    refused = [el];
-    setTimeout(() => {
-      const list = refused;
-      refused = null;
-      const [first] = list;
-      if (!first.isConnected) return;
-      reveal(first);
-      const form = first.form ?? first.closest("form");
-      const said = refusedText(list);
-      // Shown and focused: its mark is in sight, the summary is only said. Otherwise it stays in sight by Save.
-      if (first.getClientRects().length && document.activeElement === first) {
-        dropRefusedNote(form);
-        announce(said);
-      } else showRefusedNote(form, first, said);
-    });
+    refused.push(el);
   },
   true,
 );
-// A submit that goes ahead takes the line of the last refused one with it.
-document.addEventListener("submit", (e) => dropRefusedNote(e.target), true);
+/** Once the browser has sent all its "invalid" events: the first refused control focused and the refusal said. */
+function sayRefused() {
+  const list = refused;
+  refused = null;
+  const [first] = list;
+  if (list.ownFirst || !first?.isConnected) return;
+  reveal(first);
+  const form = first.form ?? first.closest("form");
+  // Focused, its reason is read with it: only how many more there are is said.
+  if (document.activeElement === first) {
+    dropRefusedNote(form);
+    if (list.length > 1) announce(moreToCorrect(list.length - 1));
+    return;
+  }
+  // Hidden itself but with its words in sight (a field shown in its place): those words are brought into view and said.
+  const mark = document.getElementById(first.dataset.errorId ?? "");
+  if (mark?.getClientRects().length) {
+    dropRefusedNote(form);
+    mark.scrollIntoView({ block: "nearest" });
+    announce(refusedText(list));
+    return;
+  }
+  showRefusedNote(form, first, refusedText(list));
+}
 
-/** Marks left from an earlier refusal on controls now valid (a value set by the page, which fires no input event). */
+// A value the page sets (a name from a template, a model picked from the list, a field another choice turns off)
+// fires no input event on that control: after each input or change in a form, once the page has done its part, the
+// marks of the browser's refusals go from controls now valid. A submit that goes ahead takes them, and the line of the
+// last refused one, with it.
+const marksToCheck = new Set();
+const recheckSoon = (e) => {
+  const form = e.target instanceof Element ? (e.target.form ?? e.target.closest("form")) : null;
+  if (!form || marksToCheck.has(form)) return;
+  marksToCheck.add(form);
+  setTimeout(() => {
+    marksToCheck.delete(form);
+    clearValidMarks(form);
+  });
+};
+document.addEventListener("input", recheckSoon, true);
+document.addEventListener("change", recheckSoon, true);
+document.addEventListener(
+  "submit",
+  (e) => {
+    dropRefusedNote(e.target);
+    clearValidMarks(e.target);
+  },
+  true,
+);
+
+/** The marks of the browser's refusals on controls now valid, or no longer checked (turned off). */
 function clearValidMarks(form) {
-  for (const c of form?.querySelectorAll("[data-error-id]") ?? []) if (browserMarks.has(c) && c.validity?.valid) unmarkField(c);
+  for (const c of form?.querySelectorAll?.("[data-error-id]") ?? []) if (browserMarks.has(c) && (!c.willValidate || c.validity?.valid)) unmarkField(c);
 }
 
 /** What a person calls a control, for words away from it: its label as shown, else the name read to screen readers. */
@@ -768,9 +810,9 @@ function refusedText(list) {
   const why = validityText(first);
   // No «Not saved»: the form may sign in or search.
   const said = name ? tx("«{0}»: {1}", name, why) : why;
-  const more = list.length - 1;
-  return more ? `${said} ${plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more))}` : said;
+  return list.length > 1 ? `${said} ${moreToCorrect(list.length - 1)}` : said;
 }
+const moreToCorrect = (more) => plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more));
 
 const refusedNotes = new WeakMap();
 /** The refused submit's words beside the form's Save (in its sticky footer, when it has one), until it is valid. */
@@ -925,13 +967,22 @@ export function changedWhileSaving(form, el = null) {
   const at = sent.get(form);
   return !!at && changedSince(form, at, el);
 }
-// A guarded form's submit (its button, Enter, requestSubmit) sends it as it is now: noted before the view's handler
+/**
+ * Whether `form` submitted with `button` (else its first submit button) saves it: the button says «Save», or the save
+ * pattern draws it (lib/saving.js trackSave). A form that sends something (a reply, an invitation) is emptied after,
+ * as before: nothing of it stays unsaved.
+ */
+const savesWith = (form, button) => {
+  const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
+  return !!b && (b.dataset?.saves !== undefined || b.textContent.trim() === tx("Save"));
+};
+// A guarded form's save (its button, Enter, requestSubmit) sends it as it is now: noted before the view's handler
 // runs. One sent again while its save still runs sends nothing more (busySubmit).
 document.addEventListener(
   "submit",
   (e) => {
     const form = e.target;
-    if (!touched.has(form) || running.has(form)) return;
+    if (!touched.has(form) || running.has(form) || !savesWith(form, e.submitter)) return;
     sent.set(form, { count: edits.get(form) ?? 0, values: new Map(fieldsIn(form).map((el) => [el, fieldValue(el)])) });
   },
   true,
@@ -1010,7 +1061,9 @@ export function guardUnsaved(form) {
 const inClosedDialog = (el) => !!el.closest("dialog[data-modal]:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  return [...guarded].filter((f) => within.contains(f) && !inClosedDialog(f) && (f.dataset.dirty || recheck(f)));
+  // Fields compared one by one only in a form that saves (an autofill on Settings): a reply box or a search that a page
+  // fills itself is a change only once the person types.
+  return [...guarded].filter((f) => within.contains(f) && !inClosedDialog(f) && (f.dataset.dirty || (savesWith(f) && recheck(f))));
 }
 /** Whether `form` is watched for unsaved changes (guardUnsaved): only then can its save tell «no changes» (lib/saving.js). */
 export const isGuarded = (form) => touched.has(form);
@@ -1046,45 +1099,76 @@ const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data
  */
 const saveButtonOf = (form) => {
   const button = [...form.querySelectorAll('button[type="submit"], button:not([type])')].find((b) => !b.disabled && b.form === form && b.getClientRects().length > 0);
-  return button && ("saves" in button.dataset || button.textContent.trim() === tx("Save")) ? button : null;
+  return button && savesWith(form, button) ? button : null;
 };
 /**
  * Saves `form` with its own button (its submit handler, as a press would) and resolves whether that worked: the form
  * has no unsaved changes left, or it went away with its dialog or a page drawn again. A field the browser finds
- * invalid, or a save that fails, keeps the form as it is, with the message in it.
+ * invalid, or a save that fails, keeps the form as it is, with the message in it. A save that takes long says so and
+ * can be left (savesEnd): true then too.
  */
 async function saveBeforeLeaving(form, button) {
   const settled = () => !form.isConnected || inClosedDialog(form) || !hasChanges(form);
   // A save already running ends first (a failure shows in the form): what it saved is not sent again.
-  const end = () => running.get(form)?.then(
-    () => {},
-    () => {},
-  );
-  await end();
+  const wait = async (run) => {
+    const end = await savesEnd([run]);
+    return end === "ended" ? null : end === "leave";
+  };
+  if (running.has(form)) {
+    const left = await wait(running.get(form));
+    if (left !== null) return left;
+  }
   if (settled()) return true;
   form.requestSubmit(button);
-  await end();
   // A save that does not go through busySubmit runs while its button is busy: its end is when the button is given back.
-  if (working.has(button)) {
-    await new Promise((resolve) => {
-      const watch = new MutationObserver(() => {
-        if (working.has(button)) return;
-        watch.disconnect();
-        resolve();
-      });
-      watch.observe(button, { attributes: true, attributeFilter: ["aria-busy"] });
-    });
+  const run =
+    running.get(form) ??
+    (working.has(button)
+      ? new Promise((resolve) => {
+          const watch = new MutationObserver(() => {
+            if (working.has(button)) return;
+            watch.disconnect();
+            resolve();
+          });
+          watch.observe(button, { attributes: true, attributeFilter: ["aria-busy"] });
+        })
+      : null);
+  if (run) {
+    const left = await wait(run);
+    if (left !== null) return left;
   }
   return settled();
 }
-/** How long leaving waits for a save already running before it asks (a save with no answer would hold the page). */
-const LEAVE_WAIT_MS = 15_000;
+/** How long leaving waits for a save without a word: most end sooner, and a question that flashes helps nobody. */
+const LEAVE_QUIET_MS = 500;
 /** The saves running in `within`: leaving waits for them, so one that fails stays on the page with its reason. */
 const savesIn = (within) => [...guarded].filter((f) => running.has(f) && within.contains(f)).map((f) => running.get(f));
+/**
+ * Waits for `runs` to end: "ended" once they have. One still running after a moment says so («Still saving…») and goes
+ * on by itself when it ends; the person may also leave now ("leave", without waiting) or stay (null).
+ */
 async function savesEnd(runs) {
+  const ended = Promise.allSettled(runs).then(() => "ended");
   let timer;
-  await Promise.race([Promise.allSettled(runs), new Promise((resolve) => (timer = setTimeout(resolve, LEAVE_WAIT_MS)))]);
+  const quick = await Promise.race([ended, new Promise((resolve) => (timer = setTimeout(() => resolve(null), LEAVE_QUIET_MS)))]);
   clearTimeout(timer);
+  if (quick) return quick;
+  return new Promise((resolve) => {
+    let choice = null;
+    const id = `dlg-msg-${++dialogMessages}`;
+    const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: () => ((choice = "leave"), dlg.close()) });
+    const stay = h("button", { class: "btn", type: "button", text: tx("Keep editing"), onclick: () => dlg.close() });
+    const dlg = modal(tx("Still saving…"), h("div", { class: "confirm" }, h("p", { id, text: tx("The page changes once it is saved. If you leave now, what is not saved yet may be lost.") }), h("div", { class: "row end" }, leave, stay)));
+    dlg.setAttribute("aria-describedby", id);
+    dlg.classList.add("narrow");
+    dlg.addEventListener("close", () => resolve(choice));
+    ended.then(() => {
+      if (!dlg.open) return;
+      choice = "ended";
+      dlg.close();
+    });
+    stay.focus();
+  });
 }
 /**
  * Asks what to do with unsaved changes before leaving: «Save» (when one form has them and can be saved from here),
@@ -1115,11 +1199,13 @@ function leaveChoice(canSave) {
 }
 /** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
 export async function mayLeave(within = document) {
-  // Saved and left at once: the save ends first, and only what it did not save is asked about.
+  // Saved and left at once: the save ends first, and only what it did not save is asked about. One that takes long
+  // says so, and «Leave without saving» there leaves without waiting for it.
   const runs = savesIn(within);
-  if (runs.length) await savesEnd(runs);
+  const during = runs.length ? await savesEnd(runs) : "ended";
+  if (!during) return false;
   const dirty = dirtyForms(within);
-  if (dirty.length) {
+  if (dirty.length && during !== "leave") {
     const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
     const choice = await leaveChoice(!!button);
     if (!choice) return false;
@@ -1528,13 +1614,51 @@ document.addEventListener(
   true,
 );
 
+/** Text fields a dialog's form makes read-only while it saves; its other controls ignore clicks and keys then. */
+const TYPED = 'textarea, input:is([type=text],[type=url],[type=email],[type=number],[type=search],[type=tel],[type=password],:not([type]))';
+/** What can change a form, besides typing: what readOnly() turns off, as it lets tabs, help and Copy work. */
+const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [contenteditable=""], button:not([type=submit]):not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])';
+/**
+ * Holds off changes to a dialog's `form` while its save `run` runs: its text fields are read-only (the focus and the
+ * cursor stay, and text can be selected and copied) and its other controls ignore clicks and keys. A dialog closes once
+ * saved, so what would be changed meanwhile would be lost without a word. A page form stays open to changes: what is
+ * typed while it saves stays unsaved (guardUnsaved).
+ */
+const holding = new WeakSet();
+function holdWhileSaving(form, run) {
+  if (holding.has(form)) return;
+  holding.add(form);
+  const held = fieldsIn(form).filter((el) => el.matches(TYPED) && !el.readOnly && !el.disabled);
+  for (const el of held) el.readOnly = true;
+  const stop = (e) => {
+    const t = e.target instanceof Element ? e.target.closest(CHANGES) : null;
+    if (!t || !form.contains(t) || t.readOnly) return;
+    if (e.type === "keydown" && (e.key === "Tab" || e.key === "Escape")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const kinds = ["click", "keydown", "mousedown", "beforeinput", "paste", "drop"];
+  for (const k of kinds) form.addEventListener(k, stop, true);
+  form.setAttribute("aria-busy", "true");
+  const end = () => {
+    holding.delete(form);
+    for (const el of held) el.readOnly = false;
+    for (const k of kinds) form.removeEventListener(k, stop, true);
+    form.removeAttribute("aria-busy");
+  };
+  run.then(end, end);
+}
+
 /** The same for a form's submit event: the button that submitted it (or the first submit button) is busy. */
 export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  if (typeof HTMLFormElement !== "function" || !(form instanceof HTMLFormElement)) return run;
+  // A dialog closes once its form is saved: what would be typed meanwhile is held off instead of lost.
+  if (form.closest("dialog[data-modal]")) holdWhileSaving(form, run);
   // The form's save while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
-  if (form instanceof HTMLFormElement && !running.has(form)) {
+  if (savesWith(form, event.submitter) && !running.has(form)) {
     const at = sent.get(form);
     running.set(form, run);
     const end = () => {

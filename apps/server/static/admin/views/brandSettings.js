@@ -143,8 +143,8 @@ export function brandCard(saved) {
       const r = await api("PATCH", "/settings", { brand: body });
       setBrand(withPage(r.brand), "console");
       refreshSignInCache();
-      clean();
-      done(r.brand);
+      // False when something changed while it saved (guardUnsaved): that stays to save.
+      done(r.brand, clean());
     } catch (err) {
       msg.replaceChildren(errorNotice(err, msg.closest("form")));
     }
@@ -170,8 +170,9 @@ export function brandCard(saved) {
             }
             const body = { ...draft() };
             if (!logoChanged) delete body.logo;
-            await save(body, () => {
-              logoChanged = false;
+            await save(body, (_, whole) => {
+              // A logo chosen or removed while it saved is still to save.
+              if (whole) logoChanged = false;
               msg.replaceChildren();
               actions.saved(tx("Saved. The console now uses this look."));
             });

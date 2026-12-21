@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
@@ -116,7 +116,7 @@ export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
           out.replaceChildren();
           try {
             Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
-            input.value = me.publicName ?? "";
+            if (!changedWhileSaving(form, input)) input.value = me.publicName ?? "";
             input.placeholder = first();
             help.textContent = hint();
             saved();

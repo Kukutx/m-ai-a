@@ -67,6 +67,10 @@ export async function answersDialog(s, { answerId = null } = {}) {
     clean();
     if (a) f.question.focus();
   };
+  /** Text in the editor not saved: an answer changed, or a new one begun. */
+  const drafted = () => (editing ? f.question.value !== editing.question || f.answer.value !== editing.answer : !!(f.question.value.trim() || f.answer.value.trim()));
+  /** Another answer may take the editor's place: nothing unsaved in it, or only once the changes may go. */
+  const mayLeave = async () => !drafted() || (await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")));
   const filter = h("input", { type: "search", placeholder: tx("Filter"), "aria-label": tx("Filter"), oninput: () => draw() });
   const tbody = h("tbody");
   const count = h("span", { class: "small muted" });
@@ -92,7 +96,18 @@ export async function answersDialog(s, { answerId = null } = {}) {
           h(
             "td",
             { class: "row" },
-            write ? h("button", { class: "btn", type: "button", text: tx("Edit"), onclick: () => edit(a) }) : null,
+            write
+              ? h("button", {
+                  class: "btn",
+                  type: "button",
+                  text: tx("Edit"),
+                  onclick: async () => {
+                    // The answer already open with changes: back to them, kept. Another one: never over unsaved text.
+                    if (editing?.id === a.id && drafted()) return f.question.focus();
+                    if (await mayLeave()) edit(a);
+                  },
+                })
+              : null,
             write ? h("button", {
               class: "btn danger",
               type: "button",
@@ -244,8 +259,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
     onclick: async () => {
       // An answer open in the editor makes way for a new one, never saved over: with changes, only once they may go.
       if (editing) {
-        const changed = f.question.value !== editing.question || f.answer.value !== editing.answer;
-        if (changed && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return;
+        if (!(await mayLeave())) return;
         edit(null);
       }
       formTitle.scrollIntoView({ block: "start", behavior: "smooth" });

@@ -138,16 +138,18 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     await expect(page).toHaveURL(/#\/settings$/);
     await expect(form.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
 
-    // Saved: the page stays until the server answers (the address changes first), then the next page opens, and the
-    // change is on the server.
+    // Saved: the page stays until the server answers (the address changes first) and says so, then the next page
+    // opens by itself, and the change is on the server.
     await page.unroute("**/v1/admin/settings");
     const answer = await holdPatches(page);
     await page.locator('.nav [data-view="overview"]').click();
     await ask.getByRole("button", { name: "Save" }).click();
     await expect(form.locator('.save-bar button[type="submit"]')).toHaveText("Saving…");
-    await page.waitForTimeout(500);
+    const wait = page.getByRole("dialog", { name: "Still saving…" });
+    await expect(wait).toBeVisible();
     await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
     answer();
+    await expect(wait).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
     await expect(page).toHaveURL(/#\/overview$/);
     expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
@@ -188,15 +190,18 @@ test("a change typed while Settings saves stays unsaved; leaving during a save w
     await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
     await expect(budget).toHaveValue("200");
 
-    // Saved, then another page at once: no question, the page stays until the server answers, sent once.
+    // Saved, then another page at once: «Still saving…», no question, the page stays until the server answers and then
+    // changes by itself, sent once.
     await save.click();
     await expect.poll(() => bodies.length).toBe(2);
     await page.locator('.nav [data-view="overview"]').click();
-    await page.waitForTimeout(500);
+    const wait = page.getByRole("dialog", { name: "Still saving…" });
+    await expect(wait).toBeVisible();
     await expect(ask).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
     answer();
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    await expect(wait).toHaveCount(0);
     await expect(ask).toHaveCount(0);
     expect(bodies.map((b) => b.dailyTokenBudget)).toEqual([100, 200]);
     expect((await adminApi(page, "GET", "/settings")).dailyTokenBudget).toBe(200);
@@ -604,9 +609,10 @@ test("a Team row shows one action and puts the others behind «⋯»", async ({ 
     await signIn(page);
     await openPage(page, "team");
     const person = page.getByRole("row").filter({ hasText: email });
-    // The main action and «⋯», nothing else to read across the row (Details shows on a phone only).
+    // In its actions, the main one and «⋯», nothing else to read across (Details shows on a phone only). The role's
+    // cell has a sites button too once there is more than one site.
     await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
-    await expect(person.locator("button:visible")).toHaveCount(2);
+    await expect(person.getByRole("cell").last().locator("button:visible")).toHaveCount(2);
     await person.getByRole("button", { name: "More actions for Row actions e2e" }).click();
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: "Disable" })).toBeVisible();
