@@ -329,13 +329,15 @@ for (const { label, locale, settings, name, tag, time, feedbackStyle, messageMet
 }
 
 // The AI tag and the time are one part, never split and never cut, at every width: also with a date in the time, in
-// Arabic and with the phone's text at 200 %. Where they do not fit beside the icons, the line goes under them.
+// Arabic and with the browser's text at 200 %. Where they do not fit beside the icons, the line goes under them. With
+// the text at 200 % from 320 px, the narrowest phone: below that, in a wide font, the tag and the date with the time
+// are wider than the whole line (about 255 px at 23 px).
 const STAMP_SWEEP = [
-  { label: "en, the day before, text at 200 %", locale: "en", settings: { name: "Town Hall Assistant" }, text: 2 },
-  { label: "ar, the day before", locale: "ar", settings: { name: "مساعد البلدية" }, text: 1 },
-  { label: "it, institutional, large text, the day before", locale: "it", settings: MUNICIPALITY, text: 1 },
+  { label: "en, the day before, text at 200 %", locale: "en", settings: { name: "Town Hall Assistant" }, text: 2, from: 320 },
+  { label: "ar, the day before", locale: "ar", settings: { name: "مساعد البلدية" }, text: 1, from: 240 },
+  { label: "it, institutional, large text, the day before", locale: "it", settings: MUNICIPALITY, text: 1, from: 240 },
 ];
-for (const { label, locale, settings, text } of STAMP_SWEEP) {
+for (const { label, locale, settings, text, from } of STAMP_SWEEP) {
   test(`the AI tag and the time stay together and whole under an answer, at every width (${label})`, async ({ page, context }) => {
     if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 * text } });
     await page.setViewportSize({ width: 312, height: 675 });
@@ -353,7 +355,7 @@ for (const { label, locale, settings, text } of STAMP_SWEEP) {
           time: !!stamp.querySelector("time")?.textContent.trim(),
         };
       });
-    for (let width = 240; width <= 480; width += 8) {
+    for (let width = from; width <= 480; width += 8) {
       await page.setViewportSize({ width, height: 675 });
       await frames(page);
       expect(await stampSeen(), `${width} px`).toEqual({ parts: ["ga-ai", "SPAN", "TIME"], shown: true, time: true });
