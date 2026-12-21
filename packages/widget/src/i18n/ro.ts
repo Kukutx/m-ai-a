@@ -189,4 +189,5 @@ export default {
   keepAskNo: "Nu",
   keepAskOwn: "Alegeți „Da” doar pe propriul dispozitiv, nu pe un calculator public.",
   keepAskReplaces: "Înlocuiește conversația păstrată aici anterior.",
+  conversationGone: "Această conversație nu mai este disponibilă.",
 } satisfies Strings;

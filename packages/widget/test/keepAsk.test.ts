@@ -708,7 +708,7 @@ describe("the way back to the conversation an open left for a new one (theme.res
     const w = mount();
     w.handle.open();
     await until(() => decided(w) && w.$(".ga-previous"));
-    expect(window.sessionStorage.getItem(PREVIOUS)).toBe("conv_1");
+    expect(window.sessionStorage.getItem(PREVIOUS)).toMatch(/ conv_1$/);
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
@@ -730,5 +730,128 @@ describe("the way back to the conversation an open left for a new one (theme.res
     next.handle.open();
     await until(() => decided(next) && next.$(".ga-welcome"));
     expect(next.$(".ga-previous")).toBeNull();
+  });
+  /** The server answers `path` with `res` from now on; the rest as before. */
+  const route = (method: string, path: string, res: () => Response) => {
+    const real = fetch;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const p = new URL(url).pathname;
+        calls.push(`${init?.method ?? "GET"} ${p}`);
+        return (init?.method ?? "GET") === method && p === path ? res() : real(url, init);
+      }),
+    );
+    return calls;
+  };
+
+  it("gone from this device in another tab meanwhile: the way back goes at once", async () => {
+    visited();
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    // Another tab of this browser deleted it from this device (Delete conversation).
+    window.localStorage.setItem("m-ai-a:wgt_1:hidden", JSON.stringify(["conv_1"]));
+    window.dispatchEvent(new StorageEvent("storage", { key: "m-ai-a:wgt_1:hidden" }));
+    expect(w.$(".ga-previous")).toBeNull();
+  });
+
+  it("someone else uses the widget now (signed in from another tab): the way back goes at once", async () => {
+    visited();
+    window.localStorage.setItem("m-ai-a:wgt_1:who", "a0000");
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    window.localStorage.setItem("m-ai-a:wgt_1:who", "u0000");
+    window.dispatchEvent(new StorageEvent("storage", { key: "m-ai-a:wgt_1:who" }));
+    expect(w.$(".ga-previous")).toBeNull();
+  });
+
+  it("checked again when pressed: gone from this device meanwhile, nothing of it is fetched", async () => {
+    visited();
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    // No word of it reached this page (e.g. the same tab's storage, written by another page of the site).
+    window.localStorage.setItem("m-ai-a:wgt_1:hidden", JSON.stringify(["conv_1"]));
+    const calls = route("GET", "/none", () => json({}));
+    w.$<HTMLButtonElement>(".ga-previous")!.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.filter((c) => c.includes("/conv_1"))).toEqual([]);
+    expect(w.$(".ga-previous")).toBeNull();
+    expect(w.$(".ga-msg-assistant")).toBeNull();
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+  });
+
+  it("deleted in History: the way back goes with it, also after a reload", async () => {
+    visited();
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    route("DELETE", "/v1/conversations/conv_1", () => json(undefined, 204));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history-item"));
+    w.$<HTMLButtonElement>(".ga-history-item .ga-icon-btn")!.click();
+    await until(() => !w.$(".ga-history-item"));
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+    w.handle.close();
+    w.handle.destroy();
+    server(BASIC, {}, NEW);
+    const next = mount();
+    next.handle.open();
+    await until(() => decided(next) && next.$(".ga-welcome"));
+    expect(next.$(".ga-previous")).toBeNull();
+  });
+
+  it("gone on the server (past its retention): the visitor is told, and the way back goes", async () => {
+    visited();
+    server(BASIC, {}, NEW);
+    const w = mount();
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-previous"));
+    route("GET", "/v1/conversations/conv_1/messages", () => json({ error: { code: "not_found", message: "no" } }, 404));
+    w.$<HTMLButtonElement>(".ga-previous")!.click();
+    await until(() => w.$(".ga-banner"));
+    expect(w.$(".ga-banner")!.textContent).toContain(IT.conversationGone);
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+    expect(w.$(".ga-previous")).toBeNull();
+  });
+});
+
+describe("No when the browser does not take the record of it (storage full or blocked)", () => {
+  it("History in this page lists it no more, and the visitor id that reaches it goes from the device", async () => {
+    server(ASK);
+    failing("sessionStorage", ":hidden");
+    const w = mount();
+    await ask(w);
+    closeBtn(w).click();
+    await until(() => card(w));
+    no(w).click();
+    await until(() => !opened(w));
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:hidden")).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:session")).toBeNull();
+    w.handle.open();
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history, .ga-empty"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-history-item")).toBeNull();
+  });
+
+  it("Delete conversation: a kept record the browser cannot rewrite goes whole, so no later tab takes it up", async () => {
+    server(KEEP);
+    failing("localStorage", ":kept");
+    const w = mount();
+    await ask(w);
+    const now = Date.now();
+    const rec = (c: string) => ({ c, a: "b".repeat(24), w: "a0", t: now, u: now + 86_400_000 });
+    REAL.localStorage!.get!.call(window).setItem(KEPT_KEY, JSON.stringify([rec("conv_0"), rec("conv_1")]));
+    menuItem(w, IT.clearChat).click();
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
   });
 });

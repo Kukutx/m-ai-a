@@ -189,4 +189,5 @@ export default {
   keepAskNo: "Jo",
   keepAskOwn: "Zgjidhni «Po» vetëm në pajisjen tuaj, jo në një kompjuter publik.",
   keepAskReplaces: "Zëvendëson bisedën e ruajtur këtu më parë.",
+  conversationGone: "Kjo bisedë nuk është më e disponueshme.",
 } satisfies Strings;

@@ -40,7 +40,7 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       del.addEventListener("click", async () => {
         try {
           await client.deleteConversation(conv.id);
-          client.unkeep(conv.id);
+          client.gone(conv.id);
           row.remove();
           if (chat.conversationId === conv.id) chat.reset(false);
         } catch (err) {

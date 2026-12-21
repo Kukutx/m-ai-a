@@ -189,4 +189,5 @@ export default {
   keepAskNo: "Ні",
   keepAskOwn: "Обирайте «Так» лише на власному пристрої, а не на загальнодоступному комп’ютері.",
   keepAskReplaces: "Вона замінить розмову, збережену тут раніше.",
+  conversationGone: "Ця розмова більше недоступна.",
 } satisfies Strings;

@@ -189,4 +189,5 @@ export default {
   keepAskNo: "否",
   keepAskOwn: "只在你自己的设备上选择“是”，不要在公共电脑上选择。",
   keepAskReplaces: "它会替换此前保留在这里的对话。",
+  conversationGone: "此对话已不可用。",
 } satisfies Strings;

@@ -230,6 +230,8 @@ export class Client {
   private askKeep = false;
   private readonly askedHere = new Set<string>();
   private readonly sole = new Set<string>();
+  /** Gone from this device in this page (forget), also where the browser did not take the record of it. */
+  private readonly hiddenHere = new Set<string>();
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -404,10 +406,13 @@ export class Client {
    * in this tab, also on its next pages (1.0.55), until a conversation is in use here or the visitor starts a new one.
    */
   get previous(): string | null {
-    return this.get("previous");
+    // Kept with the visitor it was left by, where known: someone else using the widget in this browser now (signed in
+    // or out in another tab) has no way back to it.
+    const [who, id] = (this.get("previous") ?? "").split(" ");
+    return id && (!who || who === this.get("who")) ? id : null;
   }
   set previous(id: string | null) {
-    this.set("previous", id);
+    this.set("previous", id && `${this.get("who") ?? ""} ${id}`);
   }
 
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */
@@ -454,11 +459,43 @@ export class Client {
   }
 
   /**
+   * Conversation `id` goes from this device (Delete conversation, No at the close question): kept no more and not listed
+   * in History here, from now on in this page. When the browser does not take those records (storage full or blocked),
+   * no record keeps it and the visitor id that reaches it goes (the next conversation starts under a new one), so no
+   * later page lists it either. False only when even that could not be checked.
+   */
+  forget(id: string): boolean {
+    this.hiddenHere.add(id);
+    this.unkeep(id);
+    this.hide(id);
+    if (this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return true;
+    if (this.keptIds().includes(id)) this.set("kept", null, "local");
+    this.newVisitor();
+    return !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null;
+  }
+
+  /** The conversations of the kept record, whatever their days. */
+  private keptIds(): string[] {
+    try {
+      const v: unknown = JSON.parse(this.get("kept", "local") ?? "[]");
+      return Array.isArray(v) ? v.map((k: { c?: unknown } | null) => k?.c).filter((c): c is string => typeof c === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Conversation `id` is gone on the server (deleted in History, or past its retention): nothing here leads to it. */
+  gone(id: string) {
+    this.unkeep(id);
+    if (this.get("previous")?.split(" ")[1] === id) this.set("previous", null);
+  }
+
+  /**
    * History lists conversation `id` here. A tab that took up a kept conversation shares its anonymous id with the
    * tab that kept it: of that visitor's conversations, it lists only the kept ones and those used in it.
    */
   listed(id: string): boolean {
-    if (this.hiddenIds().includes(id)) return false;
+    if (this.hiddenHere.has(id) || this.hiddenIds().includes(id)) return false;
     const shown = this.shown();
     return !shown || shown.includes(id) || this.keptUntil(id) !== null;
   }
@@ -535,12 +572,18 @@ export class Client {
   private ownPerConversation() {
     // A request for a person followed in this tab: its conversation stays reachable, so the id stays (it then owns two
     // conversations, and neither is kept: see soleConversation).
-    if (!this.asksKeep || this.get("handoff") !== null) return;
+    if (this.asksKeep && this.get("handoff") === null) this.newVisitor();
+  }
+
+  /**
+   * A new anonymous visitor id from the next session on, without reporting a new visitor (onIdentity). The visitor's own
+   * choices (language, privacy acknowledgement) stay; what belonged to the earlier id's conversations goes.
+   */
+  private newVisitor() {
     this.gen++;
     this.session = null;
     this.sessionPromise = null;
     this.me = null;
-    // The visitor's own choices stay; what belonged to the earlier id's conversations goes, without a new visitor.
     for (const k of [...OWN.filter((k) => k !== "lang" && k !== "privacyAck"), "anon", "session", "who"]) this.set(k, null);
   }
 

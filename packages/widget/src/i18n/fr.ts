@@ -189,4 +189,5 @@ export default {
   keepAskNo: "Non",
   keepAskOwn: "Choisissez « Oui » uniquement sur votre propre appareil, pas sur un ordinateur public.",
   keepAskReplaces: "Elle remplace la conversation conservée ici auparavant.",
+  conversationGone: "Cette conversation n’est plus disponible.",
 } satisfies Strings;

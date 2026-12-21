@@ -278,4 +278,6 @@ export interface Strings {
   keepAskNo: string;
   keepAskOwn: string;
   keepAskReplaces: string;
+  /** A conversation opened from History or the start screen is gone on the server (deleted, or past its retention; 1.0.55). */
+  conversationGone: string;
 }

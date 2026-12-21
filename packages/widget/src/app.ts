@@ -703,6 +703,8 @@ class App {
   /** The privacy notice acknowledged (or the record dropped) in another tab: the block follows; so do offers answered there. */
   private readonly onStorage = (e: StorageEvent) => {
     if (e.key === this.client.key("offers")) this.chat.human.answersKept();
+    // Gone from this device in another tab, or someone else's now: the way back to it goes too.
+    if (e.key === null || ["hidden", "kept", "who"].some((k) => e.key === this.client.key(k))) this.syncPrevious();
     if (e.key !== this.client.key("privacyAck")) return;
     this.ack.render();
     this.searchAck.render();
@@ -712,6 +714,15 @@ class App {
    * The version of the privacy notice the visitor acknowledged here, while the widget asks for one, else null: the one
    * given in the Help tab first (it may be newer than the settings read at load), also before the chat was built.
    */
+  /** The start screen's way back (views/home.ts), gone once it leads nowhere it may. */
+  private syncPrevious() {
+    const back = this.built ? this.body.querySelector<HTMLElement>(".ga-previous") : null;
+    if (!back || this.home.previous()) return;
+    const had = this.ctx.root.activeElement === back;
+    back.remove();
+    if (had) this.composer.focus();
+  }
+
   private ackVersion(): string | null {
     if (this.built) return this.searchAck.acknowledged() ?? this.ack.acknowledged();
     const n = configNotice(this.env, this.asked() ?? this.env.lang);
@@ -989,8 +1000,11 @@ class App {
         return id && env.cfg?.features.history && !chat.conversationId && !chat.isHeld && client.listed(id) ? id : null;
       },
       openPrevious: (id) => {
+        // Checked again now: gone from this device meanwhile (here, in History, in another tab), or someone else's.
+        const still = this.home.previous() === id;
         this.previous = null;
-        void chat.load(id);
+        if (still) void chat.load(id);
+        else this.syncPrevious();
       },
     });
     this.list = new MessageView(body, {
@@ -1734,14 +1748,12 @@ class App {
    */
   private clearChat() {
     const id = this.chat.conversationId;
-    if (id) {
-      this.client.unkeep(id);
-      this.client.hide(id);
-    }
+    const gone = id ? this.client.forget(id) : true;
     // Nothing written for it stays in the box either (the next person at this computer would see it).
     this.composer.discard();
     this.newChat();
-    this.announce(this.env.t.chatCleared);
+    if (gone) this.announce(this.env.t.chatCleared);
+    else this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
   }
 
   /**

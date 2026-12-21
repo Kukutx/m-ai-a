@@ -189,4 +189,5 @@ export default {
   keepAskNo: "Não",
   keepAskOwn: "Escolha «Sim» apenas no seu próprio dispositivo, não em um computador público.",
   keepAskReplaces: "Substitui a conversa guardada aqui antes.",
+  conversationGone: "Esta conversa não está mais disponível.",
 } satisfies Strings;

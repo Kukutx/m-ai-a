@@ -189,4 +189,5 @@ export default {
   keepAskNo: "Ne",
   keepAskOwn: "»Da« izberite samo na svoji napravi, ne na javnem računalniku.",
   keepAskReplaces: "Nadomesti pogovor, ki je bil tu shranjen prej.",
+  conversationGone: "Ta pogovor ni več na voljo.",
 } satisfies Strings;

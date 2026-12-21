@@ -359,10 +359,12 @@ export class ChatController {
     } catch (err) {
       if (seq !== this.loadSeq) return;
       if (err instanceof ApiError && err.status === 404) {
-        // Gone (deleted, or past the server's retention): this device keeps it no more either.
-        client.unkeep(id);
+        // Gone (deleted, or past the server's retention): nothing on this device leads to it any more. Said when the
+        // visitor opened it.
+        client.gone(id);
         this.reset(false);
         view.refreshHistory();
+        if (show === true) view.banner(this.d.env.t.conversationGone);
       } else if (needsSignIn(err)) view.signIn();
       else view.banner(errorText(this.d.env.t, err));
     }
