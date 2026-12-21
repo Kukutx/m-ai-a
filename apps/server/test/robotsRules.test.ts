@@ -1,7 +1,7 @@
 /**
  * robots.txt rules: matched in linear time with the results of the RegExp matcher before (RFC 9309 and common
- * examples, and random rules against it), with limits on a rule's length and the number of rules that skip and log
- * the rest instead of freezing the server. The sync part needs TEST_DATABASE_URL (the schema is dropped and
+ * examples, and random rules against it), with limits on the length and number of Allow rules that skip and log the
+ * rest, while every Disallow rule applies. The sync part needs TEST_DATABASE_URL (the schema is dropped and
  * recreated); it is skipped otherwise.
  */
 import { createServer, type Server } from "node:http";
@@ -132,26 +132,49 @@ describe("robots.txt rules", () => {
     expect(elapsed(() => expect(robotsAllows(robots([stars(8)]), PATH_40)).toBe(true))).toBeLessThan(50);
   });
 
-  it("answer at once for rules with 12 and 30 stars, and within a bound for the most rules of the longest length", () => {
+  it("answer at once for rules with 12 and 30 stars, and within a bound for the largest file read", () => {
     for (const k of [12, 30]) expect(elapsed(() => expect(robotsAllows(robots([stars(k)]), PATH_40)).toBe(true))).toBeLessThan(50);
-    // The worst a site can send within the limits: every rule as long as read, each a star apart, against a long path.
+    const path = `/${"a".repeat(8000)}`;
+    // Long rules, each a star apart, as many as the limits read.
     const worst = `/${"*a".repeat((ROBOTS_RULE_MAX_CHARS - 2) / 2)}b`;
     expect(worst).toHaveLength(ROBOTS_RULE_MAX_CHARS);
     const many = robots(Array.from({ length: ROBOTS_MAX_RULES }, () => worst));
-    expect(elapsed(() => expect(robotsAllows(many, `/${"a".repeat(8000)}`)).toBe(true))).toBeLessThan(2000);
+    expect(elapsed(() => expect(robotsAllows(many, path)).toBe(true))).toBeLessThan(2000);
+    // Every Disallow rule is read: a file of the most fetchRobots reads (512 KiB), all short rules that search the path.
+    const line = "Disallow: /*ab\n";
+    const full = parseRobots(`User-agent: *\n${line.repeat(Math.floor((512 * 1024) / line.length))}`);
+    expect(full.disallow.length).toBeGreaterThan(30_000);
+    expect(elapsed(() => expect(robotsAllows(full, path)).toBe(true))).toBeLessThan(5000);
   });
 
-  it("skip a rule longer than the limit and the rules past the most read, and count them", () => {
+  it("keep every Disallow rule, whatever its length and number, and skip only Allow rules past the limits", () => {
     const long = `/${"x".repeat(ROBOTS_RULE_MAX_CHARS)}`;
     const atLimit = `/${"x".repeat(ROBOTS_RULE_MAX_CHARS - 1)}`;
-    expect(parseRobots(`User-agent: *\nDisallow: ${long}\nDisallow: /private\n`)).toEqual({ allow: [], disallow: ["/private"], sitemaps: [], skipped: { tooLong: 1, overLimit: 0 } });
+    // A Disallow rule longer than the limit is read, and applies.
+    const longRule = `/docs/${"x".repeat(3000)}`;
+    const withLong = parseRobots(`User-agent: *\nDisallow: ${longRule}\nDisallow: /private\n`);
+    expect(withLong).toEqual({ allow: [], disallow: [longRule, "/private"], sitemaps: [] });
+    expect(robotsAllows(withLong, `${longRule}/pagina`)).toBe(false);
+    expect(robotsAllows(withLong, "/docs/altro")).toBe(true);
+    // An Allow rule longer than the limit is skipped and counted: what it would allow stays forbidden.
+    const longAllow = parseRobots(`User-agent: *\nAllow: ${long}\nDisallow: /x\n`);
+    expect(longAllow).toEqual({ allow: [], disallow: ["/x"], sitemaps: [], skipped: { tooLong: 1, overLimit: 0 } });
+    expect(robotsAllows(longAllow, long)).toBe(false);
     expect(parseRobots(`User-agent: *\nAllow: ${atLimit}\n`)).toEqual({ allow: [atLimit], disallow: [], sitemaps: [] });
-    // In the file's order, Allow and Disallow together.
-    const lines = Array.from({ length: ROBOTS_MAX_RULES + 5 }, (_, i) => (i % 2 ? `Allow: /a${i}` : `Disallow: /d${i}`));
-    const r = parseRobots(`User-agent: *\n${lines.join("\n")}\n`);
-    expect(r.allow.length + r.disallow.length).toBe(ROBOTS_MAX_RULES);
-    expect([r.allow.at(-1), r.disallow.at(-1)]).toEqual([`/a${ROBOTS_MAX_RULES - 1}`, `/d${ROBOTS_MAX_RULES - 2}`]);
+    // Allow rules past the most read are skipped and counted; the Disallow rules before and after them all apply.
+    const allows = (n: number) => Array.from({ length: n }, (_, i) => `Allow: /notizie/${i}\n`).join("");
+    const r = parseRobots(`User-agent: *\nDisallow: /bozze/\n${allows(ROBOTS_MAX_RULES + 5)}Disallow: /riservato/\n`);
+    expect(r.allow).toHaveLength(ROBOTS_MAX_RULES);
+    expect(r.allow.at(-1)).toBe(`/notizie/${ROBOTS_MAX_RULES - 1}`);
+    expect(r.disallow).toEqual(["/bozze/", "/riservato/"]);
     expect(r.skipped).toEqual({ tooLong: 0, overLimit: 5 });
+    expect([robotsAllows(r, "/riservato/doc"), robotsAllows(r, "/bozze/1"), robotsAllows(r, "/notizie/1")]).toEqual([false, false, true]);
+    // A page forbidden after as many rules as the limit, of either kind, stays forbidden.
+    expect(robotsAllows(parseRobots(`User-agent: *\n${allows(ROBOTS_MAX_RULES)}Disallow: /riservato/\n`), "/riservato/doc")).toBe(false);
+    const disallows = Array.from({ length: ROBOTS_MAX_RULES }, (_, i) => `Disallow: /old/${i}\n`).join("");
+    const all = parseRobots(`User-agent: *\n${disallows}Disallow: /\n`);
+    expect(all.disallow).toHaveLength(ROBOTS_MAX_RULES + 1);
+    expect(robotsAllows(all, "/notizie/1")).toBe(false);
     // An ordinary file has nothing skipped, and says nothing about it.
     expect(parseRobots("User-agent: *\nDisallow: /admin\n")).toEqual({ allow: [], disallow: ["/admin"], sitemaps: [] });
   });
@@ -164,12 +187,25 @@ describe.skipIf(!DB)("robots.txt rules in a sync (postgres)", () => {
   let s: Services;
   let site: Server;
   let base: string;
-  const long = `/docs/${"x".repeat(ROBOTS_RULE_MAX_CHARS)}`;
+  const requested: string[] = [];
+  const longDisallow = `/docs/${"y".repeat(3000)}`;
+  // An Allow rule too long and one past the most read (both skipped), then the Disallow rules, one of them long.
+  const robotsTxt =
+    `User-agent: *\nAllow: /docs/private/${"x".repeat(ROBOTS_RULE_MAX_CHARS)}\n` +
+    Array.from({ length: ROBOTS_MAX_RULES + 1 }, (_, i) => `Allow: /docs/n${i}\n`).join("") +
+    `Disallow: /docs/private\nDisallow: ${longDisallow}\n`;
+  const page = (title: string, body: string) =>
+    `<!doctype html><html><head><title>${title}</title></head><body><main><h1>${title}</h1><p>${body}</p></main></body></html>`;
 
   beforeAll(async () => {
     site = createServer((rq, rs) => {
-      if (rq.url === "/robots.txt") return void rs.writeHead(200, { "content-type": "text/plain" }).end(`User-agent: *\nDisallow: ${long}\nDisallow: /docs/private\n`);
-      if (rq.url === "/docs/") return void rs.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><title>Documenti</title></head><body><main><h1>Documenti</h1><p>Gli orari dello sportello sono indicati in questa pagina.</p><a href="/docs/private">Riservato</a></main></body></html>`);
+      requested.push(rq.url!);
+      const html = { "content-type": "text/html" };
+      if (rq.url === "/robots.txt") return void rs.writeHead(200, { "content-type": "text/plain" }).end(robotsTxt);
+      if (rq.url === "/docs/")
+        return void rs.writeHead(200, html).end(page("Documenti", `Gli orari dello sportello sono indicati in questa pagina. <a href="/docs/private">Riservato</a> <a href="${longDisallow}">Archivio</a> <a href="/docs/aperta">Avvisi</a>`));
+      if (rq.url === "/docs/aperta") return void rs.writeHead(200, html).end(page("Avvisi", "Gli avvisi del Comune di esempio sono pubblicati in questa pagina ogni settimana."));
+      if (rq.url?.startsWith("/docs/")) return void rs.writeHead(200, html).end(page("Riservato", "Questa pagina non deve essere letta da nessun programma."));
       rs.writeHead(404).end();
     });
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
@@ -192,7 +228,7 @@ describe.skipIf(!DB)("robots.txt rules in a sync (postgres)", () => {
     }
   });
 
-  it("logs the rules it skipped, and reads the site by the others", async () => {
+  it("logs the Allow rules it skipped, and never reads a page a Disallow rule forbids", async () => {
     const lines: Record<string, unknown>[] = [];
     const out = new Writable({
       write(chunk, _enc, done) {
@@ -203,8 +239,11 @@ describe.skipIf(!DB)("robots.txt rules in a sync (postgres)", () => {
     const tenantId = await createTenant(sql, "Comune di esempio");
     const src = await createSource(sql, tenantId, { name: "Sito", type: "website", url: `${base}/docs/`, access: ["public"], maxPages: 10 });
     await ingestSource({ ...s.ingest, log: createLogger("warn", out) }, tenantId, src.id);
-    expect(lines).toContainEqual(expect.objectContaining({ msg: "robots.txt has rules past the limits read; those were skipped", sourceId: src.id, origin: base, tooLong: 1, overLimit: 0, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }));
-    const docs = await sql<{ url: string }[]>`SELECT url FROM documents WHERE source_id = ${src.id}`;
-    expect(docs.map((d) => d.url)).toEqual([`${base}/docs/`]);
+    expect(lines).toContainEqual(expect.objectContaining({ msg: "robots.txt has Allow rules past the limits read; those were skipped, every Disallow rule is kept", sourceId: src.id, origin: base, tooLong: 1, overLimit: 1, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }));
+    expect(requested).not.toContain("/docs/private");
+    expect(requested).not.toContain(longDisallow);
+    expect(requested).toContain("/docs/aperta");
+    const docs = await sql<{ url: string }[]>`SELECT url FROM documents WHERE source_id = ${src.id} ORDER BY url`;
+    expect(docs.map((d) => d.url)).toEqual([`${base}/docs/`, `${base}/docs/aperta`]);
   });
 });

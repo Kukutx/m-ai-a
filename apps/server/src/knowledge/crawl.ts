@@ -24,7 +24,7 @@ export interface Robots {
   allow: string[];
   disallow: string[];
   sitemaps: string[];
-  /** Rules of the group that applies that were not read: longer than ROBOTS_RULE_MAX_CHARS, or after ROBOTS_MAX_RULES. Absent when none. */
+  /** Allow rules of the group that applies that were not read: longer than ROBOTS_RULE_MAX_CHARS, or after the first ROBOTS_MAX_RULES. Absent when none. */
   skipped?: { tooLong: number; overLimit: number };
 }
 
@@ -35,7 +35,7 @@ export interface Robots {
  * every m-ai-a.
  */
 export function parseRobots(txt: string): Robots {
-  const groups: { agents: string[]; rules: ["allow" | "disallow", string][] }[] = [];
+  const groups: { agents: string[]; allow: string[]; disallow: string[] }[] = [];
   const sitemaps: string[] = [];
   let current: (typeof groups)[number] | null = null;
   let lastWasAgent = false;
@@ -50,33 +50,34 @@ export function parseRobots(txt: string): Robots {
       continue;
     }
     if (key === "user-agent") {
-      if (!lastWasAgent || !current) groups.push((current = { agents: [], rules: [] }));
+      if (!lastWasAgent || !current) groups.push((current = { agents: [], allow: [], disallow: [] }));
       current.agents.push(value.toLowerCase());
       lastWasAgent = true;
       continue;
     }
     lastWasAgent = false;
     if (!current) continue;
-    if ((key === "allow" || key === "disallow") && value) current.rules.push([key, value]);
+    if (key === "allow" && value) current.allow.push(value);
+    if (key === "disallow" && value) current.disallow.push(value);
   }
   // Most specific first: the operator's name, then ours, then any crawler.
   const names = crawlerNames().reverse();
   const alike = (name: string) => (name === CRAWLER_AGENT ? [CRAWLER_AGENT, OLD_CRAWLER_AGENT] : [name]);
   const naming = (name: string) => groups.filter((g) => g.agents.some((a) => a !== "*" && alike(name).some((n) => n.startsWith(a))));
   const chosen = names.map(naming).find((list) => list.length) ?? groups.filter((g) => g.agents.includes("*"));
-  const rules = chosen.flatMap((g) => g.rules);
-  const short = rules.filter(([, path]) => path.length <= ROBOTS_RULE_MAX_CHARS);
-  const used = short.slice(0, ROBOTS_MAX_RULES);
-  const skipped = { tooLong: rules.length - short.length, overLimit: short.length - used.length };
-  const of = (kind: "allow" | "disallow") => used.filter(([k]) => k === kind).map(([, path]) => path);
-  return { allow: of("allow"), disallow: of("disallow"), sitemaps, ...(skipped.tooLong || skipped.overLimit ? { skipped } : {}) };
+  const allows = chosen.flatMap((g) => g.allow);
+  const short = allows.filter((path) => path.length <= ROBOTS_RULE_MAX_CHARS);
+  const allow = short.slice(0, ROBOTS_MAX_RULES);
+  const skipped = { tooLong: allows.length - short.length, overLimit: short.length - allow.length };
+  return { allow, disallow: chosen.flatMap((g) => g.disallow), sitemaps, ...(skipped.tooLong || skipped.overLimit ? { skipped } : {}) };
 }
 
 /**
- * Limits of what parseRobots reads from the group that applies, so that no robots.txt makes matching slow: rules
- * longer than ROBOTS_RULE_MAX_CHARS (as written; an address rarely passes 2,000 characters), and those after the first
- * ROBOTS_MAX_RULES (Allow and Disallow together, in their order), are skipped and counted in `skipped`, which the
- * sync logs.
+ * Limits on the Allow rules parseRobots reads from the group that applies: those longer than ROBOTS_RULE_MAX_CHARS (as
+ * written; an address rarely passes 2,000 characters) and those after the first ROBOTS_MAX_RULES are skipped and
+ * counted in `skipped`, which the sync logs. Skipping an Allow rule can only forbid more. Every Disallow rule is read,
+ * whatever its length and number, so that no page the site forbids is read: matching takes linear time, and
+ * fetchRobots reads at most 512 KiB (RFC 9309 asks for at least 500 KiB).
  */
 export const ROBOTS_RULE_MAX_CHARS = 2048;
 export const ROBOTS_MAX_RULES = 2000;

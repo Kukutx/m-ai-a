@@ -1143,7 +1143,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         }
         throw err;
       });
-      if (robots.skipped) deps.log.warn({ sourceId, origin: scope.origin, ...robots.skipped, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }, "robots.txt has rules past the limits read; those were skipped");
+      if (robots.skipped) deps.log.warn({ sourceId, origin: scope.origin, ...robots.skipped, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }, "robots.txt has Allow rules past the limits read; those were skipped, every Disallow rule is kept");
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
