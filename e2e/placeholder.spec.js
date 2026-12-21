@@ -1,5 +1,6 @@
 // A field's placeholder is an example, not a value: the regular weight in the theme's placeholder colour, readable on the
-// field (AA, 4.5:1) in light and dark, while a typed value keeps the label's weight (admin.css).
+// field (AA, 4.5:1) in light and dark. A typed value has the regular weight too (form.css, as Stripe and GOV.UK), so the
+// placeholder is never heavier than it and differs from it by its colour.
 import { expect, openPage, signIn, test } from "./helpers.js";
 
 test.use({ viewport: { width: 1366, height: 768 } });
@@ -25,7 +26,8 @@ const wrong = (page) =>
       const ph = getComputedStyle(el, "::placeholder");
       const name = `«${el.placeholder.slice(0, 30)}»`;
       if (Number(ph.fontWeight) !== 400) out.push(`${name}: weight ${ph.fontWeight}`);
-      if (Number(ph.fontWeight) >= Number(own.fontWeight)) out.push(`${name}: as heavy as a value (${own.fontWeight})`);
+      if (Number(ph.fontWeight) > Number(own.fontWeight)) out.push(`${name}: heavier than a value (${own.fontWeight})`);
+      if (rgb(ph.color).join() === rgb(own.color).join()) out.push(`${name}: in a value's colour (${own.color})`);
       const contrast = ratio(rgb(ph.color), rgb(own.backgroundColor));
       if (Number(ph.opacity) < 1 || contrast < 4.5) out.push(`${name}: ${contrast.toFixed(2)}:1 at opacity ${ph.opacity}`);
     }
