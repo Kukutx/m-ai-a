@@ -447,7 +447,7 @@ export function mailCard(saved) {
   const card = h("div", { class: "card", id: "handoff-mail" });
   const drawCard = (view, savedNotice = null) => {
     const msg = h("div", {}, savedNotice ? notice(savedNotice) : null);
-    const list = h("textarea", { name: "addresses", rows: 3, dir: "ltr", spellcheck: "false", autocomplete: "off", value: view.addresses.join("\n"), placeholder: "ufficio@example.org" });
+    const list = h("textarea", { name: "addresses", rows: 3, dir: "ltr", spellcheck: "false", autocomplete: "off", value: view.addresses.join("\n"), placeholder: tx("e.g. {0}", "ufficio@example.org") });
     const choices = [...new Set([...REMINDERS, ...(view.reminderMinutes ? [view.reminderMinutes] : [])])].sort((a, b) => a - b);
     const reminder = h(
       "select",

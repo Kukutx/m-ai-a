@@ -351,6 +351,8 @@ export async function inbox(main) {
     api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null),
     sources(),
     allowed("config:read") ? api("GET", "/operator-hours").catch(() => null) : null,
+    // Groups made since the console opened (1.0.55): their filter and «Transfer to…» without a reload.
+    me && !me.teams?.count ? api("GET", "/me").then((m) => m?.teams && (me.teams = m.teams), () => null) : null,
   ]);
   const hours = counts?.staleHours ?? 24;
   const views = VIEWS(hours);

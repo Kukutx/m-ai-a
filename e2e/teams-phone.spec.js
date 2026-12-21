@@ -3,7 +3,7 @@ import { handoffWidget, openChat } from "./handoff-widget.js";
 
 // Groups (1.0.55) on a phone 390 px wide with the text at 125 %, in Italian: the visitor's choice of office on the
 // person card, and the Inbox's «Trasferisci a…» with its note, each whole on the screen and large enough to tap. The
-// groups are the organization's: removed in `finally`.
+// groups are the organization's: removed after the test, also one that failed.
 
 const NOTE = "Chiede il certificato di residenza.";
 test.use({ viewport: { width: 390, height: 844 } });
@@ -14,6 +14,12 @@ const api = (request) => async (method, path, data) => {
   expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
   return res.status() === 204 ? null : res.json();
 };
+
+test.afterEach(async ({ request }) => {
+  const call = api(request);
+  for (const t of (await call("GET", "/teams")).teams) await call("DELETE", `/teams/${t.id}`);
+  await call("PUT", "/team-settings", { label: "groups" });
+});
 
 /** The text at 125 %, as a phone's larger text setting gives it to the browser. */
 async function largerText(page) {
@@ -88,8 +94,8 @@ test("the card's offices and the move with a note fit a phone with larger text",
   } finally {
     await other.close();
     await visitorContext.close();
+    // Off the Inbox first: its next refresh would ask for the request that goes with the widget.
+    await page.goto("/healthz").catch(() => {});
     await w.remove();
-    for (const t of (await call("GET", "/teams")).teams) await call("DELETE", `/teams/${t.id}`);
-    await call("PUT", "/team-settings", { label: "groups" });
   }
 });

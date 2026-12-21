@@ -3105,7 +3105,7 @@
 "E-mail (optional)": "E-mail (facoltativa)",
 "Also gets the e-mails about its waiting requests, when e-mail to the office is on.": "Riceve anche le e-mail sulle sue richieste in attesa, quando l'e-mail all'ufficio è attiva.",
 "As people who write see it.": "Come lo vede chi scrive.",
-"What it handles": "Di cosa si occupa",
+"What it handles (optional)": "Di cosa si occupa (facoltativo)",
 "One sentence, e.g. local taxes and payments. The assistant uses it to suggest the right one; people who write do not see it.": "Una frase, ad es. tributi locali e pagamenti. L'assistente la usa per suggerire quello giusto; chi scrive non la vede.",
 "“{0}” moved up.": "«{0}» spostato su.",
 "“{0}” moved down.": "«{0}» spostato giù.",

@@ -3105,7 +3105,7 @@
 "E-mail (optional)": "电子邮件（可选）",
 "Also gets the e-mails about its waiting requests, when e-mail to the office is on.": "开启“发邮件给办公室”时，也会收到其等待中请求的邮件。",
 "As people who write see it.": "来访者看到的名称。",
-"What it handles": "负责的事务",
+"What it handles (optional)": "负责的事务（可选）",
 "One sentence, e.g. local taxes and payments. The assistant uses it to suggest the right one; people who write do not see it.": "一句话，例如：地方税费和缴费。助手据此推荐合适的对象；来访者看不到。",
 "“{0}” moved up.": "「{0}」已上移。",
 "“{0}” moved down.": "「{0}」已下移。",

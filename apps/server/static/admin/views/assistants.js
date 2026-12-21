@@ -168,7 +168,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
     handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: "https://example.com/contact" }),
     // The link's own name (1.0.54), e.g. the name of the office's form; empty: "Contact page" in the visitor's language.
-    handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), dir: "auto" }),
+    handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), "data-placeholder": "default", dir: "auto" }),
     handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
     handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), dir: "auto" }),

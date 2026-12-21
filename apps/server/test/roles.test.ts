@@ -106,6 +106,9 @@ const VIEWER_ROUTES = [
   // The same answers as a CSV file (1.0.52).
   "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
+  // Groups (1.0.55): names, what each handles, hours, contacts and how many are online; no visitor text, members' names
+  // only with config:write.
+  "GET /v1/admin/teams",
   "GET /v1/admin/usage",
   // Figures per bucket and group, with assistant, widget and model names: no visitor text.
   "GET /v1/admin/usage/export",

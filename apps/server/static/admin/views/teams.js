@@ -90,7 +90,7 @@ function teamForm(t, list, onSaved) {
   own.hidden = s.always;
   const hours = h("fieldset", { class: "box" }, h("legend", { text: tx("Opening hours") }), mode(true, tx("Same as the general hours")), mode(false, tx("Its own hours")), own);
   // Contacts for when nobody of it can answer; empty: the assistant's.
-  const url = h("input", { name: "contacts.url", type: "url", maxlength: 2048, value: t?.contacts?.url ?? "", placeholder: "https://" });
+  const url = h("input", { name: "contacts.url", type: "url", maxlength: 2048, value: t?.contacts?.url ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/contacts") });
   const phone = h("input", { name: "contacts.phone", type: "tel", maxlength: 40, value: t?.contacts?.phone ?? "" });
   const email = h("input", { name: "contacts.email", type: "email", maxlength: 320, value: t?.contacts?.email ?? "" });
   const contacts = h(
@@ -134,7 +134,7 @@ function teamForm(t, list, onSaved) {
         }),
     },
     field(tx("Name"), name, tx("As people who write see it.")),
-    field(tx("What it handles"), description, tx("One sentence, e.g. local taxes and payments. The assistant uses it to suggest the right one; people who write do not see it.")),
+    field(tx("What it handles (optional)"), description, tx("One sentence, e.g. local taxes and payments. The assistant uses it to suggest the right one; people who write do not see it.")),
     members,
     hours,
     contacts,
@@ -229,7 +229,6 @@ export async function teams(main) {
  */
 export async function transferDialog(conv, done) {
   const list = await api("GET", "/teams");
-  const W = teamWords(list.label);
   const current = conv.team?.id ?? null;
   const options = [...list.teams.map((t) => [t.id, t.name, t.status.open]), [null, tx("General queue"), true]].filter(([id]) => id !== current);
   const radios = options.map(([id], i) => h("input", { type: "radio", name: "teamId", value: id ?? "", checked: i === 0 }));
@@ -265,7 +264,7 @@ export async function transferDialog(conv, done) {
       "fieldset",
       { class: "box" },
       h("legend", { text: tx("Pass it to") }),
-      options.map(([id, name, isOpen], i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: name }), isOpen ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
+      options.map(([, name, isOpen], i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: name }), isOpen ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
     ),
     field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
     conv.mode === "human" ? notice(tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")) : null,

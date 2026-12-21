@@ -181,6 +181,8 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
 .ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start}
 .ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
+/* a list of rows to tap: 44 px and more on touch screens and phones, as the suggestions (1.0.55) */
+@media (pointer:coarse),(max-width:640px){.ga-propose .ga-teams .ga-btn{min-height:44px}}
 .ga-propose .ga-contacts{margin-top:8px}
 .ga-propose .ga-btn{min-height:40px}
 

@@ -1,9 +1,11 @@
 import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { audit } from "./form-audit.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
 // Groups of people who answer requests (1.0.55), in Italian: the «Uffici» page in the console, a visitor choosing an
 // office on the person card, and the Inbox moving the request to another office with a note the next office reads.
-// The groups and the word are the organization's: removed in `finally`, so the other specs see none.
+// The groups and the word are the organization's: removed after each test, also one that failed, so the other specs
+// see none.
 
 const PICK = "A chi vuoi scrivere?";
 const NOTE = "Chiede il certificato di residenza, la TARI è già pagata.";
@@ -23,54 +25,54 @@ async function clean(request) {
   await call("PUT", "/team-settings", { label: "groups" });
 }
 
+test.afterEach(({ request }) => clean(request));
+
 test("the offices page: none at first, one added with its members and own hours, changed, deleted", async ({ page, request }) => {
   const call = api(request);
-  try {
-    await call("PUT", "/team-settings", { label: "offices" });
-    // Someone who may reply to visitors, by a name of their own (other specs add people too).
-    const name = `Tina ${Date.now()}`;
-    const { id: agentId } = await call("POST", "/users", { email: `tina-${Date.now()}@example.com`, name, role: "agent" });
-    await signIn(page, { lang: "it" });
-    await openPage(page, "teams");
-    await expect(page.locator("section.page:not(.pending) #page-title")).toHaveText("Uffici");
-    await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
+  await call("PUT", "/team-settings", { label: "offices" });
+  // Someone who may reply to visitors, by a name of their own (other specs add people too).
+  const name = `Tina ${Date.now()}`;
+  const { id: agentId } = await call("POST", "/users", { email: `tina-${Date.now()}@example.com`, name, role: "agent" });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+  await expect(page.locator("section.page:not(.pending) #page-title")).toHaveText("Uffici");
+  await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
 
-    await page.getByRole("button", { name: "Nuovo ufficio" }).click();
-    const dialog = page.getByRole("dialog", { name: "Nuovo ufficio" });
-    await dialog.getByRole("textbox", { name: "Nome" }).fill("Tributi");
-    await dialog.getByRole("textbox", { name: "Di cosa si occupa" }).fill("TARI, IMU e tasse locali");
-    await dialog.getByRole("checkbox", { name }).check();
-    await dialog.getByRole("radio", { name: "Orari propri" }).check();
-    await expect(dialog.getByRole("combobox", { name: "Fuso orario" })).toBeVisible();
-    await dialog.getByRole("textbox", { name: "E-mail (facoltativa)" }).fill("tributi@example.org");
-    await expectAccessible(page, { include: "dialog[open]" });
-    await dialog.getByRole("button", { name: "Aggiungi" }).click();
-    await expect(dialog).toHaveCount(0);
-    const item = page.locator(".rp-item", { hasText: "Tributi" });
-    await expect(item).toContainText("TARI, IMU e tasse locali");
-    await expect(item).toContainText(name);
-    await expect(item).toContainText("Orari propri");
-    const [saved] = (await call("GET", "/teams")).teams;
-    expect([saved.memberIds, saved.hours.weekly.mon, saved.hours.weekly.sat, saved.contacts.email]).toEqual([[agentId], [{ from: "09:00", to: "17:00" }], [], "tributi@example.org"]);
-    // The menu names them as the organization does, and Operator hours become the general hours.
-    await expect(page.locator('.nav [data-view="teams"]')).toHaveText("Uffici");
-    await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari generali");
+  await page.getByRole("button", { name: "Nuovo ufficio" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nuovo ufficio" });
+  await dialog.getByRole("textbox", { name: "Nome" }).fill("Tributi");
+  await dialog.getByRole("textbox", { name: "Di cosa si occupa" }).fill("TARI, IMU e tasse locali");
+  await dialog.getByRole("checkbox", { name }).check();
+  await dialog.getByRole("radio", { name: "Orari propri" }).check();
+  await expect(dialog.getByRole("combobox", { name: "Fuso orario" })).toBeVisible();
+  await dialog.getByRole("textbox", { name: "E-mail (facoltativa)" }).fill("tributi@example.org");
+  await expectAccessible(page, { include: "dialog[open]" });
+  // The form pattern (docs/console-form-pattern.md): optional fields say so, examples say «es.».
+  expect.soft(await audit(dialog)).toEqual([]);
+  await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const item = page.locator(".rp-item", { hasText: "Tributi" });
+  await expect(item).toContainText("TARI, IMU e tasse locali");
+  await expect(item).toContainText(name);
+  await expect(item).toContainText("Orari propri");
+  const [saved] = (await call("GET", "/teams")).teams;
+  expect([saved.memberIds, saved.hours.weekly.mon, saved.hours.weekly.sat, saved.contacts.email]).toEqual([[agentId], [{ from: "09:00", to: "17:00" }], [], "tributi@example.org"]);
+  // The menu names them as the organization does, and Operator hours become the general hours.
+  await expect(page.locator('.nav [data-view="teams"]')).toHaveText("Uffici");
+  await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari generali");
 
-    await item.getByRole("button", { name: "Modifica: Tributi" }).click();
-    const edit = page.getByRole("dialog", { name: "Modifica ufficio" });
-    await edit.getByRole("radio", { name: "Come gli orari generali" }).check();
-    await edit.getByRole("button", { name: "Salva" }).click();
-    await expect(edit).toHaveCount(0);
-    await expect(item).toContainText("Orari generali");
-    expect((await call("GET", "/teams")).teams[0].hours).toBeNull();
+  await item.getByRole("button", { name: "Modifica: Tributi" }).click();
+  const edit = page.getByRole("dialog", { name: "Modifica ufficio" });
+  await edit.getByRole("radio", { name: "Come gli orari generali" }).check();
+  await edit.getByRole("button", { name: "Salva" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(item).toContainText("Orari generali");
+  expect((await call("GET", "/teams")).teams[0].hours).toBeNull();
 
-    await item.getByRole("button", { name: "Elimina: Tributi" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
-    await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
-    await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");
-  } finally {
-    await clean(request);
-  }
+  await item.getByRole("button", { name: "Elimina: Tributi" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
+  await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
+  await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");
 });
 
 test("a visitor picks an office, the operator moves it with a note, the other office's person reads the note", async ({ page, request, browser }) => {
@@ -122,8 +124,11 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     // The visitor is not told about a waiting request's move: it still waits, now for the other office.
     await expect(panel.locator(".ga-wait")).toBeVisible();
 
-    // Aldo opens it from his offices: the note and the history, with who moved it.
-    await openPage(aldoPage, "inbox");
+    // Aldo opens it from his offices: the note and the history, with who moved it. His Inbox was open before the
+    // offices were made: his next step in it (here «In attesa») finds them, without a reload.
+    await expect(aldoPage.locator(".ib-rail")).toBeVisible();
+    await expect(aldoPage.locator(".ib-teams")).toHaveCount(0);
+    await aldoPage.locator('.ib-rail [data-view="waiting"]').click();
     await aldoPage.locator('.ib-teams [data-team="mine"]').click();
     const his = aldoPage.locator(".ib-item", { has: aldoPage.locator(".ib-team", { hasText: "Anagrafe" }) });
     await his.locator(".ib-open").click();
@@ -139,7 +144,8 @@ test("a visitor picks an office, the operator moves it with a note, the other of
   } finally {
     await other.close();
     await visitorContext.close();
+    // Off the Inbox first: its next refresh would ask for the request that goes with the widget.
+    await page.goto("/healthz").catch(() => {});
     await w.remove();
-    await clean(request);
   }
 });
