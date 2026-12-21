@@ -53,7 +53,8 @@ stays formal and plain.
    a save that worked shows «Saved.» at the bottom of the screen and «Saved at 15:32» beside the button, never only
    to screen readers. A long page form keeps its bar at the bottom of the window (`saveBar`); a dialog keeps its
    actions at the bottom of the dialog (`formActions`, sticky). Leaving a changed form asks in the page, with «Leave
-   without saving», «Keep editing» and «Save» focused. On a phone a table is `table.stacked` (a card per row, a
+   without saving», «Keep editing» and «Save» focused; «Save» only where the form's button saves (a reply or an
+   invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a card per row, a
    `data-label` on each cell after the first), with what is not needed at a glance marked `data-detail` behind
    `rowDetails()`, and its buttons at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
    Docs' «All changes saved»; Material's snackbars and bottom app bars; GitHub's mobile lists.*

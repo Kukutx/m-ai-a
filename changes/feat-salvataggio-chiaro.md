@@ -12,7 +12,7 @@
 ### Changed
 
 - **Save stays in reach.** A long settings form keeps its Save bar at the bottom of the window; every dialog keeps its buttons at the bottom of the dialog, on a 1366×768 laptop and on a phone with large text alike. Quick setup gains «Cancel».
-- **Leaving a page with unsaved changes asks «Save your changes before leaving?»** in the page, with «Leave without saving», «Keep editing» and «Save» (Save first); closing the browser tab still gets the browser's own question.
+- **Leaving a page with unsaved changes asks «Save your changes before leaving?»** in the page, with «Leave without saving», «Keep editing» and «Save» (Save first). «Save» is offered only where the form's button saves: leaving a reply or an invitation being written asks «Leave without saving your changes?» with «Keep editing», as «Save» would send it. Closing the browser tab still gets the browser's own question.
 - **Phones:** Team and Knowledge rows show the name, the state and the actions, the rest after «Details», with buttons of 44 px; quality tests, the activity log, the overview tables, actions, MCP servers, models, webhooks and documents are a list of cards; Conversations shows each one as a compact item (title, then the channel, the messages and the time on one line), opened with a tap anywhere on it.
 - **Team on a computer:** one action per person, the others behind «⋯».
 - **Settings:** «Theme» and «Sign-in page» are two cards; the preview of the console's look shows a sample «Send» button instead of a second «Save».
@@ -33,7 +33,7 @@
 ### Modifiche
 
 - **Il pulsante Salva resta a portata di mano:** nelle impostazioni lunghe la barra di salvataggio resta in fondo allo schermo, nelle finestre di dialogo i pulsanti restano in fondo alla finestra, anche su un portatile 1366×768 e su un telefono con caratteri grandi.
-- **Uscendo da una pagina con modifiche non salvate** la console chiede «Salvare le modifiche prima di uscire?» con «Esci senza salvare», «Continua a modificare» e «Salva».
+- **Uscendo da una pagina con modifiche non salvate** la console chiede «Salvare le modifiche prima di uscire?» con «Esci senza salvare», «Continua a modificare» e «Salva»; per una risposta o un invito in scrittura, che «Salva» invierebbe, solo le prime due.
 - **Sul telefono** le righe di Utenti e Base di conoscenza mostrano nome, stato e azioni, il resto dopo «Dettagli»; le altre tabelle diventano schede; Conversazioni mostra ogni conversazione in forma compatta e si apre toccandola.
 - **Impostazioni:** «Tema» e «Pagina di accesso» sono due schede distinte; l'anteprima dell'aspetto non mostra più un secondo «Salva».
 
