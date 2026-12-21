@@ -98,7 +98,7 @@ export async function quickStart(signal) {
   );
   const defaultName = (t) => (t.id ? ownOf(t).name : tx("Assistant"));
   const f = {
-    website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: "https://www.example.com" }),
+    website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: tx("e.g. {0}", "https://www.example.com") }),
     name: h("input", { required: true, maxlength: 100, value: defaultName(picked) }),
   };
   const msg = h("div", { "aria-live": "polite" });

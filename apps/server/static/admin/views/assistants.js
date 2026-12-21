@@ -166,15 +166,15 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffEnabled: h("input", { type: "checkbox", checked: a?.handoff?.enabled ?? false }),
     // Built-in texts show in the console's language; left as they are, each visitor reads them in their own.
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
-    handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: "https://example.com/contact" }),
-    handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), dir: "auto" }),
+    handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: tx("e.g. {0}", "https://www.example.com/contacts") }),
+    handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
-    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), dir: "auto" }),
+    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
-    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: "+39 06 1234 5678", dir: "ltr" }),
-    handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: "info@example.com", dir: "ltr" }),
+    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", "+39 06 1234 5678"), dir: "ltr" }),
+    handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: tx("e.g. {0}", "info@example.com"), dir: "ltr" }),
     blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3 }),
     blockedTopics: h("textarea", { value: (a?.guardrails?.blockedTopics ?? []).join("\n"), rows: 3, placeholder: tx("e.g. medical diagnosis\ncompetitor products") }),
     moderation: h("input", { type: "checkbox", checked: a?.guardrails?.moderation ?? false }),
@@ -184,7 +184,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
-    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: "Europe/Rome", list: "ga-timezones" }),
+    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("e.g. {0}", "Europe/Rome"), list: "ga-timezones" }),
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.

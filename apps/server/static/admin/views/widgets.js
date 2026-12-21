@@ -540,7 +540,7 @@ function privacyAckEditor(initial) {
   const row = (lang = "", text = "") => {
     // A row needs its language while the acknowledgement is on (syncShown); its text may stay empty (the built-in one).
     const code = h("input", { value: lang, maxlength: 35, placeholder: tx("e.g. it"), "aria-label": tx("Language"), required: enabled.checked });
-    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "aria-label": tx("Text (optional)") });
+    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "data-placeholder": "default", "aria-label": tx("Text (optional)") });
     // Named after its place in the API, and labelled with its language in error messages.
     const sync = () => {
       const lang = languageOf(code.value);
@@ -672,7 +672,7 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
   const row = (l = {}) => {
     const named = (i) => ({ "aria-labelledby": heads[i].id });
     const label = h("input", { value: l.label ?? "", maxlength: 60, placeholder: tx("e.g. Contacts"), ...named(0), dir: "auto", lang: language ?? undefined, required: true });
-    const url = h("input", { type: "url", value: l.url ?? "", placeholder: "https://…", ...named(1), required: true });
+    const url = h("input", { type: "url", value: l.url ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/contacts"), ...named(1), required: true });
     const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("e.g. Phone numbers and e-mail of the offices"), ...named(2), dir: "auto", lang: language ?? undefined });
     const icon = choice(LINK_ICONS(), l.icon ?? "");
     icon.setAttribute("aria-labelledby", heads[3].id);
@@ -1041,7 +1041,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
     const text = (key, label, mainInput, { max, area = false, address = false, builtIn = null, counts } = {}) => {
       const control = area
         ? h("textarea", { value: s[key] ?? "", maxlength: max, rows: 2 })
-        : h("input", { value: s[key] ?? "", ...(address ? { type: "url", placeholder: "https://…" } : { maxlength: max }) });
+        : h("input", { value: s[key] ?? "", ...(address ? { type: "url", placeholder: mainInput.placeholder } : { maxlength: max }) });
       return versionField(code, {
         label,
         control,
@@ -1141,8 +1141,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     assistantId: h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name }))),
     origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3 }),
     access: choice([["everyone", tx("All visitors")], ["signed-in", tx("Only people signed in to the site")]], w?.access ?? "everyone"),
-    signInUrl: h("input", { type: "url", value: w?.signInUrl ?? "", placeholder: "https://…" }),
-    signInMessage: h("input", { value: w?.signInMessage ?? "", maxlength: 200, placeholder: tx("To use the assistant, sign in to the site.") }),
+    signInUrl: h("input", { type: "url", value: w?.signInUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/login") }),
+    signInMessage: h("input", { value: w?.signInMessage ?? "", maxlength: 200, placeholder: tx("To use the assistant, sign in to the site."), "data-placeholder": "default" }),
     preset: choice(PRESETS(), t.preset ?? "default"),
     accent: h("input", { type: "color", value: t.accentColor ?? "#2563eb" }),
     mode: choice(Object.entries(THEMES()), t.mode ?? "auto"),
@@ -1186,7 +1186,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       ["new", "ask", "continue"].includes(t.resumeConversation) ? t.resumeConversation : "",
     ),
     // Empty: the widget's default, 30 minutes.
-    resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
+    resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", "data-placeholder": "default", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
     icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo")], ["url", tx("Image at an address")]], iconChoice(t)),
     launcherShape: choice([AS_STYLE(), ["circle", tx("Round")], ["square", tx("Square")]], t.launcherShape ?? ""),
@@ -1204,10 +1204,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     launcherLabelMode: choice([["", tx("Always")], ["hover", tx("On hover and focus")]], t.launcherLabelMode === "hover" ? "hover" : ""),
     launcherSize: choice([["", tx("Standard (56 px)")], ["64", tx("Large (64 px)")], ["72", tx("Extra large (72 px)")]], t.launcherSize ? String(t.launcherSize) : ""),
-    iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: "https://…/avatar.webp" }),
-    headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: "https://…/mark.svg" }),
-    messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: "https://…/mark-64.png" }),
-    welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: "https://…/welcome-320.png" }),
+    iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/avatar.webp") }),
+    headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/logo.svg") }),
+    messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/logo-64.png") }),
+    welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/welcome-320.png") }),
     teaser: h("input", { value: t.teaser ?? "", maxlength: 140 }),
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8), required: true }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions")]], t.teaserMode === "rotate" ? "rotate" : ""),
@@ -1221,11 +1221,11 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     offsetY: h("input", { type: "number", min: 0, max: 400, value: t.offsetY ?? "" }),
     subtitle: h("input", { value: t.subtitle ?? "", maxlength: 80 }),
     intro: h("textarea", { value: t.intro ?? "", maxlength: 300, rows: 2 }),
-    suggestionsTitle: h("input", { value: t.suggestionsTitle ?? "", maxlength: 60, placeholder: tx("Frequently asked questions") }),
-    linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: tx("Online services") }),
+    suggestionsTitle: h("input", { value: t.suggestionsTitle ?? "", maxlength: 60, placeholder: tx("Frequently asked questions"), "data-placeholder": "default" }),
+    linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: tx("Online services"), "data-placeholder": "default" }),
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
-    noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: "https://…" }),
-    privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: "https://…" }),
+    noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
+    privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
     links: linksEditor(t.links ?? []),
     privacyAck: privacyAckEditor(t.privacyAck),
     // A new widget speaks the installation's language (the API's default stays "auto").
@@ -1236,6 +1236,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       max: MAX_TOKEN_BUDGET,
       step: 1,
       value: w?.dailyTokenBudget ?? "",
+      "data-placeholder": "default",
       placeholder: shared === undefined ? tx("As in Settings") : shared === null ? tx("No daily limit.") : tx("As in Settings: {0}", shared.toLocaleString(LANG)),
     }),
     feedback: h("input", { type: "checkbox", checked: w ? w.features.feedback : true }),
