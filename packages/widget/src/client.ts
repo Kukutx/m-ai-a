@@ -254,7 +254,7 @@ export class Client {
   /** Gone from this device in this page (forget), also where the browser did not take the record of it. */
   private readonly hiddenHere = new Set<string>();
   /** The session of the id this tab last moved on from (newVisitor): the next id's start names it (previousSession). */
-  private rotatedFrom: Session | null = null;
+  private prior?: Session;
   /** Sessions of the other ids this tab reaches conversations under (held), apart from its own, by id. */
   private readonly heldSessions = new Map<string, Session>();
 
@@ -570,7 +570,7 @@ export class Client {
     for (const wait of [0, ...END_RETRY_MS]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       try {
-        token ??= (await this.sendWith<Session>("POST", "/v1/sessions", null, { widgetId: this.widgetId, anonymousId: a, ...(this.locale ? { locale: this.locale } : {}) })).token;
+        token ??= (await this.startAs(a)).token;
         await this.sendWith("POST", `/v1/conversations/${encodeURIComponent(id)}/revoke-identity`, token);
         return true;
       } catch (err) {
@@ -582,6 +582,11 @@ export class Client {
       }
     }
     return false;
+  }
+
+  /** A session for another anonymous id than this tab's own (to end it, or to read a conversation held under it). */
+  private startAs(anonymousId: string) {
+    return this.sendWith<Session>("POST", "/v1/sessions", null, { widgetId: this.widgetId, anonymousId, locale: this.locale || undefined });
   }
 
   /** A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes (see request). */
@@ -611,7 +616,7 @@ export class Client {
   private held(): Held[] {
     if (!this.isolated) return [];
     const a = this.get("anon");
-    const all = [...this.kept().map(({ a, w, c }) => ({ a, w, c })), ...this.aside()];
+    const all: Held[] = [...this.kept(), ...this.aside()];
     return all.filter((h, i) => h.a !== a && !this.hiddenHere.has(h.c) && all.findIndex((x) => x.c === h.c) === i);
   }
 
@@ -645,8 +650,8 @@ export class Client {
   private async asHeld<T>(h: Held, method: string, path: string): Promise<T> {
     try {
       let s = this.heldSessions.get(h.a);
-      if (!this.fresh(s ?? null)) {
-        s = await this.sendWith<Session>("POST", "/v1/sessions", null, { widgetId: this.widgetId, anonymousId: h.a, ...(this.locale ? { locale: this.locale } : {}) });
+      if (!this.fresh(s)) {
+        s = await this.startAs(h.a);
         this.heldSessions.set(h.a, s);
       }
       return await this.sendWith<T>(method, path, s!.token);
@@ -671,11 +676,8 @@ export class Client {
     const [a, w, c] = [this.get("anon"), this.get("who"), this.get("conversation")];
     const aside = this.aside().filter((x) => x.c !== id && x.c !== c);
     if (a && w && c && !this.hiddenHere.has(c)) aside.unshift({ a, w, c });
-    this.rotatedFrom = null;
-    this.gen++;
-    this.session = null;
-    this.sessionPromise = null;
-    this.me = null;
+    this.prior = undefined;
+    this.reread();
     this.set("anon", h.a);
     this.set("session", null);
     this.set("who", h.w);
@@ -822,11 +824,8 @@ export class Client {
    * choices (language, privacy acknowledgement) stay; what belonged to the earlier id's conversations goes.
    */
   private newVisitor() {
-    if (this.fresh(this.session)) this.rotatedFrom = this.session;
-    this.gen++;
-    this.session = null;
-    this.sessionPromise = null;
-    this.me = null;
+    if (this.fresh(this.session)) this.prior = this.session;
+    this.reread();
     for (const k of [...OWN.filter((k) => k !== "lang" && k !== "privacyAck"), "anon", "session", "who"]) this.set(k, null);
   }
 
@@ -851,7 +850,7 @@ export class Client {
     const changed = p ? !this.tokenProvider && !!this.session : !!this.tokenProvider || this.signedOrRefused();
     if (changed) for (const k of p ? ["session"] : [...OWN, "anon", "session"]) this.set(k, null);
     if (changed && !p) this.set("who", "x");
-    if (changed) this.rotatedFrom = null;
+    if (changed) this.prior = undefined;
     this.gen++;
     this.identified();
     this.tokenProvider = p;
@@ -925,7 +924,7 @@ export class Client {
     }
   }
 
-  private fresh(s: Session | null): s is Session {
+  private fresh(s?: Session | null): s is Session {
     return !!s && Date.parse(s.expiresAt) - Date.now() > 60_000;
   }
 
@@ -970,7 +969,7 @@ export class Client {
         userToken = (await this.tokenProvider()) ?? undefined;
       } catch {
         // A fixed text only: the error may carry the visitor's data.
-        console.warn("[m-ai-a] identify() failed (identify_failed); continuing anonymously");
+        console.warn("[m-ai-a] identify_failed: continuing anonymously");
       }
       if (stale()) return this.ensureSession();
     }
@@ -981,7 +980,7 @@ export class Client {
         "POST",
         "/v1/sessions",
         // A new id of the same tab names the one before it, so the server counts the visitor once (while that one holds).
-        { widgetId: this.widgetId, ...(token ? { userToken: token } : { anonymousId: this.anonymousId(), previousSession: this.fresh(this.rotatedFrom) ? this.rotatedFrom.token : undefined }), ...(locale ? { locale } : {}) },
+        { widgetId: this.widgetId, ...(token ? { userToken: token } : { anonymousId: this.anonymousId(), previousSession: this.fresh(this.prior) ? this.prior.token : undefined }), ...(locale ? { locale } : {}) },
         false,
       );
     let s: Session;
@@ -1021,7 +1020,7 @@ export class Client {
       return this.ensureSession();
     }
     this.own(s, refused);
-    this.rotatedFrom = null;
+    this.prior = undefined;
     this.session = s;
     this.set("session", s.subject.kind === "anonymous" ? JSON.stringify({ ...s, locale: locale ?? null }) : null);
     return s;
