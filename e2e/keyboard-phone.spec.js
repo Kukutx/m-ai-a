@@ -334,6 +334,8 @@ async function waitingWithError(page, widgetId) {
   if (!(await card.isVisible())) await person.click();
   await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
   await expect(panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" })).toBeVisible();
+  // The reply to the request written in full: Enter sends again.
+  await expect(panel.locator(".ga-send")).toHaveAttribute("aria-label", "Invia");
   await page.route((url) => url.pathname.endsWith("/messages"), (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
   allowConsoleError(page, /Failed to load resource|ERR_FAILED/);
   const input = panel.getByRole("textbox").last();
