@@ -566,6 +566,22 @@ for (const preset of ["institutional", "default"]) {
   });
 }
 
+// The start screen taller than the panel (the hero's list and links): a shadow at the body's foot says there is more,
+// gone at the end.
+test("a start screen taller than the panel shows a shadow at its foot until its end", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 560 });
+  await openWithHeader(page, { name: "Assistente del Comune", theme: { preset: "institutional", welcomeStyle: "hero", textSize: "xlarge" } });
+  const shadow = () => page.locator(".ga-latest-wrap").evaluate((w) => getComputedStyle(w, "::before").opacity);
+  const body = page.locator(".ga-body");
+  expect(await body.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeGreaterThan(40);
+  await expect.poll(shadow).toBe("1");
+  await body.evaluate((b) => {
+    b.style.scrollBehavior = "auto";
+    b.scrollTop = b.scrollHeight;
+  });
+  await expect.poll(shadow).toBe("0");
+});
+
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });
   const answer = await answerWithReplies(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text", messageMetaShow: "always" } }, IT);

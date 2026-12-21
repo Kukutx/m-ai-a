@@ -180,6 +180,13 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
   border:1px solid var(--ga-border);background:var(--ga-bg);color:var(--ga-fg);box-shadow:0 4px 14px rgba(16,24,40,.16),0 1px 3px rgba(16,24,40,.1)}
 .ga-to-latest:hover{background:var(--ga-surface)}
 @media (pointer:coarse){.ga-to-latest{width:44px;height:44px}}
+/* While more is below the fold, in every view (the start screen's lists and links, a conversation, History, Help): a
+   soft shadow over the bottom of the body (.ga-below, app.ts), as a scroll cue; none at the end. */
+.ga-latest-wrap::before{content:"";position:absolute;bottom:0;inset-inline:0;height:18px;pointer-events:none;opacity:0;transition:opacity .15s ease;
+  background:linear-gradient(to top,rgba(16,24,40,.12),rgba(16,24,40,0))}
+.ga-panel.ga-dark .ga-latest-wrap::before{background:linear-gradient(to top,rgba(0,0,0,.5),rgba(0,0,0,0))}
+.ga-panel.ga-below .ga-latest-wrap::before{opacity:1}
+@media (prefers-reduced-motion:reduce){.ga-latest-wrap::before{transition:none}}
 
 .ga-btn{font:inherit;font-size:var(--ga-fs-sm);border-radius:var(--ga-radius-sm);padding:6px 14px;cursor:pointer;border:1px solid var(--ga-border);background:var(--ga-bg);color:var(--ga-fg)}
 .ga-btn:hover{background:var(--ga-surface)}

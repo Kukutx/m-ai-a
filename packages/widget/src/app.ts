@@ -858,6 +858,10 @@ class App {
       if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
     });
     body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
+    // What is below the fold changes with content added (a view drawn, an answer written), a picture loaded, a new size.
+    new MutationObserver(() => this.syncLatest()).observe(body, { childList: true, subtree: true, characterData: true });
+    body.addEventListener("load", () => this.syncLatest(), true);
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => this.syncLatest()).observe(body);
     this.bannerSlot = h("div");
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
@@ -1378,7 +1382,7 @@ class App {
   /** Header buttons, title, composer and tab bar for the current view. */
   /**
    * The button to the newest content: in the conversation, while what is below the fold is more than a line, not over
-   * the open menu.
+   * the open menu. The shadow at the bottom of the body: in every view, while anything is below the fold.
    */
   private syncLatest() {
     if (this.latestFrame || !this.toLatest) return;
@@ -1387,6 +1391,7 @@ class App {
       if (!this.toLatest.isConnected) return; // removed from the page meanwhile
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
+      this.panel.classList.toggle("ga-below", below > 2);
       const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && this.menu.hidden;
       if (show) label(this.toLatest, this.env.t.toLatest);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
