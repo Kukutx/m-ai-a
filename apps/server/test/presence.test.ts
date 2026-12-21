@@ -135,4 +135,14 @@ describe.skipIf(!DB)("available or away (postgres)", () => {
     expect(await admin("GET", "/me/presence", undefined, 200, second)).toMatchObject({ away: true });
     await away("bruno", false);
   });
+
+  it("in a group: a member who is away does not count, so the group says nobody of it can answer", async () => {
+    const team = await admin("POST", "/teams", { name: "Anagrafe", memberIds: [people.anna.id] }, 201);
+    const status = async () => (await admin("GET", "/teams", undefined, 200)).teams.find((t: { id: string }) => t.id === team.id).status;
+    expect(await status()).toMatchObject({ open: true, online: 1 });
+    await away("anna", true);
+    expect(await status()).toMatchObject({ open: false, online: 0 });
+    await away("anna", false);
+    expect(await status()).toMatchObject({ open: true, online: 1 });
+  });
 });

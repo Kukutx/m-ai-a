@@ -103,12 +103,12 @@ export function hoursForTeam(team: Pick<TeamRow, "hours"> | null, general: Opera
 
 /**
  * Per group, its members who may answer a request on `widgetId` (eligible.ts; null: any site) and how many of them have
- * the console open now (the same presence as the widget's dot).
+ * the console open now and are not away (1.0.55; the same presence as the widget's dot).
  */
 export async function presenceByTeam(sql: Tx, tenantId: string, widgetId: string | null): Promise<Map<string, { members: number; online: number }>> {
   const rows = await sql<{ team_id: string; members: number; online: number }[]>`
     SELECT m.team_id, count(*)::int AS members,
-      (count(*) FILTER (WHERE EXISTS (
+      (count(*) FILTER (WHERE u.away_since IS NULL AND EXISTS (
         SELECT 1 FROM console_sessions s JOIN tenants t ON t.id = u.tenant_id
         WHERE s.user_id = u.id AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)
       )))::int AS online
