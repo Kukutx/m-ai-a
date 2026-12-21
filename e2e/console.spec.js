@@ -916,7 +916,7 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await card.getByLabel("Hosting country").selectOption("IT");
   await expect(card).toContainText("In the European Union: models on your own network count as processing data in the EU.");
   await card.getByRole("button", { name: "Save" }).click();
-  await expect(card.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(card.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
   await expect(card).toContainText("Last saved by");
 
   // The automatic region follows the address as it is typed; a choice by hand is saved and shown in the list.

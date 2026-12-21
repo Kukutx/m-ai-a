@@ -616,7 +616,7 @@ test("the answers editor stays open after a save, and its next save asks nothing
     await dlg.getByRole("button", { name: "Save answer" }).click();
     await dlg.locator('[name="answer"]').fill("Saved twice here.");
     release();
-    await expect(dlg.getByText("Saved.", { exact: true })).toBeVisible();
+    await expect(page.locator(".toast-text")).toHaveText(/^Verified answer saved/);
     expect((await answer()).answer).toBe("Saved once here.");
     await expect(dlg.locator('[name="answer"]')).toHaveValue("Saved twice here.");
     await dlg.getByRole("button", { name: "Save answer" }).click();

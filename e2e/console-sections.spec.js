@@ -54,7 +54,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await openPage(page, "widgets");
     await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
     const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
-    const unsaved = dialog.getByRole("status").filter({ hasText: "Changes not saved yet" });
+    const unsaved = dialog.getByRole("status").filter({ hasText: "Unsaved changes" });
     await expect(unsaved).toBeHidden();
 
     await category(dialog, "Appearance").click();
