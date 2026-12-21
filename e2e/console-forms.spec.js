@@ -1137,11 +1137,11 @@ test.describe("the form pattern", () => {
   });
 
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
-    // The list answers late, and with an error; the test at once.
+    // The list answers late, and with an error (the provider refused the key, as the server says it: with its status); the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
     await page.route("**/v1/admin/model-connections/models", async (route) => {
       await new Promise((ok) => setTimeout(ok, 1500));
-      await route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "auth_failed" } } } });
+      await route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "auth_failed", status: 401 } } } });
     });
     await signIn(page);
     await openPage(page, "models");
