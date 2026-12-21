@@ -265,6 +265,18 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(opened(w)).toBe(true);
   });
 
+  it("the menu's Keep counts again when it writes: owned with another one meanwhile, not kept, said", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    const item = await keepItem(w);
+    listedIds = ["conv_1", "conv_0"];
+    item.click();
+    await until(() => w.$(".ga-banner"));
+    expect(w.$(".ga-banner")!.textContent).toContain(IT.errorGeneric);
+    expect(kept()).toEqual([]);
+  });
+
   it("each conversation is kept on its own: the next one starts under a new anonymous id, and the kept one keeps its own", async () => {
     const sent = server(ASK);
     const w = mount();
