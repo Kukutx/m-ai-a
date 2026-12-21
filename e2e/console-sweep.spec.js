@@ -76,6 +76,11 @@ test("a new playbook's code name is made from its title, and a refused one is ma
   await expect(name).toHaveAttribute("aria-invalid", "true");
   await expect(dlg.locator("[data-field-error]")).toHaveText(["Fill in this field."]);
   await expect(dlg.getByLabel("Title")).not.toHaveAttribute("aria-invalid", "true");
+  // A title that gives one again: the code name follows and its mark goes, with no new press of Create.
+  await dlg.getByLabel("Title").fill(`Booking ${t}`);
+  await expect(name).toHaveValue(`booking-${t}`);
+  await expect(dlg.locator("[data-field-error]")).toHaveCount(0);
+  await expect(name).not.toHaveAttribute("aria-invalid", "true");
   // A name of the wrong form: the rule in words.
   await name.fill("Booking 2026");
   await expect(dlg.locator("[data-field-error]")).toHaveCount(0);
@@ -94,6 +99,36 @@ test("a new playbook's code name is made from its title, and a refused one is ma
   await expect(row).not.toContainText(`booking-${t}`);
   const { items } = await (await page.request.get("/v1/admin/playbooks", { headers: auth() })).json();
   for (const x of items.filter((p) => p.name === `booking-${t}`)) await page.request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
+});
+
+test("a code name taken by someone else while the form was open is shown on the field, with Advanced settings open", async ({ page }) => {
+  const t = tag();
+  await signIn(page);
+  await openPage(page, "playbooks");
+  await page.getByRole("button", { name: "New playbook" }).click();
+  const dlg = page.getByRole("dialog", { name: "New playbook" });
+  const name = dlg.locator('input[name="name"]');
+  await dlg.getByLabel("Title").fill(`Collision ${t}`);
+  await expect(name).toHaveValue(`collision-${t}`);
+  await dlg.getByLabel("When to use").fill("When two people make the same playbook at once.");
+  await dlg.getByLabel("Steps").fill("1. Answer.");
+  // Someone else saves a playbook with the same code name meanwhile.
+  const first = await post(page, "/playbooks", { name: `collision-${t}`, title: `Collision ${t}`, description: "Saved first, from another tab.", instructions: "1. Answer." });
+  try {
+    await dlg.getByRole("button", { name: "Create" }).click();
+    await expect(dlg.locator("details.fm-more")).toHaveAttribute("open", "");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(dlg.locator("[data-field-error]")).toHaveText(["This name is already in use: choose another one."]);
+    // Another name saves it.
+    await name.fill(`collision-${t}-2`);
+    await dlg.getByRole("button", { name: "Create" }).click();
+    await expect(dlg).toBeHidden();
+  } finally {
+    const { items } = await (await page.request.get("/v1/admin/playbooks", { headers: auth() })).json();
+    for (const x of items.filter((p) => p.name.startsWith(`collision-${t}`))) await page.request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
+    expect(first.id).toBeTruthy();
+  }
 });
 
 test("the verified answers dialog: one title with the source under it, plain words, and its form one press away", async ({ page }) => {
