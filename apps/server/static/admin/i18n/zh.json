@@ -3219,5 +3219,19 @@
 "Recovery of access approved": "已批准访问恢复",
 "Recovery of access: link sent": "访问恢复：链接已发送",
 "Recovery of access cancelled": "访问恢复已取消",
-"Daily token ceiling changed": "已修改每日 token 上限"
+"Daily token ceiling changed": "已修改每日 token 上限",
+"Without asking, the provider sees only this organization's name, status, sites and figures.": "无需申请，服务商只能看到本组织的名称、状态、站点和统计数据。",
+"Let the provider's operators enter again without asking each time?": "允许服务商的操作员再次无需每次申请即可进入？",
+"The provider manages this organization: its operators enter this console without asking each time. You get an e-mail at each entry.": "服务商托管本组织：其操作员无需每次申请即可进入本控制台。每次进入你都会收到邮件。",
+"Provider operator": "服务商操作员",
+"Platform key": "平台密钥",
+"request": "申请",
+"deny": "拒绝",
+"end": "结束",
+"enter": "进入",
+"more time asked": "申请延长",
+"invite": "邀请",
+"remove": "移除",
+"Management by the provider changed": "服务商托管方式已更改",
+"Entries by the provider's management allowed again": "已重新允许服务商托管进入"
 }

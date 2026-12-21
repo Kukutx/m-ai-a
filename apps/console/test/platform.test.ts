@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformPermission, PlatformRole, type TenantHealth } from "@m-ai-a/protocol";
 import { PLATFORM_GROUPS, platformPageOf } from "../src/shell/nav";
 import { signals } from "../src/platform/health";
-import { boardColumns, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_TOKEN } from "../src/platform/management";
+import { boardColumns, enterRefusal, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_TOKEN } from "../src/platform/management";
+import { ApiError } from "../src/session/api";
 import { awaitToken, tokenFrom, type TokenHost } from "../src/platform/SupportEntry";
 import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
 import { vendorPatch } from "../src/platform/SettingsPage";
@@ -275,5 +276,22 @@ describe("a support session's token between the two tabs", () => {
     expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_READY, token: "x" } }, opener, ORIGIN)).toBeNull();
     expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_TOKEN, token: "" } }, opener, ORIGIN)).toBeNull();
     expect(tokenFrom({ source: null, origin: ORIGIN, data: token }, null, ORIGIN)).toBeNull();
+  });
+});
+
+describe("why entering a customer's console was refused", () => {
+  const refused = (status: number, reason: string | undefined) => new ApiError(status, status === 409 ? "conflict" : "forbidden", reason, reason ? { reason } : undefined, "refused");
+
+  it("says it in the operator's words for each reason the server gives", () => {
+    expect(enterRefusal(refused(409, "management_paused"))).toMatch(/only an owner can allow them again/);
+    expect(enterRefusal(refused(403, "support_off"))).toMatch(/turned support access off/);
+    expect(enterRefusal(refused(409, "tenant_suspended"))).toMatch(/suspended/);
+    expect(enterRefusal(refused(409, "not_managed"))).toMatch(/no longer manage/);
+  });
+
+  it("leaves any other error to the usual notice", () => {
+    expect(enterRefusal(refused(403, "confirm_required"))).toBeNull();
+    expect(enterRefusal(refused(500, undefined))).toBeNull();
+    expect(enterRefusal(new Error("network"))).toBeNull();
   });
 });

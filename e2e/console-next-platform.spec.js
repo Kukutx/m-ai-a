@@ -537,9 +537,11 @@ test.describe("how the provider looks after each customer", () => {
       await new Promise((r) => setTimeout(r, 1_500));
       return route.fallback();
     });
+    let ended = false;
     await context.route("**/v1/admin/**", async (route) => {
       const req = route.request();
       if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
+      if (ended) return route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "this support session has ended" } } });
       const path = new URL(req.url()).pathname;
       if (path === "/v1/admin/me/support-session") {
         return route.fulfill({
@@ -560,6 +562,14 @@ test.describe("how the provider looks after each customer", () => {
     const tab = await opened;
     await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
     expect(await tab.evaluate(() => window.opener)).toBeNull();
+    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in.
+    ended = true;
+    await go(tab, "/console/knowledge");
+    const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
+    await expect(over).toBeVisible();
+    await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
+    await shot(tab, "support-ended");
+    await expect(tab.locator("#signin-key")).toHaveCount(0);
     await tab.close();
     await context.unrouteAll({ behavior: "ignoreErrors" });
   });
@@ -577,6 +587,26 @@ test.describe("how the provider looks after each customer", () => {
     await dialog.getByRole("button", { name: "Entra", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText("Il browser ha bloccato");
     expect(sent.entered).toEqual([]);
+  });
+
+  test("a refusal to enter says why in the operator's words: the owners stopped our entries", async ({ page }) => {
+    await asOperator(page);
+    allowConsoleError(page, /status of 409 .*\/enter/);
+    await page.route("**/v1/platform/tenants/*/enter", (route) =>
+      route.fulfill({ status: 409, json: { error: { code: "conflict", message: "paused", details: { reason: "management_paused" } } } }),
+    );
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await page.getByRole("button", { name: "Entra nella console" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(CODE).fill("654321");
+    const opened = page.waitForEvent("popup");
+    await dialog.getByRole("button", { name: "Entra", exact: true }).click();
+    const tab = await opened;
+    await expect(dialog.getByRole("alert")).toContainText("solo un proprietario può consentirli di nuovo");
+    // The tab opened for nothing is closed.
+    await expect.poll(() => tab.isClosed()).toBe(true);
+    await shot(page, "enter-paused");
   });
 
   test("the entry tab opened on its own signs nobody in and says where to start", async ({ page }) => {
