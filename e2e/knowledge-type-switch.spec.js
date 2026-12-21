@@ -105,6 +105,30 @@ test("a description typed for another type is not saved with a feed, and comes b
   }
 });
 
+test("editing a feed leaves a description it holds as it is, not sent from a field it does not show", async ({ page }) => {
+  const name = `Feed edit e2e ${Date.now()}`;
+  const held = "Saved with the feed before the editor stopped sending it.";
+  const res = await page.request.post("/v1/admin/sources", { headers: headers(), data: { name, type: "suggestions", url: "https://feed.example.invalid/most-searched", description: held } });
+  expect(res.ok(), await res.text()).toBe(true);
+  const feed = await res.json();
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await page.locator("main tbody tr").filter({ has: page.getByText(name, { exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: `Edit ${name}` });
+    await expect(edit.getByRole("textbox", { name: "Description (optional)" })).toHaveCount(0);
+    await edit.getByLabel(/^Name/).fill(`${name} (edited)`);
+    const sent = page.waitForRequest((r) => r.method() === "PATCH" && new URL(r.url()).pathname === `/v1/admin/sources/${feed.id}`);
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    expect(Object.keys((await sent).postDataJSON())).not.toContain("description");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    const after = await (await page.request.get(`/v1/admin/sources/${feed.id}`, { headers: headers() })).json();
+    expect(after).toMatchObject({ name: `${name} (edited)`, description: held });
+  } finally {
+    await page.request.delete(`/v1/admin/sources/${feed.id}`, { headers: headers() });
+  }
+});
+
 test("a feed's own sizing does not change a website's pages and sync", async ({ page }) => {
   await signIn(page);
   await openPage(page, "knowledge");
