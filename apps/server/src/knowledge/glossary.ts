@@ -23,8 +23,6 @@ export const MAX_GLOSSARY_TERM_WORDS = 8;
 interface Term {
   words: string[];
   folded: string[];
-  /** Its words without accents, as one key. */
-  key: string;
   /** Whether pages are searched for it: not only stop words or single letters ("IT", "a"), which would find any page. */
   searchable: boolean;
 }
@@ -37,12 +35,33 @@ export interface ReadyGroup {
 const termOf = (text: string): Term => {
   const words = searchTokens(text).filter((w) => /^[\p{L}\p{N}]+$/u.test(w));
   const folded = words.map(stripAccents);
-  return { words, folded, key: folded.join(" "), searchable: words.some(isSearchWord) };
+  return { words, folded, searchable: words.some(isSearchWord) };
 };
 
 /** The groups made ready for questions (terms without words left out). */
 export function readyGlossary(groups: readonly GlossaryGroup[]): ReadyGroup[] {
   return groups.map((g) => ({ language: g.language ?? null, terms: g.terms.map(termOf).filter((t) => t.words.length) }));
+}
+
+/** The words of a question the glossary reads, at most: a long message is not scanned to its end. */
+const MAX_QUESTION_WORDS = 200;
+
+/** The groups' terms by their first word without accents, made once per glossary read (one entry per term). */
+const firstWords = new WeakMap<readonly ReadyGroup[], Map<string, { group: number; term: Term }[]>>();
+function byFirstWord(groups: readonly ReadyGroup[]): Map<string, { group: number; term: Term }[]> {
+  let index = firstWords.get(groups);
+  if (!index) {
+    index = new Map();
+    for (const [group, g] of groups.entries()) {
+      for (const term of g.terms) {
+        const list = index.get(term.folded[0]!) ?? [];
+        list.push({ group, term });
+        index.set(term.folded[0]!, list);
+      }
+    }
+    firstWords.set(groups, index);
+  }
+  return index;
 }
 
 /** Where `phrase` starts in `words`, or -1. */
@@ -73,30 +92,38 @@ export const NO_EXPANSION: GlossaryExpansion = { alternatives: [], matched: [] }
  */
 export function glossaryExpansion(question: string, groups: readonly ReadyGroup[], language: string | null): GlossaryExpansion {
   if (!groups.length) return NO_EXPANSION;
-  const asked = searchTokens(question);
+  const asked = searchTokens(question).slice(0, MAX_QUESTION_WORDS);
   const askedFolded = asked.map(stripAccents);
+  // The terms the question holds, by group: each of its words looks up the terms that start with it.
+  const held = new Map<number, { stands: Set<string>; weight: number }>();
+  const index = byFirstWord(groups);
+  askedFolded.forEach((word, at) => {
+    for (const { group, term } of index.get(word) ?? []) {
+      if (!term.folded.every((w, j) => askedFolded[at + j] === w)) continue;
+      const h = held.get(group) ?? { stands: new Set<string>(), weight: 0 };
+      for (const w of asked.slice(at, at + term.folded.length)) h.stands.add(w);
+      h.weight = Math.max(h.weight, term.folded.length);
+      held.set(group, h);
+    }
+  });
   const found = new Map<string, { term: Term; stands: Set<string>; weight: number; order: number }>();
   const matched = new Set<string>();
   let order = 0;
-  for (const g of groups) {
-    if (g.language && language && g.language !== language) continue;
-    const stands = new Set<string>();
-    let weight = 0;
-    for (const t of g.terms) {
-      const at = indexOf(askedFolded, t.folded);
-      if (at < 0) continue;
-      for (const w of asked.slice(at, at + t.folded.length)) stands.add(w);
-      weight = Math.max(weight, t.folded.length);
-    }
-    if (!stands.size) continue;
+  for (const [i, g] of groups.entries()) {
+    const h = held.get(i);
+    if (!h || (g.language && language && g.language !== language)) continue;
+    const { stands, weight } = h;
     for (const w of stands) matched.add(w);
+    // Every spelling saved is searched (citta and città are two), but the one the question itself holds as written,
+    // which its own search already looks for.
     for (const t of g.terms) {
-      if (!t.searchable || indexOf(askedFolded, t.folded) >= 0) continue;
-      const had = found.get(t.key);
+      if (!t.searchable || indexOf(asked, t.words) >= 0) continue;
+      const key = t.words.join(" ");
+      const had = found.get(key);
       if (had) {
         for (const w of stands) had.stands.add(w);
         had.weight = Math.max(had.weight, weight);
-      } else found.set(t.key, { term: t, stands: new Set(stands), weight, order: order++ });
+      } else found.set(key, { term: t, stands: new Set(stands), weight, order: order++ });
     }
   }
   const alternatives: GlossaryAlternative[] = [];

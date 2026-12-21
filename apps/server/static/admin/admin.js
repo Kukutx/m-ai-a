@@ -59,6 +59,7 @@ async function route() {
     // Only from a page of the very same route (the same conversation, say), and after the new page
     // is visible, so it can take the focus.
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
+    keepUnsaved(same, page);
     keepDrafts(same, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
@@ -111,6 +112,26 @@ const take = (x) => {
   x?.focus({ preventScroll: true });
   return Boolean(x) && document.activeElement === x;
 };
+
+// A part of a page that names itself with data-keep (the search glossary of Knowledge) and whose form has unsaved
+// changes or is being saved (data-saving) stays as it is: it takes the place of its new copy, with its rows added or
+// removed, its focus and its cursor. Checked when the new page is shown, so a redraw that began before the first change
+// (a poll, Sync) keeps it too.
+function keepUnsaved(oldPages, page) {
+  for (const old of oldPages) {
+    for (const part of old.querySelectorAll("[data-keep]")) {
+      const form = part.matches("form") ? part : part.querySelector("form");
+      if (!form?.dataset.dirty && !form?.dataset.saving) continue;
+      const next = page.querySelector(`[data-keep="${CSS.escape(part.dataset.keep)}"]`);
+      if (!next) continue;
+      const focused = part.contains(document.activeElement) ? document.activeElement : null;
+      const cursor = typeof focused?.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
+      next.replaceWith(part);
+      focused?.focus({ preventScroll: true });
+      if (cursor) focused.setSelectionRange(...cursor);
+    }
+  }
+}
 
 // Text typed in a text area or text box (the search of Knowledge, which redraws itself while a source syncs) goes
 // to the same field on the new page when that one is empty, with the focus and cursor if it had them. Not text that

@@ -1,6 +1,7 @@
 // The search glossary in Knowledge (1.0.55): one group per box, one term per line, saved with the revision it was read
 // at. A removed group counts as unsaved; the controls wait while a save runs; a save after someone else's asks first
 // and keeps what was typed; the page's own refresh while a source syncs never draws the saved glossary over a draft.
+import { audit } from "./form-audit.js";
 import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -18,6 +19,8 @@ test.beforeEach(async ({ request }) => {
 test("groups are saved one term per line, a removed group asks before leaving, and the controls wait while saving", async ({ page, request }) => {
   await signIn(page);
   await openPage(page, "knowledge");
+  // The console's form pattern: an example says it is one, nothing sticks out.
+  expect.soft(await audit(card(page).locator("form"))).toEqual([]);
   await group(page, 1).fill("waste collection\nrefuse collection");
   await card(page).getByRole("button", { name: "Add group" }).click();
   await expect(group(page, 2)).toBeFocused();
@@ -86,4 +89,64 @@ test("the page's refresh while a source syncs keeps a glossary with unsaved chan
   // Long enough for two refreshes.
   await page.waitForTimeout(7000);
   await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+});
+
+/** Marks the page on screen, to see when a redraw has replaced it. */
+const markShown = (page) => shown(page).evaluate((el) => (el.dataset.before = "1"));
+const replaced = (page) => expect(page.locator("section.page[data-before]")).toHaveCount(0);
+
+test("a refresh that began before the first change keeps the changes when it lands", async ({ page, request }) => {
+  const now = await saved(request);
+  const groups = [{ terms: ["saved one", "saved two"] }, { terms: ["other one", "other two"] }];
+  expect((await api(request, "PUT", { groups, revision: now.revision })).status()).toBe(200);
+  // Sources show as syncing, so the page refreshes itself; the refresh's list waits until the changes are made.
+  let hold = false;
+  let started;
+  const refreshing = new Promise((r) => (started = r));
+  let release;
+  await page.route("**/v1/admin/sources", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    const list = await res.json();
+    if (hold) {
+      hold = false;
+      started();
+      await new Promise((r) => (release = r));
+    }
+    await route.fulfill({ response: res, json: list.map((s) => ({ ...s, status: "running" })) });
+  });
+  await signIn(page);
+  await openPage(page, "knowledge");
+  await expect(group(page, 2)).toHaveValue("other one\nother two");
+  hold = true;
+  await refreshing;
+  await markShown(page);
+  await group(page, 1).fill("draft one\ndraft two");
+  await card(page).getByRole("button", { name: "Remove group 2" }).click();
+  release();
+  await replaced(page);
+  await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+  await expect(group(page, 2)).toHaveCount(0);
+});
+
+test("Sync on a source while the glossary has unsaved changes keeps them", async ({ page, request }) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const made = await request.post("/v1/admin/sources", { headers, data: { name: "Glossary sync e2e", type: "website", url: "https://glossary-sync.invalid/" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const source = await made.json();
+  try {
+    const now = await saved(request);
+    expect((await api(request, "PUT", { groups: [{ terms: ["saved one", "saved two"] }], revision: now.revision })).status()).toBe(200);
+    // The sync is answered here: nothing is fetched.
+    await page.route(`**/v1/admin/sources/${source.id}/sync`, (route) => route.fulfill({ status: 202, json: { ok: true } }));
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await group(page, 1).fill("draft one\ndraft two");
+    await markShown(page);
+    await page.getByRole("row").filter({ hasText: "Glossary sync e2e" }).getByRole("button", { name: "Sync", exact: true }).click();
+    await replaced(page);
+    await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+  } finally {
+    await request.delete(`/v1/admin/sources/${source.id}`, { headers });
+  }
 });

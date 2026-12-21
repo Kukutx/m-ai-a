@@ -1,8 +1,9 @@
 /**
  * The organization's search glossary (1.0.55): which question terms match a group and what they search for, the
- * glossary's own search merged after the question's own hits, how a saved glossary is cleaned, and, with
+ * glossary's own search and which of its hits cover the question, how a saved glossary is cleaned, and, with
  * TEST_DATABASE_URL, the admin API (revision, refusals, a failed read) and searches against real passages: a save
- * applies to the next search, an exact match is never pushed out, accents, abbreviations.
+ * applies to the next search, the question's own passages stay as they are (none pushed out or moved, at any rank) and
+ * the glossary's come after them, accents, abbreviations.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -24,7 +25,7 @@ import {
   readyGlossary,
   storedGlossary,
 } from "../src/knowledge/glossary.js";
-import { withGlossaryHits } from "../src/knowledge/retrieve.js";
+import { GLOSSARY_EXTRA, glossaryHits } from "../src/knowledge/retrieve.js";
 import { searchTokens, stem } from "../src/knowledge/tokenize.js";
 import { auditAction } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
@@ -45,7 +46,11 @@ describe("glossaryExpansion", () => {
       { words: "refuse collection", stands: ["collection", "waste"] },
       { words: "bin day", stands: ["collection", "waste"] },
     ]);
-    expect(alternatives("la citta di notte", groups)).toEqual([{ words: "town", stands: ["citta"] }]);
+    // The question holds «citta»: the group's other spelling is searched too.
+    expect(alternatives("la citta di notte", groups)).toEqual([
+      { words: "città", stands: ["citta"] },
+      { words: "town", stands: ["citta"] },
+    ]);
     expect(alternatives("collection of waste", groups)).toEqual([]);
     expect(alternatives("wastewater collection", groups)).toEqual([]);
     expect(alternatives("anything", [])).toEqual([]);
@@ -69,6 +74,27 @@ describe("glossaryExpansion", () => {
     expect(alternatives("alpha beta gamma", b)).toEqual([{ words: "omega", stands: ["alpha", "beta", "gamma"] }]);
     // Two terms of one group in the question: the alternative stands for both.
     expect(alternatives("alpha beta", [group(["alpha", "beta", "omega"])])).toEqual([{ words: "omega", stands: ["alpha", "beta"] }]);
+  });
+
+  it("searches every spelling saved, whatever their order, but the one the question holds as written", () => {
+    const words = (q: string, groups: ReturnType<typeof group>[]) => alternatives(q, groups).map((a) => a.words);
+    expect(words("town", [group(["town", "citta", "città"])])).toEqual(["citta", "città"]);
+    expect(words("town", [group(["town", "città", "citta"])])).toEqual(["città", "citta"]);
+    // A group of two spellings: each finds the other.
+    expect(words("citta", [group(["citta", "città"])])).toEqual(["città"]);
+    expect(words("città", [group(["città", "citta"])])).toEqual(["citta"]);
+    expect(words("Città", [group(["citta", "città"])])).toEqual(["citta"]);
+    // The same across groups, in either order, each spelling once, standing for what each group matched.
+    const across = [group(["town", "città"]), group(["town", "citta"])];
+    expect(alternatives("town", across)).toEqual([
+      { words: "città", stands: ["town"] },
+      { words: "citta", stands: ["town"] },
+    ]);
+    expect(alternatives("town", [...across].reverse())).toEqual([
+      { words: "citta", stands: ["town"] },
+      { words: "città", stands: ["town"] },
+    ]);
+    expect(alternativesQuery(expand("town", across).alternatives)).toBe("(città | citta) | citta");
   });
 
   it("recognises an abbreviation made of a common word in questions but never searches pages for one", () => {
@@ -113,24 +139,15 @@ describe("alternativesQuery and glossaryCredit", () => {
   });
 });
 
-describe("withGlossaryHits", () => {
+describe("glossaryHits", () => {
   const p = (id: string, content: string) => ({ id, title: id, heading: null, content });
   const a = expand("rubbish timetable", [group(["rubbish", "refuse collection"])]).alternatives;
   const credit = glossaryCredit(a, (w) => stem(w));
   const terms = new Set(["rubbish", "timetable"]);
 
-  it("keeps the question's own hits first at each rank and in their order, then the glossary's that cover the question", () => {
-    const own = [p("o1", "rubbish rules"), p("o2", "rubbish timetable")];
-    const glossaryFound = [p("g1", "refuse collection"), p("o2", "rubbish timetable"), p("g2", "refuse collection timetable"), p("g3", "nothing")];
-    const r = withGlossaryHits(own, glossaryFound, terms, credit);
-    expect(r.list.map((c) => c.id)).toEqual(["o1", "g1", "o2", "g2"]);
-    expect([...r.added]).toEqual(["g1", "o2", "g2"]);
-  });
-
-  it("never pushes an exact match out, however many pages use the other term", () => {
-    const own = [p("exact", "rubbish")];
-    const glossaryFound = Array.from({ length: 24 }, (_, i) => p(`g${i}`, "refuse collection refuse collection timetable"));
-    expect(withGlossaryHits(own, glossaryFound, terms, credit).list[0]!.id).toBe("exact");
+  it("keeps the glossary search's hits that cover the question, through it or with its own words, in their order", () => {
+    const found = [p("g1", "refuse collection"), p("g2", "refuse collection timetable"), p("g3", "nothing"), p("g4", "the timetable"), p("g5", "refuse")];
+    expect(glossaryHits(found, terms, credit).map((c) => c.id)).toEqual(["g1", "g2", "g4"]);
   });
 });
 
@@ -207,8 +224,8 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     const src = await call("POST", "/sources", { name: "Town pages", type: "manual" });
     for (const d of docs) expect((await call("PUT", `/sources/${src.body.id as string}/documents`, d)).status).toBe(200);
     const assistant = await call("POST", "/assistants", { name: "Help", sourceIds: [src.body.id] });
-    const titles = async (q: string) => {
-      const r = await call("GET", `/assistants/${assistant.body.id as string}/search?q=${encodeURIComponent(q)}&limit=20`);
+    const titles = async (q: string, limit = 20) => {
+      const r = await call("GET", `/assistants/${assistant.body.id as string}/search?q=${encodeURIComponent(q)}&limit=${limit}`);
       expect(r.status).toBe(200);
       return (r.body.results as { title: string }[]).map((x) => x.title);
     };
@@ -267,6 +284,32 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     const found = await t.titles("rubbish");
     expect(found[0]).toBe("Rubbish");
     expect(found.length).toBeGreaterThan(1);
+  });
+
+  it("keeps the question's own passages as they are, at every rank, and gives the glossary's after them", async () => {
+    const t = await tenant([
+      ...[1, 2, 3].map((i) => ({ title: `General ${i}`, content: `Anagrafe anagrafe anagrafe: general notes ${i}.` })),
+      ...[4, 5, 6, 7].map((i) => ({ title: `Office ${i}`, content: `The anagrafe desk, room ${i}.` })),
+      // Holds the question's word twice and the other term often: the question's own fourth, and the glossary's first.
+      { title: "Both", content: "Anagrafe, anagrafe. Servizi demografici, servizi demografici, servizi demografici." },
+      ...["A", "B", "C", "D"].map((x) => ({ title: `Servizi demografici ${x}`, content: `Servizi demografici, sportello ${x}.` })),
+    ]);
+    const before6 = await t.titles("anagrafe", 6);
+    const before5 = await t.titles("anagrafe", 5);
+    const before3 = await t.titles("anagrafe", 3);
+    expect(before6).toHaveLength(6);
+    expect(before6.slice(3)).toEqual(["Both", expect.stringMatching(/^Office/), expect.stringMatching(/^Office/)]);
+    expect((await t.save([group(["anagrafe", "servizi demografici"])])).status).toBe(200);
+    for (const [limit, before] of [[6, before6], [5, before5], [3, before3]] as const) {
+      const after = await t.titles("anagrafe", limit);
+      // The same passages in the same order, then the glossary's, each page once.
+      expect(after.slice(0, limit)).toEqual(before);
+      expect(after.slice(limit)).toHaveLength(GLOSSARY_EXTRA);
+      expect(after.slice(limit).every((x) => !before.includes(x) && (x.startsWith("Servizi demografici") || x === "Both"))).toBe(true);
+      expect(new Set(after).size).toBe(after.length);
+    }
+    // With room left, the glossary's fill it.
+    expect(await t.titles("servizi demografici", 20)).toEqual(expect.arrayContaining(["General 1", "Office 7", "Servizi demografici D"]));
   });
 
   it("finds pages with and without accents, and pages for an abbreviation, never pages for a common word", async () => {

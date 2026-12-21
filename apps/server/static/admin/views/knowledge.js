@@ -597,10 +597,14 @@ const GLOSSARY_REFUSED = {
   glossary_group_unsearchable: (n) => tx("Group {0}: add a word the search looks for: common words and single letters alone are not searched in pages.", n),
   glossary_language_unknown: (n) => tx("Group {0}: choose a language from the list.", n),
 };
-/** The card's form on screen. */
-let glossaryShown = null;
-/** Whether the glossary on screen has unsaved changes or is being saved: the page waits to redraw itself meanwhile. */
-const glossaryHeld = () => !!glossaryShown?.isConnected && !!(glossaryShown.dataset.dirty || glossaryShown.dataset.saving);
+/**
+ * Whether the glossary on screen has unsaved changes or is being saved: the page waits to redraw itself meanwhile. A
+ * redraw that runs anyway (Sync, one already under way) keeps the card as it is (data-keep, admin.js keepUnsaved).
+ */
+const glossaryHeld = () => {
+  const form = document.querySelector('section.page:not(.pending) [data-keep="search-glossary"] form');
+  return !!(form?.dataset.dirty || form?.dataset.saving);
+};
 
 /**
  * The organization's search glossary (1.0.55): one group of words or phrases that mean the same per row, one per line,
@@ -621,7 +625,7 @@ async function glossaryCard() {
       row.querySelector("button")?.setAttribute("aria-label", tx("Remove group {0}", i + 1));
     });
   const addRow = (g = { terms: [], language: null }) => {
-    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("waste collection\nrefuse collection"), style: "flex:1;min-width:220px", readonly: !edit });
+    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("e.g. waste collection\nrefuse collection"), style: "flex:1;min-width:220px", readonly: !edit, "data-optional-unmarked": "a group left empty is left out when saving" });
     terms.value = g.terms.join("\n");
     const known = languages.some(([code]) => code === g.language);
     const language = h(
@@ -729,7 +733,7 @@ async function glossaryCard() {
   const done = guardUnsaved(form);
   const card = h(
     "div",
-    { class: "card", style: "margin-top:16px" },
+    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary" },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
       tx("Words visitors use and the words on your pages that mean the same: one group per box, one word or phrase per line."),
@@ -737,7 +741,6 @@ async function glossaryCard() {
     ),
     form,
   );
-  glossaryShown = form;
   return card;
 }
 

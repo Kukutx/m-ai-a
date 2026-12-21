@@ -152,7 +152,7 @@ Visitors only see documents they could also get as sources in an answer, so sign
 
 ### Search without an answer
 
-`POST /v1/search` with `{ "query": "reset password", "limit": 5 }` (session token, like the chat endpoints) returns `{ results: Citation[] }`: the passages the assistant would read, best first, from the knowledge this visitor may read, without calling a language model. Use it for a search box, or to suggest articles before a contact form. In the page: `await MAiA.search("reset password")`. Where the widget asks for its privacy acknowledgement before a search, send `privacyAckVersion` too ([above](#privacy-acknowledgement)). Searches (and those that found nothing) appear in Insights. Admins can test retrieval with `GET /v1/admin/assistants/{id}/search?q=…&access=staff` or *Knowledge → Test search* in the console.
+`POST /v1/search` with `{ "query": "reset password", "limit": 5 }` (session token, like the chat endpoints) returns `{ results: Citation[] }`: the passages the assistant would read, best first, from the knowledge this visitor may read, without calling a language model: up to `limit`, then up to 2 more that only the organization's [search glossary](knowledge.md#search) finds (1.0.55), which never take the place of the others. Use it for a search box, or to suggest articles before a contact form. In the page: `await MAiA.search("reset password")`. Where the widget asks for its privacy acknowledgement before a search, send `privacyAckVersion` too ([above](#privacy-acknowledgement)). Searches (and those that found nothing) appear in Insights. Admins can test retrieval with `GET /v1/admin/assistants/{id}/search?q=…&access=staff` or *Knowledge → Test search* in the console.
 
 Rules:
 

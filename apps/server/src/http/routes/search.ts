@@ -26,7 +26,8 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/search", tag: "Chat", summary: "Search the knowledge (no AI answer)",
       description:
-        "Returns the passages the assistant would read for this query, best first, from the knowledge this visitor may read. " +
+        "Returns the passages the assistant would read for this query, best first, from the knowledge this visitor may read: up to `limit`, then up to 2 " +
+        "more that only the organization's search glossary finds, which never take the place of the others. " +
         "No model is called (unless embeddings are configured), so it is fast and cheap: use it for a search box or to suggest " +
         "articles before a contact form. Queries are counted in Insights. 403 `widget_paused` while the widget is paused. " +
         "Where the widget asks for its privacy acknowledgement before a search (`theme.privacyAck.alsoBefore` holds `search`), " +
@@ -57,7 +58,8 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
                VALUES (${widget.tenant_id}, ${widget.id}, ${assistant.id}, ${query.slice(0, 500)}, ${passages.length})`.catch((err: unknown) =>
         s.log.warn({ err }, "could not record search"),
       );
-      const res: SearchResponse = { results: passages.slice(0, body.limit ?? 5).map(toCitation) };
+      // Up to `limit`, then the passages the search glossary adds after them (retrieve).
+      const res: SearchResponse = { results: passages.map(toCitation) };
       return c.json(res);
     });
 
@@ -81,7 +83,7 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
         modelQuery: forModel(assistant, query.q),
         limit: query.limit,
       });
-      return c.json({ results: passages.slice(0, query.limit).map(toCitation) });
+      return c.json({ results: passages.map(toCitation) });
     });
 
   // The organization's search glossary (1.0.55): its revision is read by every search, so a save applies to the next question.

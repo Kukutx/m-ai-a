@@ -968,7 +968,7 @@
 "Group {0}: words or phrases that mean the same, one per line": "第 {0} 组：意思相同的词或短语，每行一个",
 "Group {0}: questions in": "第 {0} 组：问题语言",
 "Remove group {0}": "删除第 {0} 组",
-"waste collection\nrefuse collection": "垃圾收集\n垃圾清运",
+"e.g. waste collection\nrefuse collection": "例如：垃圾收集\n垃圾清运",
 "Someone saved the search glossary since this page showed it. Save yours anyway? It replaces theirs.": "在此页面显示之后，有人保存了搜索词表。仍然保存你的吗？它会替换对方的。",
 "Not saved: your rows are still here. To see the other changes, copy yours and open Knowledge again.": "未保存：你的内容仍在这里。要查看对方的修改，请先复制你的内容，再重新打开“知识”。",
 "Words visitors use and the words on your pages that mean the same: one group per box, one word or phrase per line.": "访客用的词和你们页面上意思相同的词：每组一个框，每个词或短语占一行。",

@@ -68,15 +68,17 @@ const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string
 };
 
 /**
- * The keyword hits of the question's own words with those of its glossary search (1.0.55): the question's own first at
- * each rank, then the glossary's that cover the question through it (`terms` with the words its matched terms stand for,
- * `credit`), each passage once. The question's own keep their order and none is left out, so an exact match is never
- * pushed out by pages that only use another term of a group; a glossary hit moves up only as far as its own rank.
+ * The hits of a question's glossary search (1.0.55) that cover the question through it (`terms` with the words its
+ * matched terms stand for, `credit`), in their order. retrieve() gives them after the question's own passages, which
+ * they never replace or move: an exact match is never pushed out by pages that only use another term of a group.
  */
-export function withGlossaryHits<T extends PassageText & { id: string }>(own: T[], glossaryFound: T[], terms: Set<string>, credit: (words: string[]) => Set<string>): { list: T[]; added: Set<string> } {
-  const kept = glossaryFound.filter((c) => coversTerms(c, terms, credit));
-  return { list: alternate(own, kept), added: new Set(kept.map((c) => c.id)) };
+export function glossaryHits<T extends PassageText>(found: T[], terms: Set<string>, credit: (words: string[]) => Set<string>): T[] {
+  return found.filter((c) => coversTerms(c, terms, credit));
 }
+/** Glossary passages a search adds when the question's own filled its places (retrieve), at most as many as its limit. */
+export const GLOSSARY_EXTRA = 2;
+/** How long the glossary's own search may take before it is cancelled. */
+const GLOSSARY_SEARCH_MS = 1500;
 
 /**
  * The keyword hits of a search that could not search by meaning: those the question's words find, kept and ordered as
@@ -364,13 +366,16 @@ export async function retrieve(
     if (!alternatives) return null;
     const standing = new Set(expansion.matched.map((w) => stem(w)));
     const others = toTsQuery(tokens.filter((t) => !standing.has(t)));
-    const found = await sql<Candidate[]>`
+    const query = sql<Candidate[]>`
       SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
       FROM chunks c JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${alternatives}) q, to_tsquery('simple', ${others ? `${alternatives} | ${others}` : alternatives}) r
       WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
         AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[])
       ORDER BY ts_rank_cd(c.tsv, r, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
       LIMIT ${PER_SOURCE_LIMIT}`;
+    // A glossary search that takes too long is cancelled: the question's own search answers alone.
+    const deadline = setTimeout(() => void query.cancel(), GLOSSARY_SEARCH_MS);
+    const found = await query.finally(() => clearTimeout(deadline));
     return { found, terms: new Set([...tokens, ...standing]), credit: glossaryCredit(expansion.alternatives, (w) => stem(w)) };
   })().catch((err: unknown) => {
     log.warn({ err: (err as Error).message }, "search glossary failed; using the question's own words only");
@@ -468,10 +473,10 @@ export async function retrieve(
     // Word forms' hits are filtered already. With a similarity threshold, keyword hits must cover the question too, so an
     // off-topic question finds nothing; without vectors, weak keyword matches (e.g. a single common word) are dropped.
     !!formsFound || (vector.length > 0 && !minSimilarity) || coversTerms(c, queryTokenSet);
+  add(own, ownFilter);
+  // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;
-  const merged = glossary ? withGlossaryHits(own, glossary.found, glossary.terms, glossary.credit) : null;
-  if (merged?.added.size) add(merged.list, (c) => merged.added.has(c.id) || ownFilter(c));
-  else add(own, ownFilter);
+  const extra = glossary ? glossaryHits(glossary.found, glossary.terms, glossary.credit) : [];
 
   // The source the question is about, by the descriptions admins wrote, gets its best passages moved up (which
   // also weighs in on the source of the newest documents below). Its passages must lead the vector search when
@@ -493,7 +498,8 @@ export async function retrieve(
   if (recent.length) ranked = alternate(ranked, recent);
   // A verified answer can be longer than one chunk: its passages carry the whole question and answer,
   // so the model gets it whole and pages copying any part of it are found as copies below.
-  const verifiedIds = [...new Set(ranked.filter((c) => c.verified).map((c) => c.document_id))];
+  const verifiedIds = [...new Set([...ranked, ...extra].filter((c) => c.verified).map((c) => c.document_id))];
+  let extras = extra;
   if (verifiedIds.length) {
     // Only while the caller may still read the source: its access can change after the chunks were read.
     const rows = await sql<{ document_id: string; question: string; answer: string }[]>`
@@ -501,10 +507,12 @@ export async function retrieve(
       JOIN knowledge_sources s ON s.id = va.source_id AND s.tenant_id = va.tenant_id
       WHERE va.tenant_id = ${p.tenantId} AND va.document_id = ANY(${verifiedIds}) AND s.access && ${p.access}`;
     const full = new Map(rows.map((r) => [r.document_id, indexedText(questionLines(r.question), r.answer)]));
-    ranked = ranked.map((c) => {
+    const whole = (c: Candidate) => {
       const text = c.verified ? full.get(c.document_id) : undefined;
       return text ? { ...c, content: text, heading: c.title } : c;
-    });
+    };
+    ranked = ranked.map(whole);
+    extras = extras.map(whole);
   }
   const perDoc = new Map<string, number>();
   const picked: Copy[] = [];
@@ -571,6 +579,22 @@ export async function retrieve(
   if (picked.length < limit) {
     const seen = new Set(picked.map((x) => x.c.id));
     for (const c of ranked) if (!seen.has(c.id) && picked.length < limit) consider(c);
+  }
+  // The glossary's passages (1.0.55) come after the question's own, which stay as they are without a glossary: the same
+  // passages in the same order, none left out. They fill the places the question's own left free, or add up to
+  // GLOSSARY_EXTRA when it filled them; a passage already given, a copy of one or a third of its document is not added.
+  if (extras.length) {
+    const most = Math.max(limit, picked.length + Math.min(GLOSSARY_EXTRA, limit));
+    const given = new Set(picked.flatMap((x) => [x.c.id, ...x.alike.map((a) => a.id)]));
+    for (const c of extras) {
+      if (picked.length >= most) break;
+      if (given.has(c.id) || (perDoc.get(c.document_id) ?? 0) >= (c.verified ? 1 : 2)) continue;
+      const next: Copy = { c, tokens: shingles(c.content), alike: [] };
+      if (picked.some((x) => x.c.document_id !== c.document_id && sameText(x, next))) continue;
+      count(c.document_id, 1);
+      given.add(c.id);
+      picked.push(next);
+    }
   }
   // How close each vector hit is to the question (answers that only quote passages use it).
   const similarity = new Map(vector.map((c) => [c.id, 1 - Number(c.distance)]));
