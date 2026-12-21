@@ -3,6 +3,7 @@
  * version) and its update notice (the notes for customers of the version installed, once per person). Every signed-in
  * console user and admin key may use both: they read nothing of the organisation's data.
  */
+import { existsSync } from "node:fs";
 import type { Context, Hono } from "hono";
 import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, WhatsNew, WhatsNewSeen } from "@m-ai-a/protocol";
 import { answerHelp } from "../../help/answer.js";
@@ -20,15 +21,14 @@ const DAY_SECONDS = 86_400;
 
 export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
-  // Read once, on first use: the guide is the installed version's and does not change while it runs.
+  // Found at start (said once in the log when missing); read once, on first use: the guide is the installed version's
+  // and does not change while it runs.
+  const dir = resolveGuideDir(s.cfg.GUIDE_DIR);
+  if (!dir || !existsSync(dir))
+    s.log.warn({ dir: s.cfg.GUIDE_DIR ?? null }, "user guide not found: the console's help finds nothing in it and no notice of what changed shows (set GUIDE_DIR)");
   let guide: Guide | null = null;
   let notes: VersionNotes[] | null = null;
-  const theGuide = (): Guide => {
-    if (guide) return guide;
-    guide = loadGuide(resolveGuideDir(s.cfg.GUIDE_DIR));
-    if (!guide.dir) s.log.warn({ dir: resolveGuideDir(s.cfg.GUIDE_DIR) }, "user guide not found: the console's help shows nothing (set GUIDE_DIR)");
-    return guide;
-  };
+  const theGuide = (): Guide => (guide ??= loadGuide(dir));
   const allNotes = (): VersionNotes[] => (notes ??= parseNotes(theGuide().notes ?? ""));
   const who = (c: Context<AppEnv>) => {
     const a = c.get("actor");

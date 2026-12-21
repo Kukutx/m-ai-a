@@ -299,7 +299,8 @@ const EnvSchema = z.object({
   WIDGET_DIST_DIR: z.string().optional(),
   /**
    * Directory holding the user guides (docs/guide: `it/`, `en/`), which the console's help assistant answers from and
-   * whose `it/novita.md` gives the update notice. Default: the repository's docs/guide; the image has them in /app/guide.
+   * whose `it/novita.md` gives the update notice. Default: the `guide` folder beside the server's `dist` (the image's
+   * /app/guide, the installation packages' app/guide), else the repository's docs/guide.
    */
   GUIDE_DIR: z.string().optional(),
   /**

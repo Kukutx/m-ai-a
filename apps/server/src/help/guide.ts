@@ -41,9 +41,20 @@ export interface Guide {
   notes: string | null;
 }
 
-/** apps/server/{src,dist}/help -> the repository's docs/guide (a checkout; the image sets GUIDE_DIR). */
-export function resolveGuideDir(configured: string | undefined): string {
-  return configured ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "docs", "guide");
+/**
+ * Where the guide is looked for without GUIDE_DIR, from this file's folder (`dist/help` or `src/help`): the `guide` folder
+ * beside the server's `dist`, as the image and the installation packages lay it out (`app/dist`, `app/guide`), then the
+ * repository's docs/guide (a checkout).
+ */
+export const guideDirCandidates = (here: string = dirname(fileURLToPath(import.meta.url))): string[] => [
+  join(here, "..", "..", "guide"),
+  join(here, "..", "..", "..", "..", "docs", "guide"),
+];
+
+/** GUIDE_DIR when set, else the first of the usual places that exists; null when there is none. */
+export function resolveGuideDir(configured: string | undefined, candidates: string[] = guideDirCandidates()): string | null {
+  if (configured) return configured;
+  return candidates.find((dir) => existsSync(dir)) ?? null;
 }
 
 /** GitHub's anchor for a heading: lower case, punctuation dropped, spaces as hyphens. */
@@ -117,9 +128,9 @@ const readText = (file: string): string | null => {
 };
 
 /** Reads the guide from `dir` (each language's folder, every `.md` but the release notes). */
-export function loadGuide(dir: string): Guide {
+export function loadGuide(dir: string | null): Guide {
   const sections = { it: [], en: [] } as Record<GuideLanguage, Indexed[]>;
-  if (!existsSync(dir)) return { dir: null, sections, notes: null };
+  if (!dir || !existsSync(dir)) return { dir: null, sections, notes: null };
   for (const language of GUIDE_LANGUAGES) {
     let files: string[] = [];
     try {

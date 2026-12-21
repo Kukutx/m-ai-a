@@ -50,18 +50,23 @@ beforeAll(async () => {
   help = await import("../static/admin/lib/help.js");
 });
 
-/** The console's shell as admin.js draws it: the menu, the account menu, the phone's bar and the page. */
+/**
+ * The console's shell as admin.js draws it in #app (the menu, the account menu, the phone's bar and the page); as
+ * render() does, what is outside #app (the Help panel, dialogs) stays.
+ */
 function drawShell() {
-  document.body.innerHTML = `<div id="app"><div class="layout"><aside class="side"><nav class="nav"></nav>
+  if (!$("#app")) document.body.append(Object.assign(document.createElement("div"), { id: "app" }));
+  $("#app")!.innerHTML = `<div class="layout"><aside class="side"><nav class="nav"></nav>
     <details class="account"><div class="account-menu"><button class="btn ghost" type="button">Sign out</button></div></details></aside>
     <div><div class="mobilebar"><button class="btn ghost" type="button" aria-label="Menu">M</button></div>
-    <main id="main" tabindex="-1"><section class="page"><h1 id="page-title">Widgets</h1></section></main></div></div></div>`;
+    <main id="main" tabindex="-1"><section class="page"><h1 id="page-title">Widgets</h1></section></main></div></div>`;
 }
 
 beforeEach(() => {
   sent = [];
   phone = false;
   auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] } };
+  document.body.replaceChildren();
   drawShell();
 });
 afterEach(() => {

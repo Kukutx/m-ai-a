@@ -8,8 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerHelp, citedParts, helpBudget, helpPrompt, helpSystem, renumber } from "../src/help/answer.js";
-import { anchorOf, compareVersions, guideLanguage, loadGuide, parseNotes, resolveGuideDir, searchGuide, sectionsOf, unseenNotes, withoutGuideLinks } from "../src/help/guide.js";
+import { anchorOf, compareVersions, guideDirCandidates, guideLanguage, loadGuide, parseNotes, resolveGuideDir, searchGuide, sectionsOf, unseenNotes, withoutGuideLinks } from "../src/help/guide.js";
+import { loadConfig } from "../src/config.js";
+import { createApp } from "../src/http/app.js";
+import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { createServices } from "../src/services.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 
 /** Answers with a fixed text and records what it was asked. */
@@ -56,6 +60,41 @@ describe("the shipped guide", () => {
     // The release notes are the notice's, not the help's.
     expect(shipped.sections.it.some((s) => s.id.startsWith("it/novita"))).toBe(false);
     expect(shipped.notes).toContain("# Novità per i clienti");
+  });
+
+  it("is found beside the server's dist as the image and the installation packages lay it out, else in a checkout", () => {
+    const root = mkdtempSync(join(tmpdir(), "layout-"));
+    // The image and the packages: app/dist/help/guide.js beside app/guide.
+    const app = join(root, "app");
+    mkdirSync(join(app, "dist", "help"), { recursive: true });
+    mkdirSync(join(app, "guide", "it"), { recursive: true });
+    expect(resolveGuideDir(undefined, guideDirCandidates(join(app, "dist", "help")))).toBe(join(app, "guide"));
+    // A checkout: apps/server/dist/help and docs/guide.
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "apps", "server", "dist", "help"), { recursive: true });
+    mkdirSync(join(repo, "docs", "guide"), { recursive: true });
+    expect(resolveGuideDir(undefined, guideDirCandidates(join(repo, "apps", "server", "dist", "help")))).toBe(join(repo, "docs", "guide"));
+    // Neither: no guide, and nothing found in it.
+    const none = resolveGuideDir(undefined, guideDirCandidates(join(root, "a", "b", "dist", "help")));
+    expect(none).toBeNull();
+    expect(loadGuide(none)).toEqual({ dir: null, sections: { it: [], en: [] }, notes: null });
+    // GUIDE_DIR wins; this checkout's source finds the repository's guide.
+    expect(resolveGuideDir(join(root, "set"), guideDirCandidates(join(app, "dist", "help")))).toBe(join(root, "set"));
+    expect(resolveGuideDir(undefined)).toBe(shipped.dir);
+  });
+
+  it("is said missing once, at start", async () => {
+    const warned: string[] = [];
+    const log = createLogger("silent");
+    log.warn = ((_: unknown, msg?: string) => void warned.push(String(msg))) as typeof log.warn;
+    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", GUIDE_DIR: join(tmpdir(), `no-guide-${process.pid}-${Date.now()}`) });
+    const s = createServices(cfg, { log, models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+    try {
+      createApp(s);
+    } finally {
+      await s.sql.end({ timeout: 1 });
+    }
+    expect(warned.filter((m) => m.startsWith("user guide not found"))).toHaveLength(1);
   });
 
   it("finds the part that says how to do something, in the console's language", () => {
