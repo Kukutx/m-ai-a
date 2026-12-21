@@ -165,11 +165,11 @@ test("no allowed websites: a warning under the field; one site: none", async ({ 
 
 // In English and in Italian, whose labels are longer (the row wrapped there first).
 const WORDS = {
-  en: { copy: (name) => `Copy the ID of ${name}`, more: /^More actions for/, test: "Try" },
-  it: { copy: (name) => `Copia l'ID di ${name}`, more: /^Altre azioni per/, test: "Prova" },
+  en: { more: /^More actions for/, test: "Try" },
+  it: { more: /^Altre azioni per/, test: "Prova" },
 };
 for (const [lang, words] of Object.entries(WORDS))
-test(`the widget list at 1366 px (${lang}): each row's actions on one line, the id cut with an ellipsis, with its copy button`, async ({ page, request }) => {
+test(`the widget list at 1366 px (${lang}): each row's actions on one line, the name without the technical id`, async ({ page, request }) => {
   const listed = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const [assistant] = Array.isArray(listed) ? listed : listed.items;
   const long = (
@@ -188,13 +188,9 @@ test(`the widget list at 1366 px (${lang}): each row's actions on one line, the 
       // One line of actions: every visible control of the cell shares its top edge.
       const tops = await row.locator("td.row").evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
       expect(tops, `${id}: actions on one line`).toHaveLength(1);
-      // The id on one line, whole in its tooltip.
-      const shown = row.locator(".mono.ellipsis");
-      await expect(shown).toHaveAttribute("title", id);
-      expect(await shown.evaluate((el) => el.getClientRects().length), `${id}: id on one line`).toBe(1);
-      expect(await shown.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
-      const name = await row.locator("strong").first().innerText();
-      await expect(row.getByRole("button", { name: words.copy(name) })).toBeVisible();
+      // The name column shows the name, not the technical id (it is in Embed, where the site's code uses it).
+      await expect(row.locator("td").first()).not.toContainText(id);
+      await expect(row.locator("td").first().getByRole("button")).toHaveCount(0);
     }
     // The test page is in the row's «⋯» menu.
     await page.locator(`main tr[data-widget="${long.id}"]`).getByRole("button", { name: words.more }).click();

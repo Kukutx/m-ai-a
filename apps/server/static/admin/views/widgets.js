@@ -112,8 +112,8 @@ export async function widgets(main) {
                   h(
                     "td",
                     { "data-label": tx("Name") },
+                    // The name alone: the technical id is in Embed, where the site's code uses it.
                     h("strong", { dir: "auto", text: w.name }),
-                    widgetId(w),
                     w.identitySecretUnreadable ? h("div", { class: "small bad", text: tx("Identity secret not readable: rotate it and give the new one to your site.") }) : null,
                     w.paused ? h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) })) : null,
                   ),
@@ -136,23 +136,6 @@ export async function widgets(main) {
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener((e, signal) => edit(open, signal, section), forms)();
   else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
-}
-
-/**
- * The widget's id under its name: cut with an ellipsis where the column is narrow (whole in its tooltip), with a button
- * that copies it whole (Stripe's and Vercel's ids in a list).
- */
-function widgetId(w) {
-  const copy = copyButton(w.id);
-  copy.classList.add("small");
-  copy.setAttribute("aria-label", tx("Copy the ID of {0}", w.name));
-  // The id gives the column no width of its own (width 0, then the room left beside Copy): the name decides it.
-  return h(
-    "div",
-    { class: "muted small", style: "display:flex;align-items:center;gap:6px;min-width:0" },
-    h("span", { class: "mono ellipsis", title: w.id, text: w.id, style: "flex:1 1 0;width:0;max-width:none" }),
-    copy,
-  );
 }
 
 /**
