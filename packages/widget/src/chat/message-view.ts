@@ -273,17 +273,16 @@ function metaLine(env: Env, vm: ViewMessage): HTMLElement {
   const named = vm.role !== "user" || env.vars!.meta === "name-time";
   const when = vm.unsent ? h("span", { text: env.t.notSent }) : time && h("time", { datetime: vm.createdAt, text: time });
   const ai = vm.role === "assistant" && !vm.author;
+  // The assistant, not a person: the fixed AI tag (EU AI Act, art. 50), and the time with it, one item never split.
+  const stamp = (ai || when) && h("span", { class: "ga-stamp" }, ai && aiTag(env), ai && when && h("span", { "aria-hidden": "true", text: "·" }), when);
   // A reply by a person on the team, and a question not sent, keep their line in view whatever messageMetaShow says.
   return h(
     "div",
-    { class: vm.author || vm.unsent ? "ga-meta ga-meta-keep" : "ga-meta" },
-    // The name, with a person's dot before it and the dot before the AI tag after it: one item, which goes as a whole
-    // where the line is short (styles.ts).
-    named && h("span", { class: "ga-who", "aria-hidden": "true" }, vm.author && h("span", { class: "ga-author-dot" }), h("b", { text: speaker(env, vm) }), ai && "·"),
-    // The assistant, not a person: the fixed AI tag (EU AI Act, art. 50).
-    ai && aiTag(env),
-    named && when && h("span", { "aria-hidden": "true", text: "·" }),
-    when,
+    { class: `ga-meta${vm.author || vm.unsent ? " ga-meta-keep" : ""}${vm.author ? " ga-meta-person" : ""}` },
+    // The name with the dot after it (a person's dot before it): one item. The assistant's goes as a whole where the line
+    // is short; a person's stays, cut if long, with its dot (styles/messages.ts).
+    named && h("span", { class: "ga-who", "aria-hidden": "true" }, vm.author && h("span", { class: "ga-author-dot" }), h("b", { text: speaker(env, vm) }), stamp && "·"),
+    stamp,
   );
 }
 

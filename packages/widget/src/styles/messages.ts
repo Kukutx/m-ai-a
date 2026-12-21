@@ -13,30 +13,36 @@ export const MESSAGES = /* css */ `
 /* The picture on the first answer of a group only (1.0.54). */
 .ga-msg-assistant.ga-with-icon+.ga-msg-assistant.ga-with-icon>.ga-msg-icon{visibility:hidden}
 .ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:6px;height:1.3em;overflow:hidden;overflow:clip;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
-.ga-meta>.ga-ai{order:-1}
-.ga-meta>:nth-last-child(2){order:-2}
-.ga-meta>:last-child{order:-3}
+/* Laid out from its end: the AI tag and the time (.ga-stamp) first, then the name where it fits, else on the hidden line. */
+.ga-stamp{order:-1;display:flex;gap:6px;flex:none}
 .ga-meta b{font-weight:400}
+/* A person on the team: the dot and the name stay, the name cut with "…" where it is long (whole on hover, app.ts). */
+.ga-meta-person{flex-wrap:nowrap}
+.ga-meta-person>.ga-who{flex:0 1 auto;min-width:0}
+.ga-meta-person b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* The line under an answer sits in the row with its copy button (message-view.ts): after the copy and rating icons, or,
    with rating as text, at the start of the copy button's part, the button at its end. Under the whole answer, in one
    place for every answer. That part goes under the rating when it does not fit beside it, in both modes, so the line is
    read whole and nothing moves when it shows. Shown always, the line goes under the icons too when it does not fit
-   beside them (on hover their row keeps one line, below). With rating as text the line and the copy button keep one
+   beside them (on hover only when its AI tag and time do not, below). With rating as text the line and the copy button keep one
    line, so the button never stands alone. Where the name does not fit, it goes whole (.ga-who). Without a copy button
    (a failed or stopped answer, a person's reply) the line is the message's last part, as under a question. A button's
    focus ring keeps a clear gap from the line's words: 8px at least (the ring is 4px out of the button). */
-.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}
+/* Never narrower than the AI tag and the time (or the longest word of the name): where they do not fit beside the icons, the
+   line goes under them (200% text, a date in the time). */
+.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:min-content}
+.ga-actions>.ga-meta>.ga-who{white-space:normal}
 .ga-actions>button:last-of-type{margin-inline-end:4px}
 .ga-copy-row{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0}
 .ga-copy-row>.ga-meta{margin:0;min-width:0}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
    message, so nothing moves when it comes; still read by screen readers. A reply by a person on the team and a question
-   not sent keep theirs in view. Beside the icons it takes no room of its own: their row keeps one line, the line cut in
-   the room beside them; last, it lies over the space kept under every message. The pointer only where it can hover,
+   not sent keep theirs in view. Beside the icons it takes no room of its own: it takes the room beside them, its name
+   left out where it does not fit; last, it lies over the space kept under every message. The pointer only where it can hover,
    and not after a touch (.ga-touch, message-view.ts): the hover a tap leaves behind would keep the line once a second
    tap hid it, so the tap alone shows and hides it there. */
 :host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
-:host([data-ga-meta-show=hover]) .ga-actions-meta:not(.ga-actions-text){flex-wrap:nowrap}
+:host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{flex:1 1 0}
 :host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
 :host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}

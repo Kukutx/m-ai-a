@@ -38,13 +38,15 @@ export async function ask(page, questions) {
 const BUTTONS = {
   en: { launcher: "Virtual assistant", close: "Close chat", resume: "Continue" },
   it: { launcher: "Assistente virtuale", close: "Chiudi la chat", resume: "Continua" },
+  ar: { launcher: "المساعد الافتراضي", close: "إغلاق المحادثة", resume: "متابعة" },
 };
 
 /**
  * `replies` the quick replies stored on the answer; `sources: false` takes its sources away; `locale` the widget's
- * language (`it`: the line reads "Name · IA · 09:31").
+ * language (`it`: the line reads "Name · IA · 09:31"); `daysAgo` dates the answer that many days back (its time with a
+ * date: "20 Dec, 11:39 PM").
  */
-export async function answerWithReplies(page, settings, { replies = REPLIES, sources = true, locale = "en" } = {}) {
+export async function answerWithReplies(page, settings, { replies = REPLIES, sources = true, locale = "en", daysAgo = 0 } = {}) {
   const { widgetId } = seed();
   const names = BUTTONS[locale];
   // Asked whether to continue when the chat opens again (the default since 1.0.54 starts a new conversation).
@@ -57,8 +59,11 @@ export async function answerWithReplies(page, settings, { replies = REPLIES, sou
   await expect(answer.locator(".ga-sources")).toBeVisible();
   const id = await page.evaluate((w) => localStorage.getItem(`m-ai-a:${w}:conversation`), widgetId);
   await withTestDatabase(
-    (sql) => sql`UPDATE messages SET suggestions = ${sql.json(replies)}, citations = ${sources ? sql`citations` : sql`'[]'::jsonb`}
-      WHERE id = (SELECT id FROM messages WHERE conversation_id = ${id} AND role = 'assistant' ORDER BY created_at DESC LIMIT 1)`,
+    async (sql) => {
+      await sql`UPDATE messages SET suggestions = ${sql.json(replies)}, citations = ${sources ? sql`citations` : sql`'[]'::jsonb`}
+        WHERE id = (SELECT id FROM messages WHERE conversation_id = ${id} AND role = 'assistant' ORDER BY created_at DESC LIMIT 1)`;
+      if (daysAgo) await sql`UPDATE messages SET created_at = created_at - make_interval(days => ${daysAgo}) WHERE conversation_id = ${id}`;
+    },
   );
   await page.getByRole("button", { name: names.close }).first().click();
   await launcher.click();

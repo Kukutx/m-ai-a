@@ -1,6 +1,8 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
+import { withTestDatabase } from "./helpers.js";
 import {
   answerWithReplies,
+  ask,
   endAnswer,
   expectInOrder,
   expectTextRating,
@@ -325,6 +327,84 @@ for (const { label, locale, settings, name, tag, time, feedbackStyle, messageMet
     expect([...seen].sort()).toEqual([false, true]);
   });
 }
+
+// The AI tag and the time are one part, never split and never cut, at every width: also with a date in the time, in
+// Arabic and with the phone's text at 200 %. Where they do not fit beside the icons, the line goes under them.
+const STAMP_SWEEP = [
+  { label: "en, the day before, text at 200 %", locale: "en", settings: { name: "Town Hall Assistant" }, text: 2 },
+  { label: "ar, the day before", locale: "ar", settings: { name: "مساعد البلدية" }, text: 1 },
+  { label: "it, institutional, large text, the day before", locale: "it", settings: MUNICIPALITY, text: 1 },
+];
+for (const { label, locale, settings, text } of STAMP_SWEEP) {
+  test(`the AI tag and the time stay together and whole under an answer, at every width (${label})`, async ({ page, context }) => {
+    if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 * text } });
+    await page.setViewportSize({ width: 312, height: 675 });
+    const answer = await answerWithReplies(page, settings, { locale, daysAgo: 1 });
+    const stampSeen = () =>
+      answer.evaluate((a) => {
+        const line = a.querySelector(".ga-meta");
+        const stamp = line.querySelector(".ga-stamp");
+        const [l, s, panel] = [line, stamp, a.closest(".ga-panel")].map((e) => e.getBoundingClientRect());
+        const inside = (r, box) => r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5;
+        return {
+          parts: [...stamp.children].map((e) => e.className || e.tagName),
+          // In its line, and within the panel's width.
+          shown: inside(s, l) && s.left >= panel.left - 0.5 && s.right <= panel.right + 0.5,
+          time: !!stamp.querySelector("time")?.textContent.trim(),
+        };
+      });
+    for (let width = 240; width <= 480; width += 8) {
+      await page.setViewportSize({ width, height: 675 });
+      await frames(page);
+      expect(await stampSeen(), `${width} px`).toEqual({ parts: ["ga-ai", "SPAN", "TIME"], shown: true, time: true });
+      const at = await lineSeen(answer);
+      expect(at.cut, `${width} px`).toBe(false);
+      expect(at.overlap, `${width} px`).toBe(false);
+    }
+  });
+}
+
+// A person on the team: their dot and their name stay under their reply, the name cut with "…" where it is long (whole
+// on hover), never "· 11:39" alone.
+test("under a reply by a person on the team with a long name, their dot and name stay, cut where long, whole on hover", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  const { widgetId } = seed();
+  await withSettings(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, resumeConversation: "ask" } });
+  await page.goto(`/demo?widget=${widgetId}&locale=it`);
+  const launcher = page.getByRole("button", { name: "Assistente virtuale" });
+  await launcher.click();
+  await ask(page, ["How do I add the assistant to my website?"]);
+  const id = await page.evaluate((w) => localStorage.getItem(`m-ai-a:${w}:conversation`), widgetId);
+  const name = "Maria Cristina dell'Ufficio Relazioni con il Pubblico";
+  await withTestDatabase(
+    (sql) => sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name)
+      SELECT ${`msg_e2eperson${Date.now()}`}, tenant_id, conversation_id, 'assistant', 'Buongiorno, la aiuto io.', 'complete', ${name}
+      FROM messages WHERE conversation_id = ${id} ORDER BY created_at DESC LIMIT 1`,
+  );
+  await page.getByRole("button", { name: "Chiudi la chat" }).first().click();
+  await launcher.click();
+  await page.getByRole("button", { name: "Continua", exact: true }).click();
+  const reply = page.locator(".ga-msg-person").last();
+  await expect(reply).toContainText("Buongiorno, la aiuto io.");
+  const seen = () =>
+    reply.locator(".ga-meta").evaluate((line) => {
+      const box = line.getBoundingClientRect();
+      const inLine = (e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5;
+      };
+      const b = line.querySelector("b");
+      return { dot: inLine(line.querySelector(".ga-author-dot")), name: inLine(b) && b.getBoundingClientRect().width > 40, cut: b.scrollWidth > b.clientWidth, time: inLine(line.querySelector("time")) };
+    });
+  expect(await seen()).toEqual({ dot: true, name: true, cut: true, time: true });
+  await reply.locator(".ga-meta b").hover();
+  await expect(reply.locator(".ga-meta b")).toHaveAttribute("title", name);
+  expect(await reply.locator(":scope > .ga-sr").first().textContent()).toBe(`${name}:`);
+  // Where it fits, whole.
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect.poll(async () => (await seen()).cut).toBe(false);
+  expect(await seen()).toEqual({ dot: true, name: true, cut: false, time: true });
+});
 
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });

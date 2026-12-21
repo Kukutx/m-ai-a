@@ -65,7 +65,7 @@ export const PANEL = /* css */ `
    time (a narrow phone with large text, a long name) it goes, with its dots, and "IA · 11:39" stays rather than a stub
    such as "Assistente d…" (the line is laid out from its end and wraps onto a second line it hides). Decided by the
    room alone, at any width, language and text size; the name is read out before the answer anyway. */
-.ga-who{display:flex;gap:6px;flex:none}
+.ga-who{display:flex;align-items:baseline;gap:6px;flex:none}
 .ga-ai>[title]{cursor:help}
 /* A long subtitle is cut, never wrapped. */
 .ga-subtitle{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

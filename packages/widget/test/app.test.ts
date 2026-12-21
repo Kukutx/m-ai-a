@@ -2177,28 +2177,38 @@ describe("the AI notice", () => {
     expect(title.title).toBe("");
   });
 
-  it("a subtitle cut with an ellipsis is shown whole on hover, only then; the name under a message is never cut, so has no tooltip", async () => {
+  it("a subtitle and a person's name under their reply, cut with an ellipsis, are shown whole on hover, only then; the assistant's name is never cut, so has no tooltip", async () => {
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
     const team = "Ufficio Relazioni con il Pubblico";
     const w = mount(
       undefined,
       { subtitle: team },
-      stored([message({ id: "msg_u", role: "user", content: "Orari?" }), message({ id: "msg_p", role: "assistant", content: "Confermo.", author: { type: "human", name: team } })]),
+      stored([
+        message({ id: "msg_u", role: "user", content: "Orari?" }),
+        message({ id: "msg_a", role: "assistant", content: "Dal lunedì al venerdì." }),
+        message({ id: "msg_p", role: "assistant", content: "Confermo.", author: { type: "human", name: team } }),
+      ]),
     );
     w.handle.open();
-    await until(() => w.$(".ga-msg-assistant .ga-meta b"));
-    for (const e of [w.$(".ga-subtitle")!, w.$(".ga-msg-assistant .ga-meta b")!]) {
-      expect(e.textContent).toBe(team);
+    await until(() => w.$(".ga-meta-person b"));
+    const assistant = w.$(".ga-msg-assistant:not(.ga-msg-person) .ga-meta b")!;
+    for (const e of [w.$(".ga-subtitle")!, w.$(".ga-meta-person b")!, assistant]) {
+      expect(e.textContent).toBe(e === assistant ? "Assistente del Comune" : team);
       const width = (scroll: number) => Object.defineProperties(e, { scrollWidth: { value: scroll, configurable: true }, clientWidth: { value: 120, configurable: true } });
       width(120); // it fits: no tooltip
       hover(e);
       expect(e.title).toBe("");
-      width(260); // the subtitle cut with "…"; the name under a message shows whole or not at all (styles.ts)
+      width(260); // the subtitle and a person's name cut with "…"; the assistant's shows whole or not at all (styles/)
       hover(e);
-      expect(e.title).toBe(e.matches(".ga-subtitle") ? team : "");
+      expect(e.title).toBe(e === assistant ? "" : team);
     }
     // The name under a message is not read out there (it is read before the message), so neither is its tooltip.
-    expect(w.$(".ga-msg-assistant .ga-meta b")!.closest("[aria-hidden=true]")).not.toBeNull();
+    expect(w.$(".ga-meta-person b")!.closest("[aria-hidden=true]")).not.toBeNull();
+    // A person's name stays on the line, cut where it is long, with its dot; only the assistant's goes as a whole.
+    const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toContain(".ga-meta-person{flex-wrap:nowrap}");
+    expect(css).toContain(".ga-meta-person>.ga-who{flex:0 1 auto;min-width:0}");
+    expect(css).toContain(".ga-meta-person b{min-width:0;overflow:hidden;text-overflow:ellipsis}");
   });
 
   it.each([undefined, "institutional", "minimal", "rounded"])("under every message (%s preset): the assistant's name, tag and time, its meaning read out; a person's dot, name and time, never the tag", async (preset) => {
@@ -2220,10 +2230,12 @@ describe("the AI notice", () => {
     expect(bot!.querySelectorAll(".ga-meta")).toHaveLength(1);
     const line = bot!.querySelector(".ga-content + .ga-actions > .ga-meta")!;
     expect(line.querySelector("b")!.textContent).toBe("Assistente del Comune");
-    // The name and the dot before the tag as one part, which goes as a whole where the line is short (styles.ts).
-    expect([...line.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "ga-ai", "SPAN", "TIME"]);
+    // The name and the dot before the tag as one part, which goes as a whole where the line is short; the tag and the time
+    // as another, never split (styles/messages.ts).
+    expect([...line.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "ga-stamp"]);
+    expect([...line.querySelector(".ga-stamp")!.children].map((e) => e.className || e.tagName)).toEqual(["ga-ai", "SPAN", "TIME"]);
     expect(line.querySelector(".ga-who")!.textContent).toBe("Assistente del Comune·");
-    expect(line.querySelector(".ga-who + .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
+    expect(line.querySelector(".ga-who + .ga-stamp > .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
     expect(line.querySelector(".ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
     expect(line.querySelector("time")!.getAttribute("datetime")).toBe(OLD);
     expect(line.querySelector(".ga-who")!.getAttribute("aria-hidden")).toBe("true"); // already read out before the answer
@@ -2232,17 +2244,19 @@ describe("the AI notice", () => {
     // A person on the team: "● Marco · 11:39" under the reply, never the tag; their name read out first.
     expect(person!.querySelectorAll(".ga-meta")).toHaveLength(1);
     const theirs = person!.querySelector(".ga-content + .ga-meta")!;
-    expect([...theirs.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "SPAN", "TIME"]);
+    expect(theirs.className).toBe("ga-meta ga-meta-keep ga-meta-person");
+    expect([...theirs.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "ga-stamp"]);
     expect([...theirs.querySelector(".ga-who")!.children].map((e) => e.className || e.tagName)).toEqual(["ga-author-dot", "B"]);
-    expect(theirs.querySelector(".ga-who")!.textContent).toBe("Marco");
+    expect(theirs.querySelector(".ga-who")!.textContent).toBe("Marco·");
+    expect([...theirs.querySelector(".ga-stamp")!.children].map((e) => e.tagName)).toEqual(["TIME"]);
     expect(theirs.querySelector(".ga-who")!.getAttribute("aria-hidden")).toBe("true");
     expect(person!.querySelector(".ga-ai")).toBeNull();
     expect(person!.firstElementChild!.textContent).toBe("Marco:");
     // The visitor: their line under their bubble too.
     expect(w.$(".ga-msg-user .ga-bubble + .ga-meta time")).not.toBeNull();
-    // The "·" between name and time is not read out.
-    const dots = w.$$(".ga-meta > span:not([class])");
-    expect(dots.length).toBeGreaterThan(1);
+    // The "·" between the tag and the time is not read out (the one after a name is in its part, not read out either).
+    const dots = w.$$(".ga-stamp > span:not([class])");
+    expect(dots.length).toBeGreaterThan(0);
     for (const dot of dots) expect([dot.textContent, dot.getAttribute("aria-hidden")]).toEqual(["·", "true"]);
   });
 
