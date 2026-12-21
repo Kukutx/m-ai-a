@@ -75,15 +75,16 @@ export async function playbooks(main) {
 
 function playbookForm(x) {
   const f = {
-    name: h("input", { value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_\\-]{1,63}", placeholder: "refund_request" }),
-    title: h("input", { value: x?.title ?? "", required: true, maxlength: 120, placeholder: tx("Refunds") }),
-    description: h("textarea", { value: x?.description ?? "", rows: 2, required: true, minlength: 10, maxlength: 1000, placeholder: tx("When a customer asks for their money back for an order.") }),
+    name: h("input", { value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_\\-]{1,63}", placeholder: tx("e.g. {0}", "appointment-booking") }),
+    title: h("input", { value: x?.title ?? "", required: true, maxlength: 120, placeholder: tx("e.g. {0}", tx("Appointment booking")) }),
+    description: h("textarea", { value: x?.description ?? "", rows: 2, required: true, minlength: 10, maxlength: 1000, placeholder: tx("e.g. {0}", tx("When someone asks to book an appointment at an office.")) }),
     instructions: h("textarea", {
       value: x?.instructions ?? "",
       rows: 12,
       required: true,
       maxlength: 20000,
-      placeholder: tx("1. Ask for the order number if you don't have it.\n2. Look it up with get_order_status.\n3. If it was delivered more than 30 days ago, explain the policy and offer store credit.\n4. Otherwise, call create_refund and confirm the amount.\n5. If the customer is upset or the amount is over 500 EUR, hand off to a person."),
+      // The example's steps start on the line after «e.g.».
+      placeholder: tx("e.g. {0}", `\n${tx("1. Ask which service it is for and which days suit them.\n2. Say what to bring, from the office's page.\n3. Give the link to book, or the office's phone number.\n4. If they cannot book online, offer to pass them to a person.")}`),
     }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
