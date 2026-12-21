@@ -695,6 +695,10 @@ function sourceForm(done) {
     api: tx("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
     suggestions: tx("The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them."),
   };
+  // A feed's sizing (at most 100 items, read daily at the latest) is kept apart from the other types': going through a
+  // feed and back leaves a site's pages and sync as they were typed.
+  const sizingDrafts = {};
+  let sizingKind = null;
   // Crawl settings only for crawled sources.
   const showType = () => {
     const pushed = isPushed({ type: f.type.value });
@@ -722,9 +726,15 @@ function sourceForm(done) {
     pagesField.fmParts.name.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
     // At most 100 items of a feed are read: the top of the list.
     f.maxPages.max = isFeed ? 100 : 5000;
-    if (isFeed && Number(f.maxPages.value) > 100) f.maxPages.value = "100";
+    const kind = isFeed ? "feed" : "other";
+    const draft = sizingKind && kind !== sizingKind ? sizingDrafts[kind] : null;
+    if (sizingKind && kind !== sizingKind) sizingDrafts[sizingKind] = { pages: f.maxPages.value, sync: f.sync.value };
+    sizingKind = kind;
+    if (draft) f.maxPages.value = draft.pages;
+    else if (isFeed && Number(f.maxPages.value) > 100) f.maxPages.value = "100";
     // A feed read weekly would lose its items between reads: daily instead.
-    const sync = isFeed && Number(f.sync.value) > FEED_MAX_SYNC_HOURS ? 24 : Number(f.sync.value);
+    const wanted = Number(draft ? draft.sync : f.sync.value);
+    const sync = isFeed && wanted > FEED_MAX_SYNC_HOURS ? 24 : wanted;
     f.sync.replaceChildren(...syncOptions(sync, isFeed));
     f.sync.value = String(sync);
     apiBox.show(isApi);

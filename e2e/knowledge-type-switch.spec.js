@@ -104,3 +104,28 @@ test("a description typed for another type is not saved with a feed, and comes b
     await removeNamed(page, name);
   }
 });
+
+test("a feed's own sizing does not change a website's pages and sync", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "knowledge");
+  const add = await addKnowledge(page);
+  const type = add.getByLabel("Type");
+  const pages = add.getByLabel(/^Max (pages|items)$/);
+  const sync = add.getByLabel("Keep in sync");
+  await type.selectOption("website");
+  await pages.fill("500");
+  await sync.selectOption({ label: "Weekly" });
+  const weekly = await sync.inputValue();
+  // A feed reads at most 100 items, daily at the latest.
+  await type.selectOption("suggestions");
+  await expect(pages).toHaveValue("100");
+  await expect(sync).toHaveValue("24");
+  // Back to a website: as typed.
+  await type.selectOption("website");
+  await expect(pages).toHaveValue("500");
+  await expect(sync).toHaveValue(weekly);
+  // And the feed's own, as left.
+  await type.selectOption("suggestions");
+  await expect(pages).toHaveValue("100");
+  await expect(sync).toHaveValue("24");
+});
