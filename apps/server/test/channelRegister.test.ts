@@ -275,7 +275,8 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
       const pb = c.save({ botToken: B });
       const [ra, rb] = await Promise.all([pa, pb]);
       expect(ra.register).toMatchObject({ ok: true });
-      expect(rb.register).toMatchObject({ ok: true });
+      // One register at a time (1.0.55): the first, finding B saved meanwhile, set B too; the second then had nothing to do.
+      expect(rb.register === null || rb.register.ok === true, JSON.stringify(rb.register)).toBe(true);
       // The bot's calls pass with what Telegram holds, which is what is saved.
       expect((await c.call("633000111")).status).toBe(200);
       expect(await c.item()).toMatchObject({ state: "ok" });
