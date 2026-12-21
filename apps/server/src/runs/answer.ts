@@ -23,7 +23,7 @@ import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
-import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LAW_TOOL, carryEarlierLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
 import { lawChecked } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
@@ -287,6 +287,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const law = lawSourcesOf(a);
   const lawProvider = canUseTools && law.enabled ? lawProviderFor(law.provider) : null;
   const lawDef = lawProvider ? lawToolDef(lawProvider, law.articles) : null;
+  // As a widget run: a follow-up keeps the law the last answers relied on (here given as text: their links to the site).
+  const lawCarried = lawProvider ? await carryEarlierLaw({ provider: lawProvider, log: deps.log }, { sources, signal, language }, earlierLawRequests(lawProvider, p.history ?? [], { links: true })) : "";
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef, sourcePageToolDef] : []),
     ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
@@ -306,7 +308,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
   });
   const answerIn = statedLanguage(question, p.locale);
-  const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) }];
+  const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) + (lawCarried ? `\n\n${lawCarried}` : "") }];
   const confirmation = handoffMessage(a, spoken);
   const searchOfficial = officialAlias
     ? officialSearch({ sql: deps.sql, models: helpers, log: deps.log, ...(deps.officialReader ? { read: deps.officialReader } : {}) }, {

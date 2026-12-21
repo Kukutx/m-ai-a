@@ -137,7 +137,7 @@ function said(r: LawRead, req: LawArticleRequest, passage: SourcePassage | null)
         return `${what}: not read (${r.detail}).`;
     }
   }
-  const lines = [`[${passage?.index}] ${r.actTitle}, art. ${r.article}${r.heading ? ` (${r.heading})` : ""}: ${r.via === "local" ? `text in force since ${r.inForceFrom} (the act's version in a copy of ${r.readOn})` : `text in force${r.inForceFrom ? ` since ${r.inForceFrom}` : ""}, read on ${r.readOn}`}; link: ${r.link}`];
+  const lines = [`[${passage?.index}] ${r.actTitle}, art. ${r.article}${r.heading ? ` (${r.heading})` : ""}: ${r.via === "local" ? `text in force on ${r.readOn} (a copy of the database made that day)` : `text in force${r.inForceFrom ? ` since ${r.inForceFrom}` : ""}, read on ${r.readOn}`}; link: ${r.link}`];
   if (r.missing.length) lines.push(`Commi not read: ${r.missing.join(", ")}. Do not answer them from the other commi: say they could not be read and give the link.`);
   if (r.repealed.length) lines.push(`Commi repealed: ${r.repealed.join(", ")}. If the question is about them, say they are repealed.`);
   if (r.more) lines.push(`The article has ${r.more.total} commi; given here: ${r.commi.map((c) => c.num).join(", ")}. If the answer is in another comma, read it by number (commi).`);
@@ -179,7 +179,8 @@ export function lawPassage(r: LawRead & { ok: true }, index: number, site: strin
     url: r.link,
     heading: r.actSubject || null,
     content: body,
-    ...(r.inForceFrom ? { modified: r.inForceFrom } : {}),
+    // The date the answer may give: when the article came into force, or for a copy the day it was in force on.
+    ...(r.inForceFrom ? { modified: r.inForceFrom } : r.via === "local" ? { modified: r.readOn } : {}),
     official: site,
     law: { provider: r.provider, actKey: r.actKey, article: r.article, commi: r.commi.map((c) => c.num), whole: lawPassageWhole(r, askedCommi) },
   };
@@ -248,6 +249,89 @@ export function lawReading(deps: LawReadingDeps, run: LawReadingRun): (input: un
     const block = fresh.length ? `${sourcesBlock(fresh, run.now)}\n${lawNote(run.language, deps.provider)}\n` : "";
     return say(`${block}${out.join("\n")}`);
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Follow-ups: the law an earlier answer relied on stays in context
+
+/** Articles a follow-up carries, at most: those of one earlier answer, as one call of the tool reads. */
+const CARRIED = PER_CALL;
+/** How long a follow-up waits for the articles it carries (read in the day, they come at once): then it answers without them. */
+export const CARRY_WAIT_MS = 3000;
+
+/** An earlier turn of the conversation, as a follow-up reads it: an answer's text and, when stored, its citations. */
+export interface EarlierTurn {
+  role: "user" | "assistant";
+  content: string;
+  citations?: readonly { url: string | null; snippet?: string | undefined; official?: string | undefined }[] | null | undefined;
+}
+
+const commaKey = (c: string) => c.toLowerCase().replace(/[\s-]+/g, "").replace(/^0+(?=\d)/, "");
+
+/**
+ * The articles a follow-up keeps in context: those the latest of the last two answers relied on, when one did. They
+ * are the answer's citations of the site (`links`: also the links to the site in its text, for a conversation given
+ * as text, without its citations), at most three, each with the commi the answer named or its passage began with.
+ */
+export function earlierLawRequests(provider: LawProvider, turns: readonly EarlierTurn[], o: { links: boolean }): LawArticleRequest[] {
+  const answers = turns.filter((t) => t.role === "assistant").slice(-2).reverse();
+  for (const answer of answers) {
+    const cited = (answer.citations ?? []).filter((c) => c.url && c.official === provider.site).map((c) => ({ url: c.url!, snippet: c.snippet ?? "" }));
+    const linked = o.links ? [...answer.content.matchAll(/https?:\/\/[^\s()<>[\]]+/g)].map((m) => ({ url: m[0], snippet: "" })) : [];
+    const refs = provider.references(answer.content);
+    const out = new Map<string, LawArticleRequest>();
+    for (const { url, snippet } of [...cited, ...linked]) {
+      const req = provider.linkRequest(url);
+      if (!req) continue;
+      const actKey = `${req.act.kind}:${req.act.number.toLowerCase()}:${req.act.year}`;
+      const id = `${actKey}~${commaKey(req.article)}~${req.annex ?? ""}`;
+      const commi = new Set(out.get(id)?.commi ?? []);
+      // The commi the answer named for this article («art. 1, comma 738»).
+      for (const r of refs) if (r.comma && r.article && commaKey(r.article) === commaKey(req.article) && (!r.actKey || r.actKey === actKey)) commi.add(r.comma);
+      // A passage of commi asked begins with the first of them («738. …»); a whole article begins with its first.
+      const lead = /^(\d{1,4}(?:[\s-]?[a-z]{3,12})?)\.\s/i.exec(snippet)?.[1];
+      if (lead && commaKey(lead) !== "1") commi.add(lead);
+      if (out.has(id) || out.size < CARRIED) out.set(id, { ...req, commi: [...commi].slice(0, 12) });
+    }
+    if (out.size) return [...out.values()];
+  }
+  return [];
+}
+
+/**
+ * Reads again, for a follow-up, the articles an earlier answer relied on: their text in force today, as the tool gives
+ * it, added to the answer's sources so the model and the answer check have them (the provider keeps what it read for a
+ * day, so the database is rarely asked again). They were counted when first read: no limit is taken. Returns the note
+ * the model reads with them, or "" when none could be read in time (the model can still read them with the tool).
+ */
+export async function carryEarlierLaw(
+  deps: Pick<LawReadingDeps, "provider" | "log">,
+  run: { sources: SourcePassage[]; signal: AbortSignal; language: string; max?: number | undefined; waitMs?: number | undefined },
+  requests: readonly LawArticleRequest[],
+): Promise<string> {
+  if (!requests.length) return "";
+  const max = run.max ?? 30;
+  const today = dayIn(deps.provider.timeZone);
+  const signal = AbortSignal.any([run.signal, AbortSignal.timeout(run.waitMs ?? CARRY_WAIT_MS)]);
+  const reads = await Promise.all(
+    requests.map((req) =>
+      deps.provider.read(req, { signal, today }).catch((err: unknown) => {
+        if (!run.signal.aborted) deps.log.warn({ err: (err as Error)?.message ?? String(err) }, "law article of an earlier answer not read again");
+        return null;
+      }),
+    ),
+  );
+  run.signal.throwIfAborted();
+  const fresh: SourcePassage[] = [];
+  reads.forEach((r, i) => {
+    if (!r?.ok || !(r.commi.length || r.text) || run.sources.length >= max) return;
+    if (run.sources.some((s) => s.law && s.url === r.link && s.content === lawPassage(r, 0, deps.provider.site).content)) return;
+    const passage = lawPassage(r, run.sources.length + 1, deps.provider.site, requests[i]!.commi.length > 0);
+    run.sources.push(passage);
+    fresh.push(passage);
+  });
+  if (!fresh.length) return "";
+  return `(The sources ${fresh.map((s) => `[${s.index}]`).join(", ")} are articles of law an earlier answer in this conversation relied on, read again now. ${lawNote(run.language, deps.provider)})`;
 }
 
 /** The settings with what the tool needs, or null when the assistant does not read law texts. */

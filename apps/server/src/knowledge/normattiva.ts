@@ -14,7 +14,7 @@
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { decodeEntities } from "./connectors/jsonApi.js";
-import { DayCache, Spacing, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReference } from "./lawTexts.js";
+import { DayCache, Spacing, SpacingBusy, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReference } from "./lawTexts.js";
 import { safeFetch } from "./safeFetch.js";
 
 export const NORMATTIVA_API = "https://api.normattiva.it/t/normattiva.api/bff-opendata/v1/api/v1";
@@ -37,6 +37,8 @@ const KIND_BY_URN = new Map<string, NormattivaKind>(Object.entries(NORMATTIVA_KI
 export const NORMATTIVA_LIMITS = {
   /** Requests to Normattiva (API and site together) are at least this far apart. */
   gapMs: 2000,
+  /** A request that would wait longer than this for its turn is not queued: the text could not be read now. */
+  queueWaitMs: 12_000,
   timeoutMs: 8000,
   apiBytes: 3 * 1024 * 1024,
   /** An article page carries the whole act's index before the article (1.5 MB for the highway code). */
@@ -124,6 +126,20 @@ export function linkedArticle(url: string): { actKey: string; article: string | 
   return p ? { actKey: actKeyOf(p.act.kind, p.act.number, p.act.year), article: whole ? null : p.article } : null;
 }
 
+/** The article a link to the site opens, as a request (its annex included); null for an act's link or any other address. */
+export function linkedRequest(url: string): LawArticleRequest | null {
+  let u = url;
+  try {
+    u = decodeURIComponent(url);
+  } catch {
+    // Not encoded as an address should be: read as written.
+  }
+  if (!/^https:\/\/(?:www\.)?normattiva\.it\//i.test(u)) return null;
+  const urn = /urn:nir:[^!@\s()[\]]+~art[0-9a-z]+/i.exec(u)?.[0];
+  const p = urn ? parseArticleUrn(urn) : null;
+  return p ? { act: p.act, article: p.article, annex: p.annex, commi: [] } : null;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Text of an article (the API's HTML, the public page's article block, the local copy's XML)
 
@@ -162,16 +178,25 @@ export const headingText = (raw: string): string | null => {
   return t || null;
 };
 
-/** The div starting at `from` (an index of `<div`), through its matching end tag; null when it does not end. */
-function divAt(html: string, from: number): string | null {
+/**
+ * Where each `div` of a text ends: the index of a `<div` → the index after its matching end tag. One pass with a
+ * stack, so a page of many blocks that never end is read in linear time; a block that never ends has no entry.
+ */
+function divEnds(html: string): Map<number, number> {
+  const ends = new Map<number, number>();
+  const open: number[] = [];
   const tag = /<(\/?)div\b[^>]*>/gi;
-  tag.lastIndex = from;
-  let depth = 0;
   for (let m = tag.exec(html); m; m = tag.exec(html)) {
-    depth += m[1] ? -1 : 1;
-    if (depth === 0) return html.slice(from, m.index + m[0].length);
+    if (!m[1]) open.push(m.index);
+    else if (open.length) ends.set(open.pop()!, m.index + m[0].length);
   }
-  return null;
+  return ends;
+}
+
+/** The div starting at `from` (an index of `<div`), through its matching end tag; null when it does not end. */
+function divAt(html: string, from: number, ends = divEnds(html)): string | null {
+  const end = ends.get(from);
+  return end === undefined ? null : html.slice(from, end);
 }
 
 export interface ParsedArticle {
@@ -187,12 +212,14 @@ export interface ParsedArticle {
 export function articleFromHtml(html: string): ParsedArticle {
   const numRaw = /class="article-num-akn"[^>]*>([\s\S]*?)<\/h2>/i.exec(html)?.[1];
   const num = numRaw ? /art\.?\s*([0-9]+(?:[\s-]*[a-z]+)?)/i.exec(plainText(numRaw))?.[1] ?? null : null;
+  const ends = divEnds(html);
   const headingStart = html.search(/<div class="article-heading-akn"/i);
-  const heading = headingStart >= 0 ? headingText(divAt(html, headingStart) ?? "") : null;
+  const heading = headingStart >= 0 ? headingText(divAt(html, headingStart, ends) ?? "") : null;
   const commi: LawComma[] = [];
-  const comma = /<div class="art-comma-div-akn"/gi;
-  for (let m = comma.exec(html); m; m = comma.exec(html)) {
-    const div = divAt(html, m.index) ?? html.slice(m.index);
+  const starts = [...html.matchAll(/<div class="art-comma-div-akn"/gi)].map((m) => m.index);
+  for (const [i, start] of starts.entries()) {
+    // A comma whose block never ends runs to the next comma (or the end), never over the rest of the page again.
+    const div = divAt(html, start, ends) ?? html.slice(start, starts[i + 1] ?? html.length);
     const n = /class="comma-num-akn"[^>]*>([\s\S]*?)<\/span>/i.exec(div)?.[1];
     const body = div.replace(/<span class="comma-num-akn"[^>]*>[\s\S]*?<\/span>/i, "");
     const text = plainText(body);
@@ -224,12 +251,19 @@ export function articleFromHtml(html: string): ParsedArticle {
 
 /** An article's block without its update notes («AGGIORNAMENTO (n)», `art_aggiornamento-akn`): notes are not the rule. */
 function withoutNotes(html: string): string {
-  let out = html;
-  for (let i = out.search(/<div class="art_aggiornamento-akn"/i); i >= 0; i = out.search(/<div class="art_aggiornamento-akn"/i)) {
-    const div = divAt(out, i);
-    out = out.slice(0, i) + (div ? out.slice(i + div.length) : "");
+  const ends = divEnds(html);
+  let out = "";
+  let at = 0;
+  for (const m of html.matchAll(/<div class="art_aggiornamento-akn"/gi)) {
+    // Inside a note already taken out.
+    if (m.index < at) continue;
+    out += html.slice(at, m.index);
+    const end = ends.get(m.index);
+    // A note that never ends takes the rest with it.
+    if (end === undefined) return out;
+    at = end;
   }
-  return out;
+  return out + html.slice(at);
 }
 
 /** The public page's article block and its validity dates (`Testo in vigore dal: 27-11-2026 al: 31-12-2026`). */
@@ -463,7 +497,7 @@ const DAY_MS = 86_400_000;
 
 export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
   const fetcher = o.fetch ?? normattivaFetch;
-  const spacing = o.spacing ?? new Spacing(NORMATTIVA_LIMITS.gapMs);
+  const spacing = o.spacing ?? new Spacing(NORMATTIVA_LIMITS.gapMs, Date.now, NORMATTIVA_LIMITS.queueWaitMs);
   const now = o.now ?? (() => new Date());
   const local = o.localDir ? new LocalLawCopy(o.localDir, now) : null;
   const acts = new DayCache<{ date: string; number: string; title: string } | LawReadFailure>();
@@ -556,6 +590,16 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
   }
 
   async function read(req: LawArticleRequest, opts: { signal?: AbortSignal | undefined; today: string }): Promise<LawRead> {
+    try {
+      return await readArticle(req, opts);
+    } catch (err) {
+      // Too many readings wait already: said as a source that did not answer now, never as «no such act».
+      if (err instanceof SpacingBusy) return { ok: false, outcome: "unavailable", detail: "too many readings wait for Normattiva now" };
+      throw err;
+    }
+  }
+
+  async function readArticle(req: LawArticleRequest, opts: { signal?: AbortSignal | undefined; today: string }): Promise<LawRead> {
     const kind = req.act.kind as NormattivaKind;
     if (!(kind in NORMATTIVA_KINDS)) return { ok: false, outcome: "refused", detail: `unknown kind of act "${req.act.kind}"` };
     const number = req.act.number.trim().toLowerCase();
@@ -585,7 +629,8 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
         const a = xml ? articleFromAkn(xml, req.article) : null;
         if (a) {
           const subject = xml ? decodeEntities(/property="eli:title"[^>]*content="([^"]*)"|content="([^"]*)"[^>]*property="eli:title"/.exec(xml.slice(0, 20000))?.slice(1).find(Boolean) ?? "").replace(/\s*\(\w+\)\s*$/, "").trim() : "";
-          return keep(given(req, a, { ...base, actSubject: subject, inForceFrom: copy.inForce, readOn: copy.day, via: "local" }));
+          // The file's date is the act's version, not the article's: the article is said in force on the copy's day.
+          return keep(given(req, a, { ...base, actSubject: subject, inForceFrom: null, readOn: copy.day, via: "local" }));
         }
         if (xml) return keep(notThere());
       }
@@ -645,6 +690,7 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     references: italianLawReferences,
     parseRef: (ref) => parseArticleUrn(ref),
     linkRef: linkedArticle,
+    linkRequest: linkedRequest,
   };
 }
 

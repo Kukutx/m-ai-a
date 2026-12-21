@@ -23,7 +23,7 @@ import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.j
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff } from "./handoff.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
-import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LAW_TOOL, carryEarlierLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, type EarlierTurn } from "./lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
@@ -549,9 +549,9 @@ export class RunExecutor {
       signal.throwIfAborted();
       await send("run.started", { modelAlias: a.model_alias });
 
-      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[] }[]>`
+      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"] }[]>`
         SELECT role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
-          author_name, attachments
+          author_name, attachments, citations
         FROM messages
         WHERE conversation_id = ${job.conversationId} AND id <> ${job.userMessage.id} AND status = 'complete'
         ORDER BY created_at DESC, id DESC LIMIT 40`;
@@ -808,6 +808,8 @@ export class RunExecutor {
       const lawProvider = !blocked && law.enabled && models.hasLanguageModel(a.model_alias) ? lawProviderFor(law.provider) : null;
       // What the visitor sees waits from the first sentence the check at the end could take out (set below, with `cited`).
       let lawHold: LawHold | null = null;
+      /** What the model is told of the law passages an earlier answer relied on, carried into this one ("" for none). */
+      let lawCarried = "";
       if (lawProvider && !tools.has(LAW_TOOL)) {
         const readLaw = lawReading(
           { sql, provider: lawProvider, log: this.log },
@@ -834,6 +836,13 @@ export class RunExecutor {
           confirm: false,
           run: async (input) => ({ content: await readLaw(input), isError: false }),
         });
+        // A follow-up keeps the law the last answers relied on: read again (in force today) among this answer's sources.
+        const earlier = earlierLawRequests(lawProvider, historyRows.filter((r) => !r.author_name), { links: false });
+        lawCarried = await carryEarlierLaw({ provider: lawProvider, log: this.log }, { sources, signal, language }, earlier);
+        if (lawCarried) {
+          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+        }
       }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
@@ -889,7 +898,7 @@ export class RunExecutor {
             filesBudget,
             now,
             answerIn,
-          }),
+          }) + (lawCarried ? `\n\n${lawCarried}` : ""),
           ...(images ? { images } : {}),
         },
       ];

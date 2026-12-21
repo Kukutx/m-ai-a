@@ -59,7 +59,10 @@ export interface LawArticleText {
   more: { total: number; numbers: string[] } | null;
   /** The address that opens this article, in the version read (the visitor's link). */
   link: string;
-  /** When this version of the article came into force (YYYY-MM-DD), when the source says. */
+  /**
+   * When this version of the article came into force (YYYY-MM-DD), when the source says. A local copy does not: its
+   * file's date is the whole act's version, so its article is said in force on the copy's day (`readOn`).
+   */
   inForceFrom: string | null;
   /** The day the text was read or, for a local copy, downloaded (YYYY-MM-DD). */
   readOn: string;
@@ -114,6 +117,8 @@ export interface LawProvider {
   parseRef(ref: string): LawArticleRequest | null;
   /** The act and article a link to the site opens (article null for the whole act), or null when it opens neither. */
   linkRef(url: string): { actKey: string; article: string | null } | null;
+  /** The article a link to the site opens, as a request to read it again (a follow-up); null for any other link. */
+  linkRequest(url: string): LawArticleRequest | null;
 }
 
 /** Today's date (YYYY-MM-DD) in a time zone; the laws' own country decides the day in force. */
@@ -121,19 +126,81 @@ export function dayIn(timeZone: string, at = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
 }
 
+/** Too many requests wait for the database already: this one is not queued (the text could not be read now). */
+export class SpacingBusy extends Error {
+  constructor() {
+    super("too many readings wait for the database of laws");
+  }
+}
+
+interface Waiter {
+  resolve: () => void;
+  signal: AbortSignal | undefined;
+  onAbort: (() => void) | undefined;
+}
+
 /**
  * Requests to one public database spaced out across the whole server: at most one every `gapMs` (its users come
- * first), in the order asked. A request asked while another waits takes the next free moment.
+ * first), in the order asked. A request asked while others wait takes its place in the queue; one stopped while it
+ * waits leaves the queue at once, so the ones after it move up. A request that would wait longer than `maxWaitMs`
+ * is refused (SpacingBusy) instead of queued.
  */
 export class Spacing {
-  private next = 0;
-  constructor(private readonly gapMs: number, private readonly now: () => number = Date.now, private readonly wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))) {}
-  async take(signal?: AbortSignal): Promise<void> {
-    const at = Math.max(this.now(), this.next);
-    this.next = at + this.gapMs;
-    const ms = at - this.now();
-    if (ms > 0) await this.wait(ms);
+  /** When the last request was let through. */
+  private last = Number.NEGATIVE_INFINITY;
+  private readonly queue: Waiter[] = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  constructor(
+    private readonly gapMs: number,
+    private readonly now: () => number = Date.now,
+    private readonly maxWaitMs = Number.POSITIVE_INFINITY,
+  ) {}
+
+  /** Requests waiting now. */
+  get waiting(): number {
+    return this.queue.length;
+  }
+
+  take(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
+    // The wait it would have: the gap after the last one, then one gap for each request ahead of it.
+    const wait = Math.max(0, this.last + this.gapMs - this.now()) + this.queue.length * this.gapMs;
+    if (wait > this.maxWaitMs) return Promise.reject(new SpacingBusy());
+    return new Promise<void>((resolve, reject) => {
+      const w: Waiter = { resolve, signal, onAbort: undefined };
+      if (signal) {
+        w.onAbort = () => {
+          const i = this.queue.indexOf(w);
+          if (i >= 0) this.queue.splice(i, 1);
+          if (!this.queue.length && this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+          }
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", w.onAbort, { once: true });
+      }
+      this.queue.push(w);
+      this.pump();
+    });
+  }
+
+  /** Lets the first request through when its moment has come, else waits for it. */
+  private pump(): void {
+    if (this.timer || !this.queue.length) return;
+    const wait = this.last + this.gapMs - this.now();
+    if (wait > 0) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.pump();
+      }, wait);
+      return;
+    }
+    const w = this.queue.shift()!;
+    if (w.onAbort) w.signal?.removeEventListener("abort", w.onAbort);
+    this.last = this.now();
+    w.resolve();
+    this.pump();
   }
 }
 
