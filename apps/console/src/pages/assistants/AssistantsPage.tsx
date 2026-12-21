@@ -100,7 +100,7 @@ function AssistantList({ open }: { open: (id: string | null) => void }) {
         </Empty>
       ) : (
         <div className="flex flex-col gap-4">
-          <ListSearch id="assistants-search" label={t("Search assistants")} placeholder={t("Name, model type or source")} value={query} onChange={setQuery} shown={rows.length} total={all.length} />
+          <ListSearch id="assistants-search" label={t("Search assistants")} placeholder={t("Name, model or source")} value={query} onChange={setQuery} shown={rows.length} total={all.length} />
           {rows.length === 0 ? (
             <NoMatch query={query} clear={() => setQuery("")} />
           ) : (
