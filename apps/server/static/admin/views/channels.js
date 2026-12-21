@@ -648,11 +648,11 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
   const { rows, inputs, markSaved } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
-  const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
+  const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
   const sources = h("input", { name: "sources", type: "checkbox", checked: w.features?.sources !== false });
   const leave = h("input", { name: "contactForm", type: "checkbox", checked: w.features?.contactForm === true });
-  const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default") });
+  const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default"), "data-placeholder": "default" });
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
   // Something the list shows changed (a save, a refused switch-on, a test's result): the list is drawn again on closing.
@@ -661,7 +661,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
   // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore", "aria-required": "true" });
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", "+39…") : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
