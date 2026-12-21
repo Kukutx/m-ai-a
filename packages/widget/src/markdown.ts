@@ -17,7 +17,7 @@ export interface RenderOptions {
   headingLevel?: number;
 }
 
-const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 export function safeUrl(raw: string): string | null {
   try {
@@ -38,7 +38,51 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
 // Code spans are cut out first (see protectCode), so this pattern never sees backticks as syntax.
 // Links and images: the address may hold one level of parentheses ("…/Foo_(bar)").
 const INLINE =
-  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000])/g;
+  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000])|(\+?\d{1,4}(?:[./]\d|[ \u00a0-]?\d)(?:[ \u00a0-]?\d){4,13})/g;
+/**
+ * A word or sign that says the number after it is a phone number, in the widget's languages (not "telematico",
+ * "called"). `NOT_PHONE` between it and the number says the number is something else (a fax, a tax or case number).
+ */
+const PHONE_WORD =
+  /(?<!\p{L})(?:tel(?:efon\p{L}*|\u00e9fono)?|t\u00e9l(?:\u00e9phone)?|phone|cell\p{L}*|mobile?|chiam\p{L}*|call|appel\p{L}*|llam\p{L}*|anruf\p{L}*|rufnummer|num[e\u00e9]ro verde|whatsapp|\u0442\u0435\u043b\p{L}*|\u0647\u0627\u062a\u0641|\u7535\u8bdd|\u96fb\u8a71)(?!\p{L})|[\u260e\u{1f4de}\u{1f4f1}]/giu;
+const NOT_PHONE =
+  /(?<!\p{L})(?:fax|p\.?\s?iva|iva|vat|c\.?f|codice|cod\.|fiscal\p{L}*|prot(?:ocollo|\.)|pratica|fattura|invoice|iban|cap)(?!\p{L})|[.!?]\s+\p{Lu}|\n/iu;
+/** A plain "number" right before it: a phone number when it is written in groups ("al numero 035 123456"). */
+const NUMBER_WORD = /(?<!\p{L})(?:num[e\u00e9]ro|n\u00famero|number|nummer)[\s:]{1,3}$/iu;
+/** Numbers shaped like a date, a year or years, or a price, whatever comes before them. */
+const NOT_PHONE_SHAPE = /^(?:\d{1,2}([./-])\d{1,2}\1\d{2,4}|\d{4}([./-])\d{1,2}\2\d{1,2}|(?:(?:19|20)\d\d[ \u00a0/-]?)+)$/;
+/** Characters a phone number never touches: with one of them before or after, it is part of something else. */
+const JOINED = /[\p{L}\p{N}_@/+\-.,\u20ac$\u00a3]/u;
+
+/**
+ * Whether the bare number found at `at` (up to `end`) in `text` is a phone number to call: it stands alone (nothing it is
+ * part of before or after it, a full stop or a comma after it only at the end of a clause, no currency), has the digits
+ * of one (6 to 12, 15 with a leading +), is not shaped like a date or years, and something says it is one: a leading
+ * `+`, a phone word a few characters before it with nothing between that names something else, a plain "number" right
+ * before it with the number in groups, or `cue` (a table column named by a phone word). A number alone may be a date, a
+ * tax id, a record: it stays text.
+ */
+function isPhone(text: string, at: number, end: number, cue: boolean): boolean {
+  const n = text.slice(at, end);
+  const after = text.slice(end, end + 6);
+  const digits = n.replace(/\D/g, "").length;
+  if (JOINED.test(text[at - 1] ?? "") || /^(?:[.,]?[\p{L}\p{N}_@/+\-\u20ac$\u00a3]|\s*(?:\u20ac|eur))/iu.test(after)) return false;
+  // A digit just before it (after a space), or a currency sign: the end of a longer number, or a price.
+  if (/(?:\d[ \u00a0-]|[\u20ac$\u00a3]\s?)$/.test(text.slice(Math.max(0, at - 2), at)) || digits > (n[0] === "+" ? 15 : 12) || NOT_PHONE_SHAPE.test(n)) return false;
+  const before = text.slice(Math.max(0, at - 32), at);
+  return n[0] === "+" || cue || cued(before) || (NUMBER_WORD.test(before) && /\s|-/.test(n) && digits >= 8);
+}
+
+/** "Telefono: **035 123456**": emphasis that holds only a number, after words that name it as a phone number. */
+const numberAfterCue = (inner: string, text: string, at: number) => /^\+?[\d\s./-]+$/.test(inner) && cued(text.slice(Math.max(0, at - 32), at));
+
+/** Whether `before` (the text right before a number) ends with a phone word and nothing after it that names something else. */
+function cued(before: string): boolean {
+  let word = -1;
+  for (const m of before.matchAll(PHONE_WORD)) word = m.index + m[0].length;
+  // The full stop of "Tel." is no sentence's end.
+  return word >= 0 && !NOT_PHONE.test(before.slice(word).replace(/^\./, ""));
+}
 /** One link with text, maybe bold, maybe followed by its citations and a period. */
 const LINK_ONLY = String.raw`(?<b>\*\*)?\[[^\]\n]+\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)\k<b>(?:\s*\[\d{1,2}\])*\.?`;
 /** A whole paragraph that is one link: the answer's action. */
@@ -139,13 +183,19 @@ function decoded(s: string): string | null {
   }
 }
 
-/** False when the text looks like an address (a URL, a domain, an e-mail) other than the real one. */
+/** False when the text looks like an address (a URL, a domain, an e-mail, a phone number) other than the real one. */
 function honestLabel(label: string, href: string): boolean {
+  const u = new URL(href);
+  const digits = label.replace(/\D/g, "");
+  if (u.protocol === "tel:" && /^[\s*_]*\+?[\d\s()./-]+[\s*_]*$/.test(label) && digits.length >= 6) {
+    // A number to call named by a number: the same one, with or without its country code.
+    const [a, b] = [digits, (decoded(u.pathname) ?? "").replace(/\D/g, "")].sort((x, y) => x.length - y.length);
+    return b!.endsWith(a!);
+  }
   const claimed = claimedHost(label);
   if (!claimed) return true;
-  const u = new URL(href);
   if (claimed.startsWith("mailto:")) return u.protocol === "mailto:" && decoded(u.pathname)?.toLowerCase() === claimed.slice(7);
-  if (u.protocol === "mailto:") return false;
+  if (u.protocol === "mailto:" || u.protocol === "tel:") return false;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   return host === claimed || host.endsWith(`.${claimed}`);
 }
@@ -160,6 +210,7 @@ const SHORT_PATH = 48;
 export function shortUrl(href: string): string {
   const u = new URL(href);
   if (u.protocol === "mailto:") return href.slice(7).split("?")[0]!;
+  if (u.protocol === "tel:") return decoded(u.pathname) ?? u.pathname;
   const host = u.host.replace(/^www\./, "");
   const parts = u.pathname.split("/").filter(Boolean);
   const path = parts.join("/");
@@ -171,28 +222,42 @@ export function shortUrl(href: string): string {
 
 function finishLink(a: HTMLAnchorElement, opts: RenderOptions): void {
   if (opts.link) return opts.link(a);
+  // Writing or calling opens no page.
+  if (/^(mailto|tel):/.test(a.href)) return;
   a.target = "_blank";
   a.rel = "noopener noreferrer nofollow";
 }
 
-export function renderInline(text: string, parent: Node, opts: RenderOptions): void {
+/** `phone`: the text is in a table column named by a phone word, so a number in it is one to call. */
+export function renderInline(text: string, parent: Node, opts: RenderOptions, phone = false): void {
   const codes: string[] = [];
-  inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes);
+  inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes, phone);
 }
 
-function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]): void {
+/** `phone`: see renderInline. `inLink`: the text of a link, where a number is never a link of its own. */
+function inline(text: string, parent: Node, opts: RenderOptions, codes: string[], phone = false, inLink = false): void {
   let last = 0;
   const re = new RegExp(INLINE.source, "g");
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) appendText(text.slice(last, m.index), parent, codes);
     last = m.index + m[0].length;
-    if (m[1] !== undefined) {
+    if (m[8] !== undefined) {
+      // A phone number: a tap calls it (its digits and leading + only), in place.
+      if (inLink || !isPhone(text, m.index, last, phone)) parent.appendChild(document.createTextNode(m[8]));
+      else {
+        const a = el("a");
+        a.href = `tel:${m[8].replace(/[^\d+]/g, "")}`;
+        a.textContent = m[8];
+        finishLink(a, opts);
+        parent.appendChild(a);
+      }
+    } else if (m[1] !== undefined) {
       const b = el("strong");
-      inline(m[1], b, opts, codes);
+      inline(m[1], b, opts, codes, phone || numberAfterCue(m[1], text, m.index), inLink);
       parent.appendChild(b);
     } else if (m[2] !== undefined) {
       const i = el("em");
-      inline(m[2], i, opts, codes);
+      inline(m[2], i, opts, codes, phone || numberAfterCue(m[2], text, m.index), inLink);
       parent.appendChild(i);
     } else if (m[4] !== undefined && m[5] !== undefined) {
       // An image is never loaded (tracking, unknown hosts): it becomes a link named by its text.
@@ -203,13 +268,13 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
         a.href = href;
         const label = text.replace(CODE_MARK, (_, n: string) => codes[Number(n)] ?? "");
         // Text that names another address (or no text) shows the real one instead.
-        if (label && honestLabel(label, href)) inline(text, a, opts, codes);
+        if (label && honestLabel(label, href)) inline(text, a, opts, codes, phone, true);
         else a.textContent = shortUrl(href);
         finishLink(a, opts);
         parent.appendChild(a);
       } else {
         // An address that is not allowed (data:, javascript:…): its text only.
-        inline(text, parent, opts, codes);
+        inline(text, parent, opts, codes, phone, inLink);
       }
     } else if (m[6] !== undefined) {
       const node = opts.citation?.(Number(m[6]));
@@ -351,6 +416,8 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       const table = el("table");
       const head = el("thead");
       const tr = el("tr");
+      // A column named by a phone word ("Telefono") holds numbers to call.
+      const phones = splitRow(line).map((c) => [...c.matchAll(PHONE_WORD)].length > 0 && !/fax/i.test(c));
       for (const cell of splitRow(line)) {
         const th = el("th");
         th.scope = "col";
@@ -363,11 +430,11 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       i += 2;
       while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) {
         const row = el("tr");
-        for (const cell of splitRow(lines[i]!)) {
+        splitRow(lines[i]!).forEach((cell, k) => {
           const td = el("td");
-          renderInline(cell, td, opts);
+          renderInline(cell, td, opts, phones[k]);
           row.appendChild(td);
-        }
+        });
         tbody.appendChild(row);
         i++;
       }
@@ -471,7 +538,7 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
   return md
     .replace(/\s?\[(\d{1,2})\](?!\()/g, "")
     .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, text: string, url: string) =>
-      urls && safeUrl(url) && text.trim() !== url ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^mailto:/, "")})` : text,
+      urls && safeUrl(url) && ![url, url.replace(/^(mailto|tel):/, "")].includes(text.trim()) ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^(mailto|tel):/, "")})` : text,
     )
     // Without `urls`, a bare address reads as it shows, without its parameters.
     .replace(BARE_URL, (u) => {
