@@ -1,7 +1,7 @@
 // A verified answer saved for a reply or a gap (1.0.55): a save whose mark could not be written keeps the dialog open
 // with the reason, and Save sends the same answer again, which marks it. A question already answered opens on that
-// answer, never on the assistant's reply, and one found only when saving is replaced once agreed. A visitor's message of several lines is one question, so two gaps that start
-// with the same greeting are answered apart.
+// answer, never on the assistant's reply; one found only when saving is replaced once agreed. A visitor's message of
+// several lines is one question, so two gaps that start with the same greeting are answered apart.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
