@@ -428,6 +428,37 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     expect(await updateConnection(deps, tenant!, c.id, { name: "Locked (old)" })).toMatchObject({ name: "Locked (old)" });
   });
 
+  it("saves a change sent with the destination it was read with only while the connection still has it", async () => {
+    const A = "https://llm.example.com/v1";
+    const c = await admin(keyB, "POST", "/model-connections", { name: "Rotated", provider: "openai-compatible", baseUrl: A, model: "big", apiKey: KEY, aliases: ["standard"] }, 201);
+    const stored = async () => (await sql<{ base_url: string; api_key_hint: string }[]>`SELECT base_url, api_key_hint FROM model_connections WHERE id = ${c.id}`)[0];
+    const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+
+    // As read: the new key is saved for it.
+    expect(await patch({ apiKey: "sk-rotated-for-a-0001", expectedProvider: "openai-compatible", expectedBaseUrl: A }, 200)).toMatchObject({ baseUrl: A, apiKeyHint: "0001" });
+
+    // Moved by another save meanwhile, with a key of its own: a key given for A is refused, with where it calls now.
+    await patch({ baseUrl: "https://other.example.com/v1", apiKey: "sk-given-for-b-0002" }, 200);
+    const moved = await patch({ apiKey: "sk-rotated-for-a-0003", expectedProvider: "openai-compatible", expectedBaseUrl: A }, 409);
+    expect(moved.error).toMatchObject({ code: "conflict", details: { reason: "destination_changed", provider: "openai-compatible", baseUrl: "https://other.example.com/v1" } });
+    expect(await stored()).toEqual({ base_url: "https://other.example.com/v1", api_key_hint: "0002" });
+    // The provider alone counts too; and the destination is checked before what the change asks for (here a 400).
+    await patch({ name: "Rotated again", expectedProvider: "anthropic" }, 409);
+    await patch({ aliases: ["standard", "private"], expectedBaseUrl: A }, 409);
+
+    // Without it, a change saves as before.
+    expect(await patch({ apiKey: "sk-rotated-anyway-0004" }, 200)).toMatchObject({ apiKeyHint: "0004" });
+
+    // Under the lock: a move saved after the route read the row is seen, and nothing of the change is saved.
+    const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM model_connections WHERE id = ${c.id}`;
+    const deps = { sql, key: s.secretsKey, allowPrivate: true };
+    await sql`UPDATE model_connections SET base_url = 'https://third.example.com/v1' WHERE id = ${c.id}`;
+    await expect(updateConnection(deps, tenant!, c.id, { apiKey: "sk-late-for-b-0005", expectedBaseUrl: "https://other.example.com/v1" })).rejects.toMatchObject({
+      details: { reason: "destination_changed", baseUrl: "https://third.example.com/v1" },
+    });
+    expect(await stored()).toEqual({ base_url: "https://third.example.com/v1", api_key_hint: "0004" });
+  });
+
   it("tells the console where a connection would send the data, by the server's own rule", async () => {
     const at = async (provider: string, baseUrl?: string) =>
       (await admin(keyA, "GET", `/model-connections/location?${new URLSearchParams({ provider, ...(baseUrl ? { baseUrl } : {}) })}`, undefined, 200)).location;

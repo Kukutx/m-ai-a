@@ -769,6 +769,39 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("a save made for the server the dialog was opened with is refused once another save moved the model", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms moved meanwhile", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    try {
+      allowConsoleError(page, /status of 409 .*\/model-connections\//);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${saved.id}`) && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms moved meanwhile" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      // Another tab moves it to another server, with that server's key.
+      const moved = await page.request.patch(`/v1/admin/model-connections/${saved.id}`, { headers: auth(), data: { baseUrl: "https://other.example.com/v1", apiKey: "sk-e2e-other-server-key-0123456789" } });
+      expect(moved.status()).toBe(200);
+      // Here, a new key for the server shown when the dialog opened.
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-for-the-first-server-4321");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.locator(".notice.error")).toHaveText(
+        "Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again.",
+      );
+      expect(saves.at(-1)).toMatchObject({ expectedProvider: "openai-compatible", expectedBaseUrl: "https://llm.example.com/v1", apiKey: "sk-e2e-for-the-first-server-4321" });
+      const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(now).toMatchObject({ baseUrl: "https://other.example.com/v1", apiKeyHint: "6789" });
+      await closeDialog(page);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
     // The list answers late, and with an error; the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);

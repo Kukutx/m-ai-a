@@ -19,7 +19,7 @@ import { OpenAICompatibleChat } from "./openaiCompatible.js";
 import type { ModelRegistry, TenantDeployment, TenantOrder } from "./registry.js";
 import { ModelError, type ChatModel } from "./types.js";
 import { modelProblem, type ModelProblemCode } from "./problems.js";
-import { ApiError, badRequest } from "../lib/errors.js";
+import { ApiError, badRequest, conflictBecause } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
@@ -161,6 +161,21 @@ export function trustAfter(saved: Pick<ModelConnectionRow, "provider" | "base_ur
   return saved.trusted_private && !destinationMoves(saved, { provider: patch.provider ?? saved.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : saved.base_url });
 }
 
+/**
+ * A change sent with the destination it was read with (`expectedProvider`, `expectedBaseUrl`) is for that one: 409
+ * `destination_changed`, with the current provider and address, when the connection calls another one now. Nothing to
+ * check when neither was sent.
+ */
+export function assertDestinationAsRead(saved: Pick<ModelConnectionRow, "provider" | "base_url">, patch: Pick<ModelConnectionPatch, "expectedProvider" | "expectedBaseUrl">): void {
+  const provider = patch.expectedProvider !== undefined && patch.expectedProvider !== saved.provider;
+  const address = patch.expectedBaseUrl !== undefined && patch.expectedBaseUrl !== saved.base_url;
+  if (provider || address)
+    throw conflictBecause("the model connection's provider or server address was changed since it was read: read it again", "destination_changed", {
+      provider: saved.provider,
+      baseUrl: saved.base_url,
+    });
+}
+
 export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined) set.name = patch.name;
@@ -184,6 +199,8 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
   return d.sql.begin(async (tx) => {
     const [c] = await tx<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!c) return null;
+    // Checked first, on the row under the lock: a move saved meanwhile is seen, and nothing of this change is saved.
+    assertDestinationAsRead(c, patch);
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
     }

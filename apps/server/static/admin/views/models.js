@@ -974,14 +974,18 @@ function modelForm(x, names, markings, first, taken = []) {
           // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
           forgetList();
           msg.replaceChildren();
+          // For the provider and address it was opened with: saved only while it still has them (a key above all).
+          const asRead = x ? { expectedProvider: x.provider, expectedBaseUrl: x.baseUrl } : {};
           try {
-            const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", body);
+            const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", { ...body, ...asRead });
             // The admin's region stayed in the form, but the new address or model set it back to automatic.
             if (x?.regionAuto === false && body.region === x.region && saved?.regionAuto) regionReset.add(x.id);
             dlg.close();
             route();
             offerRunsAfter(first).catch(showError);
           } catch (err) {
+            if (err?.code === "conflict" && err.details?.reason === "destination_changed")
+              return msg.replaceChildren(notice(tx("Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again."), true));
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
