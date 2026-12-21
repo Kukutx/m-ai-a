@@ -802,6 +802,40 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("a save read before another save changed the key is refused", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms key changed meanwhile", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    try {
+      allowConsoleError(page, /status of 409 .*\/model-connections\//);
+      await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${saved.id}`) && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms key changed meanwhile" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      // Another tab saves another key for the same server.
+      const changed = await page.request.patch(`/v1/admin/model-connections/${saved.id}`, { headers: auth(), data: { apiKey: "sk-e2e-another-account-key-9876" } });
+      expect(changed.status()).toBe(200);
+      await unfold(dialog);
+      await dialog.getByLabel("Name", { exact: true }).fill("Forms key changed meanwhile (renamed)");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.locator(".notice.error")).toHaveText(
+        "Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.",
+      );
+      expect(saves.at(-1)).toMatchObject({ expectedApiKeyVersion: saved.apiKeyVersion, expectedTrustedPrivate: false });
+      const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(now).toMatchObject({ name: "Forms key changed meanwhile", apiKeyHint: "9876" });
+      await closeDialog(page);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
   test("where the calls go is the dialog's own state: an address shown or hidden by other means decides nothing", async ({ page }) => {
     const make = async (name, baseUrl) =>
       (await page.request.post("/v1/admin/model-connections", { headers: auth(), data: { name, provider: "anthropic", baseUrl, model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789" } })).json();
@@ -933,6 +967,31 @@ test.describe("the form pattern", () => {
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog).toHaveCount(0);
       expect(saves.at(-1)).toMatchObject({ apiKey: "sk-e2e-another-account-0001", trustedPrivate: true, aliases: ["standard", "private"] });
+
+      // Another key typed, then cleared to keep the saved one; the removal ticked, then unticked: nothing taken back stays so.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-typed-then-cleared-0003");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(said).toBeVisible();
+      await expect(approval).not.toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      await dialog.getByLabel(/^API key/).fill("");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).toBeChecked();
+      await expect(privateBox).toBeChecked();
+      await expect(said).toHaveCount(0);
+      const remove = dialog.getByRole("checkbox", { name: "Remove the saved key" });
+      await remove.check();
+      await expect(approval).not.toBeChecked();
+      await remove.uncheck();
+      await expect(approval).toBeChecked();
+      await expect(privateBox).toBeChecked();
+      await expect(said).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ trustedPrivate: true, aliases: ["standard", "private"] });
+      expect(saves.at(-1)).not.toHaveProperty("apiKey");
 
       // Another key, its field left for the next one: taken back at once, read there, and saved with one Save.
       await row.getByRole("button", { name: "Edit" }).click();
