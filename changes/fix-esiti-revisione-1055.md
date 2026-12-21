@@ -10,6 +10,7 @@
 - **Operator hours take a time to the minute again.** The lists keep the quarter hours, and «Other time…», last, opens a field for any time (08:55); a saved time between quarters keeps its place. **Add a range** proposes the next free hours (the morning on a closed day, the afternoon after a morning, else the two hours after the last range, up to 24:00) instead of empty times, and, on a day that ends at 24:00, the free time before its ranges; it says when the day has no free time left. A time typed wrong is said under its range on saving, with its field focused. With **At any time** chosen, the weekly schedule left half-done no longer stops saving.
 - **A conversation in which a person was asked for before any message shows the request.** Its transcript says who asked, the request's state and **Open in the Inbox** first, then that it has no messages.
 - **Roles that may only read the settings can open the «?» details again.** A read-only form keeps what changes nothing: the «?» of a field and **Copy**.
+- **A model's price says its currency only when it is the list price the console fills in.** A price of your own (a contract's, saved or typed) shows no currency, as the console does not know it.
 
 ## Per i clienti
 
@@ -21,3 +22,4 @@
 - **Negli orari degli operatori puoi di nuovo indicare qualsiasi minuto.** Gli elenchi propongono i quarti d'ora e, in fondo, «Altro orario…» apre un campo per un orario qualsiasi (08:55). **Aggiungi una fascia** propone le ore libere successive invece di orari vuoti, (anche prima delle fasce di una giornata che finisce alle 24:00) e dice quando la giornata non ha più tempo libero. Un orario scritto male viene segnalato sotto la sua fascia al salvataggio. Con **In qualsiasi momento** scelto, un orario settimanale lasciato a metà non blocca più il salvataggio.
 - **Una conversazione in cui è stata chiesta una persona prima di qualsiasi messaggio mostra la richiesta**, con il suo stato e **Apri nelle richieste**, prima della riga che dice che non ha messaggi.
 - **I ruoli che possono solo leggere le impostazioni aprono di nuovo i dettagli del «?»**, e possono usare **Copia**.
+- **Il prezzo di un modello indica la valuta solo quando è il prezzo di listino inserito dalla console.** Un prezzo tuo (quello del contratto, salvato o scritto) non mostra una valuta, perché la console non la conosce.

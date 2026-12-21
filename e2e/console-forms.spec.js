@@ -193,8 +193,8 @@ test.describe("the form pattern", () => {
     await expect(name).toHaveValue("Answers");
     await expect(input).toHaveValue("0.12");
     await expect(output).toHaveValue("10");
-    // The currency stays in the field with a price of the person's: it is the model's list currency.
-    await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
+    // A price of the person's has no currency the console knows: none is said.
+    await expect(dialog.locator(".fm-unit:visible")).toHaveCount(0);
     // A model the console does not know: its id as the name would be, no price of the console's, no currency.
     await model.selectOption({ label: "Other…" });
     await dialog.getByRole("textbox", { name: "Model name" }).fill("claude-test-model");
@@ -241,11 +241,17 @@ test.describe("the form pattern", () => {
     await expect(dialog.getByRole("textbox", { name: "Another type (optional)" })).toBeVisible();
   });
 
-  test("a saved model without prices gets its list price, with its currency, as a new one", async ({ page }) => {
+  test("a saved model without prices gets its list price, with its currency, as a new one; a contract's price shows none", async ({ page }) => {
     const saved = await (
       await page.request.post("/v1/admin/model-connections", {
         headers: auth(),
         data: { name: "Forms no price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-price"] },
+      })
+    ).json();
+    const contract = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms contract price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-contract"], inputPricePerMillion: 0.08, outputPricePerMillion: 0.4 },
       })
     ).json();
     try {
@@ -260,8 +266,16 @@ test.describe("the form pattern", () => {
       // Filled in as the dialog is drawn: closing it asks nothing.
       await dialog.getByRole("button", { name: "Close" }).click();
       await expect(dialog).toHaveCount(0);
+      // A price saved of the person's own (a contract's, in whatever currency): kept, with no currency said.
+      await page.locator("main tr", { hasText: "Forms contract price" }).getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await expect(dialog.getByLabel("Input", { exact: true })).toHaveValue("0.08");
+      await expect(dialog.getByLabel("Output", { exact: true })).toHaveValue("0.4");
+      await expect(dialog.locator(".fm-unit:visible")).toHaveCount(0);
+      await expect(dialog).toContainText("Only to estimate costs.");
     } finally {
       await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+      await page.request.delete(`/v1/admin/model-connections/${contract.id}`, { headers: auth() });
     }
   });
 

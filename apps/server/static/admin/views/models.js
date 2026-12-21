@@ -536,13 +536,13 @@ function modelForm(x, names, markings, first, taken = []) {
     row(field(tx("Input"), inBox), field(tx("Output"), outBox)),
     priceHint,
   );
-  // The currency is the one of the model's list price, in the field whatever the price typed (Stripe's amounts); a
-  // model without a list price has no currency the console knows.
+  // The currency is said only with the list price the console fills in (Stripe's amounts show theirs in the field): a
+  // price of the person's (a contract's, saved or typed) has a currency the console does not know.
   const showPrice = () => {
     const known = listed(modelValue());
     const list = !!known && f.inPrice.value === String(known.input) && f.outPrice.value === String(known.output);
-    inBox.setUnit(known?.currency ?? null);
-    outBox.setUnit(known?.currency ?? null);
+    inBox.setUnit(list ? known.currency : null);
+    outBox.setUnit(list ? known.currency : null);
     priceHint.textContent = list ? tx("The provider's list price: change it if your contract says otherwise.") : tx("Only to estimate costs.");
   };
   f.inPrice.addEventListener("input", showPrice);
