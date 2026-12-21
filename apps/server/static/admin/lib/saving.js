@@ -166,9 +166,9 @@ export function trackSave(form, button, status, { label = button?.textContent ??
       // busy() gives the button back after the save's handler ends: drawn again once it has.
       setTimeout(draw);
       // The status line (a live region) says «Saved at …» to screen readers. With a change made while it saved, it
-      // still says «Unsaved changes», so nothing new is read out: the toast says it then.
+      // still says «Unsaved changes», so nothing new is read out: the toast says it then, after the save's own words.
       const left = !!form.dataset.dirty;
-      toast(left ? tx("Saved. Changes made since are not saved yet.") : text, { quiet: !!status && !left });
+      toast(left ? tx("{0} Changes made since are not saved yet.", text) : text, { quiet: !!status && !left });
     },
     draw,
   };

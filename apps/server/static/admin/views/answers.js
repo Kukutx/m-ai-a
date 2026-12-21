@@ -337,18 +337,42 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     allowed("config:write") ? api("GET", "/evals").then((r) => r.items).catch(() => []) : [],
   ]);
   const answerSources = sources.filter((s) => s.type === "answers");
+  // A visitor's message is one question, whatever its lines (a greeting on the first): one line here, as the server
+  // compares it (each line trimmed, blank and repeated lines left out).
+  const lineSeen = new Set();
+  const prefill = fromVisitor
+    ? question
+        .split(/\r?\n/)
+        .map(questionText)
+        .filter((l) => l && !lineSeen.has(l.toLowerCase()) && lineSeen.add(l.toLowerCase()))
+        .join(" ")
+    : question;
+  // An answer a source has for the question: one of its lines is the whole first line here, masked words, case and
+  // spacing aside.
+  const sameKey = (line) => questionKey(maskedText(line));
+  const findIn = (list, text) => {
+    const key = sameKey(firstQuestion(text));
+    return key ? list.find((x) => x.question.split("\n").some((l) => sameKey(l) === key)) : undefined;
+  };
+  // A question a source already answers opens on that source with its answer, so a correction saved before is edited,
+  // never replaced unseen by the assistant's reply.
+  const lists = new Map(await Promise.all(answerSources.map(async (s) => [s.id, await api("GET", `/sources/${s.id}/answers`).catch(() => [])])));
+  const found = answerSources.map((s) => ({ sourceId: s.id, a: findIn(lists.get(s.id), prefill) })).find((x) => x.a);
   const pick = h(
     "select",
     {},
-    answerSources.map((s) => h("option", { value: s.id, text: s.name })),
+    answerSources.map((s) => h("option", { value: s.id, text: s.name, selected: s.id === found?.sourceId })),
     h("option", { value: "", text: tx("New: {0}", tx("Verified answers")) }),
   );
   const f = {
-    question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
-    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
+    question: h("textarea", { name: "question", value: prefill, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
+    answer: h("textarea", { name: "answer", value: found?.a.answer ?? answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
   };
+  // The answer whose text the dialog shows, and that text while it is not edited.
+  let shown = found?.a ?? null;
+  let filled = f.answer.value;
   // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
-  const asked = firstQuestion(question);
+  const asked = firstQuestion(prefill);
   const visitorsWords = (q) => fromVisitor && firstQuestion(q) === asked;
   const stillAsked = () => visitorsWords(f.question.value);
   const visitorMark = h("span", { class: "visitor-words", role: "status" });
@@ -365,16 +389,25 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     return { a, box, reason, el, hint: el.querySelector(".check-hint") };
   });
   /**
-   * The answer saved by an earlier try of this dialog, so trying again after a later step failed updates it; `made`:
-   * that try made it (else it added the question to an answer the source had).
+   * The answer saved by an earlier try of this dialog, so trying again after a later step failed, or after a save that
+   * could not be marked as written for the reply or the gap, updates it; `made`: that try made it (else it added the
+   * question to an answer the source had). `caseIn`: the test set the question was added to, once.
    */
   let savedAnswer = null;
   let made = false;
+  let caseIn = null;
   /**
    * Per answer, the revision this dialog first read it at: each try reads the answer again (to merge its question lines),
    * but only a save that went through, or Save anyway, moves this on, so a save made meanwhile is asked about every time.
    */
   const seen = new Map();
+  if (shown) seen.set(shown.id, { revision: shown.revision });
+  // Another source: its answer to the question and that answer's text, unless the text here was edited.
+  pick.addEventListener("change", () => {
+    shown = findIn(lists.get(pick.value) ?? [], f.question.value) ?? null;
+    if (shown && !seen.has(shown.id)) seen.set(shown.id, { revision: shown.revision });
+    if (f.answer.value === filled) f.answer.value = filled = shown?.answer ?? answer;
+  });
   const syncUse = () => {
     for (const { a, box, reason, hint } of useIn) {
       const reads = pick.value && a.sourceIds.includes(pick.value);
@@ -408,11 +441,23 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               pick.value = created.id;
             }
             const sourceId = pick.value;
+            // Where the other answer is: the source this dialog saves in.
+            const where = pick.selectedOptions[0]?.textContent ?? "";
             // A question the source already answers (in any of its wordings) gets its answer replaced, not a second one;
             // after a failed later step, trying again updates the answer saved the first time.
-            const key = questionKey(firstQuestion(question));
             const again = savedAnswer?.sourceId === sourceId ? savedAnswer : null;
-            const existing = again ?? (await api("GET", `/sources/${sourceId}/answers`)).find((x) => x.question.split("\n").some((l) => questionKey(l) === key));
+            const existing = again ?? findIn(await api("GET", `/sources/${sourceId}/answers`), question);
+            // One whose text the dialog did not show (saved meanwhile, or found by a question rewritten here) is replaced
+            // only once the person agrees, its text in view.
+            if (existing && !again && existing.id !== shown?.id && existing.answer.trim() !== answer.trim()) {
+              const details = h("p", { class: "small clamp", dir: "auto", text: existing.answer });
+              if (!(await confirmAction(ask(tx("Replace the answer this question already has? It is in “{0}”: yours takes its place."), where), tx("Replace"), { details }))) {
+                msg.replaceChildren(h("div", { class: "notice warn", role: "status", text: tx("Not saved: the answer the question already has stays as it is.") }));
+                msg.scrollIntoView({ block: "center" });
+                return;
+              }
+              shown = existing;
+            }
             // The one an earlier try made is saved as written now, its first line and mark too.
             const own = !!again && made;
             const merged = existing && !own ? mergeLines(existing.question, question) : question;
@@ -424,8 +469,6 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // What it is written for (a reply, a gap), so Insights and the conversation say it is done.
             const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark, ...(origin ? { origin } : {}) };
             if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
-            // Where the other answer is: the source this dialog saves in.
-            const where = pick.selectedOptions[0]?.textContent ?? "";
             const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? seen.get(existing.id) : null, {
               ask: ask(tx("Someone else saved this verified answer meanwhile. Replace their answer with yours? To see theirs, open Knowledge and choose Answers on the source “{0}”."), where),
               notSaved: tx("Not saved. To see their answer, open Knowledge and choose Answers on the source “{0}”.", where),
@@ -439,11 +482,21 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
                 a.sourceIds = (await api("POST", `/assistants/${a.id}/sources`, { sourceId, changeNote: tx("Added verified answers") })).sourceIds;
               }
             }
-            if (evalPick?.value) {
+            if (evalPick?.value && caseIn !== evalPick.value) {
               // The visitor's wording as the question; the saved answer's document as the source to cite.
               await api("POST", `/evals/${evalPick.value}/cases`, { cases: [{ question: firstQuestion(question), expectedAnswer: answer.trim(), expectedSources: [saved.documentId], ...(fromVisitor ? { fromVisitor } : {}) }] });
+              caseIn = evalPick.value;
             }
             savedForm?.();
+            const at = clock(new Date(saved.updatedAt));
+            if (saved.origin?.linked === false) {
+              // Saved, but not marked as written for the reply or the gap: the dialog stays, and Save sends the same
+              // answer again (savedAnswer), which marks it.
+              msg.replaceChildren(h("div", { class: "notice warn", role: "alert", text: tx("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", at) }));
+              // Whole, above the buttons that stay at the dialog's bottom edge (a phone).
+              msg.scrollIntoView({ block: "center" });
+              return;
+            }
             dlg.close();
             // Saved answers are used at once (the server indexes them with the save, no cache): said with the time, and
             // whether the assistants concerned read it: the one that gave the reply corrected, else those the question
@@ -454,14 +507,11 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             const reads = (id) => useIn.some(({ a }) => a.id === id && a.sourceIds.includes(sourceId));
             const leftIds = known ? concerned.filter((id) => !reads(id)) : [];
             const left = useIn.filter(({ a }) => leftIds.includes(a.id)).map(({ a }) => a.name);
-            const linked = saved.origin?.linked !== false;
             const written = { sourceId, answerId: saved.id, at: saved.updatedAt };
             const see = { label: tx("See the answer"), run: () => openAnswer(sourceId, saved.id).catch(showError) };
-            const at = clock(new Date(saved.updatedAt));
             // `inUse`: every assistant concerned reads it; null when this console cannot tell (the page asks the server).
-            const inUse = !linked ? false : known ? (concerned.length ? !leftIds.length : using.length > 0) : (saved.origin?.corrected ?? null);
-            if (!linked) toast(tx("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", at), { tone: "warn", action: see });
-            else if (!known && inUse === false) toast(tx("Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.", at, where), { tone: "warn", action: see });
+            const inUse = known ? (concerned.length ? !leftIds.length : using.length > 0) : (saved.origin?.corrected ?? null);
+            if (!known && inUse === false) toast(tx("Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.", at, where), { tone: "warn", action: see });
             else if (!known) toast(tx("Verified answer saved at {0}: in use from the next question wherever “{1}” is read.", at, where), { action: see });
             else if (!using.length) toast(tx("Verified answer saved at {0}, but no assistant reads “{1}” yet: add it to an assistant's knowledge.", at, where), { tone: "warn", action: see });
             else if (left.length) toast(tx("Verified answer saved at {0}, but {1} does not read “{2}” yet: the question asked there stays open.", at, new Intl.ListFormat(LANG, { type: "conjunction" }).format(left), where), { tone: "warn", action: see });

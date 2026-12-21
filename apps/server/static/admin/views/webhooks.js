@@ -161,7 +161,7 @@ function webhookForm(w) {
   const checks = WEBHOOK_EVENTS().map(([code, label]) =>
     check(h("input", { type: "checkbox", value: code, checked: w ? w.events.includes(code) : code === "handoff.requested" }), label, h("code", { text: code })),
   );
-  const events = h("fieldset", { class: "box", name: "events" }, h("legend", { text: tx("Events") }), checks);
+  const events = h("fieldset", { class: "fm-group", name: "events" }, h("legend", { text: tx("Events") }), checks);
   const msg = h("div");
   const form = h(
     "form",

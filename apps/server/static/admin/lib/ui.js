@@ -468,8 +468,18 @@ function pathLabel(path, form) {
 /** Why a test call was not made (its `code`), in words; null for any other code. */
 export function notCalledText(code) {
   if (code === "secret_unreadable") return tx("Headers not readable: enter them again.");
+  if (code === "invalid_arguments") return tx("Not called: the arguments do not match the action's parameters.");
   // In a test both mean that the arguments move the call to another site: the address has to change, not the headers.
   return code === "placeholder_in_host" || code === "secret_origin_changed" ? REASONS.placeholder_in_host(pathLabel("url")) : null;
+}
+
+/** The arguments at fault in a test call refused as `invalid_arguments` (its `details`), one line each, named as typed. */
+export function argumentProblems(details) {
+  return (Array.isArray(details) ? details : []).flatMap((d) =>
+    d.code === "unrecognized_keys" && Array.isArray(d.keys)
+      ? d.keys.map((k) => tx("{0}: the action has no parameter with this name.", String(k)))
+      : [issueText(d, d.path || null) ?? `${d.path || tx("A value")}: ${d.message}`],
+  );
 }
 
 /** One validation problem in words, or null when its kind is unknown. */
@@ -1621,8 +1631,9 @@ const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [co
 /**
  * Holds off changes to a dialog's `form` while its save `run` runs: its text fields are read-only (the focus and the
  * cursor stay, and text can be selected and copied) and its other controls ignore clicks and keys. A dialog closes once
- * saved, so what would be changed meanwhile would be lost without a word. A page form stays open to changes: what is
- * typed while it saves stays unsaved (guardUnsaved).
+ * saved, so what would be changed meanwhile would be lost without a word. A page form, and a dialog's form with a save
+ * bar (it stays open after its save, data-stays-open), stay open to changes: what is typed while it saves stays unsaved
+ * (guardUnsaved).
  */
 const holding = new WeakSet();
 function holdWhileSaving(form, run) {
@@ -1656,7 +1667,7 @@ export function busySubmit(event, action) {
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
   if (typeof HTMLFormElement !== "function" || !(form instanceof HTMLFormElement)) return run;
   // A dialog closes once its form is saved: what would be typed meanwhile is held off instead of lost.
-  if (form.closest("dialog[data-modal]")) holdWhileSaving(form, run);
+  if (form.closest("dialog[data-modal]") && !form.hasAttribute("data-stays-open")) holdWhileSaving(form, run);
   // The form's save while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
   if (savesWith(form, event.submitter) && !running.has(form)) {
     const at = sent.get(form);

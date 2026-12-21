@@ -6,8 +6,8 @@
 
 - **Every save in the console says what it did, where the person looks.** A short «Saved.» at the bottom of the screen and «Saved at 15:32» beside the Save button; before a change the button says «No changes» (a click saves nothing), after one «Unsaved changes»; a save the server refuses keeps everything typed and says why; what is typed in a page while its save runs stays «Unsaved changes», and a dialog, which closes once saved, takes no changes until its save has answered. Saves that only screen readers heard (your name in the inbox, operator hours, the greeting, a person's sites and role, keys, sign-in methods, quick replies) now show it too.
 - **A knowledge gap answered says so.** «Write the answer» in Insights saves a verified answer linked to the gap: once every assistant it was asked in reads that answer, the gap moves to «Answered», with the date and «See the answer», also after the page is read again and on other computers; an answer saved where one of them does not look says so, and the gap stays open. Asked again without an answer, it is open again.
-- **A corrected reply says so in Conversations.** Under a reply corrected with «Correct this answer»: «Corrected on … · See the answer». Replies corrected before this version are marked when exactly one verified answer has the same question and the conversation's assistant reads it; when more than one could match, none is marked. Saving a verified answer says that it is used from the next question.
-- **API:** a verified answer's `PUT` takes `origin` (the reply or gap it is written for) and answers whether it was linked and the reply now counts as corrected; `/insights` gaps carry `gapKey`, `assistantIds` and `answer`, rated-down answers `assistantId` and `corrected`, and `knowledgeGapsOpen` counts the open gaps also beyond those listed; a transcript carries `corrections` ([api.md](docs/api.md)).
+- **A corrected reply says so in Conversations.** Under a reply corrected with «Correct this answer»: «Corrected on … · See the answer». Replies corrected before this version are marked when exactly one verified answer has the same question and the conversation's assistant reads it; when more than one could match, none is marked. Saving a verified answer says that it is used from the next question; a save that could not be marked as written for its reply or gap keeps the dialog open with the reason, and Save marks it.
+- **API:** a verified answer's `PUT` takes `origin` (the reply or gap it is written for) and answers whether it was linked and the reply now counts as corrected (left out when that check fails after the save); `/insights` gaps carry `gapKey`, `assistantIds` and `answer`, rated-down answers `assistantId` and `corrected`, and `knowledgeGapsOpen` counts the open gaps also beyond those listed; a transcript carries `corrections` ([api.md](docs/api.md)).
 
 ### Changed
 
@@ -21,6 +21,7 @@
 ### Fixes
 
 - **Phone tables no longer cover their values with the action buttons**, and long addresses and labels wrap inside their card.
+- **A verified answer saved for a reply or a gap never replaces another answer unseen.** «Correct this answer» and «Write the answer» open on the verified answer the question already has, in its source and with its text, instead of the assistant's reply. A visitor's message of several lines is one question, on one line, so two questions that start with the same greeting are answered apart. An answer found only when saving (saved meanwhile by someone else, or matched by a question rewritten in the dialog) is replaced only after a question that shows its text.
 
 ## Per i clienti
 
@@ -28,7 +29,7 @@
 
 - **Ogni salvataggio nella console dice cosa ha fatto, dove la persona guarda.** Un breve «Salvato.» in basso e «Salvato alle 15:32» accanto al pulsante Salva; prima di una modifica il pulsante dice «Nessuna modifica», dopo «Modifiche non salvate»; se il salvataggio non riesce, quanto scritto resta e il motivo è indicato; quanto si scrive in una pagina mentre salva resta tra le modifiche da salvare, e una finestra di dialogo, che si chiude a salvataggio avvenuto, non accetta modifiche finché il salvataggio non ha risposto. Anche i salvataggi che prima erano annunciati solo ai lettori di schermo (nome nella casella delle richieste, orari, saluto, siti e ruolo di una persona, chiavi, metodi di accesso, risposte rapide) ora si vedono.
 - **Una lacuna con la risposta scritta lo dice.** «Scrivi la risposta» in Analisi salva una risposta verificata collegata alla lacuna, che passa in «Risolte» con la data e «Vedi la risposta» quando ogni assistente in cui è stata chiesta usa quella risposta, anche ricaricando la pagina o da un altro computer; se uno di loro non la usa, la console lo dice e la lacuna resta aperta. Se la domanda torna senza risposta, la lacuna si riapre.
-- **Una risposta corretta lo dice in Conversazioni:** «Corretta il … · Vedi la risposta». Le correzioni fatte prima di questa versione sono segnate solo quando una sola risposta verificata ha la stessa domanda; nel dubbio non viene segnato nulla. Il salvataggio di una risposta verificata dice che vale dalla domanda successiva.
+- **Una risposta corretta lo dice in Conversazioni:** «Corretta il … · Vedi la risposta». Le correzioni fatte prima di questa versione sono segnate solo quando una sola risposta verificata ha la stessa domanda; nel dubbio non viene segnato nulla. Il salvataggio di una risposta verificata dice che vale dalla domanda successiva; se non può essere segnato sulla risposta o sulla lacuna, la finestra resta aperta con il motivo e «Salva» lo segna.
 
 ### Modifiche
 
@@ -40,3 +41,4 @@
 ### Correzioni
 
 - **Sul telefono i pulsanti delle tabelle non coprono più i valori**, e indirizzi ed etichette lunghi vanno a capo dentro la scheda.
+- **Una risposta verificata scritta per una risposta dell'assistente o per una lacuna non sostituisce mai un'altra risposta senza mostrarla.** «Correggi questa risposta» e «Scrivi la risposta» si aprono sulla risposta verificata che la domanda ha già, con il suo testo, invece della risposta dell'assistente. Un messaggio del visitatore su più righe è una sola domanda, quindi due domande che iniziano con lo stesso saluto restano distinte.

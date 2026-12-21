@@ -465,6 +465,40 @@ describe("forms that send, dialogs, and what a save says", () => {
     dlg.close();
   });
 
+  it("a dialog's form with a save bar stays open after its save, so typing goes on while it saves; the save's own words come first", async () => {
+    const name = ui.h("input", { name: "name", value: "Sportello" });
+    const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save answer" });
+    let end: () => void = () => {};
+    let bar: any;
+    const form = ui.h(
+      "form",
+      {
+        onsubmit: (e: Event) =>
+          ui.busySubmit(e, async () => {
+            await new Promise<void>((resolve) => (end = resolve));
+            bar.saved("Verified answer saved.");
+          }),
+      },
+      name,
+    );
+    bar = formLib.saveBar(form, button, { create: true });
+    form.append(bar.el);
+    const dlg = ui.modal("Answers", form);
+    ui.guardUnsaved(form);
+    await turn();
+    button.click();
+    await turn();
+    expect(name.readOnly).toBe(false);
+    expect(form.hasAttribute("aria-busy")).toBe(false);
+    name.value = "Sportello unico";
+    send(name);
+    end();
+    await ended();
+    expect(saving.toastText()).toBe("Verified answer saved. Changes made since are not saved yet.");
+    expect(form.dataset.dirty).toBeTruthy();
+    dlg.close();
+  });
+
   it("a save that leaves a change made meanwhile says so out loud, the status line staying «Unsaved changes»", async () => {
     const { button, answer, type, status } = drawSaving() as any;
     await turn();

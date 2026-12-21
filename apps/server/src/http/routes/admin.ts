@@ -911,7 +911,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         () => true,
         (err) => (s.log.warn({ err }, "linking a verified answer failed"), false),
       );
-      const corrected = origin.messageId ? linked && (await replyCorrected(sql, tid(c), origin.messageId)) : undefined;
+      // Whether the reply now counts as corrected; the answer and its link are stored already, so a failure here leaves
+      // it unsaid (the console reads it again) rather than reporting a save that went through as failed.
+      const corrected = !origin.messageId
+        ? undefined
+        : linked && (await replyCorrected(sql, tid(c), origin.messageId).catch((err: unknown) => (s.log.warn({ err }, "checking a corrected reply failed"), undefined)));
       return c.json({ ...r.answer, origin: { linked, ...(corrected !== undefined ? { corrected } : {}) } } satisfies VerifiedAnswerSaved);
     });
 
