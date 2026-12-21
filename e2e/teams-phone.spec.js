@@ -66,7 +66,7 @@ test("the card's offices and the move with a note fit a phone with larger text",
     const move = page.getByRole("button", { name: "Trasferisci a…" });
     await move.scrollIntoViewIfNeeded();
     await move.click();
-    const dialog = page.getByRole("dialog", { name: "Trasferisci a" });
+    const dialog = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
     await dialog.getByRole("radio", { name: "Anagrafe e stato civile" }).check();
     await dialog.getByRole("textbox", { name: "Nota (facoltativa)" }).fill(NOTE);
     const submit = dialog.getByRole("button", { name: "Trasferisci" });

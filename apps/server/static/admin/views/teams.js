@@ -51,9 +51,9 @@ function keep(list) {
 
 /** Whether someone of the group can answer now, as a short line. */
 function statusLine(t) {
-  if (t.status.open) return h("span", { class: "badge ok", text: t.status.online ? tx("Available now · {0} online", t.status.online) : tx("Available now") });
+  if (t.status.open) return h("span", { class: "badge ok tm-status", text: t.status.online ? tx("Available now · {0} online", t.status.online) : tx("Available now") });
   const back = t.status.opensAt ? whenText(t.status.opensAt, t.hours?.timeZone ?? viewerZone()) : null;
-  return h("span", { class: "badge", text: back ? tx("Not available now · opens {0}", back) : tx("Not available now") });
+  return h("span", { class: "badge tm-status", text: back ? tx("Not available now · opens {0}", back) : tx("Not available now") });
 }
 
 /** The group's dialog: name, what it handles, members, hours, contacts. */
@@ -70,7 +70,7 @@ function teamForm(t, list, onSaved) {
     people.length
       ? h("div", { class: "tm-people" }, people.map((p, i) => check(boxes[i], h("span", { dir: "auto", text: p.name }))))
       : h("p", { class: "muted small", style: "margin:0", text: tx("Nobody in the team may reply to visitors yet.") }),
-    h("p", { class: "hint", style: "margin:0", text: tx("They get its requests' alerts. Everyone still sees every request.") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("They get its requests' alerts. Everyone still sees every request.") }),
   );
   // Hours: the general ones, or its own week in its time zone (the general special days still hold).
   const s = stateOf(t?.hours ?? null);
@@ -78,7 +78,7 @@ function teamForm(t, list, onSaved) {
   const zone = zoneSelect(s.timeZone, { name: "hours.timeZone", required: true });
   zone.addEventListener("input", () => (s.timeZone = zone.value));
   const week = weekBox(s, { write: true, changed: () => markUnsaved(form) });
-  const own = h("div", { class: "hours-schedule" }, narrow(field(tx("Time zone"), zone)), week.el, h("p", { class: "hint", style: "margin:0", text: tx("The special days of the general hours hold here too, unless this week says otherwise.") }));
+  const own = h("div", { class: "hours-schedule" }, narrow(field(tx("Time zone"), zone)), week.el, h("p", { class: "muted small", style: "margin:0", text: tx("The special days of the general hours hold here too, unless this week says otherwise.") }));
   const mode = (general, label) => {
     const input = h("input", { type: "radio", name: "team-hours", value: general ? "general" : "own", checked: s.always === general });
     input.addEventListener("change", () => {
@@ -88,7 +88,7 @@ function teamForm(t, list, onSaved) {
     return h("label", { class: "check" }, input, h("span", { text: label }));
   };
   own.hidden = s.always;
-  const hours = h("fieldset", { class: "box" }, h("legend", { text: tx("Hours") }), mode(true, tx("Same as the general hours")), mode(false, tx("Its own hours")), own);
+  const hours = h("fieldset", { class: "box" }, h("legend", { text: tx("Opening hours") }), mode(true, tx("Same as the general hours")), mode(false, tx("Its own hours")), own);
   // Contacts for when nobody of it can answer; empty: the assistant's.
   const url = h("input", { name: "contacts.url", type: "url", maxlength: 2048, value: t?.contacts?.url ?? "", placeholder: "https://" });
   const phone = h("input", { name: "contacts.phone", type: "tel", maxlength: 40, value: t?.contacts?.phone ?? "" });
@@ -97,7 +97,7 @@ function teamForm(t, list, onSaved) {
     "fieldset",
     { class: "box" },
     h("legend", { text: tx("Contacts when nobody can answer") }),
-    h("p", { class: "hint", style: "margin:0", text: tx("Shown to people who chose it while nobody of it can answer. Empty: the assistant's contacts.") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("Shown to people who chose it while nobody of it can answer. Empty: the assistant's contacts.") }),
     field(tx("Contact page (optional)"), url),
     row(field(tx("Phone (optional)"), phone), field(tx("E-mail (optional)"), email, tx("Also gets the e-mails about its waiting requests, when e-mail to the office is on."))),
   );
@@ -264,8 +264,8 @@ export async function transferDialog(conv, done) {
     h(
       "fieldset",
       { class: "box" },
-      h("legend", { text: tx("To") }),
-      options.map(([id, name, isOpen], i) => h("label", { class: "check" }, radios[i], h("span", { dir: "auto", text: name }), isOpen ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` }))),
+      h("legend", { text: tx("Pass it to") }),
+      options.map(([id, name, isOpen], i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: name }), isOpen ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
     ),
     field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
     conv.mode === "human" ? notice(tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")) : null,
@@ -273,7 +273,7 @@ export async function transferDialog(conv, done) {
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") })),
   );
   const saved = guardUnsaved(form);
-  const dlg = modal(W.transfer.replace("…", ""), form);
+  const dlg = modal(tx("Transfer the request"), form);
 }
 
 /** What happened to a request's group, read once for both places that show it (the header and the details beside it). */

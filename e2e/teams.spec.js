@@ -112,7 +112,7 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     await expect(row).toHaveCount(1);
     await row.locator(".ib-open").click();
     await page.getByRole("button", { name: "Trasferisci a…" }).click();
-    const dialog = page.getByRole("dialog", { name: "Trasferisci a" });
+    const dialog = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
     await dialog.getByRole("radio", { name: "Anagrafe" }).check();
     await dialog.getByRole("textbox", { name: "Nota (facoltativa)" }).fill(NOTE);
     await expectAccessible(page, { include: "dialog[open]" });

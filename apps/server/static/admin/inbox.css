@@ -408,4 +408,5 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-team-events ol{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:4px}
 .ib-team-events q{display:block;color:var(--muted);overflow-wrap:anywhere}
 .tm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:2px 12px}
-@media (max-width:900px){.ib-team-events>summary{min-height:44px;display:flex;align-items:center}}
+.tm-status{white-space:normal;max-width:100%}
+@media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
