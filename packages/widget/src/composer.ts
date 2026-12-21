@@ -12,8 +12,8 @@ import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_MESSAGE,
   QUESTION_MAX_CHARS,
-  RTL,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import type { Env, Nav } from "./state.js";
 
 // ------------------------------------------------------------------ speech

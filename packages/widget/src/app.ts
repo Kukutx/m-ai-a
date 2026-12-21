@@ -38,7 +38,6 @@ import {
   offeredLanguages,
   renderLauncher,
   resolveLook,
-  RTL,
   safeImageUrl,
   type AppHandle,
   type Look,
@@ -46,6 +45,7 @@ import {
   type UserTokenProvider,
   type WidgetOptions,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";

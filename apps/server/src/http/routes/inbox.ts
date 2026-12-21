@@ -247,7 +247,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
                 }
                 // Seen late, the position stays where the stream is.
                 last = Math.max(last, e.id);
-                const sent: ConversationEvent = { ...e, id: ids.event(conv.tenant_id, e.id) };
+                const sent: ConversationEvent & { id: string } = { ...e, id: ids.event(conv.tenant_id, e.id) };
                 await stream.writeSSE({ id: ids.position(conv.tenant_id, last), event: e.type, data: JSON.stringify(sent) });
                 lastWrite = Date.now();
               }
