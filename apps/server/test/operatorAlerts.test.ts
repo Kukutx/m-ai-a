@@ -653,22 +653,42 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(await still()).toBe(false);
   });
 
-  it("closes in bulk only what is still as its person saw it", async () => {
+  it("closes only a request still handled as its person saw it, by a person or a key", async () => {
     const anna = await person("anna8@shop.example", "agent");
     const carla = await person("carla8@shop.example", "agent");
+    const seen = async (id: string) => (await admin("GET", `/conversations/${id}`)).assignment as string;
+    const close = (id: string, ifAssignment: string, status: number) => json(req("POST", `/v1/admin/conversations/${id}/release`, { token: anna.token, body: { resolve: true, ifAssignment } }), status);
+    // Anna saw it waiting; Carla took it while Anna's question was open.
     const r = await request();
-    // Anna saw it waiting (nobody); Carla took it while Anna's question was open.
+    const waiting = await seen(r.id);
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: carla.token, body: {} }), 200);
-    const refused = await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true, ifHandledBy: null } }), 409);
-    expect(refused.error.details).toMatchObject({ reason: "already_handled" });
+    expect((await close(r.id, waiting, 409)).error.details).toMatchObject({ reason: "already_handled", assignee: "carla8" });
     expect(await admin("GET", `/conversations/${r.id}`)).toMatchObject({ mode: "human", assignee: { id: carla.id } });
-    // As seen (handled by Carla): closed.
-    expect(await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true, ifHandledBy: carla.id } }), 200)).toMatchObject({ mode: "assistant", handoffEnded: "resolved" });
-    // Seen handled by Anna, handed back meanwhile: closed as asked.
+    // As seen now (handled by Carla): closed.
+    expect(await close(r.id, await seen(r.id), 200)).toMatchObject({ mode: "assistant", handoffEnded: "resolved" });
+    // A key handles it; another key takes it over by force while Anna's question is open: no person's id to compare, the token still differs.
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "desk8", k.hash, k.prefix);
+    const keyed = await request();
+    await json(req("POST", `/v1/admin/conversations/${keyed.id}/assign`, { token: adminKey, body: { displayName: "Bridge" } }), 200);
+    const byKey = await seen(keyed.id);
+    await json(req("POST", `/v1/admin/conversations/${keyed.id}/assign`, { token: k.key, body: { displayName: "Desk", force: true } }), 200);
+    expect((await close(keyed.id, byKey, 409)).error.details).toMatchObject({ reason: "already_handled", assignee: "Desk" });
+    expect(await admin("GET", `/conversations/${keyed.id}`)).toMatchObject({ mode: "human", assignee: { id: null, name: "Desk" } });
+    // Taken and handed back meanwhile: it changed, and is left as it is.
     const back = await request();
+    const before = await seen(back.id);
+    await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: carla.token, body: {} }), 200);
+    await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: carla.token, body: { resolve: false } }), 200);
+    expect((await close(back.id, before, 409)).error.details).toMatchObject({ reason: "request_changed" });
+    expect(await admin("GET", `/conversations/${back.id}`)).toMatchObject({ mode: "assistant", handoffEnded: "released" });
+    // Anna took it over again in another tab: the same person, a new take-over; the page that saw her first one learns it.
     await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
+    const first = await seen(back.id);
     await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
-    await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: anna.token, body: { resolve: true, ifHandledBy: anna.id } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
+    expect((await close(back.id, first, 409)).error.details).toMatchObject({ reason: "request_changed" });
+    for (const id of [keyed.id, back.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 });
 

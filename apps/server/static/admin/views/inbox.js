@@ -541,21 +541,20 @@ export async function inbox(main) {
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
-              // Who handled each one when the question opened (1.0.55): the server closes only those still so, under the
-              // request's lock, so one a colleague took over meanwhile stays theirs (409 already_handled) and is named.
+              // How each one was handled when the question opened (1.0.55): the server closes only those still so, under
+              // the request's lock, so one a colleague or a key took over, or one that changed otherwise, stays as it is and is named.
               const seen = new Map(items.map((c) => [c.id, c]));
               if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
               const taken = [];
               const close = async (id) => {
                 const c = seen.get(id);
-                // Nobody (null), the person seen; one an API key handles has no id to check.
-                const handler = !c ? undefined : c.mode === "human" ? (c.assignee?.id ?? undefined) : null;
                 try {
-                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ...(handler !== undefined ? { ifHandledBy: handler } : {}) });
+                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ...(c?.assignment ? { ifAssignment: c.assignment } : {}) });
                 } catch (err) {
-                  if (err?.details?.reason !== "already_handled") throw err;
-                  taken.push(c ?? { id });
-                  bulkSkipped = taken.map((x) => `«${titleText(x)}»`);
+                  const reason = err?.status === 409 ? err.details?.reason : null;
+                  if (reason !== "already_handled" && reason !== "request_changed") throw err;
+                  taken.push({ c: c ?? { id }, reason });
+                  bulkSkipped = { titles: taken.map((x) => `«${titleText(x.c)}»`), taken: taken.every((x) => x.reason === "already_handled") };
                   return false;
                 }
               };
@@ -790,7 +789,13 @@ export async function inbox(main) {
       alertsOffer(),
       bulkBar,
       resolvedBox,
-      skipped ? h("div", { class: "notice warn ib-skipped", role: "status" }, tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.join(", "))) : null,
+      skipped
+        ? h(
+            "div",
+            { class: "notice warn ib-skipped", role: "status" },
+            skipped.taken ? tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.titles.join(", ")) : tx("Not resolved, they changed meanwhile: {0}.", skipped.titles.join(", ")),
+          )
+        : null,
     ),
     list,
     more,
@@ -1526,17 +1531,23 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       },
     });
   /**
-   * Resolve or hand back the request as this page shows it: the server refuses (409) when someone else took it over
-   * meanwhile; then it is left as it is, said, and drawn again with who has it.
+   * Resolve or hand back the request as this page shows it: the server refuses (409) when it was taken over (by someone
+   * else, a key, or forced) or changed otherwise meanwhile; then it is left as it is, said, and drawn again as it is now.
    */
   const release = (resolve) => async () => {
-    const seen = human ? (state.assignee?.id ? { ifHandledBy: state.assignee.id } : {}) : { ifHandledBy: null };
     try {
-      await api("POST", `/conversations/${id}/release`, { resolve, ...seen });
+      await api("POST", `/conversations/${id}/release`, { resolve, ...(state.assignment ? { ifAssignment: state.assignment } : {}) });
     } catch (err) {
-      if (err?.status !== 409 || err.details?.reason !== "already_handled") throw err;
-      const who = typeof err.details?.assignee === "string" && err.details.assignee ? err.details.assignee : null;
-      showError(who ? tx("{0} took this request over meanwhile: it was left as it is.", who) : tx("Someone took this request over meanwhile: it was left as it is."));
+      const reason = err?.status === 409 ? err.details?.reason : null;
+      if (reason !== "already_handled" && reason !== "request_changed") throw err;
+      const who = reason === "already_handled" && typeof err.details?.assignee === "string" && err.details.assignee ? err.details.assignee : null;
+      showError(
+        who
+          ? tx("{0} took this request over meanwhile: it was left as it is.", who)
+          : reason === "already_handled"
+            ? tx("Someone took this request over meanwhile: it was left as it is.")
+            : tx("This request changed meanwhile: it was left as it is."),
+      );
       checkWaitingNow();
       redraw();
       return false;

@@ -12,7 +12,7 @@
 ### Fixes
 
 - **A resolved request says so.** In **Conversations** a request closed by the team showed «Handoff requested» as if still open, and in the Inbox's **Resolved** an open request showed only how long the person waited, with **Take over** and «Replying takes the conversation over…». A resolved request now says «Resolved» and when (a done badge), one handled says who handles it, and in the Inbox the button is **Reopen** («The request opens again, handled by you.») and the reply box says that replying reopens it.
-- **«Mark as resolved» and «Hand back to assistant» no longer close or hand back a request a colleague took meanwhile, one or many.** In bulk the console re-read the requests after the confirmation, but a colleague could still take one between that read and its closing, or take over one another colleague handled. The release endpoint now takes `ifHandledBy` (who handled the request when the dialog opened) and refuses with `409`, `reason: "already_handled"`, under the row's lock, when someone else handles it now; the console names those it left open, as before. The buttons of one open request send it too, and say who took the request over when it was left as it is.
+- **«Mark as resolved» and «Hand back to assistant» no longer close or hand back a request that changed meanwhile, one or many.** In bulk the console re-read the requests after the confirmation, but a colleague could still take one between that read and its closing, or take over one another colleague or an integration's key handled. Conversations now carry `assignment`, a token that every take-over (forced, by a key, or by the same person again), hand-back, close and new request changes; the release endpoint takes it as `ifAssignment` and, under the row's lock, refuses with `409` when it differs: `reason: "already_handled"` with who handles it now when someone else does, else `"request_changed"`. The console names those it left open, as before; the buttons of one open request send it too, and say who took the request over, or that it changed, when it was left as it is.
 
 ## Per i clienti
 
@@ -24,4 +24,4 @@
 ### Correzioni
 
 - **Una richiesta risolta lo dice.** In **Conversazioni** e tra le richieste risolte appare «Risolta» con la data, invece di «Operatore richiesto» come se fosse ancora aperta.
-- **Una richiesta presa in carico da un collega nel frattempo resta com'è.** **Segna come risolta** e **Restituisci all'assistente**, per una richiesta o per più richieste insieme, non la chiudono né la restituiscono più, e dicono chi l'ha presa in carico.
+- **Una richiesta presa in carico da un collega, o cambiata, nel frattempo resta com'è.** **Segna come risolta** e **Restituisci all'assistente**, per una richiesta o per più richieste insieme, non la chiudono né la restituiscono più, e dicono chi l'ha presa in carico o che è cambiata.

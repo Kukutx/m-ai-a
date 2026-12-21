@@ -15,7 +15,7 @@ import { streamSSE } from "hono/streaming";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
+import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
@@ -332,15 +332,20 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "With `resolve: true` (default) the handoff leaves the inbox; with false it goes back to the waiting queue. " +
         "Either way the widget stops waiting and tells the visitor (`handoffEnded` on the conversation). " +
-        "1.0.55: with `ifHandledBy` (a console user's id, or null for nobody) it changes only a conversation still handled as the caller saw it; " +
-        "otherwise 409 `already_handled` with who handles it now.",
+        "1.0.55: with `ifAssignment` (the conversation's `assignment` as read) it changes only a conversation still handled as the caller saw it; " +
+        "otherwise 409, `already_handled` with who handles it now when someone else does, else `request_changed`.",
       auth: "admin", body: ReleaseRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const { conv, row } = await locked(c, async (tx, conv) => {
-        // Checked under the row's lock: someone other than the one the caller saw handles it now (a colleague took it,
-        // or an API key): theirs to close. One handed back meanwhile is closed as asked.
-        if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
+        // Checked under the row's lock: taken over (by a colleague, a key, or forced), handed back, closed or asked for
+        // again since the caller read it: left as it is, and said who handles it now when someone else does.
+        if (body.ifAssignment !== undefined && assignmentOf(conv) !== body.ifAssignment) {
+          const actor = c.get("actor");
+          const mine = actor.type === "user" ? conv.assignee_id === actor.id : assigneeKeyId(conv) === actor.id;
+          if (conv.mode === "human" && !mine) throw busy(conv);
+          throw conflictBecause("this request changed meanwhile: it was left as it is", "request_changed");
+        }
         const [row] = await tx<ConversationRow[]>`
           UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
             handoff_resolved_at = ${body.resolve ? tx`now()` : null}, handoff_released_at = ${body.resolve ? null : tx`now()`},

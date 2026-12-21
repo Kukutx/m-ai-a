@@ -2512,6 +2512,11 @@ export const AdminConversation = z.object({
   mode: z.enum(["assistant", "human"]).optional(),
   /** The person handling the conversation in `human` mode. */
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
+  /**
+   * How the request is handled, as read now (1.0.55): an opaque token that every take-over (forced, by a key, or by the
+   * same person again), hand-back, close and new request changes. Send it back as the release's `ifAssignment`.
+   */
+  assignment: z.string().optional(),
   /** When the visitor acknowledged the widget's privacy notice here (1.0.43); null = not asked or not given. */
   privacyAcknowledgedAt: Timestamp.nullable().optional(),
   /** The channel the conversation came from (1.0.52); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
@@ -2584,11 +2589,12 @@ export const ReleaseRequest = z.object({
   /** Mark the handoff as resolved (default) or put it back in the waiting queue. */
   resolve: z.boolean().default(true),
   /**
-   * Only if it is still as the caller saw it (1.0.55): handled by this console user (their id), or by nobody (null).
-   * Otherwise nothing changes and the answer is 409 `already_handled`, with who handles it now: a bulk close does not
-   * close a request a colleague took meanwhile. Left out: no check.
+   * Only if it is still handled as the caller saw it (1.0.55): the conversation's `assignment` as read. Otherwise nothing
+   * changes and the answer is 409: `already_handled`, with who handles it now, when someone else does; `request_changed`
+   * when it was handed back, closed or asked for again meanwhile. A close does not close a request a colleague took
+   * meanwhile, a key's included. Left out: no check.
    */
-  ifHandledBy: Id.nullable().optional(),
+  ifAssignment: z.string().max(64).optional(),
 });
 
 /** A browser's push subscription, as PushSubscription.toJSON() gives it (1.0.55). */

@@ -55,6 +55,7 @@ import { storedText } from "../i18n/messages.js";
 import { refuseOlderRevision } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
@@ -1270,6 +1271,16 @@ export const channelProvider = (sql: Tx, table = "c") =>
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
 
 /** `contact`: with the person's name and address on a channel (for those who may reply to visitors). */
+/**
+ * How the request is handled now, as an opaque token (1.0.55, AdminConversation `assignment`): who handles it (a person or
+ * a key), since when, and when it was last asked for, handed back or closed. Every take-over sets assigned_at anew.
+ */
+export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at">): string => {
+  const at = (d: Date | null | undefined) => (d ? String(d.getTime()) : "");
+  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at)];
+  return sha256(parts.join("|")).subarray(0, 12).toString("base64url");
+};
+
 export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({
   id: r.id,
   assistantId: r.assistant_id,
@@ -1291,6 +1302,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffAskedAt: isoOrNull(askedAt(r)),
   mode: r.mode,
   assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
+  assignment: assignmentOf(r),
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
   channel:
     r.channel_provider && threadOfSubject(r.subject_id)
