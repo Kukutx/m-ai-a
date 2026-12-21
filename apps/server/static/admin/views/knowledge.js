@@ -411,7 +411,10 @@ function acceptShorterList(s) {
   cancel.focus();
 }
 
-/** Question topics: the latest analysis, and a button to run one for the selected period. */
+/**
+ * Question topics: the latest analysis of the selected period, and a button to run one. Without one of that period, the
+ * latest of another period, with a line that says which period it covers.
+ */
 export async function topicsCard(days) {
   const card = h("div", { class: "card", style: "margin-bottom:16px" });
   const draw = async () => {
@@ -428,11 +431,17 @@ export async function topicsCard(days) {
         await draw();
       }),
     });
-    const done = items.find((r) => r.status === "completed");
+    // The newest analysis of the period chosen; without one, the newest of another period, said to be so.
+    const completed = items.filter((r) => r.status === "completed");
+    const done = completed.find((r) => r.days === days) ?? completed[0];
     card.replaceChildren(
       // Starting an analysis needs knowledge:write; others see only that one is running.
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
       helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
+      // replaceChildren() would write a null as the text "null": nothing is spread instead.
+      ...(done && done.days !== days
+        ? [h("p", { class: "small notice", text: plural(done.days, tx("This analysis covers 1 day, not the period chosen."), tx("This analysis covers {0} days, not the period chosen.", fmtNumber(done.days))) })]
+        : []),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
       ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );

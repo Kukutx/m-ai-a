@@ -342,7 +342,8 @@ test.describe("the form pattern", () => {
       test.setTimeout(150_000);
       await atWidth(page, width);
       const axe = width === 1366;
-      const stamp = `${width}-${Date.now()}`;
+      // Whole words: another spec reads every name of Knowledge's list for a word broken over two lines (console.spec.js).
+      const stamp = `${width} ${Date.now()}`;
       const made = { sources: [], assistant: null };
       const source = async (data) => {
         const res = await page.request.post("/v1/admin/sources", { headers: auth(), data: { access: ["public"], maxPages: 1, url: null, ...data } });
