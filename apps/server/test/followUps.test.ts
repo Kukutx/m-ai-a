@@ -499,9 +499,10 @@ describe.skipIf(!DB)("short follow-ups (postgres)", () => {
       // The Monday hours hold the follow-up's word: found for it, so not counted (the model did not search again).
       const [, monday] = await converse(REGISTRY, "e lunedì?");
       expect(monday!.unanswered).toBe(false);
-      // Without the rewrite, a word of thanks no page has gets only the earlier topic, uncited: counted too.
+      // A word of thanks gets only the earlier topic, uncited, but asks nothing: never counted.
       const [, thanks] = await converse(REGISTRY, "perfetto");
-      expect(thanks!.unanswered).toBe(true);
+      expect(thanks!.sources.every((x) => x.title === "Ufficio Anagrafe")).toBe(true);
+      expect(thanks!.unanswered).toBe(false);
       // A topic no page has, with one word the registry's hours share: only the earlier topic, counted.
       const [, library] = await converse(REGISTRY, "e gli orari della biblioteca comunale?");
       expect(library!.sources.length).toBeGreaterThan(0);
