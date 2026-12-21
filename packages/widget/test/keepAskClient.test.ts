@@ -325,3 +325,18 @@ describe("a kept conversation in which a person was asked for, then New conversa
     expect(c.isHeld(a.id)).toBe(false);
   });
 });
+
+describe("a sign-in provider that fails (1.0.55)", () => {
+  it("a fixed line in the console, nothing of the error", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const c = await client();
+    c.setTokenProvider(async () => {
+      throw new Error("token for visitor@example.org expired");
+    });
+    await c.createConversation();
+    const logged = JSON.stringify(warn.mock.calls.map((a) => a.map((x) => (x instanceof Error ? `${x.message} ${x.stack}` : String(x)))));
+    expect(logged).toContain("identify_failed");
+    expect(logged).not.toContain("visitor@example.org");
+    warn.mockRestore();
+  });
+});

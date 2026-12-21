@@ -963,8 +963,9 @@ export class Client {
     if (this.tokenProvider) {
       try {
         userToken = (await this.tokenProvider()) ?? undefined;
-      } catch (err) {
-        console.warn("[m-ai-a] identify() provider failed; continuing anonymously", err);
+      } catch {
+        // A fixed text only: the error may carry the visitor's data.
+        console.warn("[m-ai-a] identify() failed (identify_failed); continuing anonymously");
       }
       if (stale()) return this.ensureSession();
     }
