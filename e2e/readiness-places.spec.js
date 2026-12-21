@@ -92,11 +92,14 @@ test("a link naming another field, or none the editor has, opens the editor and 
   const { widget, done } = await widgetWithoutPrivacy(page.request, name);
   try {
     await signIn(page);
-    // Parts of the editor that are no single control (the links, the privacy question), and names it does not have.
-    for (const field of ["links", "privacyAck", "constructor", "nothing"]) {
+    // A control of another category that no readiness link names, parts of the editor that are no single control (the
+    // links, the privacy question), and names it does not have.
+    for (const field of ["notice", "links", "privacyAck", "constructor", "nothing"]) {
       await page.goto(`/admin/#/widgets?open=${widget.id}&section=general&field=${field}`);
       const editor = page.locator("dialog[open]");
       await expect(editor.locator("h2")).toContainText(`Edit ${name}`);
+      // The editor alone: no «Something went wrong» over it.
+      await expect(editor, field).toHaveCount(1);
       // The category the link names stays open: the field name moves nothing.
       await expect(editor.getByRole("tablist", { name: "Settings categories" }).getByRole("tab", { name: /^General/ }), field).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Escape");
