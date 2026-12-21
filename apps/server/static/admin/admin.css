@@ -224,6 +224,9 @@ label.check.parts > code{overflow-wrap:anywhere}
 .badge.ok{color:var(--ok);background:var(--ok-soft)}
 .badge.bad{color:var(--danger);background:var(--danger-soft)}
 .badge.warn{color:var(--warn);background:var(--warn-soft)}
+/* A badge is a label, so it starts with a capital in every language; names, codes and typed text (.as-is) stay as they are. */
+.badge::first-letter{text-transform:uppercase}
+.badge.as-is::first-letter{text-transform:none}
 .notice{padding:10px var(--space-3);border-radius:var(--radius-control);background:var(--code);margin-bottom:var(--space-3);overflow-wrap:anywhere}
 /* A link in a notice takes the notice's own text colour, underlined, so it reads on every tint. */
 .notice a{color:inherit}

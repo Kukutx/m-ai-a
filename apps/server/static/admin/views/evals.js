@@ -351,11 +351,11 @@ async function evalSuite(main, id) {
   };
   const expectations = (c) => [
     c.expectedAnswer ? h("span", { class: "badge", text: tx("reference answer") }) : null,
-    ...c.mustInclude.map((p) => h("span", { class: "badge ok", text: `+ ${p}` })),
-    ...c.mustNotInclude.map((p) => h("span", { class: "badge bad", text: `− ${p}` })),
+    ...c.mustInclude.map((p) => h("span", { class: "badge ok as-is", text: `+ ${p}` })),
+    ...c.mustNotInclude.map((p) => h("span", { class: "badge bad as-is", text: `− ${p}` })),
     ...c.expectedSources.map((p) => h("span", { class: "badge", text: tx("cites {0}", p) })),
     c.expectedOutcome ? h("span", { class: "badge warn", text: OUTCOMES[c.expectedOutcome] ?? c.expectedOutcome }) : null,
-    ...c.tags.map((t) => h("span", { class: "badge", text: `#${t}` })),
+    ...c.tags.map((t) => h("span", { class: "badge as-is", text: `#${t}` })),
     c.history?.length ? h("span", { class: "badge", text: tx("follow-up ({0} earlier turns)", c.history.length) }) : null,
   ];
   main.append(

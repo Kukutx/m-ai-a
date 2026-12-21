@@ -5,6 +5,7 @@
   - The first choice under **Start from** for a new assistant reads «Assistente generico». It fills common settings, so «da zero» said the opposite.
   - The webhook list's address column reads «Indirizzo» instead of «Endpoint».
 - **The new console's readiness check names the widget editor's category, «Texts for visitors»,** for the privacy notice, as the classic console does.
+- **Badges start with a capital letter**, in Italian as in English, so «Pronta» and «Completato» read like «Da fare» next to them. Names, codes and typed text in a badge keep their own case: a model's name, a group of users, an evaluation tag.
 
 ## Per i clienti
 
@@ -15,3 +16,4 @@
   - Per un nuovo assistente, il modello di partenza predefinito si chiama «Assistente generico».
   - Nell'elenco dei webhook la colonna dell'indirizzo si chiama «Indirizzo».
 - **La verifica nella nuova console** indica la categoria **Testi per i visitatori** per l'informativa privacy, come la console classica.
+- **Le etichette di stato iniziano con la maiuscola** («Pronta», «Completato»), come «Da fare». Nomi, codici e testi scritti a mano (il nome di un modello, un gruppo di utenti, un tag) restano come sono.

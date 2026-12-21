@@ -91,7 +91,7 @@ export async function knowledge(main) {
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
-                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge", text: accessLabel(a) }))),
+                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
                   h("td", { "data-label": tx("Status") }, badge(s), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
                   h(
                     "td",
