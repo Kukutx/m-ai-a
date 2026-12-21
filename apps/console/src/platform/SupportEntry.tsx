@@ -17,26 +17,53 @@ export function tokenFrom(e: Pick<MessageEvent, "source" | "origin" | "data">, o
   return data.token;
 }
 
+/** The tab itself (the window; a stand-in in the tests). */
+export type TokenHost = Pick<Window, "addEventListener" | "removeEventListener"> & { location: { origin: string }; opener: unknown };
+
+/**
+ * Says «ready» to the page that opened this tab, now and every half second until that page sends the token (so a
+ * message it was not yet listening for is said again), then lets go of that page: from then on nothing in this tab
+ * (the customer's console) can reach the provider console's tab. Returns how to stop, or null without an opener.
+ */
+export function awaitToken(host: TokenHost, onToken: (token: string) => void): (() => void) | null {
+  const opener = host.opener as Pick<Window, "postMessage"> | null;
+  if (!opener) return null;
+  const origin = host.location.origin;
+  const say = () => opener.postMessage({ type: SUPPORT_READY }, origin);
+  const onMessage = (e: MessageEvent) => {
+    const token = tokenFrom(e, opener, origin);
+    if (!token) return;
+    stop();
+    host.opener = null;
+    onToken(token);
+  };
+  const timer = setInterval(say, 500);
+  const stop = () => {
+    host.removeEventListener("message", onMessage);
+    clearInterval(timer);
+  };
+  host.addEventListener("message", onMessage);
+  say();
+  return stop;
+}
+
 export function SupportEntry() {
   const { t } = useI18n();
   const { signedIn } = useSession();
   const [state, setState] = React.useState<"waiting" | "failed" | "alone">(() => (window.opener ? "waiting" : "alone"));
   React.useEffect(() => {
-    const opener = window.opener as Window | null;
-    if (!opener) return;
-    const origin = window.location.origin;
-    const onMessage = (e: MessageEvent) => {
-      const token = tokenFrom(e, opener, origin);
-      if (!token) return;
-      window.removeEventListener("message", onMessage);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = awaitToken(window, (token) => {
       clearTimeout(timer);
       signedIn(token).catch(() => setState("failed"));
-    };
-    window.addEventListener("message", onMessage);
-    opener.postMessage({ type: SUPPORT_READY }, origin);
-    const timer = setTimeout(() => setState("failed"), 30_000);
+    });
+    if (!stop) return;
+    timer = setTimeout(() => {
+      stop();
+      setState("failed");
+    }, 30_000);
     return () => {
-      window.removeEventListener("message", onMessage);
+      stop();
       clearTimeout(timer);
     };
   }, [signedIn]);

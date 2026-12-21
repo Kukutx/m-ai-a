@@ -214,23 +214,47 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
 /** The page that listens for the support tab (the window itself; a stand-in in the tests). */
 export type HandOverHost = Pick<Window, "addEventListener" | "removeEventListener"> & { location: { origin: string } };
 
+/** A hand-over waiting for the support session's token: started when the tab opens, before the call that makes it. */
+export interface HandOver {
+  /** The session's token, once the server answered: it goes to the tab as soon as the tab is ready (at once, if it already said so). */
+  give: (started: Pick<SupportSessionStarted, "token">) => void;
+  /** Nothing to hand over (the call failed, the tab was closed): stop listening. */
+  cancel: () => void;
+}
+
 /**
- * Hands a support session's token to the tab opened for it, once that tab says it is ready, then forgets it. Only
- * that tab, on this console's own origin, gets it; nothing is kept after two minutes.
+ * Hands a support session's token to the tab opened for it. It listens from the moment the tab opens, so a tab that
+ * says it is ready before the server answers is not missed; the token goes once both are there, then is forgotten.
+ * Only that tab, on this console's own origin, gets it; nothing is kept after two minutes.
  */
-export function handOver(tab: Pick<Window, "postMessage">, started: Pick<SupportSessionStarted, "token">, host: HandOverHost = window): void {
+export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = window): HandOver {
   const origin = host.location.origin;
+  let ready = false;
+  let token: string | null = null;
   const done = () => {
     host.removeEventListener("message", onMessage);
     clearTimeout(timer);
+    token = null;
+  };
+  const send = () => {
+    if (!ready || token === null) return;
+    tab.postMessage({ type: SUPPORT_TOKEN, token }, origin);
+    done();
   };
   const onMessage = (e: MessageEvent) => {
     if (e.source !== tab || e.origin !== origin || (e.data as { type?: unknown } | null)?.type !== SUPPORT_READY) return;
-    tab.postMessage({ type: SUPPORT_TOKEN, token: started.token }, origin);
-    done();
+    ready = true;
+    send();
   };
   const timer = setTimeout(done, 120_000);
   host.addEventListener("message", onMessage);
+  return {
+    give: (started) => {
+      token = started.token;
+      send();
+    },
+    cancel: done,
+  };
 }
 
 /** Enter a managed customer's console: what for, how far, and the operator's code; it opens in a new tab. */
@@ -241,6 +265,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
   const [code, setCode] = React.useState("");
   const [blocked, setBlocked] = React.useState(false);
   const tab = React.useRef<Window | null>(null);
+  const waiting = React.useRef<HandOver | null>(null);
   const enter = useMutation({
     mutationFn: () =>
       api<SupportSessionStarted>(`/v1/platform/tenants/${encodeURIComponent(customer.id)}/enter`, {
@@ -249,12 +274,22 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
         headers: { [CODE_HEADER]: code },
       }),
     onSuccess: (started) => {
-      if (tab.current && !tab.current.closed) {
-        handOver(tab.current, started);
+      const opened = tab.current;
+      tab.current = null;
+      if (opened && !opened.closed) {
+        waiting.current?.give(started);
+        waiting.current = null;
         onClose();
-      } else setBlocked(true);
+        return;
+      }
+      // The tab was closed before the answer: the session it was for ends at once.
+      waiting.current?.cancel();
+      waiting.current = null;
+      void api("/v1/admin/logout", { method: "POST", credential: started.token }).catch(() => undefined);
     },
     onError: () => {
+      waiting.current?.cancel();
+      waiting.current = null;
       tab.current?.close();
       tab.current = null;
     },
@@ -275,9 +310,15 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
           onSubmit={(e) => {
             e.preventDefault();
             if (!ready || enter.isPending) return;
-            // The tab opens now, on the click: a browser blocks one opened after the answer arrives.
-            tab.current = window.open(SUPPORT_ENTRY_PATH, "_blank");
-            setBlocked(false);
+            // The tab opens now, on the click: a browser blocks one opened after the answer arrives. Blocked, nothing is
+            // asked of the server: no session, no log entry, no e-mail to the customer's owners.
+            const opened = window.open(SUPPORT_ENTRY_PATH, "_blank");
+            setBlocked(!opened);
+            if (!opened) return;
+            tab.current = opened;
+            // Listening before the call: the tab may say it is ready before the server answers.
+            waiting.current?.cancel();
+            waiting.current = handOver(opened);
             enter.mutate();
           }}
         >

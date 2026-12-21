@@ -6,7 +6,7 @@ import { PLATFORM_ROLE_PERMISSIONS, PlatformPermission, PlatformRole, type Tenan
 import { PLATFORM_GROUPS, platformPageOf } from "../src/shell/nav";
 import { signals } from "../src/platform/health";
 import { boardColumns, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_TOKEN } from "../src/platform/management";
-import { tokenFrom } from "../src/platform/SupportEntry";
+import { awaitToken, tokenFrom, type TokenHost } from "../src/platform/SupportEntry";
 import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
 import { vendorPatch } from "../src/platform/SettingsPage";
 import { LOG_ACTION } from "../src/platform/words";
@@ -160,7 +160,7 @@ describe("a support session's token between the two tabs", () => {
   it("goes to the tab opened for it, once, when that tab says it is ready", () => {
     const { h, send, listening } = host();
     const tab = { postMessage: vi.fn() };
-    handOver(tab, { token: "ga_sp_example" }, h);
+    handOver(tab, h).give({ token: "ga_sp_example" });
     send(tab, ORIGIN, { type: SUPPORT_READY });
     expect(tab.postMessage).toHaveBeenCalledTimes(1);
     expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_example" }, ORIGIN);
@@ -169,11 +169,36 @@ describe("a support session's token between the two tabs", () => {
     expect(tab.postMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("reaches a tab that was ready before the server answered (listening from the moment the tab opens)", async () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    const waiting = handOver(tab, h);
+    // The tab loads first (scripts cached), the server answers later.
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    expect(tab.postMessage).not.toHaveBeenCalled();
+    const answer = new Promise<{ token: string }>((resolve) => setTimeout(() => resolve({ token: "ga_sp_late" }), 30));
+    waiting.give(await answer);
+    expect(tab.postMessage).toHaveBeenCalledTimes(1);
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_late" }, ORIGIN);
+    expect(listening()).toBe(0);
+  });
+
+  it("stops listening, with nothing sent, when the call fails or the tab is gone", () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    const waiting = handOver(tab, h);
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    waiting.cancel();
+    expect(listening()).toBe(0);
+    waiting.give({ token: "ga_sp_example" });
+    expect(tab.postMessage).not.toHaveBeenCalled();
+  });
+
   it("goes to nobody else: another window, another origin, another message", () => {
     const { h, send, listening } = host();
     const tab = { postMessage: vi.fn() };
     const other = { postMessage: vi.fn() };
-    handOver(tab, { token: "ga_sp_example" }, h);
+    handOver(tab, h).give({ token: "ga_sp_example" });
     send(other, ORIGIN, { type: SUPPORT_READY });
     send(tab, "https://elsewhere.example.org", { type: SUPPORT_READY });
     send(tab, ORIGIN, { type: "something-else" });
@@ -188,7 +213,8 @@ describe("a support session's token between the two tabs", () => {
     try {
       const { h, send, listening } = host();
       const tab = { postMessage: vi.fn() };
-      handOver(tab, { token: "ga_sp_example" }, h);
+      const waiting = handOver(tab, h);
+      waiting.give({ token: "ga_sp_example" });
       vi.advanceTimersByTime(120_000);
       expect(listening()).toBe(0);
       send(tab, ORIGIN, { type: SUPPORT_READY });
@@ -196,6 +222,48 @@ describe("a support session's token between the two tabs", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  function tabHost(opener: unknown) {
+    const listeners = new Set<(e: MessageEvent) => void>();
+    const h: TokenHost = {
+      opener,
+      location: { origin: ORIGIN },
+      addEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.add(l)) as TokenHost["addEventListener"],
+      removeEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.delete(l)) as TokenHost["removeEventListener"],
+    };
+    const send = (source: unknown, data: unknown) => {
+      for (const l of [...listeners]) l({ source, origin: ORIGIN, data } as MessageEvent);
+    };
+    return { h, send, listening: () => listeners.size };
+  }
+
+  it("is asked for by the new tab until it comes, then the tab lets go of the provider console's tab", () => {
+    vi.useFakeTimers();
+    try {
+      const opener = { postMessage: vi.fn() };
+      const { h, send, listening } = tabHost(opener);
+      const got = vi.fn();
+      awaitToken(h, got);
+      expect(opener.postMessage).toHaveBeenCalledTimes(1);
+      expect(opener.postMessage).toHaveBeenCalledWith({ type: SUPPORT_READY }, ORIGIN);
+      // The provider console was not listening yet: the tab says it again.
+      vi.advanceTimersByTime(1_000);
+      expect(opener.postMessage).toHaveBeenCalledTimes(3);
+      send(opener, { type: SUPPORT_TOKEN, token: "ga_sp_example" });
+      expect(got).toHaveBeenCalledWith("ga_sp_example");
+      expect(h.opener).toBeNull();
+      expect(listening()).toBe(0);
+      vi.advanceTimersByTime(5_000);
+      expect(opener.postMessage).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for nothing in a tab opened on its own", () => {
+    const { h } = tabHost(null);
+    expect(awaitToken(h, vi.fn())).toBeNull();
   });
 
   it("is taken by the new tab only from the page that opened it, on the same origin", () => {
