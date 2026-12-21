@@ -13,3 +13,16 @@ test("a new assistant's first template choice is «Assistente generico»", async
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
+
+test("the webhook list names its address column «Indirizzo»", async ({ page }) => {
+  const res = await page.request.post("/v1/admin/webhooks", { headers: auth(), data: { url: `https://hooks.example.com/words-${Date.now()}`, events: ["conversation.created"] } });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { webhook: hook } = await res.json();
+  try {
+    await signIn(page, { lang: "it" });
+    await openPage(page, "webhooks");
+    await expect(page.locator("main table").first().locator("th").first()).toHaveText("Indirizzo");
+  } finally {
+    await page.request.delete(`/v1/admin/webhooks/${hook.id}`, { headers: auth() });
+  }
+});
