@@ -20,7 +20,8 @@ export function installationCard(view, { firstRun = false } = {}) {
   const ro = !view.editable;
   const language = h(
     "select",
-    { name: "language", required: true, disabled: ro },
+    // Not "language": the sign-in page card of the same Settings page has a control of that name.
+    { name: "installationLanguage", required: true, disabled: ro },
     view.languages.map((l) => h("option", { value: l.code, lang: l.code, text: l.name, selected: l.code === view.language })),
   );
   const organization = h("input", { name: "organization", value: view.organization, maxlength: 120, required: true, readonly: ro, autocomplete: "organization", placeholder: tx("e.g. Example S.r.l.") });
