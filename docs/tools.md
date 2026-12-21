@@ -198,14 +198,18 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   the answer's `perConversation` and from the day's count (the previews' own) before anything is read.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
-  named by the organization's own pages («decreto 36/2023» without its kind: the act read, or named by a page, with that
-  number and year, else the page that names «37/2008» the same way); each number it gives (a deadline, an amount, in
+  named by the organization's own pages («decreto 36/2023» without its kind: the decree read, or named by an own page or
+  an official page the sentence cites, with that number and year, never a law; else it is a shape, as «D.M. 37/2008»:
+  the page that names «37/2008» the same way, whose numbers back it); each number it gives (a deadline, an amount, in
   digits or in Italian words such as «dieci»; a counting word from two to ten too, «servono due testimoni», «in tre
   rate», «dei due terzi», except when it counts the things it names after an article, «le due parti», «i tre moduli»,
-  and no unit or quantity word goes with it; number words of other languages are not read) and each month it names
+  the passages it relies on name those things, and no unit or quantity word goes with it; number words of other
+  languages are not read) and each month it names
   must be in the passages of the articles it names or cites, or in an own page that names that law. A sentence that
   repeats what an article read says of another article keeps every word that turns or narrows it («non», «mai»,
-  «senza», «solo», «salvo», «entro», «dopo» …) only when that article's line says it too. A sentence that names and
+  «senza», «solo», «salvo», «entro», «dopo», «sempre», «anche», «fuori», «gratuito» …) only when that article's line
+  says it too, and what may, must or must not be done («può», «è ammesso» / «deve», «obbligatorio» / «è vietato», «non
+  può») only when a clause of that line says the same of the same thing. A sentence that names and
   cites no law is left as it is, its numbers included; how many such sentences with a number that the pages they cite
   do not state an answer that relies on a law keeps is logged (`unchecked`, a count, no text). A sentence that fails
   goes whole, with the list (bulleted or numbered) it introduces; the «taken from normattiva.it» sentence goes when no

@@ -779,6 +779,24 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     gone("Secondo il decreto 36/2023 hai trenta giorni [1].", [own(1, "Gli appalti seguono il D.Lgs. 36/2023."), READ_10BIS]);
   });
 
+  it("takes «decreto N/YYYY» that stands by its shape as a shape: the page it cites states its numbers", () => {
+    const page = own(1, "Il D.M. 37/2008 prevede che la dichiarazione di conformità sia rilasciata entro 30 giorni.");
+    const text = "Secondo il decreto 37/2008 la dichiarazione di conformità va rilasciata entro 30 giorni [1].";
+    kept(text, [page, READ_10BIS]);
+    // As «D.M. 37/2008» would be: it relies on no law text read.
+    expect(lawUnitVerdict(text, { sources: [page, READ_10BIS], provider: site })).toBe("plain");
+    expect(lawUnitVerdict(text.replace("decreto", "D.M."), { sources: [page, READ_10BIS], provider: site })).toBe("plain");
+    // Next to a law read, the page that names the shape states its numbers too.
+    kept("Secondo il decreto 37/2008 la dichiarazione va rilasciata entro 30 giorni e secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [1][2].", [page, READ_10BIS]);
+  });
+
+  it("matches «decreto N/YYYY» only with a decree, named by the organisation's pages or a page the sentence cites", () => {
+    const uncited = { ...own(3, "La legge 37/2008 riguarda altro."), official: "example.org" };
+    kept("Secondo il decreto 37/2008 l'impianto va certificato [1].", [own(1, "Il D.M. 37/2008 disciplina la certificazione degli impianti."), READ_10BIS, uncited]);
+    // A law read is no decree.
+    gone("Secondo il decreto 241/1990 hai dieci giorni per presentare le osservazioni [2].", SOURCES);
+  });
+
   it("takes a counting word for a number unless it counts the things it names after an article", () => {
     for (const claim of [
       "puoi presentare al massimo tre osservazioni",
@@ -797,9 +815,15 @@ describe("what the check keeps that release kept, and what it takes out", () => 
       const wrong = `Secondo l'art. 10-bis della legge 241/1990 ${claim} [2].`;
       expect(check(wrong).dropped, wrong).toEqual([wrong]);
     }
+    // What it counts must be named where it relies on: «le due parti» of an article that speaks of «parti».
+    const parts = law(2, "legge:241:1990", "10-bis", ["1"], `${READ_10BIS.content} Le parti rispondono sui moduli del Comune; rispondono le persone indicate nella domanda.`);
     for (const counted of ["il Comune comunica i motivi alle due parti", "le osservazioni vanno sui due moduli del Comune", "rispondono le tre persone indicate nella domanda"]) {
       const right = `Secondo l'art. 10-bis della legge 241/1990 ${counted} [2].`;
-      expect(check(right), right).toEqual({ text: right, dropped: [] });
+      expect(check(right, [OWN_OFFICE, parts]), right).toEqual({ text: right, dropped: [] });
+    }
+    for (const claim of ["servono i due testimoni previsti", "le tre rate vanno pagate", "il Comune comunica i motivi alle due parti"]) {
+      const wrong = `Secondo l'art. 10-bis della legge 241/1990 ${claim} [2].`;
+      expect(check(wrong).dropped, wrong).toEqual([wrong]);
     }
   });
 
@@ -810,6 +834,23 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     // As the article says it, with its own «non» or its exception in other words, it stays.
     kept("Il rifiuto dell'accesso è ammesso nei casi previsti dall'art. 24 della legge 241/1990 e va motivato [7].", [OWN_OFFICE, ART25]);
     kept("- stati, qualità personali e fatti che non rientrano tra quelli previsti dall'articolo 46.", [OWN_OFFICE, ART47]);
+    // What may, must or must not be done, in other words: the article says «sono ammessi» of the refusal and «debbono
+    // essere motivati» of the reasons.
+    for (const turned of [
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è vietato [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è obbligatorio [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il Comune deve rifiutare l'accesso [7].",
+      "Il rifiuto dell'accesso è ammesso anche fuori dai casi previsti dall'art. 24 della legge 241/1990 [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è sempre gratuito [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il Comune non può rifiutare l'accesso [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è ammesso in ogni caso [7].",
+    ])
+      gone(turned, [OWN_OFFICE, ART25]);
+    kept("Il Comune può rifiutare o limitare l'accesso nei casi previsti dall'art. 24 della legge 241/1990 [7].", [OWN_OFFICE, ART25]);
+    // «non può» is what an article bans.
+    const banned = law(8, "legge:241:1990", "26", ["1"], "1. È vietato il rifiuto dell'accesso fuori dai casi stabiliti dall'articolo 24.");
+    kept("Fuori dai casi previsti dall'art. 24 della legge 241/1990 il Comune non può rifiutare l'accesso [8].", [OWN_OFFICE, banned]);
+    kept("Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è consentito e deve essere motivato [7].", [OWN_OFFICE, ART25]);
     // An act named by its shape in an article read: the same.
     const before = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti realizzati prima del decreto ministeriale 22 gennaio 2008, n. 37, restano validi.");
     kept("Gli impianti realizzati prima del D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);
@@ -932,8 +973,10 @@ describe("the article reader on a page whose blocks never end", () => {
 
 describe("numbers in words, and numbers no law names", () => {
   it("takes a counting word from two to ten for a number, not when it counts the things it names after an article", () => {
+    // Of an article that speaks of the parties.
     const counting = "Secondo l'art. 10-bis della legge 241/1990 il Comune comunica i motivi alle due parti [2].";
-    expect(check(counting)).toEqual({ text: counting, dropped: [] });
+    const parts = law(2, "legge:241:1990", "10-bis", ["1"], `${READ_10BIS.content} Le parti possono presentare memorie.`);
+    expect(check(counting, [OWN_OFFICE, parts])).toEqual({ text: counting, dropped: [] });
     for (const wrong of [
       "Secondo l'art. 10-bis della legge 241/1990 hai tre giorni per rispondere [2].",
       "Secondo l'art. 10-bis della legge 241/1990 hai due settimane [2].",

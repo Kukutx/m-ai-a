@@ -132,21 +132,95 @@ const QUALIFIER_CLASSES: [RegExp, string][] = [
   [/^(?:salv[oaie]|tranne|eccett[oaie]|eccettuat[oaie]|esclus[oaie]|eccezion[ei])$/, "except"],
   [/^nessun[oa]?$/, "nessun"],
   [/^(?:niente|nulla)$/, "niente"],
-  [/^(?:non|mai|né|senza|entro|oltre|dopo|prima)$/, ""],
+  [/^(?:gratuit[oaie]|gratuitamente|gratis)$/, "free"],
+  [/^(?:oneros[oaie]|apagamento)$/, "paid"],
+  [/^(?:non|mai|né|senza|entro|oltre|dopo|prima|sempre|anche|fuori|chiunque|qualsiasi|qualunque)$/, ""],
 ];
+/** What may, must or must not be done, whatever the words («può», «è ammesso», «è consentito» alike). */
+const DEONTIC_CLASSES: [RegExp, "may" | "must" | "forbid"][] = [
+  [/^(?:può|puo|possono|potrà|potra|potranno|ammess[oaie]|ammette|ammettono|consentit[oaie]|consente|consentono|permess[oaie]|permette|permettono|facoltà|facolta|facoltativ[oaie]|lecit[oaie])$/, "may"],
+  [/^(?:deve|devono|debbono|devi|dovrà|dovra|dovranno|obblig\p{L}*)$/u, "must"],
+  [/^(?:vietat[oaie]|vieta|vietano|divieto|divieti|proibit[oaie]|proibisce|proibiscono)$/, "forbid"],
+];
+/** Modal verbs: what they say is of the verb that follows («deve rifiutare», «può essere rifiutato»). */
+const MODALS = /^(?:può|puo|possono|potrà|potra|potranno|deve|devono|debbono|devi|dovrà|dovra|dovranno)$/;
+/** Words between «non» and what it turns («non è mai ammesso», «non si può»). */
+const NEGATION_GAP = /^(?:è|e|sono|si|mai|gli|lo|la|le|li|ne|ci|vi|essere|stat[oaie])$/;
+/** Where a sentence or a line starts another clause: its punctuation, or «e», «ma» … before a verb («… e debbono essere motivati»). */
+const CLAUSE_BREAK = /[.;:!?](?:\s|$)|,?\s+(?:e|ed|ma|mentre|oppure|però|pero)\s+(?=(?:non\s+)?(?:debb|dev|poss|può|puo|pot|dovr|è|sono|va|vanno|vien|veng|rest)\p{L}*)/u;
 const NOT_READ = /\b(?:che\s+)?non\s+(?:l['’]\s*)?(?:ho|abbiamo|è\s+stat[oa]|sono\s+(?:stat[oa]|riuscit[oa])|si\s+è\s+potut[oa])\s+(?:potuto\s+|riuscit[oa]\s+a\s+)?(?:legger\p{L}*|lett[oa]|trovat[oa]|trovar\p{L}*|consultat[oa]|consultar\p{L}*|verificat[oa]|verificar\p{L}*)/giu;
-function qualifiersIn(t: string): Set<string> {
-  const out = new Set<string>();
-  for (const w of apostrophes(t.toLowerCase()).replace(NOT_READ, " ").split(/[^\p{L}]+/u)) {
-    const c = QUALIFIER_CLASSES.find(([re]) => re.test(w));
-    if (c) out.add(c[1] || w);
+const deonticOf = (w: string) => DEONTIC_CLASSES.find(([re]) => re.test(w))?.[1] ?? null;
+const qualifierWords = (t: string) =>
+  apostrophes(t.toLowerCase())
+    .replace(NOT_READ, " ")
+    .replace(/\bin\s+(?:ogni|qualsiasi|qualunque)\s+caso\b/gu, " sempre ")
+    .replace(/\ba\s+pagamento\b/gu, " apagamento ")
+    .split(/[^\p{L}]+/u)
+    .filter(Boolean);
+/** A word a modal governs, as compared: the first that says something («essere», «anche» and the like say nothing). */
+const governedStem = (words: string[], from: number): string | null => {
+  for (let j = from; j < words.length; j++) {
+    const f = fold(words[j]!);
+    if (f.length >= 4 && !LINK_WORDS.has(f) && !deonticOf(words[j]!)) return f.slice(0, 5);
   }
-  return out;
+  return null;
+};
+/**
+ * The words of a text that turn or narrow what it says: the qualifiers (`words`, each word's class or the word), and
+ * what may, must or must not be done (`deontic`), with the verb a modal governs («deve rifiutare»: must, «rifiu»).
+ * «non» before what may be done is what must not («non può», «non è ammesso»), before what must not be done it is what
+ * may, and before a modal of duty it is what must not («non deve»).
+ */
+function turnsIn(t: string): { words: Set<string>; deontic: { cls: string; verb: string | null }[] } {
+  const words = new Set<string>();
+  const deontic: { cls: string; verb: string | null }[] = [];
+  const ws = qualifierWords(t);
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i]!;
+    let cls = deonticOf(w);
+    let at = i;
+    if (w === "non") {
+      let j = i + 1;
+      while (j < ws.length && NEGATION_GAP.test(ws[j]!)) j++;
+      const next = j < ws.length ? deonticOf(ws[j]!) : null;
+      const turned = next === "may" ? "forbid" : next === "forbid" ? "may" : next === "must" && MODALS.test(ws[j]!) ? "forbid" : null;
+      if (turned) {
+        cls = turned;
+        at = j;
+        i = j;
+      }
+    }
+    if (cls) {
+      words.add(cls);
+      deontic.push({ cls, verb: MODALS.test(ws[at]!) ? governedStem(ws, at + 1) : null });
+      continue;
+    }
+    const c = QUALIFIER_CLASSES.find(([re]) => re.test(w));
+    if (c) words.add(c[1] || w);
+  }
+  return { words, deontic };
 }
-/** Whether every qualifier of a sentence (`unit`) is in `line`. */
-const qualifiedAs = (unit: Set<string>, line: string) => {
-  const own = qualifiersIn(line);
-  return [...unit].every((w) => own.has(w));
+type Turns = ReturnType<typeof turnsIn> & { clauses: string[] };
+const turnsOf = (unit: string): Turns => ({ ...turnsIn(unit), clauses: unit.split(CLAUSE_BREAK) });
+/**
+ * Whether a line says every word that turns or narrows a sentence (`unit`), and what may, must or must not be done of
+ * the same thing: in one of its clauses, with the verb a modal governs, or else with a word the sentence's own clause
+ * says («Il Comune può rifiutare» on «Il rifiuto … sono ammessi»; not «deve rifiutare» on «… e debbono essere motivati»).
+ * A line that says none of them sets what may be done by its limits («può essere limitato» on «nel rispetto dei
+ * limiti»), never a duty or a ban.
+ */
+const qualifiedAs = (unit: Turns, line: string) => {
+  const own = turnsIn(line);
+  const deontic = new Set(own.deontic.map((d) => d.cls));
+  if (![...unit.words].every((w) => own.words.has(w) || (w === "may" && !deontic.size))) return false;
+  if (!unit.deontic.length) return true;
+  if (!deontic.size) return unit.deontic.every((d) => d.cls === "may");
+  const clauses = line.split(CLAUSE_BREAK).map((c) => ({ turns: turnsIn(c).words, stems: new Set(contentStems(c)) }));
+  return unit.deontic.every((d, n) => {
+    const mine = unit.clauses.find((c) => turnsIn(c).deontic.some((x) => x.cls === d.cls)) ?? unit.clauses[n] ?? "";
+    const near = d.verb ? [d.verb] : contentStems(mine);
+    return clauses.some((c) => c.turns.has(d.cls) && near.some((s) => c.stems.has(s)));
+  });
 };
 
 /** The stems (first five letters) of the words a text says, without the linking ones. */
@@ -198,11 +272,13 @@ const QUANTITY_BEFORE = /(?:^|[^\p{L}])(?:entro|oltre|almeno|massimo|minimo|fino
 /**
  * The numbers of a blanked text, in digits and in words; never words that are also others («sei», «un», «mezzo»).
  * As claims (`claims`), a counting word from two to ten that names the things counted the way any sentence does («le
- * due parti», «alle due parti», «i tre moduli»: after a definite article) is none; it is one before a unit («nei tre
- * giorni») or a fraction («dei due terzi»), after a quantity word («entro i tre giorni»), and anywhere else («servono
- * due testimoni», «in tre rate», «al massimo tre osservazioni»).
+ * due parti», «alle due parti», «i tre moduli»: after a definite article) is none, when what it counts is named where
+ * the sentence relies on (`named`, by its stem: «le due parti» on an article that speaks of «parti»); it is one before
+ * a unit («nei tre giorni») or a fraction («dei due terzi»), after a quantity word («entro i tre giorni»), of what the
+ * passages never name («i due testimoni previsti»), and anywhere else («servono due testimoni», «in tre rate», «al
+ * massimo tre osservazioni»).
  */
-function numbersOf(t: string, claims = false): string[] {
+function numbersOf(t: string, claims = false, named?: (stem: string) => boolean): string[] {
   const digits = [...t.matchAll(/\d+(?:[.,]\d+)*°?/g)].map((m) => numberKey(m[0]));
   const folded = apostrophes(fold(t));
   const words = [...folded.matchAll(/\p{L}+/gu)].filter((m) => !AMBIGUOUS_WORDS.has(m[0])).flatMap((m) => {
@@ -211,7 +287,9 @@ function numbersOf(t: string, claims = false): string[] {
     if (claims && n >= 2 && n <= 10) {
       const before = folded.slice(Math.max(0, m.index - 40), m.index);
       const after = folded.slice(m.index + m[0].length);
-      if (ARTICLE_BEFORE.test(before) && !QUANTITY_BEFORE.test(before) && !UNIT_AFTER.test(after) && !FRACTION_AFTER.test(after)) return [];
+      const noun = /^\s+(\p{L}+)/u.exec(after)?.[1];
+      const counts = !named || (!!noun && named(noun.slice(0, 5)));
+      if (counts && ARTICLE_BEFORE.test(before) && !QUANTITY_BEFORE.test(before) && !UNIT_AFTER.test(after) && !FRACTION_AFTER.test(after)) return [];
     }
     return [String(n)];
   });
@@ -327,6 +405,9 @@ const ACT_TITLE_DATE = new RegExp(String.raw`\b(\d{1,2})°?\s+(${MONTHS_IT.join(
 /** Words of an unknown act's name that say nothing of which act it is. */
 const NAME_STOPWORDS = new Set(["della", "delle", "dello", "degli", "dalla", "dalle", "nella", "nelle", "sulla", "sulle", "sugli", "alla", "alle", "agli", "presente", "questo", "questa"]);
 
+/** The kinds of act a bare «decreto» may be. */
+const DECREE_KINDS = new Set(["decreto.legislativo", "decreto.legge", "dpr", "dpcm", "regio.decreto"]);
+
 const MONTH_NAMES = /\b(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/gi;
 
 export interface LawCheckResult {
@@ -375,20 +456,21 @@ function lawContext(o: CheckInput) {
     return out;
   };
   /**
-   * «decreto 36/2023» without its kind: the one act with that number and year that the run read or, when it read none,
-   * that the pages name («D.Lgs. 36/2023»), when exactly one fits. One that still fits none is judged as the shape it is
-   * («37/2008», `shapedIn`).
+   * «decreto 36/2023» without its kind: the one decree with that number and year that the run read or, when it read
+   * none, that the organisation's pages or an official website's page the sentence cites name («D.Lgs. 36/2023»), when
+   * exactly one fits; never a law («decreto 241/1990»). One that fits none, or whose decree backs nothing, is judged as
+   * the shape it is («37/2008», `shapedIn`).
    */
-  const pageActs = [...new Set(pages.flatMap((p) => p.refs.map((x) => x.actKey).filter((k): k is string => !!k && !k.startsWith("decreto:"))))];
-  const resolved = (r: LawReference): LawReference => {
+  const decreesOf = (keys: (string | null)[], n: string | undefined, y: string | undefined) =>
+    [...new Set(keys)].filter((k): k is string => !!k && DECREE_KINDS.has(k.split(":")[0]!) && k.split(":")[1] === n && k.split(":")[2] === y);
+  const resolved = (r: LawReference, cited: Set<number>): LawReference => {
     const [kind, n, y] = (r.actKey ?? "").split(":");
     if (kind !== "decreto") return r;
-    const fit = (keys: string[]) => keys.filter((k) => k.split(":")[1] === n && k.split(":")[2] === y);
-    const fits = fit([...new Set(read.map((x) => x.actKey))]);
-    const named = fits.length ? fits : fit(pageActs);
+    const fits = decreesOf(read.map((x) => x.actKey), n, y);
+    const named = fits.length ? fits : decreesOf(pages.filter((p) => !p.s.official || cited.has(p.s.index)).flatMap((p) => p.refs.map((x) => x.actKey)), n, y);
     return named.length === 1 ? { ...r, actKey: named[0]! } : r;
   };
-  /** A «decreto N/YYYY» that fits no act read or named: its number and year as a reference shape. */
+  /** A «decreto N/YYYY» as written: its number and year as a reference shape. */
   const looseShape = (r: LawReference): string | null => {
     const [kind, n, y] = (r.actKey ?? "").split(":");
     return kind === "decreto" && n && y ? `${n}/${y}` : null;
@@ -417,7 +499,7 @@ function lawContext(o: CheckInput) {
   const quotedIn = (r: LawReference, unit: string, words: string[], anchors: readonly SourcePassage[]): SourcePassage[] => {
     if (r.unknownAct) return [];
     const attributed = attributes(unit, r);
-    const turns = qualifiersIn(unit);
+    const turns = turnsOf(unit);
     return anchors.filter((s) => {
       const qs = quotesOf(s).filter((x) => quoteIs(r, x, s) && qualifiedAs(turns, x.line));
       if (!qs.length || (attributed && !qs.some((x) => attributes(x.line, x.ref)))) return false;
@@ -435,7 +517,7 @@ function lawContext(o: CheckInput) {
     const k = shapeKey(shape);
     if (pages.some((p) => (!p.s.official || cited.has(p.s.index)) && shapesOf(p.s).has(k))) return true;
     const attributed = attributes(unit, span);
-    const turns = qualifiersIn(unit);
+    const turns = turnsOf(unit);
     return anchors.some((s) => {
       const names = s.content
         .split("\n")
@@ -457,10 +539,11 @@ function lawContext(o: CheckInput) {
   const judge = (text: string): "law" | "fails" | "plain" => {
     // Addresses are blanked: a link to an article («…~art43!vig=2026-12-17») is not a reference nor a number.
     const bare = withoutLinks(text);
-    const refs = [...o.provider.references(bare), ...linkRefs(text)].map(resolved);
     // What it cites: its [n] marks, and the websites' pages whose address it links («[testo del D.P.R.](https://…)»).
     const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
     for (const s of o.sources) if (!s.law && s.url && text.includes(s.url)) marks.add(s.index);
+    const written = [...o.provider.references(bare), ...linkRefs(text)];
+    const refs = written.map((r) => resolved(r, marks));
     if (!refs.length && ![...marks].some((n) => lawIndexes.has(n))) return "plain";
     const cited = o.sources.filter((s) => marks.has(s.index));
     // What backs it: for a sentence that names a law, the passages its references match, never a passage it cites for
@@ -471,6 +554,8 @@ function lawContext(o: CheckInput) {
     const relied = [...found.flat(), ...cited.filter((s) => s.law)];
     const anchors = relied.length ? relied : lawPassages;
     const words = contentStems(numberText(bare, refs));
+    // The «decreto N/YYYY» that stand by their shape alone, as the organisation's page or an article relied on names them.
+    const loose: string[] = [];
     for (const [i, r] of refs.entries()) {
       const named = pagesFor(r, marks).map((p) => p.s);
       const quoted = found[i]!.length || named.length ? [] : quotedIn(r, bare, words, anchors);
@@ -478,12 +563,22 @@ function lawContext(o: CheckInput) {
       const all = [...found[i]!, ...named, ...quoted, ...titled];
       if (!all.length) {
         // «decreto 37/2008» named as the organisation's page («D.M. 37/2008») or an article it relies on names it.
-        const shape = looseShape(r);
-        if (shape && shapedIn(shape, { start: r.start, end: r.end }, bare, words, anchors, marks)) continue;
+        const shape = looseShape(written[i]!);
+        if (shape && shapedIn(shape, { start: r.start, end: r.end }, bare, words, anchors, marks)) {
+          loose.push(shape);
+          continue;
+        }
         return "fails";
       }
       for (const s of all) backing.add(s);
     }
+    // Such a decree is a shape: a sentence that names nothing else is backed by what it cites, as one that names
+    // «D.M. 37/2008»; next to a law, by the pages that name the shape.
+    const onlyShapes = refs.length > 0 && loose.length === refs.length;
+    if (onlyShapes) for (const s of cited) backing.add(s);
+    else
+      for (const k of loose.map(shapeKey))
+        for (const p of pages) if ((!p.s.official || marks.has(p.s.index)) && shapesOf(p.s).has(k)) backing.add(p.s);
     // An article it relies on may leave the rule to another the run read («L'opposizione è regolata dall'articolo 7 del
     // decreto legislativo … n. 150»): that one states the numbers too.
     for (const s of [...backing])
@@ -519,9 +614,11 @@ function lawContext(o: CheckInput) {
       if (d) actDates.add(`${Number(d[1])} ${d[2]!.toLowerCase()} ${d[3]}`);
     }
     const claims = numberText(withoutActDates(withoutDates(shaped, inForce), actDates), refs);
-    if (numbersOf(claims, true).some((n) => !stated.has(n))) return "fails";
+    const backed = [...backing];
+    if (numbersOf(claims, true, (stem) => backed.some((b) => stemsOf(b).has(stem))).some((n) => !stated.has(n))) return "fails";
     if ([...claims.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
-    return "law";
+    // Backed by no law text read, it names no law: as «D.M. 37/2008» would be.
+    return onlyShapes && !backed.some((s) => s.law) ? "plain" : "law";
   };
   /** The link of an article a sentence names or cites that was read, for the notice when the sentence goes. */
   const linkFor = (text: string): string | null => {
