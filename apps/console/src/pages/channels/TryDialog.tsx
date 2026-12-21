@@ -114,7 +114,7 @@ export function TryDialog({ widgetId, name, connection, onClose, onCloseAutoFocu
           <DialogDescription>{t("The simulator needs no outside account: what you write here arrives as from a phone, and the assistant's texts show as the person would read them.")}</DialogDescription>
         </DialogHeader>
         <form id="try-form" className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
-          <TextField form={FORM} path="from" className="max-w-xs" label={t("Sender's number")} {...NOT_SIGN_IN} dir="ltr" maxLength={64} value={from} onChange={setFrom} />
+          <TextField form={FORM} path="from" className="max-w-xs" label={t("Sender's number")} {...NOT_SIGN_IN} dir="ltr" required maxLength={64} value={from} onChange={setFrom} />
           <div ref={log} role="log" aria-label={t("Messages")} aria-live="polite" className="flex max-h-96 min-h-40 flex-col gap-2 overflow-y-auto rounded-lg border bg-muted p-3">
             {bubbles.length ? (
               bubbles.map((b) => (
@@ -147,8 +147,9 @@ export function TryDialog({ widgetId, name, connection, onClose, onCloseAutoFocu
               label={t("Message")}
               {...NOT_SIGN_IN}
               spellCheck
+              required
               maxLength={500}
-              placeholder={t("Write a question…")}
+              placeholder={t("e.g. What are the opening hours?")}
               value={text}
               onChange={setText}
               autoFocus

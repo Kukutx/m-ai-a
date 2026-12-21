@@ -66,6 +66,8 @@ export function FindPerson() {
           type="search"
           dir="ltr"
           {...NOT_SIGN_IN}
+          required
+          minLength={3}
           maxLength={64}
           value={address}
           onChange={setAddress}

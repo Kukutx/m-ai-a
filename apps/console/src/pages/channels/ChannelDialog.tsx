@@ -39,7 +39,7 @@ import {
   widgetPatch,
   type ChannelForm,
 } from "./channelForm";
-import { actionWhy, adapterName, adapterNote, adapterTitle, channelState, fieldText, lastErrorText, providerName } from "./channelWords";
+import { actionWhy, adapterName, adapterNote, adapterTitle, channelState, fieldText, lastErrorText, providerName, recipientExample } from "./channelWords";
 import { NOT_SIGN_IN, Readout } from "./parts";
 import { SwitchOffDialog, switchOn } from "./switching";
 
@@ -432,8 +432,8 @@ export function ChannelDialog({
                           {...NOT_SIGN_IN}
                           maxLength={64}
                           dir="ltr"
-                          aria-required
-                          placeholder={view.adapter.id === "whatsapp" ? "+39…" : ""}
+                          required
+                          placeholder={recipientExample(view.adapter.id)}
                           value={testTo}
                           onChange={setTestTo}
                           hint={t("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")}
