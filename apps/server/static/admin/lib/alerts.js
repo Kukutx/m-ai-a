@@ -195,7 +195,7 @@ export function alertsPanel({ onChange = () => {} } = {}) {
     const blocked = blockedText();
     const status = on
       ? h("p", {}, h("strong", { text: tx("Notifications are on for this computer.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))
-      : h("p", { class: "muted", text: tx("A notification on this computer when a request comes, or a visitor writes in a request you handle, also with the console closed. It never shows what visitors write.") });
+      : h("p", { class: "muted", text: tx("A notification on this computer when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.") });
     const buttons = on
       ? h(
           "div",

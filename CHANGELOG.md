@@ -2,6 +2,22 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 092** adds the table `operator_push_devices` (one row per computer where a person turned notifications on; the browser's push address is kept encrypted, and the row goes with the console session). Nothing existing is rewritten; the lock is waited for at most 5 s. Going back to an earlier version leaves it unused.
+- **A new dependency, `web-push`** (MPL-2.0, by the Mozilla team), for the push services' encryption and signature. **Web Push is on by default** (`WEB_PUSH`): with no key pair set, one is made at the first use and kept in the database ([configuration](docs/configuration.md#processes)). Behind a firewall that limits outgoing calls, allow the browsers' push services (`fcm.googleapis.com`, `*.notify.windows.com`, `updates.push.services.mozilla.com`, `*.push.apple.com`), or set `WEB_PUSH=false`.
+
+### New
+
+- **Notifications to operators, also with the console closed.** When a request for a person comes, everyone who can answer it (owners, admins and operators, each limited to their channels) is told; when the person writes again in a request someone handles, that person is told. **Turn on notifications on this computer**, beside the Inbox list's title (a bell, and a one-time offer above the list) and in **My account**, asks the browser for permission only after that click; notifications stay off until turned on, per person and computer. They come through the browser's push service, also with the console closed, for as long as the person stays signed in on that computer (where the browser or the server offers no push, the console shows them while it is open in a tab in the background); with the console in front, only the count and, when on, the sound change. A notification never shows what anyone wrote: only «New request» or «New message in a request» (in the person's console language) and the channel's name, and a click opens the request in the Inbox. **Send a test** shows one at once. Signing out, a session that ends, or a browser that drops the subscription removes the computer; the computer's push address is stored encrypted. The service worker (under `/admin/alerts/`) controls no page and caches nothing. The browser notification of 1.0.54 (**Browser notification when someone starts waiting**) is replaced by this; the sound stays, under **Alerts**.
+- **The Inbox counts requests as they come.** The number waiting on the **Inbox** menu item and in the tab's title follows a stream of the tenant's inbox changes (`GET /v1/admin/conversations/events`: ids only, limited to the person's channels) instead of a check every 25 seconds, which stays as the fallback.
+
+### Fixes
+
+- **Bulk «Mark as resolved» no longer closes a request a colleague took meanwhile.** The console re-read the requests after the confirmation, but a colleague could still take one between that read and its closing, or take over one another colleague handled. The release endpoint now takes `ifHandledBy` (who handled the request when the dialog opened) and refuses with `409`, `reason: "already_handled"`, under the row's lock, when someone else handles it now; the console names those it left open, as before.
+
 ## 1.0.54
 
 ### Before you upgrade

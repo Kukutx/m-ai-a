@@ -2961,7 +2961,7 @@
 "Notifications are on for this computer.": "此电脑已开启通知。",
 "They come also with the console closed, while you stay signed in here.": "只要你在这里保持登录，即使关闭控制台也会收到。",
 "They come while the console is open in a tab.": "控制台在某个标签页中打开时才会收到。",
-"A notification on this computer when a request comes, or a visitor writes in a request you handle, also with the console closed. It never shows what visitors write.": "有新请求，或访客在你处理的请求中发来消息时，在这台电脑上显示通知，即使控制台已关闭。通知不会显示访客写的内容。",
+"A notification on this computer when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.": "有新请求，或对方在你处理的请求中发来消息时，在这台电脑上显示通知，即使控制台已关闭。通知不会显示任何消息内容。",
 "Send a test": "发送测试",
 "Test sent: it shows among this computer's notifications.": "测试已发送：请在电脑的通知中查看。",
 "The test could not be sent. Try again.": "测试未能发送，请重试。",
