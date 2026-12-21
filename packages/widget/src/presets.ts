@@ -87,5 +87,5 @@ export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "ac
 export function presetName(value: string | null | undefined): PresetName {
   const v = (value ?? "").trim().toLowerCase();
   if (v === "pa" || v === "istituzionale") return "institutional";
-  return Object.prototype.hasOwnProperty.call(PRESET_BASE, v) ? (v as PresetName) : "default";
+  return ({}).hasOwnProperty.call(PRESET_BASE, v) ? (v as PresetName) : "default";
 }

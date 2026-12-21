@@ -1,4 +1,4 @@
-import { answeringAssistant, expect, test } from "./helpers.js";
+import { answeringAssistant, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 // The Mascot style (1.0.55), measured in the browser: a character as the button's picture with its text beside it
 // (64 px), its mark in the brand-coloured header (40 px, whole) and beside the answers, the character above the greeting
@@ -44,7 +44,7 @@ const LOOK = () => {
     preset: host.getAttribute("data-ga-preset"),
     header: host.getAttribute("data-ga-header"),
     launcher: launcher && { capsule: launcher.classList.contains("ga-l-capsule"), picture: picture?.getAttribute("src") ?? null, size: picture ? Math.round(box(picture).width) : null },
-    avatar: avatar && { own: avatar.classList.contains("ga-avatar-own"), src: avatar.querySelector("img")?.dataset.src ?? avatar.querySelector("img")?.getAttribute("src") ?? null, width: Math.round(box(avatar).width), height: Math.round(box(avatar).height) },
+    avatar: avatar && { own: avatar.classList.contains("ga-avatar-own"), src: avatar.querySelector("img")?.dataset.src ?? avatar.querySelector("img")?.getAttribute("src") ?? null, width: Math.round(box(avatar).width), height: Math.round(box(avatar).height), disc: getComputedStyle(avatar).backgroundColor, bar: getComputedStyle($(".ga-header")).backgroundColor },
     welcome: welcome && { src: welcome.dataset.src ?? welcome.getAttribute("src"), height: Math.round(box(welcome).height), bottom: Math.round(box(welcome).bottom), greeting: Math.round(box($(".ga-welcome h2")).top) },
     answerIcon: [...root.querySelectorAll(".ga-msg-icon")].pop()?.dataset.src ?? null,
     overflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
@@ -72,6 +72,9 @@ test("Mascot: the installation's character on the button with its text, its mark
   await expect.poll(async () => (await page.evaluate(LOOK)).welcome?.height).toBe(120);
   const start = await page.evaluate(LOOK);
   expect(start).toMatchObject({ preset: "mascot", header: "solid", avatar: { own: true, src: "https://images.example.test/mascot-mark.svg", width: 40, height: 40 } });
+  // The mark on the disc in the panel's colour (1.0.54), not on the bar in the accent: a mark drawn in the accent stays visible.
+  expect(start.avatar.disc).not.toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+  expect(start.avatar.disc).not.toBe(start.avatar.bar);
   expect(start.welcome.src).toBe("https://images.example.test/mascot-welcome.svg");
   // Above the greeting, not beside it.
   expect(start.welcome.greeting).toBeGreaterThanOrEqual(start.welcome.bottom);
@@ -147,4 +150,34 @@ test("on a phone with large text (390 px at 125 %) the character is 96 px above 
   expect(look.welcome.greeting).toBeGreaterThanOrEqual(look.welcome.bottom);
   expect(look.overflow).toBeLessThanOrEqual(0);
   expect(look.avatar).toMatchObject({ own: true, width: 40, height: 40 });
+});
+
+test("the console: Style → Mascot starts on the welcome page; back to another style, the start it had is put back and saved", async ({ page, request }) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const w = await town.widget(request, { preset: "institutional", welcomeStyle: "bubble" }, { name: "Mascot console" });
+  const theme = async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers })).json()).theme;
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.locator("tr", { hasText: "Mascot console" }).getByRole("button", { name: "Edit" }).click();
+  const form = page.locator("dialog[open]").last();
+  await openCategory(page, "Appearance");
+  const style = form.locator('[name="theme.preset"]');
+  const start = form.locator('[name="theme.welcomeStyle"]');
+  await expect(start).toHaveValue("bubble");
+  // The installation has a welcome picture (start-server.mjs): Mascot shows it on the welcome page.
+  await style.selectOption("mascot");
+  await expect(start).toHaveValue("hero");
+  await style.selectOption("default");
+  await expect(start).toHaveValue("bubble");
+  // A start chosen by hand while Mascot is on stays when the style changes.
+  await style.selectOption("mascot");
+  await start.selectOption("bubble");
+  await start.selectOption("hero");
+  await style.selectOption("default");
+  await expect(start).toHaveValue("hero");
+  await start.selectOption("bubble");
+  await form.getByRole("button", { name: "Save" }).click();
+  // Saved (the style changed from institutional), with the start the widget had.
+  await expect.poll(async () => (await theme()).preset ?? "default").toBe("default");
+  expect((await theme()).welcomeStyle).toBe("bubble");
 });

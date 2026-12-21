@@ -1040,10 +1040,28 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     }
   }
   // Choosing the Mascot style starts the chat on the welcome page, where its character shows (it can be changed back).
-  f.preset.addEventListener("change", () => {
-    if (f.preset.value !== "mascot" || f.welcomeStyle.value === "hero" || !(f.welcomeImageUrl.value.trim() || mascot?.welcome)) return;
-    f.welcomeStyle.value = "hero";
+  // Leaving the style puts back the start it replaced, unless the start was chosen by hand meanwhile: trying the style
+  // saves no start nobody chose.
+  let startBefore = null;
+  let switching = false;
+  const setStart = (value) => {
+    switching = true;
+    f.welcomeStyle.value = value;
     f.welcomeStyle.dispatchEvent(new Event("change", { bubbles: true }));
+    switching = false;
+  };
+  f.welcomeStyle.addEventListener("change", () => {
+    if (!switching) startBefore = null;
+  });
+  f.preset.addEventListener("change", () => {
+    if (f.preset.value !== "mascot") {
+      if (startBefore !== null) setStart(startBefore);
+      startBefore = null;
+      return;
+    }
+    if (f.welcomeStyle.value === "hero" || !(f.welcomeImageUrl.value.trim() || mascot?.welcome)) return;
+    startBefore = f.welcomeStyle.value;
+    setStart("hero");
   });
   for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
   for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl, f.intro]) el.addEventListener("input", update);

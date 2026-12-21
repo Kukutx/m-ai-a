@@ -55,7 +55,7 @@ function movePrefix(from: string, to: string): void {
 // and the MAiAConfig of then), so a remount does not load this file twice.
 (window.__mAiABoot = (current: unknown = document.currentScript) => {
   const w = window as unknown as Record<string, unknown>;
-  const own = (o: unknown, k: string): unknown => (o && Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
+  const own = (o: unknown, k: string): unknown => (o && ({}).hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
   // Page objects count only as plain objects: <a id="MAiAConfig" name="apiBase" href="…"> (DOM clobbering)
   // makes window.MAiAConfig an element, which must not configure anything.
   const plain = (x: unknown): x is object => !!x && Object.getPrototypeOf(x) === Object.prototype;

@@ -8,6 +8,17 @@ const bool = z
   .enum(["true", "false", "1", "0", "yes", "no"])
   .transform((v) => v === "true" || v === "1" || v === "yes");
 
+/** An https:// address with a host that parses (a port out of range, a bad host or `https:///x` refused here, by name). */
+function httpsAddress(v: string): boolean {
+  if (!/^https:\/\/[^/\s]\S*$/.test(v)) return false;
+  try {
+    const url = new URL(v);
+    return url.protocol === "https:" && url.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A picture of the installation's mascot (WIDGET_MASCOT_*): an https:// address, or an address on this server that
  * starts with / (such as /immagini/mascot-256.png, published by the reverse proxy as the sign-in page's images are).
@@ -16,7 +27,7 @@ const MascotPicture = z
   .string()
   .trim()
   .max(2048)
-  .refine((v) => /^https:\/\/\S+$/.test(v) || isServerImagePath(v), "must be an https:// address or an address on this server that starts with /")
+  .refine((v) => httpsAddress(v) || isServerImagePath(v), "must be an https:// address or an address on this server that starts with /")
   .optional();
 
 /** The longest a worker waits for a background job unless JOB_MAX_RUN_MS says otherwise (6 hours). */

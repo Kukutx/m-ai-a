@@ -46,7 +46,9 @@ describe("the installation's mascot pictures (WIDGET_MASCOT_*)", () => {
   });
 
   it("refuses anything else, naming the setting", () => {
-    for (const bad of ["http://cdn.example.org/a.png", "images/a.png", "//evil.example/a.png", "/images/../admin/x.png", "javascript:alert(1)"]) {
+    // Addresses a browser cannot load either: a port out of range, a host that does not parse, no host.
+    const unparsable = ["https://cdn.example.org:99999/m.png", "https://[", "https://exa%zz.org/m.png", "https:///x.png"];
+    for (const bad of ["http://cdn.example.org/a.png", "images/a.png", "//evil.example/a.png", "/images/../admin/x.png", "javascript:alert(1)", ...unparsable]) {
       expect(() => loadConfig({ ...BASE, WIDGET_MASCOT_BUTTON: bad }), bad).toThrow(ConfigError);
       expect(() => loadConfig({ ...BASE, WIDGET_MASCOT_BUTTON: bad }), bad).toThrow(/WIDGET_MASCOT_BUTTON/);
     }
