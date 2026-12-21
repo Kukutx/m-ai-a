@@ -1244,6 +1244,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     storage: choice([["local", tx("In the browser")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7, required: true }),
+    keepAsk: h("input", { type: "checkbox", checked: w?.features.keepAsk === true }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
@@ -1320,14 +1321,32 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     narrow(keepDaysField),
   );
+  // The question at the first close (1.0.55): only with keeping on. With "Ask whether to continue" too, a visitor who
+  // closed without choosing is asked a second time at the next open: said under it, not refused.
+  const askTwice = note(tx("With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open."));
+  const keepAskBox = h(
+    "div",
+    { style: "display:grid;gap:var(--space-4);min-width:0" },
+    tick(
+      f.keepAsk,
+      tx("Ask when the chat is closed"),
+      tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
+      tx("Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing."),
+    ),
+    askTwice,
+  );
+  keepBox.append(keepAskBox);
   const syncKeep = () => {
     keepBox.hidden = f.storage.value !== "session";
-    keepDaysField.hidden = !f.keep.checked;
+    keepDaysField.hidden = keepAskBox.hidden = !f.keep.checked;
+    askTwice.hidden = !f.keepAsk.checked || f.resumeConversation.value !== "ask";
     // A hidden field never blocks saving.
     f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
   };
   f.storage.addEventListener("change", syncKeep);
   f.keep.addEventListener("change", syncKeep);
+  f.keepAsk.addEventListener("change", syncKeep);
+  f.resumeConversation.addEventListener("change", syncKeep);
   syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
   const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked at the bottom of the chat as \"Privacy notice\"."));
@@ -1340,7 +1359,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1475,6 +1494,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             keep: f.keep.checked,
             // Hidden: what was saved stays (a value typed there never blocks saving); empty: the default.
             keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
+            keepAsk: f.keepAsk.checked,
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             attachmentsToPerson: f.attachmentsToPerson.checked,
