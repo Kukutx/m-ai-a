@@ -61,15 +61,19 @@ const NAMED = {
   "test.create": `${tx("AI model")}: ${tx("test")}`,
   "test-api.create": `${tx("Knowledge source")}: ${tx("test")}`,
 };
+/** A dictionary's own entry ("constructor" is no action), else undefined. */
+const own = (dict, key) => (Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined);
+/** An action's name in words, from NAMED or from exactly `resource.verb`; null when this console does not know it. */
+const known = (action) => {
+  const named = own(NAMED, String(action));
+  if (named) return named;
+  const parts = String(action).split(".");
+  if (parts.length !== 2) return null;
+  const resource = own(RESOURCES, parts[0]);
+  const verb = own(VERBS, parts[1]);
+  return resource && verb ? `${resource}: ${verb}` : null;
+};
 /** Whether an action has a name in words (the console's own test holds every action the server writes to it). */
-export const knownAction = (action) => {
-  if (NAMED[action]) return true;
-  const [resource, verb] = String(action).split(".");
-  return !!(RESOURCES[resource] && VERBS[verb]);
-};
+export const knownAction = (action) => known(action) !== null;
 /** An action in words; one this console does not know yet reads «Other change», its code stays in the technical details. */
-export const actionLabel = (action) => {
-  if (NAMED[action]) return NAMED[action];
-  const [resource, verb] = String(action).split(".");
-  return RESOURCES[resource] && VERBS[verb] ? `${RESOURCES[resource]}: ${VERBS[verb]}` : tx("Other change");
-};
+export const actionLabel = (action) => known(action) ?? tx("Other change");

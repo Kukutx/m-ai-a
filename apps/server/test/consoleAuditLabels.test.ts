@@ -87,4 +87,11 @@ describe("audit log labels", () => {
     expect(view.actionLabel("public-name.upsert")).toBe("Name people see: save");
     expect(view.actionLabel("examples.create")).toBe("Ready-made quick replies added");
   });
+
+  it("reads only its own names and exactly two parts", () => {
+    for (const a of ["users.create.extra", "constructor", "constructor.create", "users.constructor", "toString", "__proto__.create", "users.", ".create"]) {
+      expect(view.knownAction(a), a).toBe(false);
+      expect(view.actionLabel(a), a).toBe("Other change");
+    }
+  });
 });
