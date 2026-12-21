@@ -15,7 +15,7 @@
  * - leave no row joining A's and B's (an A assistant listing B's source, an A widget on B's assistant).
  * A filter in a query or a body naming B's object answers as for an id that does not exist (an empty list, a 404 or a
  * 400): nothing of B's comes back and nothing of B's changes.
- * The exceptions are listed below, each with its reason (PUBLIC, PLATFORM, ANSWERS_WITHOUT_REFUSING, REFUSED_BEFORE_LOOKING).
+ * The exceptions are listed below, each with its reason (PUBLIC, PLATFORM, REFUSED_BEFORE_LOOKING).
  * Then every route is called as A with A's own ids, which must not be refused: so a 404 above came from the
  * organisation's filter, not from a call that could never work. Needs TEST_DATABASE_URL.
  */
@@ -125,15 +125,6 @@ const PUBLIC: Record<string, string> = {
  * credentials are refused on every one of its routes (401, 403 or 404), with B's ids, and nothing of B's comes back.
  */
 const PLATFORM = /^\/v1\/platform\//;
-
-/**
- * Routes that answer B's id without refusing it, with the reason. Each is still called with every credential and must
- * answer nothing of B's and change nothing of B's (B holds data under each). An entry no longer needed fails the test.
- */
-const ANSWERS_WITHOUT_REFUSING: Record<string, string> = {
-  "GET /v1/admin/webhooks/{id}/deliveries":
-    "lists the deliveries of the caller's own organisation for that webhook id: an empty list for another organisation's webhook, as for one that does not exist",
-};
 
 /**
  * Refusals that come before any object is looked up, by their reason, each with why: still a refusal of B's object,
@@ -608,7 +599,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     expect(unlisted, "public routes taking an organisation's id: list each in PUBLIC with why another organisation's id is refused").toEqual([]);
     // Every route of the admin API, the widget's API, the channels and the platform is declared with route(), so it is walked here.
     expect(outsideRoutes(c.app).filter((k) => /\s\/v1\//.test(k))).toEqual([]);
-    for (const key of [...Object.keys(NO_CONTROL), ...Object.keys(PUBLIC), ...Object.keys(ANSWERS_WITHOUT_REFUSING)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
+    for (const key of [...Object.keys(NO_CONTROL), ...Object.keys(PUBLIC)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
     for (const key of [...Object.keys(BODY), ...Object.keys(QUERY)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
     // Each of A's ways in is walked.
     expect(creds.map((x) => x.name).slice(0, 3)).toEqual(["A's console session", "A's admin key", "A's visitor"]);
@@ -618,7 +609,6 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const before = await state();
     expect([...before.mixed.keys()], "rows joining A's and B's before the test").toEqual([]);
     const failures: string[] = [];
-    const answered = new Set<string>();
     let calls = 0;
     for (const r of routes) {
       if (isPlatform(r) || !r.params.length) continue;
@@ -648,11 +638,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
           const label = `${r.key} (${plan.label}; ${cred.name})`;
           report(`path\t${res.status}\t${label}`);
           const sent = `${path} ${JSON.stringify(body ?? "")} ${JSON.stringify(query ?? "")}`;
-          if (objects > 0 && !refused(r, cred, res)) {
-            if (r.key in ANSWERS_WITHOUT_REFUSING && res.status < 300) answered.add(r.key);
-            else failures.push(`${label}: ${res.status} ${res.text.slice(0, 200)}`);
-          }
-          if (res.status >= 500) failures.push(`${label}: ${res.status} ${res.text.slice(0, 200)}`);
+          if (objects > 0 && !refused(r, cred, res)) failures.push(`${label}: ${res.status} ${res.text.slice(0, 200)}`);
+          else if (res.status >= 500) failures.push(`${label}: ${res.status} ${res.text.slice(0, 200)}`);
           const leaked = leaks(res.text, sent);
           if (leaked.length) failures.push(`${label}: answers B's ${leaked.join(", ")}`);
           const { changed, joined } = compare(before, await state());
@@ -661,7 +648,6 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
         }
       }
     }
-    for (const key of Object.keys(ANSWERS_WITHOUT_REFUSING)) if (!answered.has(key)) failures.push(`${key} refuses B's id now: remove it from ANSWERS_WITHOUT_REFUSING`);
     expect(failures).toEqual([]);
     expect(calls).toBeGreaterThan(300);
   }, 900_000);

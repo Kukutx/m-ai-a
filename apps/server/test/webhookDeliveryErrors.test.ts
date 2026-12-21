@@ -117,4 +117,25 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
     expect(old.body[0].lastError).toBe("HTTP 500 Internal Server Error");
     expect(old.text).not.toContain("receiver-says");
   });
+
+  it("answers 404 for a webhook that does not exist or is another organization's, as every route naming one", async () => {
+    const other = await createTenant(sql, "Other");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "other", k.hash, k.prefix);
+    const theirs = (await call(k.key, "POST", "/webhooks", { url: "https://hooks.example.com/other", events: ["handoff.requested"] })).body.webhook;
+    await sql`INSERT INTO jobs (id, tenant_id, type, payload, status, attempts, last_error)
+      VALUES ('job_other_delivery', ${other}, 'deliver_webhook', ${sql.json({ webhookId: theirs.id, event: "handoff.requested" } as never)}, 'failed', 3, 'HTTP 500 Internal Server Error')`;
+    for (const token of [adminKey, viewer]) {
+      for (const id of [theirs.id, "whk_does_not_exist"]) {
+        const r = await call(token, "GET", `/webhooks/${id}/deliveries`);
+        expect(r.status, r.text).toBe(404);
+        expect(r.body.error.code).toBe("not_found");
+        expect(r.text).not.toContain("job_other_delivery");
+      }
+    }
+    // Its own organization still sees it.
+    const own = await call(k.key, "GET", `/webhooks/${theirs.id}/deliveries`);
+    expect(own.status).toBe(200);
+    expect(own.body.map((d: { id: string }) => d.id)).toEqual(["job_other_delivery"]);
+  });
 });
