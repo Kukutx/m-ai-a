@@ -6,6 +6,8 @@ import { expect, openCategory, openPage, seed, signIn, test } from "./helpers.js
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
 test("the widget editor saves the answer languages, the main language first", async ({ page }) => {
+  // The widget editor opened and saved three times.
+  test.setTimeout(90_000);
   const headers = auth();
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers })).json();
   const name = `Answer languages e2e ${Date.now().toString(36)}`;
