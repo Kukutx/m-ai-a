@@ -1,6 +1,6 @@
-// The classic console's CSV export of Conversations is read by other programs: its header row and the «Written by»
-// of a visitor's message stay those of 1.0.53, whatever the page itself calls them. A rename comes as a new column,
-// the old one kept for a release.
+// The classic console's CSV export of Conversations is read by other programs: its header row, the time of a message
+// and the «Written by» of a visitor's message stay those of 1.0.53, whatever the page itself calls them. A rename
+// comes as a new column, the old one kept for a release.
 import { readFileSync } from "node:fs";
 import { expect, seed, signIn, test } from "./helpers.js";
 
@@ -35,4 +35,7 @@ test("the CSV export keeps the columns and values of 1.0.53", async ({ page }) =
   expect(asked, "the visitor's message is in the file").toBeTruthy();
   expect(asked[1]).toMatch(/^anon:e2e-csv-visitor-/);
   expect(asked[3]).toBe("Visitor");
+  // The time as before: ordinary spaces (the no-break ones that keep it on one line are for the screen only).
+  expect(asked[2]).not.toContain("\u00a0");
+  expect(asked[2]).toMatch(/\d{4}, \d{2}:\d{2}/);
 });
