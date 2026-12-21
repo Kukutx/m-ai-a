@@ -288,6 +288,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const side = { name, tenantId, marker, origin, ip, owner, key, visitor: "", channelSecret: "", ids: {} } as Side;
     const ids = side.ids;
     const M = marker;
+    // Ids made here hold no marker: A sends B's ids, and what A sent does not count as B's in an answer.
+    const made = (prefix: string) => `${prefix}_${randomBytes(6).toString("hex")}`;
 
     ids.source = (await ok(side, "POST", "/sources", { name: `Guide ${M}`, type: "manual" })).id;
     await ok(side, "PUT", `/sources/${ids.source}/documents`, { title: `Opening hours ${M}`, content: `# Opening hours ${M}\n\nThe office ${M} opens at nine and closes at five.` });
@@ -307,7 +309,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     await ok(side, "PATCH", `/assistants/${ids.assistant}`, { name: `Helper ${M} two` });
     await ok(side, "POST", `/assistants/${ids.assistant}/suggestions`, { text: `Where is the office of ${M}?`, fromVisitor: true });
     // A question suggested from the assistant's verified answers, as their check leaves it.
-    ids.suggestion = `sug_${M}`;
+    ids.suggestion = made("sug");
     await c.sql`INSERT INTO suggestion_items (id, tenant_id, origin, assistant_id, external_id, language, text, rank)
       VALUES (${ids.suggestion}, ${tenantId}, 'answers', ${ids.assistant}, ${ids.answer}, 'en', ${`When does ${M} open?`}, 1)`;
     // The organisation's logo, shown as the widget's icon (GET /v1/widgets/{id}/logo serves it).
@@ -350,7 +352,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     ids.key = (await ok(side, "GET", "/keys"))[0].id;
     // The owner signs in with a password (a person of the identity provider has no passkeys of ours to manage).
     await c.sql`UPDATE console_users SET password_hash = ${"$argon2id$fixture"} WHERE id = ${owner.id}`;
-    ids.passkey = `pkey_${M}`;
+    ids.passkey = made("pkey");
     await c.sql`INSERT INTO console_passkeys (id, user_id, credential_id, public_key, rp_id, name)
       VALUES (${ids.passkey}, ${owner.id}, ${`cred-${M}`}, ${Buffer.from("key")}, 'console.example.com', ${`Phone ${M}`})`;
 
@@ -366,7 +368,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     expect(conv.status, conv.text).toBe(201);
     ids.conversation = JSON.parse(conv.text).id;
     // A file in the conversation, as an upload leaves it (the extractive model reads none, so it is stored directly).
-    ids.attachment = `att_${M}`;
+    ids.attachment = made("att");
     await c.sql`INSERT INTO attachments (id, tenant_id, conversation_id, media_type, name, size, data)
       VALUES (${ids.attachment}, ${tenantId}, ${ids.conversation}, 'image/png', ${`dot-${M}.png`}, ${PNG.byteLength}, ${Buffer.from(PNG)})`;
     const asked = await send(side, "visitor", "POST", `/v1/conversations/${ids.conversation}/runs`, { body: { content: `When does the office ${M} open?` } });
@@ -376,7 +378,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     await until(`${name}'s answer`, async () => (await c.sql`SELECT 1 FROM runs WHERE id = ${ids.run!} AND finished_at IS NOT NULL`).length > 0);
     ids.message = (await c.sql<{ id: string }[]>`SELECT assistant_message_id AS id FROM runs WHERE id = ${ids.run!}`)[0]!.id;
     ids.subject = (await c.sql<{ s: string }[]>`SELECT subject_id AS s FROM conversations WHERE id = ${ids.conversation!}`)[0]!.s;
-    ids.memory = `mem_${M}`;
+    ids.memory = made("mem");
     await c.sql`INSERT INTO memories (id, tenant_id, subject_id, content, conversation_id) VALUES (${ids.memory}, ${tenantId}, ${ids.subject}, ${`Prefers mornings, ${M}`}, ${ids.conversation!})`;
 
     // A person on the channel: their thread, conversation and the answer sent to them.
@@ -392,6 +394,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     await until(`${name}'s channel run`, async () => (await c.sql`SELECT 1 FROM runs WHERE widget_id = ${ids.channelWidget!} AND finished_at IS NULL`).length === 0);
 
     for (const [k, v] of Object.entries(ids)) expect(v, `${name}'s ${k}`).toBeTruthy();
+    // B's marker in an answer is B's data only while A never sends it: no id A may send holds it.
+    for (const [k, v] of Object.entries(ids)) expect(v!.includes(M), `${name}'s ${k} holds the marker`).toBe(false);
     return side;
   }
 
