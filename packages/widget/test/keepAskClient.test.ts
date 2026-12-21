@@ -23,6 +23,8 @@ let ended: string[] = [];
 /** Who started each conversation (its anonymous id), and each read of one: the conversation and the id whose session read it. */
 let owners: Record<string, string> = {};
 let reads: { c: string; anon: string }[] = [];
+/** The anonymous id of each request to start a conversation. */
+let posts: string[] = [];
 
 function stub(features: object) {
   vi.stubGlobal(
@@ -49,6 +51,7 @@ function stub(features: object) {
         ended.push(anon);
         return new Response(null, { status: 204 });
       }
+      if (path === "/v1/conversations" && (init?.method ?? "GET") === "POST") posts.push(anon);
       if (path === "/v1/conversations" && closed[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
       if (path === "/v1/conversations" && (init?.method ?? "GET") === "GET") return json({ items: [], nextCursor: null });
       if (path === "/v1/conversations" && (init?.method ?? "GET") === "POST") {
@@ -86,6 +89,7 @@ beforeEach(() => {
   ended = [];
   owners = {};
   reads = [];
+  posts = [];
 });
 
 afterEach(() => {
@@ -292,10 +296,13 @@ describe("a kept conversation in which a person was asked for, then New conversa
     expect(await c.keep(a.id)).not.toBeNull();
     // A request for a person in it, followed in this tab; then New conversation: refused under the kept id, started under a new one.
     c.set("handoff", JSON.stringify({ c: a.id, t: Date.now() }));
+    posts = [];
     const b = await c.createConversation();
     c.set("conversation", b.id); // in use (the chat sets it)
     const next = c.get("anon")!;
     expect(next).not.toBe(kept);
+    // Started under the new id at once: the kept id, closed to its conversation, is not asked to start another.
+    expect(posts).toEqual([next]);
     expect(owners[b.id]).toBe(next);
     expect(c.isHeld(a.id)).toBe(true);
     expect((await c.heldConversations()).map((x) => x.id)).toEqual([a.id]);

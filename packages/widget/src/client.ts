@@ -808,9 +808,10 @@ export class Client {
   private ownPerConversation() {
     // A request for a person followed in this tab under this id, also one the new conversation stopped following: its
     // conversation stays reachable, so the id stays (it then owns two conversations, and neither is kept: see
-    // soleConversation).
+    // soleConversation). Not an id closed to the conversation kept with it: it starts no other, so a new one at once
+    // (that conversation stays in History, see held).
     const helped = this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"));
-    if (this.isolated && !helped) this.newVisitor();
+    if (this.isolated && (!helped || this.holdsKept())) this.newVisitor();
   }
 
   /**
