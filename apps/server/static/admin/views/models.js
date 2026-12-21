@@ -400,14 +400,17 @@ function aliasNames(aliases) {
   return [...new Set(["standard", "fast", "private", ...aliases.map((m) => m.alias)])];
 }
 
-/** What to fix on AWS Bedrock, by the API's code; null where the usual words fit. */
-function bedrockProblem(code) {
+/**
+ * What to fix on AWS Bedrock, by the API's code; null where the usual words fit. A refusal and a model not found are
+ * AWS's words only when AWS answered (`status`): a key missing is found before any call.
+ */
+function bedrockProblem(code, status) {
   const bedrock = PRESETS.find((p) => p.id === "bedrock");
   switch (code) {
     case "auth_failed":
-      return tx("AWS refused the call: check that the Bedrock API key is right and not expired, that its permissions allow this model, and that the model is enabled for the AWS account.");
+      return status == null ? null : tx("AWS refused the call: check that the Bedrock API key is right and not expired, that its permissions allow this model, and that the model is enabled for the AWS account.");
     case "model_not_found":
-      return tx("AWS did not find this model in that Region: check the inference profile id (for example {0}) and the Region in the address.", bedrock.example);
+      return status == null ? null : tx("AWS did not find this model in that Region: check the inference profile id (for example {0}) and the Region in the address.", bedrock.example);
     case "unreachable":
       return tx("AWS Bedrock could not be reached at this address: Claude answers at Bedrock's address in your AWS Region, ending in /anthropic, for example {0}.", bedrock.baseUrl);
     case "bad_response":
@@ -419,11 +422,12 @@ function bedrockProblem(code) {
 
 /** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. `bedrock`: the model is on AWS Bedrock. */
 function modelProblem(code, status, bedrock = false) {
-  const aws = bedrock ? bedrockProblem(code) : null;
+  const aws = bedrock ? bedrockProblem(code, status) : null;
   if (aws) return aws;
   switch (code) {
     case "auth_failed":
-      return tx("The API key was refused: check that it is right and still active.");
+      // Without an answer of the server, no key was sent.
+      return status == null ? tx("The API key is missing: enter it.") : tx("The API key was refused: check that it is right and still active.");
     case "no_credit":
       return tx("The account has no credit left: top it up with the provider.");
     case "model_not_found":
@@ -727,6 +731,12 @@ function modelForm(x, names, markings, first, taken = []) {
    * is where nothing goes; the test and saving say so, and the model list is not asked for.
    */
   const addressInView = () => endpoint === "own" || (!urlField.hidden && (f.baseUrl.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true));
+  // A problem of the address while none is on screen (Claude's own API, as with a Bedrock key or model id): said at the
+  // provider, where AWS Bedrock (Claude) is chosen, not on the hidden address field.
+  const atShown = (err) => {
+    if (endpoint === "own" && Array.isArray(err?.details)) for (const d of err.details) if (d?.path === "baseUrl") d.path = "provider";
+    return err;
+  };
   const addressHidden = () => notice(tx("The server's address is not on screen, so nothing was sent. Close this window and open it again."), true);
   /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
   const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
@@ -983,7 +993,7 @@ function modelForm(x, names, markings, first, taken = []) {
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
       modelChanged(true);
     } catch (err) {
-      if (current()) found.replaceChildren(requestProblem(err, form, aboutBedrock(preset, shownAddress(), modelValue())));
+      if (current()) found.replaceChildren(requestProblem(atShown(err), form, aboutBedrock(preset, shownAddress(), modelValue())));
     }
   };
   const loadSoon = () => {
@@ -1002,8 +1012,9 @@ function modelForm(x, names, markings, first, taken = []) {
     text: tx("Test the connection"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
-        // AWS Bedrock's address first: without it nothing is asked (the key would be for Anthropic's API).
+        // AWS Bedrock's address first: without it nothing is asked (the key would be for Anthropic's API). Then the key and the model.
         if (preset.address && !f.baseUrl.checkValidity()) return f.baseUrl.reportValidity();
+        if (f.apiKey.required && !f.apiKey.checkValidity()) return f.apiKey.reportValidity();
         if (!modelValue()) return f.model.reportValidity();
         if (keyUnbound()) return keyAgain(false);
         if (!addressInView()) return result.replaceChildren(addressHidden());
@@ -1018,7 +1029,7 @@ function modelForm(x, names, markings, first, taken = []) {
           const r = await api("POST", "/model-connections/test", probe());
           if (current()) result.replaceChildren(testResult(r, aws));
         } catch (err) {
-          if (current()) result.replaceChildren(requestProblem(err, form, aws));
+          if (current()) result.replaceChildren(requestProblem(atShown(err), form, aws));
         }
       }),
   });
@@ -1151,7 +1162,7 @@ function modelForm(x, names, markings, first, taken = []) {
               return msg.replaceChildren(notice(tx("Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again."), true));
             if (err?.code === "conflict" && ["key_changed", "approval_changed"].includes(err.details?.reason))
               return msg.replaceChildren(notice(tx("Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again."), true));
-            msg.replaceChildren(errorNotice(err, form));
+            msg.replaceChildren(errorNotice(atShown(err), form));
           }
         }),
     },

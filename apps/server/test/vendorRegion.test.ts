@@ -416,9 +416,27 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     // Spaces around the id change nothing.
     await refused("POST", "/model-connections", { ...bedrock, model: " global.anthropic.claude-haiku-5-5 " });
     await refused("POST", "/model-connections", { ...bedrock, model: "claude-haiku-5-5", apiKey: "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw" });
-    // The connection test answers the same before any call.
-    const probe = await admin("POST", "/model-connections/test", { provider: "anthropic", model: bedrock.model, apiKey: bedrock.apiKey });
-    expect(probe).toMatchObject({ ok: false, code: "unreachable" });
+    // The connection test and the model list answer the same, before any call.
+    await refused("POST", "/model-connections/test", { provider: "anthropic", model: bedrock.model, apiKey: bedrock.apiKey });
+    await refused("POST", "/model-connections/models", { provider: "anthropic", apiKey: "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw" });
+    // A Bedrock API key goes only to AWS Bedrock's own address: not to Anthropic's, nor to a host that only starts like
+    // AWS's or puts it before an @, also sent with a space before it; and Bedrock's address only over https.
+    const refusedAt = async (path: string, body: unknown, reason: string) => {
+      const r = await call(app, adminKey, "POST", `/v1/admin${path}`, body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(r.body.error.details).toEqual([expect.objectContaining({ path: "baseUrl", reason })]);
+    };
+    for (const baseUrl of [
+      "https://api.anthropic.com",
+      "https://bedrock-runtime.eu-south-1.amazonaws.com.attacker.example/anthropic",
+      "https://bedrock-runtime.eu-south-1.amazonaws.com@attacker.example/anthropic",
+    ]) {
+      const absk = { ...bedrock, apiKey: " ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", baseUrl };
+      await refusedAt("/model-connections", absk, "bedrock_address_required");
+      await refusedAt("/model-connections/test", absk, "bedrock_address_required");
+      await refusedAt("/model-connections/models", absk, "bedrock_address_required");
+    }
+    await refusedAt("/model-connections", { ...bedrock, baseUrl: "http://bedrock-runtime.eu-south-1.amazonaws.com/anthropic" }, "bedrock_address_https");
     // With the address it is saved, the id without its spaces; taking the address away later is refused too.
     const saved = await admin("POST", "/model-connections", { ...bedrock, model: ` ${bedrock.model} `, baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic" }, 201);
     expect(saved.model).toBe(bedrock.model);

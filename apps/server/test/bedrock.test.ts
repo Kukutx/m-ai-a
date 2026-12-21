@@ -1,7 +1,15 @@
 /**
- * Claude on AWS Bedrock's Messages API (1.0.54), offline: the requests and answers replayed in the shapes AWS and Anthropic
- * document (https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html), errors in AWS's and in
- * Anthropic's body shape (AWS does not document the body on this route). Nothing here calls AWS.
+ * Claude on AWS Bedrock's Messages API (1.0.55), offline: the requests and answers replayed in the shapes AWS and Anthropic
+ * document, errors in AWS's and in Anthropic's body shape (AWS does not document the body on this route). Nothing here
+ * calls AWS. The request, as documented (read 2026-12-21):
+ * - https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html: POST
+ *   https://bedrock-runtime.{region}.amazonaws.com/anthropic/v1/messages, the model (an inference profile id) in the body,
+ *   Anthropic's Messages API body and its server-sent events; `anthropic_version` in the body is InvokeModel's only.
+ * - https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html: a Bedrock API key as `Authorization: Bearer`.
+ * - https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy.md: the SDK's default
+ *   `anthropic-version` (2026-10-21) works on bedrock-runtime for Claude 4.7 and later.
+ * - https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html: `output_config.effort`
+ *   on Claude Opus, Sonnet and Haiku 5.5.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnthropicChat } from "../src/models/anthropic.js";
@@ -94,12 +102,17 @@ describe("Claude on AWS Bedrock's Messages API", () => {
     expect(net.calls).toHaveLength(1);
     const [call] = net.calls;
     expect(call!.url).toBe(`${BASE}/v1/messages`);
-    // The SDK sends the key as a bearer token, as AWS documents for Bedrock API keys (api-keys-use.html).
+    expect(call!.headers.get("content-type")).toBe("application/json");
+    // The SDK sends the key as a bearer token, as AWS documents for Bedrock API keys (api-keys-use.html), and no x-api-key.
     expect(call!.headers.get("authorization")).toBe(`Bearer ${KEY}`);
-    expect(call!.headers.get("anthropic-version")).toBeTruthy();
+    expect(call!.headers.get("x-api-key")).toBeNull();
+    // The SDK's version, which Bedrock takes for Claude 4.7 and later (another one is a change to check against AWS first).
+    expect(call!.headers.get("anthropic-version")).toBe("2026-10-21");
     // No beta header, and no server-side fallbacks (Bedrock has none: the router fails over instead).
     expect(call!.headers.get("anthropic-beta")).toBeNull();
-    expect(call!.body).toMatchObject({ model: MODEL, stream: true, max_tokens: 512 });
+    expect(call!.body).toMatchObject({ model: MODEL, stream: true, max_tokens: 512, output_config: { effort: "low" } });
+    // InvokeModel's body field, not this route's (the version is the header).
+    expect(call!.body).not.toHaveProperty("anthropic_version");
     expect(call!.body).not.toHaveProperty("fallbacks");
     expect(call!.body).not.toHaveProperty("betas");
     // Prompt caching through explicit breakpoints (Bedrock has no automatic top-level cache_control).
@@ -147,6 +160,7 @@ describe("Claude on AWS Bedrock's Messages API", () => {
     ["key not valid", 401, ['{"message":"Invalid API Key format: Must start with pre-defined prefix"}'], true, "auth_failed", /Bedrock API key/],
     ["use case details not sent (models before Claude Opus 4.7)", 404, ['{"message":"Model use case details have not been submitted for this account. Fill out the Anthropic use case details form before using the model."}'], true, "model_not_found", /use case/],
     ["no on-demand use", 400, ['{"message":"Invocation of model ID anthropic.claude-haiku-5-5 with on-demand throughput isn\\u2019t supported. Retry your request with the ID or ARN of an inference profile that contains this model."}'], true, "model_not_found", /inference profile/],
+    ["model id not known", 400, ['{"message":"The provided model identifier is invalid."}'], true, "model_not_found", /inference profile id/],
     ["validation", 400, ['{"message":"messages: text content blocks must be non-empty"}'], false, "upstream_error", null],
   ];
   for (const [what, status, bodies, failsOver, code, says] of ERRORS) {
@@ -223,13 +237,62 @@ describe("Claude on AWS Bedrock's Messages API", () => {
     expect(targetProblem({ provider: "anthropic", baseUrl: null, apiKey: "sk-ant-test-000000000000", model: "claude-haiku-5-5" })).toBeNull();
     expect(targetProblem({ provider: "anthropic", baseUrl: BASE, apiKey: KEY, model: MODEL })).toBeNull();
     expect(targetProblem({ provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", apiKey: KEY, model: "eu.anthropic.claude-haiku-5-5" })).toBeNull();
-    // The connection test refuses it before any call, with a code about the address.
-    const r = await testConnection({ id: "t", provider: "anthropic", baseUrl: null, model: MODEL, apiKey: KEY }, false);
-    expect(r).toMatchObject({ ok: false, code: "unreachable" });
-    expect(r.error).toContain("for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic,");
-    const path = await testConnection({ id: "t", provider: "anthropic", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com", model: MODEL, apiKey: KEY }, false);
-    expect(path).toMatchObject({ ok: false, code: "unreachable" });
+    // The connection test and the model list refuse it before any call, as saving does: 400 with the reason at baseUrl.
+    const at = (reason: string) => ({ code: "bad_request", details: [{ path: "baseUrl", reason }] });
+    const r = testConnection({ id: "t", provider: "anthropic", baseUrl: null, model: MODEL, apiKey: KEY }, false);
+    await expect(r).rejects.toMatchObject(at("bedrock_address_required"));
+    await expect(r).rejects.toMatchObject({ message: expect.stringContaining("for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic,") });
+    const path = testConnection({ id: "t", provider: "anthropic", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com", model: MODEL, apiKey: KEY }, false);
+    await expect(path).rejects.toMatchObject(at("bedrock_address_path"));
+    const absk = "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw";
+    await expect(listProviderModels({ provider: "anthropic", baseUrl: null, apiKey: absk }, false)).rejects.toMatchObject(at("bedrock_address_required"));
+    await expect(listProviderModels({ provider: "anthropic", baseUrl: "https://api.anthropic.com", apiKey: absk }, false)).rejects.toMatchObject(at("bedrock_address_required"));
+    // The rules without a reason keep the connection test's answer, and say their code to the model list.
+    expect(await testConnection({ id: "t", provider: "anthropic", baseUrl: BASE, model: MODEL, apiKey: null }, false)).toMatchObject({ ok: false, code: "auth_failed", status: null });
+    await expect(listProviderModels({ provider: "anthropic", baseUrl: null, apiKey: null }, false)).rejects.toMatchObject({ details: { reason: "auth_failed" } });
     expect(net.calls).toHaveLength(0);
+  });
+
+  it("sends a Bedrock API key only to AWS Bedrock's own address, over https, whatever the kind", () => {
+    const keys = ["ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", "bedrock-api-key-dGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5"];
+    // Pasted with spaces or a line break around it, as an API client may send it.
+    const padded = [" ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", "\tbedrock-api-key-dGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5\n"];
+    const elsewhere = [
+      "https://api.anthropic.com",
+      "https://llm-gateway.example.com/anthropic",
+      // Look-alikes: AWS's host as the start of another one, as a user name before another host, a typo.
+      "https://bedrock-runtime.eu-south-1.amazonaws.com.attacker.example/anthropic",
+      "https://bedrock-runtime.eu-south-1.amazonaws.com@attacker.example/anthropic",
+      "https://bedrock-runtime.eu-south-1.amazonaws.co/anthropic",
+      "https://bedrock-runtime-eu-south-1.amazonaws.com/anthropic",
+    ];
+    for (const apiKey of [...keys, ...padded]) {
+      for (const baseUrl of elsewhere) {
+        for (const provider of ["anthropic", "openai-compatible"] as const) {
+          expect(targetProblem({ provider, baseUrl, apiKey, model: MODEL }), `${provider} ${baseUrl} ${JSON.stringify(apiKey)}`).toMatchObject({ code: "unreachable", reason: "bedrock_address_required" });
+        }
+      }
+      expect(targetProblem({ provider: "anthropic", baseUrl: null, apiKey, model: "claude-haiku-5-5" }), JSON.stringify(apiKey)).toMatchObject({ reason: "bedrock_address_required" });
+      // AWS's own addresses take it: a Region, a VPC endpoint, a fully qualified host, Bedrock's OpenAI-compatible route.
+      expect(targetProblem({ provider: "anthropic", baseUrl: BASE, apiKey })).toBeNull();
+      expect(targetProblem({ provider: "anthropic", baseUrl: "https://vpce-0a1b2c3d4e5f67890-abcdefgh.bedrock-runtime.eu-central-1.vpce.amazonaws.com/anthropic", apiKey })).toBeNull();
+      expect(targetProblem({ provider: "anthropic", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com./anthropic", apiKey })).toBeNull();
+      expect(targetProblem({ provider: "openai-compatible", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/openai/v1", apiKey })).toBeNull();
+    }
+    // Other keys keep their rules: an address in front of Claude, a key that only has the same letters inside.
+    expect(targetProblem({ provider: "anthropic", baseUrl: "https://llm-gateway.example.com", apiKey: "sk-ant-test-ABSK0000" })).toBeNull();
+    expect(targetProblem({ provider: "anthropic", baseUrl: "https://llm-gateway.example.com", apiKey: KEY })).toBeNull();
+
+    // In clear text the bearer key could be read on the way: AWS Bedrock's address is https only, for any key.
+    for (const provider of ["anthropic", "openai-compatible"] as const) {
+      for (const apiKey of [keys[0]!, KEY]) {
+        const path = provider === "anthropic" ? "/anthropic" : "/openai/v1";
+        expect(targetProblem({ provider, baseUrl: `http://bedrock-runtime.eu-south-1.amazonaws.com${path}`, apiKey }), provider).toMatchObject({ code: "unreachable", reason: "bedrock_address_https" });
+        expect(targetProblem({ provider, baseUrl: `http://vpce-0a1b2c3d4e5f67890-abcdefgh.bedrock-runtime.eu-central-1.vpce.amazonaws.com${path}`, apiKey })).toMatchObject({ reason: "bedrock_address_https" });
+      }
+    }
+    // Another address over http keeps its rules (a server on this network).
+    expect(targetProblem({ provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", apiKey: null })).toBeNull();
   });
 
   it("knows Bedrock's address with a trailing dot in its host", () => {

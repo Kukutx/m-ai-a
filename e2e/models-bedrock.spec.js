@@ -99,6 +99,72 @@ test("says what to fix on AWS when Bedrock refuses the test", async ({ page }) =
   await expectAccessible(page, { include: "dialog[open]" });
 });
 
+test("asks for the key before a test, and gives AWS's advice only when AWS answered", async ({ page }) => {
+  const sent = connectionPosts(page);
+  const dialog = await bedrockForm(page);
+  const key = dialog.getByLabel(/^API key/);
+  // No key: the form says so, and nothing is sent.
+  await dialog.getByRole("button", { name: "Test the connection" }).click();
+  expect(await key.evaluate((el) => el.validity.valueMissing)).toBe(true);
+  expect(sent).toEqual([]);
+  // A refusal of this server before any call (no status: AWS never answered) is not AWS's refusal.
+  await key.fill(KEY);
+  await key.press("Tab");
+  const result = dialog.locator(".notice.error");
+  await answerTest(page, { code: "auth_failed", status: null, durationMs: 0, error: "a Claude model on AWS Bedrock needs a Bedrock API key" });
+  await dialog.getByRole("button", { name: "Test the connection" }).click();
+  await expect(result).toContainText("The API key is missing");
+  await expect(result).not.toContainText("AWS refused");
+  await page.unroute("**/v1/admin/model-connections/test");
+  await answerTest(page, { code: "model_not_found", status: null, error: "not found" });
+  await dialog.getByRole("button", { name: "Test the connection" }).click();
+  await expect(result).not.toContainText("AWS did not find");
+});
+
+test("says in Italian why a Bedrock region, address or key is refused, at a field on screen", async ({ page }) => {
+  const dialog = await bedrockForm(page, { lang: "it" });
+  const save = dialog.locator('button[type="submit"]');
+  // The message next to a control marked as wrong.
+  const said = async (control) => {
+    await expect(control).toHaveAttribute("aria-invalid", "true");
+    const id = await control.getAttribute("aria-describedby");
+    return dialog.locator(`[id="${id.split(" ").at(-1)}"]`);
+  };
+  // In the EU on a global profile: the region field says why, in Italian, not "this value is not valid".
+  await dialog.getByLabel("Modello", { exact: true }).selectOption({ label: "Altro…" });
+  await dialog.locator('input[name="model"]').fill("global.anthropic.claude-haiku-5-5");
+  await dialog.locator('input[name="apiKey"]').fill(KEY);
+  await dialog.locator('select[name="region"]').evaluate((el) => {
+    el.value = "eu";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await save.click();
+  const region = await said(dialog.locator('select[name="region"]'));
+  await expect(region).toBeVisible();
+  await expect(region).toContainText("«Nell'UE» non è vero per questa regione AWS o questo profilo di inferenza");
+  await expect(dialog.locator(".notice.error")).not.toContainText("non è valido");
+
+  // An address over http: refused before anything is sent, at the address.
+  await dialog.locator('select[name="region"]').evaluate((el) => {
+    el.value = "";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await dialog.locator('input[name="baseUrl"]').fill("http://bedrock-runtime.eu-south-1.amazonaws.com/anthropic");
+  // A key goes only to the address it was typed for: typed again for this one.
+  await dialog.locator('input[name="apiKey"]').fill(KEY);
+  await save.click();
+  await expect(await said(dialog.locator('input[name="baseUrl"]'))).toContainText("inizia con https://");
+
+  // Claude's own API (no address on screen) with a Bedrock API key: said at the provider, which offers AWS Bedrock.
+  await dialog.locator('select[name="provider"]').selectOption("anthropic");
+  await expect(dialog.locator('input[name="baseUrl"]')).toBeHidden();
+  await dialog.locator('input[name="apiKey"]').fill("ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw");
+  await save.click();
+  const provider = await said(dialog.locator('select[name="provider"]'));
+  await expect(provider).toBeVisible();
+  await expect(provider).toContainText("Scegli AWS Bedrock (Claude) come fornitore");
+});
+
 // Pictures for the review, in Italian with the light theme: a laptop (1366 × 768), a desktop (1440 × 900), a wide screen
 // (1920 × 1080) and a phone of 390 px with its text at 125 % (312 CSS px). Saved in the test's output folder.
 for (const [device, viewport] of [

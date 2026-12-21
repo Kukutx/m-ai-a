@@ -105,6 +105,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "or an inference profile that may route outside it (`global.`, `us.`…, or `eu.` from London or Zurich). " +
         "Claude with no `baseUrl` is Anthropic's API: an AWS Bedrock model id (`eu.anthropic.…`, `anthropic.…`) or Bedrock API key without its address is a 400 with `reason: \"bedrock_address_required\"` at `baseUrl`, " +
         "and an AWS Bedrock address not ending in `/anthropic` one with `reason: \"bedrock_address_path\"`. " +
+        "A Bedrock API key (`ABSK…`, `bedrock-api-key-…`) goes only to AWS Bedrock's own address (`bedrock-runtime.<region>.amazonaws.com`, its VPC endpoints, `bedrock-mantle`), " +
+        "whatever the provider: another address is also `bedrock_address_required`; AWS Bedrock's address over `http://` is `bedrock_address_https`. " +
         "Other replicas load the change within 15 seconds.",
       auth: "admin", body: ModelConnectionInput, response: { status: 201, schema: ModelConnection },
     },
@@ -135,7 +137,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "`expectedTrustedPrivate` (`trustedPrivate` as read), with `trustedPrivate: true`: 409 `approval_changed` when the approval stored is another (1.0.55). " +
         "A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send `expectedApiKeyVersion` and `expectedTrustedPrivate`, as read: without them, a 400 with `details[].reason: \"key_version_required\"` or `\"approval_read_required\"` at the missing field; until 1.0.54 such a change saved (1.0.55). " +
         "The `region_outside_eu` rule of create applies to the result (with the stored region when the change does not set one) when the change sets `provider`, `baseUrl`, `model` or `region`; " +
-        "the address rules of create (`bedrock_address_required`, `bedrock_address_path`) apply to the result always. Both are checked again on the row as the save locks it.",
+        "the address rules of create (`bedrock_address_required`, `bedrock_address_path`, `bedrock_address_https`) apply to the result always. Both are checked again on the row as the save locks it.",
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
     async (c, { body }) => {
@@ -185,7 +187,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/model-connections/test", tag: A, summary: "Try connection details",
       description:
         "Sends a one-line prompt with the given details (saved or not) and reports the reply or the error. Leave out `apiKey` and pass `connectionId` to use a saved connection's key: " +
-        "only with its saved provider and origin, otherwise a 400 with `details[].reason: \"secret_origin_changed\"` (1.0.45).",
+        "only with its saved provider and origin, otherwise a 400 with `details[].reason: \"secret_origin_changed\"` (1.0.45). " +
+        "Details that AWS Bedrock's address rules of create refuse (`bedrock_address_required`, `bedrock_address_path`, `bedrock_address_https`) are the same 400, and nothing is sent (1.0.55).",
       auth: "admin", body: ModelConnectionProbe, response: { status: 200, schema: ModelConnectionTestResult },
     },
     async (c, { body }) => {
@@ -199,6 +202,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Calls the server's model list (`GET {baseUrl}/models`; for Anthropic `GET /v1/models`) so the console can offer the names to pick from. " +
         "Claude on AWS Bedrock has none: a 400 with `details.reason: \"no_model_list\"` (type the inference profile id). " +
+        "Details that AWS Bedrock's address rules of create refuse are the same 400 as there, and nothing is sent (1.0.55). " +
         "A saved connection's key (`connectionId` without `apiKey`) is used only with its saved provider and origin, otherwise a 400 with `details[].reason: \"secret_origin_changed\"` (1.0.45).",
       auth: "admin", body: ModelConnectionProbe, response: { status: 200, schema: ModelList },
     },

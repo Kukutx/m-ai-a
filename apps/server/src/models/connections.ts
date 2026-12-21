@@ -347,7 +347,7 @@ export interface ConnectionTarget {
 export interface TargetProblem {
   message: string;
   code: Extract<ModelProblemCode, "auth_failed" | "unreachable">;
-  reason?: "bedrock_address_required" | "bedrock_address_path";
+  reason?: "bedrock_address_required" | "bedrock_address_path" | "bedrock_address_https";
 }
 
 // AWS Bedrock's model ids (`anthropic.…` with an optional inference profile, `eu.`, `global.`, `us-gov.`…) and its API keys
@@ -357,19 +357,32 @@ const BEDROCK_KEY = /^(?:ABSK|bedrock-api-key-)/;
 const BEDROCK_EXAMPLE = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
 
 export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey"> & { model?: string | undefined }): TargetProblem | null {
+  const bedrock = serviceName(t) === AWS_BEDROCK;
+  const bedrockKey = BEDROCK_KEY.test(t.apiKey?.trim() ?? "");
+  // A Bedrock API key goes only to AWS Bedrock's own address (its host as a URL parses it, anchored), whatever the kind.
+  if (bedrockKey && t.baseUrl && !bedrock) {
+    return {
+      code: "unreachable",
+      reason: "bedrock_address_required",
+      message: `This is an AWS Bedrock API key: it is sent only to AWS Bedrock's own address in the AWS Region you call (bedrock-runtime.<Region>.amazonaws.com), for example ${BEDROCK_EXAMPLE}`,
+    };
+  }
+  // The key travels as a bearer token: never in clear text.
+  if (bedrock && new URL(t.baseUrl!).protocol !== "https:") {
+    return { code: "unreachable", reason: "bedrock_address_https", message: `AWS Bedrock's address starts with https://, for example ${BEDROCK_EXAMPLE}` };
+  }
   if (t.provider === "openai-compatible" && !t.baseUrl) {
     return { code: "unreachable", message: "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)" };
   }
   if (t.provider !== "anthropic") return null;
   // Without an address the key goes to Anthropic's API: refused for AWS's model ids and keys.
-  if (!t.baseUrl && (BEDROCK_MODEL.test(t.model?.trim() ?? "") || BEDROCK_KEY.test(t.apiKey ?? ""))) {
+  if (!t.baseUrl && (BEDROCK_MODEL.test(t.model?.trim() ?? "") || bedrockKey)) {
     return {
       code: "unreachable",
       reason: "bedrock_address_required",
       message: `This is a model or key of AWS Bedrock: enter AWS Bedrock's address in the AWS Region you call, for example ${BEDROCK_EXAMPLE}, so that the key is not sent to Anthropic's API`,
     };
   }
-  const bedrock = serviceName(t) === AWS_BEDROCK;
   if (!t.apiKey) return { code: "auth_failed", message: bedrock ? "a Claude model on AWS Bedrock needs a Bedrock API key" : "a Claude model needs an Anthropic API key" };
   // AWS serves Claude's Messages API under /anthropic (the SDK adds /v1/messages); the bare endpoint answers another API.
   if (bedrock && !/\/anthropic\/?$/.test(new URL(t.baseUrl!).pathname)) {
@@ -468,6 +481,8 @@ export async function testConnection(
   const started = Date.now();
   if (t.keyUnreadable) return { ok: false, reply: "", error: KEY_UNREADABLE, code: SECRET_UNREADABLE, status: null, durationMs: 0 };
   const problem = targetProblem(t);
+  // The address is at fault (AWS Bedrock's rules): the same 400 as on saving, at baseUrl; nothing is sent.
+  if (problem?.reason) throw targetError(problem);
   if (problem) return { ok: false, reply: "", error: problem.message, code: problem.code, status: null, durationMs: 0 };
   const model = buildChatModel(t, allowPrivate);
   let reply = "";
@@ -505,7 +520,7 @@ export function connectionError(err: unknown, allowPrivate: boolean, log?: Pick<
 export async function listProviderModels(t: Omit<ProbeTarget, "id" | "model">, allowPrivate: boolean): Promise<string[]> {
   if (t.keyUnreadable) throw new ApiError(ErrorCode.BadRequest, KEY_UNREADABLE, { reason: SECRET_UNREADABLE });
   const problem = targetProblem(t);
-  if (problem) throw new Error(problem.message);
+  if (problem) throw problem.reason ? targetError(problem) : new ApiError(ErrorCode.BadRequest, problem.message, { reason: problem.code });
   // Its Messages API has no model list: the admin types the inference profile id.
   if (t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK) {
     throw new ApiError(ErrorCode.BadRequest, "AWS Bedrock does not list its models here: type the inference profile id, for example eu.anthropic.claude-haiku-5-5.", { reason: "no_model_list" });

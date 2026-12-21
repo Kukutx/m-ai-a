@@ -3,7 +3,7 @@
  * console's connection test). The server's own answer stays in ModelError.detail, for the logs.
  */
 import { outboundProblem } from "../lib/outbound.js";
-import { ModelError, ON_DEMAND_UNSUPPORTED } from "./types.js";
+import { MODEL_ID_INVALID, ModelError, ON_DEMAND_UNSUPPORTED } from "./types.js";
 import { tooLarge } from "./limits.js";
 import { AWS_BEDROCK } from "./endpointRegions.js";
 
@@ -44,6 +44,14 @@ function bedrockProblem(status: number, text: string): ModelProblem | null {
   }
   if (status === 400 && ON_DEMAND_UNSUPPORTED.test(text)) {
     return { code: "model_not_found", status, message: "This model is served only through an inference profile: use its id, for example eu.anthropic.claude-haiku-5-5." };
+  }
+  // A model id typed by hand (Bedrock lists none here): wrong, or not offered in the address's Region.
+  if (status === 400 && MODEL_ID_INVALID.test(text)) {
+    return {
+      code: "model_not_found",
+      status,
+      message: "AWS does not know this model id here. Check the inference profile id (for example eu.anthropic.claude-haiku-5-5) and that the profile is offered in the Region in the address.",
+    };
   }
   return null;
 }
