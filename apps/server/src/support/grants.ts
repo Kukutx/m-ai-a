@@ -354,8 +354,9 @@ export async function endOpen(tx: Tx, where: ReturnType<Tx>, by: Party, reason: 
  * `all` (support access off on the installation, so nothing else could use them) every open grant and request does.
  */
 export function endManagedSupport(tx: Tx, tenantId: string, by: Party, all: boolean): Promise<GrantRow[]> {
-  const where = all ? tx`g.tenant_id = ${tenantId}` : tx`g.tenant_id = ${tenantId} AND g.instruction->>'by' = 'management'`;
-  return endOpen(tx, where, by, "management_ended");
+  return all
+    ? endOpen(tx, tx`g.tenant_id = ${tenantId}`, by, "management_ended")
+    : endOpen(tx, tx`g.tenant_id = ${tenantId} AND g.instruction->>'by' = 'management'`, by, "management_ended");
 }
 
 /** An owner or an admin ends an active grant at once (`revoked`); its sessions end with it. */
