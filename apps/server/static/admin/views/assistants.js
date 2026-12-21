@@ -209,11 +209,11 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   };
   for (const [k, path] of Object.entries(PATHS)) f[k].name = path;
   // New assistants can start from a template for a common use; it only fills the fields below.
-  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("Blank assistant") }));
+  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("General assistant") }));
   // The field's hint (lib/form.js field), changed with the template chosen.
   const templateHint = h("span", { text: tx("Fills instructions, texts and settings for a common use. You can change everything afterwards.") });
   if (templatePick) {
-    // "Blank assistant" puts back what the form started with.
+    // "General assistant" puts back what the form started with.
     const blank = {
       name: f.name.value, mainLanguage: f.mainLanguage.value, instructions: f.instructions.value, greeting: f.greeting.value, suggestions: f.suggestions.value,
       placeholder: f.placeholder.value, disclaimer: f.disclaimer.value, handoffEnabled: f.handoffEnabled.checked,
