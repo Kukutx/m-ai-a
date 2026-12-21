@@ -3047,5 +3047,8 @@
 "Type a time from 00:01 to 24:00, for example 17:55.": "请输入 00:01 至 24:00 之间的时间，例如 17:55。",
 "Type a time from 00:00 to 23:59, for example 08:55.": "请输入 00:00 至 23:59 之间的时间，例如 08:55。",
 "Choose the start and the end of this range.": "请选择此时段的开始和结束时间。",
-"No room for another range: the last one ends at 24:00.": "无法再添加时段：最后一个时段在 24:00 结束。"
+"No room for another range: the last one ends at 24:00.": "无法再添加时段：最后一个时段在 24:00 结束。",
+"A relay or gateway that passes the calls on to Anthropic's API: its address without the API version at the end (no /v1). Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.": "将调用转发到 Anthropic API 的中继或网关：填写其地址，末尾不带 API 版本（不要 /v1）。私有网络地址（如 192.168.… 或 localhost）只有在服务器维护人员允许后才能使用。",
+"The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "已保存的密钥只用于保存时的服务器：此服务器不需要密钥，保存时会将其删除。",
+"Enter the key again for the server shown above.": "请为上方显示的服务器重新输入密钥。"
 }
