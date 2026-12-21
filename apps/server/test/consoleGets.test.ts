@@ -263,7 +263,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     expect(Object.keys(WRITES).filter((k) => !paths.some((p) => `GET ${p.replace(/:(\w+)/g, "{$1}")}` === k)), "no longer registered").toEqual([]);
     expect(reached.length).toBeGreaterThan(60);
     // Each call of the admin API recorded the session's use (what the allowance lets through does happen), and so did
-    // the probe on the cookie.
-    expect(used).toBe(reached.filter((r) => r.startsWith("GET /v1/admin/") || (carrier === "cookie" && r === "GET /auth/console-session")).length);
+    // the probe on the cookie, and an admin GET that answered 404 once signed in (a support session's own banner).
+    const afterSignIn = unreached.filter((u) => u.startsWith("GET /v1/admin/") && u.endsWith(" (404)")).length;
+    expect(used).toBe(reached.filter((r) => r.startsWith("GET /v1/admin/") || (carrier === "cookie" && r === "GET /auth/console-session")).length + afterSignIn);
   }, 120_000);
 });
