@@ -279,7 +279,8 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       // Removed, the organization's answers come from the model again.
       await platform("PUT", `/tenants/${t.tenantId}/token-ceiling`, { dailyTokenCeiling: null });
       expect(await ask("ceiling-visitor-removed-001")).not.toBe("budget");
-    });
+      // Installing the demo sites reads their pages: slower than the default limit on a busy machine.
+    }, 90_000);
   });
 
   describe("recovery of access", () => {

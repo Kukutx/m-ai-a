@@ -212,6 +212,8 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     const routes = routeRegistry().filter((r) => r.path.startsWith("/v1/platform/"));
     expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(["put /v1/platform/tenants/{id}/management", "post /v1/platform/tenants/{id}/enter"]));
     for (const r of routes) {
+      // Each refused key counts as a failed credential of this address: more routes than the failure limit would be refused as 429.
+      await t.sql`DELETE FROM rate_limits`;
       const path = r.path.replace("/v1/platform", "").replace(/\{[^}]+\}/g, t.tenantId);
       const body = r.method === "get" || r.method === "delete" ? undefined : {};
       const bySession = await platform(ownerSession, r.method.toUpperCase(), path, body);
