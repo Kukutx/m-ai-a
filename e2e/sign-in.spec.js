@@ -87,8 +87,17 @@ test("a new installation offers the admin key first, with the password folded", 
   await expect(title(page)).toBeVisible();
   // Signed in with a key: the menu names it as a key, not as a person.
   await expect(page.locator(".side .who .name")).toHaveText("seed");
-  // The organization open now follows the role (1.0.51): a new installation's is "Default".
-  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner · Default");
+  // The organization open now follows the role (1.0.51), but not the name a new installation's first setup gives it
+  // («Default»), which says nothing (1.0.55)...
+  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner");
+  await expect(page.locator(".side summary.who")).toHaveAttribute("title", "seed\nAdmin key · Owner");
+  // ...until the organization has a name of its own.
+  await page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), tenantName: "Comune di Esempio", tenantNameFromSetup: false } });
+  });
+  await page.reload();
+  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner · Comune di Esempio");
   await expect(page.locator(".side .who .avatar svg.icon")).toHaveCount(1);
 });
 

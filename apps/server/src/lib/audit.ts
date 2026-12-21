@@ -346,25 +346,72 @@ export interface AuditQuery {
   actorId?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  /** Text to find: the ID of what was changed, or part of its name as it is now or as sent with the change. */
+  q?: string | undefined;
 }
 
-/** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`). */
-export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+/** Entries a search by name reads at most per request (newest first, after the other filters): a page may be short. */
+export const AUDIT_SEARCH_WINDOW = 5000;
+
+/**
+ * IDs of this organization's objects whose name, title or e-mail holds `like` now: the kinds the console names in the
+ * log (never conversations, visitors or what they remember).
+ */
+const namedNow = (sql: Sql, tenantId: string, like: string) => sql<{ id: string }[]>`
+  SELECT id FROM assistants WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM widgets WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM playbooks WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
+  UNION ALL SELECT id FROM eval_suites WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM actions WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
+  UNION ALL SELECT id FROM mcp_servers WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
+  UNION ALL SELECT id FROM console_users WHERE tenant_id = ${tenantId} AND (name ILIKE ${like} OR email ILIKE ${like})
+  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  LIMIT 1000`;
+
+/** The WHERE of a page of the log: the organization and every filter but the search. */
+const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery) => {
   const action = q.action ? (q.action.endsWith(".") ? q.action : q.action.includes(".") ? q.action : `${q.action}.`) : null;
-  const rows = await sql<AuditRow[]>`
-    SELECT * FROM audit_log
+  return sql`
     WHERE tenant_id = ${tenantId}
       ${q.cursor ? sql`AND id < ${q.cursor}` : sql``}
       ${action ? (action.endsWith(".") ? sql`AND action LIKE ${`${action.replace(/[%_\\]/g, "\\$&")}%`}` : sql`AND action = ${action}`) : sql``}
       ${q.targetId ? sql`AND target_id = ${q.targetId}` : sql``}
       ${q.actorId ? sql`AND actor_id = ${q.actorId}` : sql``}
       ${q.from ? sql`AND at >= ${q.from}::timestamptz` : sql``}
-      ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}
-    ORDER BY id DESC
-    LIMIT ${q.limit + 1}`;
+      ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}`;
+};
+
+/** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`); `q` searches by name or ID. */
+export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+  if (q.q) return searchAudit(sql, tenantId, q, q.q);
+  const rows = await sql<AuditRow[]>`SELECT * FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${q.limit + 1}`;
   const more = rows.length > q.limit;
   const items = more ? rows.slice(0, q.limit) : rows;
   return { items, nextCursor: more ? items[items.length - 1]!.id : null };
+}
+
+/**
+ * Entries about something named like `text` (as it is called now, or the name, title or e-mail sent with the change),
+ * or with that ID. Bounded: it reads the AUDIT_SEARCH_WINDOW newest entries the other filters leave, through the
+ * (tenant_id, id) index; when they hold fewer matches than a page, `nextCursor` goes on after the last one read.
+ */
+async function searchAudit(sql: Sql, tenantId: string, q: AuditQuery, text: string): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+  const like = `%${text.replace(/[%_\\]/g, "\\$&")}%`;
+  const ids = (await namedNow(sql, tenantId, like)).map((r) => r.id);
+  const rows = await sql<AuditRow[]>`
+    WITH recent AS (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW})
+    SELECT * FROM recent
+    WHERE target_id = ${text} OR target_id = ANY(${ids}::text[])
+       OR changes->>'name' ILIKE ${like} OR changes->>'title' ILIKE ${like} OR changes->>'email' ILIKE ${like}
+    ORDER BY id DESC LIMIT ${q.limit + 1}`;
+  if (rows.length > q.limit) {
+    const items = rows.slice(0, q.limit);
+    return { items, nextCursor: items[items.length - 1]!.id };
+  }
+  const [read] = await sql<{ n: number; oldest: string | null }[]>`
+    SELECT count(*)::int AS n, min(id) AS oldest FROM (SELECT id FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}) recent`;
+  return { items: rows, nextCursor: read!.n >= AUDIT_SEARCH_WINDOW ? read!.oldest : null };
 }
 
 export async function purgeAudit(sql: Sql, days: number): Promise<number> {

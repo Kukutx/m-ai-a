@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ audit log
 import { allowed } from "../lib/auth.js";
-import { actionLabel, RESOURCES } from "../lib/auditLabels.js";
+import { actionLabel, knownAction, RESOURCES } from "../lib/auditLabels.js";
 import { tx } from "../lib/i18n.js";
 import { api, busy, errorNotice, fmtDate, h, headRow, modal, helpLine } from "../lib/ui.js";
 
@@ -47,7 +47,7 @@ export async function auditLog(main) {
   );
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
-  const filter = h("input", { type: "search", placeholder: tx("Filter by the ID of what was changed"), "aria-label": tx("ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const filter = h("input", { type: "search", placeholder: tx("Filter by name or ID"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
   let cursor = null;
   let seq = 0;
   /** Names of the objects entries point at, by ID, from the lists read so far. */
@@ -81,9 +81,10 @@ export async function auditLog(main) {
   const query = () => {
     const p = new URLSearchParams({ limit: "100" });
     const q = filter.value.trim();
-    // A dotted name ("keys.create") is an action; anything else is the ID of what was changed.
-    if (q && !kind.value && /^[a-z][a-z-]*(\.[a-z-]+)?$/.test(q)) p.set("action", q);
-    else if (q) p.set("targetId", q);
+    // An action's code ("keys.create") is that action; anything else, the name or the ID of what was changed (the server
+    // finds it as named now or as sent with the change).
+    if (q && !kind.value && knownAction(q)) p.set("action", q);
+    else if (q) p.set("q", q);
     if (kind.value) p.set("action", kind.value);
     // Whole days in this browser's time zone.
     if (from.value) p.set("from", new Date(`${from.value}T00:00:00`).toISOString());
@@ -122,7 +123,12 @@ export async function auditLog(main) {
     const p = query();
     if (cursor && !reset) p.set("cursor", cursor);
     try {
-      const page = await api("GET", `/audit-log?${p}`);
+      let page = await api("GET", `/audit-log?${p}`);
+      // A search reads a bounded part of the log per request: one that found nothing there goes on by itself.
+      for (let hops = 0; !page.items.length && page.nextCursor && hops < 20 && mine === seq; hops++) {
+        p.set("cursor", page.nextCursor);
+        page = await api("GET", `/audit-log?${p}`);
+      }
       if (mine !== seq) return;
       await learnNames(page.items);
       if (mine !== seq) return;

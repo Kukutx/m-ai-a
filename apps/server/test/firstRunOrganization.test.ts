@@ -1,0 +1,87 @@
+/** The name the first setup gives its organization (1.0.55): /v1/admin/me says it, so the console does not show it. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { FIRST_RUN_ORGANIZATION, markFirstRunOrganization } from "../src/lib/firstRunOrganization.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import { createServices } from "../src/services.js";
+
+const SECRET = "test-secret-key-0123456789abcdefghijkl";
+const DB = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
+  let sql: Sql;
+  const built: Services[] = [];
+  let app: ReturnType<typeof createApp>;
+  let platformApp: ReturnType<typeof createApp>;
+
+  const services = (extra: Record<string, string> = {}) => {
+    const cfg = loadConfig({ SECRET_KEY: SECRET, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", ...extra });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const s = createServices(cfg, { sql, log: createLogger("silent"), models });
+    built.push(s);
+    return createApp(s);
+  };
+  const keyFor = async (tenantId: string) => {
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
+    return k.key;
+  };
+  const me = async (key: string, on = app) => {
+    const r = await on.request("/v1/admin/me", { headers: { authorization: `Bearer ${key}` } });
+    expect(r.status).toBe(200);
+    return (await r.json()) as { tenantName: string; tenantNameFromSetup?: boolean };
+  };
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 5);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    app = services();
+    platformApp = services({ PLATFORM_ADMIN_TOKEN: "platform-token-0123456789-abcdefghijklmnop" });
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    for (const s of built) await s.executor.shutdown(1000);
+    await sql.end({ timeout: 5 });
+  });
+
+  it("is said of the organization the setup made while it keeps that name, of no other, and no longer once renamed", async () => {
+    const first = await createTenant(sql, FIRST_RUN_ORGANIZATION);
+    await markFirstRunOrganization(sql, first);
+    const key = await keyFor(first);
+    expect(await me(key)).toMatchObject({ tenantName: "Default", tenantNameFromSetup: true });
+    // With the platform API on too: the mark says which one it is.
+    expect(await me(key, platformApp)).toMatchObject({ tenantNameFromSetup: true });
+    // Another organization, even one given the same name: its name is its own.
+    const other = await keyFor(await createTenant(sql, FIRST_RUN_ORGANIZATION));
+    expect(await me(other)).toMatchObject({ tenantName: "Default", tenantNameFromSetup: false });
+    expect(await me(key)).toMatchObject({ tenantNameFromSetup: true });
+    // Renamed (the platform API names organizations): shown.
+    await sql`UPDATE tenants SET name = 'Comune di Esempio' WHERE id = ${first}`;
+    expect(await me(key)).toMatchObject({ tenantName: "Comune di Esempio", tenantNameFromSetup: false });
+  });
+
+  it("set up before 1.0.55 (no mark): the installation's only organization with that name, unless a platform API is on", async () => {
+    await sql`DELETE FROM instance_settings WHERE key = 'first-run-organization'`;
+    await sql`DELETE FROM tenants`;
+    const only = await createTenant(sql, FIRST_RUN_ORGANIZATION);
+    const key = await keyFor(only);
+    expect(await me(key)).toMatchObject({ tenantNameFromSetup: true });
+    expect(await me(key, platformApp)).toMatchObject({ tenantNameFromSetup: false });
+    // A second organization: no guess.
+    await createTenant(sql, "Comune");
+    expect(await me(key)).toMatchObject({ tenantNameFromSetup: false });
+    // Another name: shown.
+    await sql`DELETE FROM tenants WHERE id <> ${only}`;
+    await sql`UPDATE tenants SET name = 'Comune di Prova' WHERE id = ${only}`;
+    expect(await me(key)).toMatchObject({ tenantNameFromSetup: false });
+  });
+});
