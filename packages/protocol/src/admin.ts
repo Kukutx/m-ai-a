@@ -760,6 +760,12 @@ export const AssistantInput = z.object({
   /** The template the form started from; unknown ids are refused. Not part of the version history. */
   templateId: TemplateId.nullable().optional(),
   changeNote: z.string().trim().max(300).optional(),
+  /**
+   * The name is a suggestion, as Quick setup's (1.0.55): when another assistant of the tenant has it, the next free
+   * « (n)» is added in the same transaction as the insert, and the response carries the name given. Without it, the
+   * name is kept as sent, another assistant's too.
+   */
+  nameIsSuggestion: z.boolean().optional(),
 });
 export type AssistantInput = z.infer<typeof AssistantInput>;
 /** Fields as an update takes them (PATCH, preview drafts). */
@@ -2340,6 +2346,11 @@ export const ModelConnection = z.object({
   apiKeyHint: z.string().nullable(),
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
+  /**
+   * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
+   * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
+   */
+  apiKeyVersion: z.string().nullable().optional(),
   /** Aliases this model serves, before the server's own models for them. */
   aliases: z.array(z.string()),
   vision: z.boolean(),
@@ -2348,7 +2359,9 @@ export const ModelConnection = z.object({
   /**
    * An outside service trusted with the data of `private` assistants: a contracted provider your
    * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
-   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55).
+   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
+   * the key saved then: a change that sends another key (a new one, or `null` to remove it) drops it too, unless it sets it again; the
+   * key stored sent again changes nothing (1.0.55).
    */
   trustedPrivate: z.boolean(),
   /**
@@ -2427,7 +2440,28 @@ export const ModelConnectionInput = z.object({
   region: ModelConnectionFields.region.default(null),
 });
 export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
-export const ModelConnectionPatch = z.object(ModelConnectionFields).partial();
+/**
+ * The connection as it was read, sent back with a change (1.0.55), each checked under the lock the save takes; left
+ * out, no check, as before. Otherwise 409 `conflict` and nothing is saved:
+ * - `expectedProvider` and `expectedBaseUrl` (as read; null for the provider's own API): where its calls go. Another
+ *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
+ *   never lands on a server it was not given for.
+ * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
+ *   `details: { reason: "key_changed" }`.
+ * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
+ *   Another one gives `details: { reason: "approval_changed" }`; so an approval taken back meanwhile is not given again
+ *   by someone who did not see that.
+ * A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send
+ * `expectedApiKeyVersion` and `expectedTrustedPrivate`: without them, a 400 with `reason: "key_version_required"` or
+ * `"approval_read_required"` at the missing field.
+ */
+const AsRead = {
+  expectedProvider: ModelProvider.optional(),
+  expectedBaseUrl: z.string().max(2048).nullable().optional(),
+  expectedApiKeyVersion: z.string().max(64).nullable().optional(),
+  expectedTrustedPrivate: z.boolean().optional(),
+};
+export const ModelConnectionPatch = z.object(ModelConnectionFields).partial().extend(AsRead);
 export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 
 /** Connection details to try before saving; `connectionId` reuses a saved connection's key when `apiKey` is left out. */
@@ -2755,9 +2789,15 @@ export const ActionTestResult = z.object({
   /**
    * Why it was not called: `secret_unreadable` (1.0.43), its saved headers cannot be read; `placeholder_in_host`
    * (1.0.45), its address takes its scheme, host or port from the arguments (saved before that was refused);
-   * `secret_origin_changed` (1.0.45), the arguments would take its saved headers to another site.
+   * `secret_origin_changed` (1.0.45), the arguments would take its saved headers to another site; `invalid_arguments`
+   * (1.0.55), the arguments do not match its parameters, as an assistant's run checks them.
    */
-  code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed"]).optional(),
+  code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed", "invalid_arguments"]).optional(),
+  /**
+   * With `invalid_arguments` (1.0.55): each argument at fault, as a 400's `details` name fields (`path`, `message`, the
+   * zod issue `code` and its limits), and for names the parameters do not have (`unrecognized_keys`) those names, `keys`.
+   */
+  details: z.array(z.looseObject({ path: z.string(), message: z.string(), code: z.string(), keys: z.array(z.string()).optional() })).optional(),
 });
 
 // ---------------------------------------------------------------------------

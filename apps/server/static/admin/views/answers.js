@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { check, field, row } from "../lib/form.js";
 import { saveFile } from "./evals.js";
@@ -25,7 +25,8 @@ export const withoutCitations = (text) => text.replace(/ ?\[\d{1,2}\]/g, "").tri
 /** The verified answers of one source: filter, add, edit, delete, import and export as CSV. */
 export async function answersDialog(s) {
   const body = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
-  const dlg = modal(tx("{0} · verified answers", s.name), body, { wide: true });
+  // The title says what the dialog holds, the source's name is the line under it.
+  const dlg = modal(tx("Verified answers"), body, { wide: true, subtitle: s.name });
   // Read-only roles see the answers and can export them, nothing more.
   const write = allowed("knowledge:write");
   dlg.addEventListener("close", () => route());
@@ -56,6 +57,8 @@ export async function answersDialog(s) {
     session += 1;
     f.question.value = a?.question ?? "";
     f.answer.value = a?.answer ?? "";
+    // Marks of a refused save belong to the draft just replaced.
+    for (const el of [f.question, f.answer]) unmarkField(el);
     showMark();
     formTitle.textContent = a ? tx("Edit answer") : tx("Add an answer");
     cancel.hidden = !a;
@@ -63,6 +66,10 @@ export async function answersDialog(s) {
     clean();
     if (a) f.question.focus();
   };
+  /** Text in the editor not saved: an answer changed, or a new one begun. */
+  const drafted = () => (editing ? f.question.value !== editing.question || f.answer.value !== editing.answer : !!(f.question.value.trim() || f.answer.value.trim()));
+  /** Another answer may take the editor's place: nothing unsaved in it, or only once the changes may go. */
+  const mayLeave = async () => !drafted() || (await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")));
   const filter = h("input", { type: "search", placeholder: tx("Filter"), "aria-label": tx("Filter"), oninput: () => draw() });
   const tbody = h("tbody");
   const count = h("span", { class: "small muted" });
@@ -88,7 +95,18 @@ export async function answersDialog(s) {
           h(
             "td",
             { class: "row" },
-            write ? h("button", { class: "btn", type: "button", text: tx("Edit"), onclick: () => edit(a) }) : null,
+            write
+              ? h("button", {
+                  class: "btn",
+                  type: "button",
+                  text: tx("Edit"),
+                  onclick: async () => {
+                    // The answer already open with changes: back to them, kept. Another one: never over unsaved text.
+                    if (editing?.id === a.id && drafted()) return f.question.focus();
+                    if (await mayLeave()) edit(a);
+                  },
+                })
+              : null,
             write ? h("button", {
               class: "btn danger",
               type: "button",
@@ -116,7 +134,9 @@ export async function answersDialog(s) {
     draw();
   };
   const fileInput = h("input", { type: "file", accept: ".csv,.tsv,.txt,text/csv", hidden: true });
-  const csvHint = h("p", { id: `csv-hint-${s.id}`, class: "muted small", style: "margin:0 0 8px", text: tx("Two columns: question and answer. More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.") });
+  // The file's format, read with Import CSV and shown behind the intro's «?».
+  const CSV_FORMAT = tx("Two columns: question and answer. More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.");
+  const csvHint = h("p", { id: `csv-hint-${s.id}`, hidden: true, text: CSV_FORMAT });
   const importOut = h("div", { "aria-live": "polite" });
   const importButton = h("button", { class: "btn", type: "button", text: tx("Import CSV"), "aria-describedby": csvHint.id, onclick: () => fileInput.click() });
   fileInput.addEventListener("change", () => {
@@ -220,15 +240,36 @@ export async function answersDialog(s) {
         }),
     },
     field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-    field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
+    field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
     msg,
     h("div", { class: "row" }, save, cancel),
   );
   // Closing the dialog with an answer typed but not saved asks first.
   const clean = editor ? guardUnsaved(editor) : () => {};
   // Read-only roles get no import hint, form title or form: "" there, since replaceChildren writes null as "null".
+  // Below a long list the form is out of view: this brings it up, ready to type.
+  const addButton = h("button", {
+    class: "btn primary",
+    type: "button",
+    text: tx("Add an answer"),
+    onclick: async () => {
+      // An answer open in the editor makes way for a new one, never saved over: with changes, only once they may go.
+      if (editing) {
+        if (!(await mayLeave())) return;
+        edit(null);
+      }
+      formTitle.scrollIntoView({ block: "start", behavior: "smooth" });
+      f.question.focus({ preventScroll: true });
+    },
+  });
   body.replaceChildren(
-    h("p", { class: "muted small", text: tx("Questions with the answer your team checked. When a person's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.") }),
+    helpLine(
+      tx("When a person's question matches one of these, the assistant gives this answer."),
+      [
+        tx("It comes before the other sources of the assistants that read this source. Add other ways people ask as extra lines of the question; with a model that allows it, questions worded differently are recognized too."),
+        write ? ` ${tx("To import, a CSV file:")} ${CSV_FORMAT}` : "",
+      ].join(""),
+    ),
     h(
       "div",
       { class: "row toolbar", style: "margin-bottom:8px" },
@@ -238,6 +279,7 @@ export async function answersDialog(s) {
       write ? fileInput : null,
       write ? importButton : null,
       h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv }),
+      write ? addButton : null,
     ),
     write ? csvHint : "",
     importOut,
@@ -372,7 +414,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
       },
       // What the answer says first; where it is kept and checked after.
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-      field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
+      field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
       useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
       msg,
