@@ -12,9 +12,11 @@ import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 
 const api = vi.hoisted(() => vi.fn());
+/** Whether the signed-in person may change the configuration (config:write); reading it they always may. */
+const role = vi.hoisted(() => ({ write: true }));
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can: () => true }),
+  useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can: (perm: string) => perm !== "config:write" || role.write }),
   useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
 }));
@@ -27,6 +29,7 @@ const { WebhooksPage } = await import("../src/pages/webhooks/WebhooksPage");
 // Braces: a function returned from beforeEach is run as its cleanup, and mockReset returns the mock.
 beforeEach(() => {
   api.mockReset();
+  role.write = true;
 });
 afterEach(cleanup);
 
@@ -66,9 +69,9 @@ describe("webhook words, as the classic page has them", () => {
 
   it("says why a test event was not delivered, and that it was with the endpoint's status", () => {
     expect(words.testWords(t, { ok: true, status: 204, error: null, code: null })).toBe("Test delivered (204)");
-    expect(words.testWords(t, { ok: false, status: null, error: "x", code: "secret_unreadable" })).toBe("Test not delivered: Signing secret not readable: rotate it.");
+    expect(words.testWords(t, { ok: false, status: 0, error: "x", code: "secret_unreadable" })).toBe("Test not delivered: Signing secret not readable: rotate it.");
     expect(words.testWords(t, { ok: false, status: 500, error: "x", code: null })).toBe("Test not delivered: The server there answered with error 500.");
-    expect(words.testWords(t, { ok: false, status: null, error: null, code: "nonsense" })).toBe("Test not delivered: The test event could not be delivered.");
+    expect(words.testWords(t, { ok: false, status: 0, error: null, code: "nonsense" })).toBe("Test not delivered: The test event could not be delivered.");
   });
 
   it("gives each delivery state its words and tone", () => {
@@ -131,7 +134,47 @@ describe("a new webhook", () => {
   });
 });
 
+describe("an edit", () => {
+  it("sends only the form's values to the webhook, and says it was saved", async () => {
+    const saved = vi.fn();
+    const closed = vi.fn();
+    api.mockResolvedValue(hook({ description: "Desk" }));
+    show(<WebhookDialog webhook={hook()} onClose={closed} onSaved={saved} onCreated={() => {}} onCloseAutoFocus={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Edit webhook" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Description (optional)" }), { target: { value: "Desk " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(api).toHaveBeenCalledWith("/v1/admin/webhooks/h1", { method: "PATCH", body: { url: "https://hooks.example.org/assistant", description: "Desk", events: ["handoff.requested"], enabled: true } });
+    expect(saved).toHaveBeenCalledWith(hook({ description: "Desk" }));
+  });
+
+  it("only shows the webhook to whoever may not change the configuration", async () => {
+    role.write = false;
+    show(<WebhookDialog webhook={hook()} onClose={() => {}} onCreated={() => {}} onCloseAutoFocus={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Webhook" });
+    expect((within(dialog).getByRole("textbox", { name: "Endpoint URL" }) as HTMLInputElement).readOnly).toBe(true);
+    expect(within(dialog).getByRole("checkbox", { name: "A visitor asks for a person" }).hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).queryByRole("button", { name: "Save" })).toBeNull();
+  });
+});
+
 describe("the signing secret", () => {
+  it("asks before Escape closes it when it was not copied, and closes at once once copied", async () => {
+    const closed = vi.fn();
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    show(<SecretDialog title="Webhook created" secret="whsec_test" onClose={closed} onCloseAutoFocus={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Webhook created" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(await within(dialog).findByText("Close without copying the signing secret? It is not shown again.")).toBeTruthy();
+    expect(closed).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Copy/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("whsec_test"));
+    await waitFor(() => expect(within(dialog).queryByText("Close without copying the signing secret? It is not shown again.")).toBeNull());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it("asks before closing when it was not copied, and closes when asked again", async () => {
     const closed = vi.fn();
     show(<SecretDialog title="Webhook created" secret="whsec_test" onClose={closed} onCloseAutoFocus={() => {}} />);
@@ -164,6 +207,18 @@ describe("the list", () => {
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Invia una prova", "Invii", "Rigenera il segreto", "Elimina"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Invia una prova" }));
     expect(await within(table).findByText("Prova non consegnata: Il server di destinazione ha risposto con l'errore 500.")).toBeTruthy();
+  });
+
+  it("gives whoever may not change the configuration View and Deliveries only", async () => {
+    role.write = false;
+    api.mockResolvedValue([hook({ secretUnreadable: true })]);
+    show(<WebhooksPage />);
+    const table = await screen.findByRole("table", { name: "Webhooks" });
+    expect(screen.queryByRole("button", { name: "New webhook" })).toBeNull();
+    expect(within(table).getByRole("button", { name: /^View/ })).toBeTruthy();
+    fireEvent.keyDown(within(table).getByRole("button", { name: "More actions for https://hooks.example.org/assistant" }), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Deliveries"]);
   });
 
   it("says there are none yet, with New webhook", async () => {
