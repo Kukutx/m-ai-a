@@ -151,8 +151,9 @@ export const PLATFORM_GROUPS: readonly PlatformGroup[] = [
   {
     label: msg("Platform"),
     pages: [
-      { id: "log", title: msg("Platform log"), icon: ScrollText, to: "/platform/log", perm: "platform:log.read" },
-      { id: "settings", title: msg("Provider settings"), icon: KeyRound, to: "/platform/settings", perm: "platform:vendor.read" },
+      // Short in the menu, under its group's name; the page's own heading says it in full.
+      { id: "log", title: msg("Log"), icon: ScrollText, to: "/platform/log", perm: "platform:log.read" },
+      { id: "settings", title: msg("Settings"), icon: KeyRound, to: "/platform/settings", perm: "platform:vendor.read" },
     ],
   },
 ];

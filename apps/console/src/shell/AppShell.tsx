@@ -215,7 +215,8 @@ function AccountMenu({ me }: { me: Me }) {
                 <span className="truncate text-sm font-semibold text-heading" title={label}>
                   {label}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">{t(ROLE[me.role])}</span>
+                {/* Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own. */}
+                <span className="truncate text-xs text-muted-foreground">{me.type === "support" ? t("Provider support") : t(ROLE[me.role])}</span>
               </div>
               <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
             </SidebarMenuButton>

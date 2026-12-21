@@ -431,7 +431,8 @@ test.describe("how the provider looks after each customer", () => {
   test("entering a managed customer's console opens a new tab, signed in from the page that opened it, under a banner", async ({ page, context }) => {
     const sent = await asOperator(page);
     // Inside the support session the test's platform API opened, the customer's console answers as it does to the
-    // admin key, and only to that session's token; the banner's own answer is the test's.
+    // admin key, and only to that session's token; `/me` names the operator as the server does for a support session
+    // (support/session.ts: the operator's name, no address), and the banner's own answer is the test's.
     await context.route("**/v1/admin/**", async (route) => {
       const req = route.request();
       if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
@@ -443,7 +444,9 @@ test.describe("how the provider looks after each customer", () => {
       }
       if (path === "/v1/admin/logout") return route.fulfill({ status: 204 });
       const res = await route.fetch({ headers: { ...req.headers(), authorization: `Bearer ${key()}` } });
-      if (path === "/v1/admin/me" && res.ok()) return route.fulfill({ response: res, json: { ...(await res.json()), type: "support" } });
+      if (path === "/v1/admin/me" && res.ok()) {
+        return route.fulfill({ response: res, json: { ...(await res.json()), type: "support", id: "usr_op1", name: "Operatrice di esempio", email: null, role: "viewer", publicName: null, visitorName: null } });
+      }
       return route.fulfill({ response: res });
     });
     await signIn(page, "/console/");
@@ -462,6 +465,9 @@ test.describe("how the provider looks after each customer", () => {
     await expect(banner).toContainText("Accesso di assistenza a Comune di esempio");
     await expect(banner).toContainText("Operatrice di esempio");
     await expect(tab.getByRole("heading", { level: 1 })).toBeVisible();
+    // The person at the foot of the menu is the operator, as the banner and the customer's audit log say.
+    const person = tab.getByRole("button", { name: /Operatrice di esempio/ });
+    await expect(person).toContainText("Assistenza del fornitore");
     await shot(tab, "support-tab");
     await expect(dialog).toBeHidden();
     expect(sent.entered).toEqual([{ id: "ten_e2e_1", body: { scope: "write", reason: "Gestione per conto del cliente" }, code: "654321" }]);

@@ -239,7 +239,7 @@ function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: Custom
           <header className="flex flex-col gap-1 px-1">
             <h2 id={`board-${m}`} className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
               {t(MANAGEMENT[m])}
-              <Badge variant="count" aria-label={counted(i18n, items.length, msg("{0} customer"), msg("{0} customers"))}>
+              <Badge variant="neutral" aria-label={counted(i18n, items.length, msg("{0} customer"), msg("{0} customers"))}>
                 {items.length}
               </Badge>
             </h2>
@@ -321,10 +321,10 @@ function Activity({ h }: { h: TenantHealth }) {
   return (
     <div className="flex flex-col">
       <span title={h.lastConversationAt ? fullTime(lang, h.lastConversationAt) : undefined}>
-        {h.lastConversationAt ? t("Conversation {0}", ago(lang, h.lastConversationAt)) : t("No conversations")}
+        {h.lastConversationAt ? t("Last conversation {0}", ago(lang, h.lastConversationAt)) : t("No conversations")}
       </span>
       <span className="text-sm text-muted-foreground" title={h.lastSignInAt ? fullTime(lang, h.lastSignInAt) : undefined}>
-        {h.lastSignInAt ? t("Console sign-in {0}", ago(lang, h.lastSignInAt)) : t("Nobody signed in yet")}
+        {h.lastSignInAt ? t("Last console sign-in {0}", ago(lang, h.lastSignInAt)) : t("Nobody signed in yet")}
       </span>
     </div>
   );
