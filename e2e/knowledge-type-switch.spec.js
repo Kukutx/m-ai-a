@@ -74,3 +74,33 @@ test("a page limit left empty or too high for a website does not block a type wi
     await removeNamed(page, answers);
   }
 });
+
+test("a description typed for another type is not saved with a feed, and comes back with its type", async ({ page }) => {
+  const name = `Feed description e2e ${Date.now()}`;
+  const draft = "Offices: opening hours and addresses.";
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const add = await addKnowledge(page);
+    const type = add.getByLabel("Type");
+    const description = add.getByRole("textbox", { name: "Description (optional)" });
+    await type.selectOption("manual");
+    await description.fill(draft);
+    // A feed has no description: hidden, and back with the type that has one.
+    await type.selectOption("suggestions");
+    await expect(description).toBeHidden();
+    await type.selectOption("manual");
+    await expect(description).toHaveValue(draft);
+    await type.selectOption("suggestions");
+    await add.getByLabel(/^Name/).fill(name);
+    await add.getByRole("textbox", { name: "URL", exact: true }).fill("https://feed.example.invalid/most-searched");
+    const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/v1/admin/sources");
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    expect((await sent).postDataJSON().description).toBeNull();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    const sources = await (await page.request.get("/v1/admin/sources", { headers: headers() })).json();
+    expect(sources.find((s) => s.name === name)?.description ?? null).toBeNull();
+  } finally {
+    await removeNamed(page, name);
+  }
+});

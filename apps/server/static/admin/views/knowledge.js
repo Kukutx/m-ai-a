@@ -744,7 +744,8 @@ function sourceForm(done) {
           try {
             const created = await api("POST", "/sources", {
               name: f.name.value.trim(),
-              description: f.description.value.trim() || null,
+              // A feed has no description (the field is hidden and off): one typed for another type stays in the form.
+              description: f.type.value === "suggestions" ? null : f.description.value.trim() || null,
               type: f.type.value,
               url: pushed ? null : f.url.value.trim(),
               // A feed's items are for everyone (the chooser is hidden).
