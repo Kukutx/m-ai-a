@@ -3,7 +3,7 @@
  * A preset is data only. Add one by adding an entry here; every token not listed keeps its default.
  * Order of precedence: defaults < preset < theme settings (accent…) < host page CSS on [data-m-ai-a].
  */
-export type PresetName = "default" | "institutional" | "minimal" | "rounded";
+export type PresetName = "default" | "institutional" | "minimal" | "rounded" | "mascot";
 
 export interface Preset {
   /** Token values for light mode. */
@@ -79,6 +79,16 @@ export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "ac
     },
   },
   rounded: {},
+  /**
+   * A character as the button's picture (1.0.55): the header in the brand colour, darkened where white text on it would
+   * read below 4.5:1; the soft shadow of a picture button.
+   */
+  mascot: {
+    accessibleAccent: true,
+    tokens: {
+      "--ga-launcher-shadow": "0 4px 14px rgba(0,0,0,.22)",
+    },
+  },
 };
 
 /** Accepts preset names and legacy aliases; unknown values fall back to "default". */
