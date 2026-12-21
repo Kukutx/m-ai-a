@@ -35,12 +35,10 @@ export const MESSAGES = /* css */ `
    line, so the button never stands alone. Where the name does not fit, it goes whole (.ga-who). Without a copy button
    (a failed or stopped answer, a person's reply) the line is the message's last part, as under a question. A button's
    focus ring keeps a clear gap from the line's words: 8px at least (the ring is 4px out of the button). */
-/* Never narrower than the AI tag and the time (or the longest word of the name): where they do not fit beside the
-   icons, the line goes under them (200% text, a date in the time). */
-.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:min-content;max-width:calc(100% - 6px)}
-/* At most the row's width where the line clips without being a scroll box (overflow:clip): its least width is then
-   the AI tag and the time on one line, or the whole row where that is narrower. */
-@supports (overflow:clip){.ga-actions>.ga-meta{min-width:auto}}
+/* At most the row's width; never narrower than the AI tag and the time on one line (or the longest word of the name)
+   where the row has that room (its least width as a flex item, the line clipping without being a scroll box): where
+   they do not fit beside the icons, the line goes under them (200% text, a date in the time). */
+.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;max-width:calc(100% - 6px)}
 .ga-actions>.ga-meta>.ga-who{white-space:normal}
 .ga-actions>button:last-of-type{margin-inline-end:4px}
 .ga-copy-row{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0}
@@ -53,6 +51,9 @@ export const MESSAGES = /* css */ `
    tap hid it, so the tap alone shows and hides it there. */
 :host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
 :host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{flex:1 1 0}
+/* Without overflow:clip (Safari 15) the line is a scroll box, with no least width of its own: it goes under the icons
+   where it does not fit beside them whole, name and all, and there it never runs past the answer. */
+@supports not (overflow:clip){:host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{flex-basis:auto}}
 :host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
 :host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}

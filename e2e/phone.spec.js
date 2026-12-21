@@ -374,6 +374,50 @@ for (const { label, locale, settings, text } of STAMP_SWEEP) {
   });
 }
 
+/**
+ * Lays the widget out as a browser without overflow:clip does (Safari 15): every overflow:clip read as hidden, the rules
+ * under @supports not (overflow:clip) in force.
+ */
+const withoutClip = (answer) =>
+  answer.evaluate((a) => {
+    const root = a.getRootNode();
+    for (const sheet of [...root.styleSheets, ...(root.adoptedStyleSheets ?? [])]) {
+      for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+        const rule = sheet.cssRules[i];
+        if (rule instanceof CSSSupportsRule && /overflow:\s*clip/.test(rule.conditionText)) {
+          const inner = [...rule.cssRules].map((r) => r.cssText);
+          sheet.deleteRule(i);
+          if (/^not/.test(rule.conditionText.trim())) inner.reverse().forEach((text) => sheet.insertRule(text, i));
+        } else if (rule instanceof CSSStyleRule && rule.style.overflow === "clip") rule.style.overflow = "hidden";
+      }
+    }
+  });
+
+for (const [clip, messageMetaShow] of [[true, "hover"], [false, "hover"], [false, "always"]]) {
+  test(`a long unbroken assistant name and a date in the time at 200 % text never run past the answer (${clip ? "overflow:clip" : "without overflow:clip"}, ${messageMetaShow})`, async ({ page, context }) => {
+    await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    await page.setViewportSize({ width: 312, height: 675 });
+    const answer = await answerWithReplies(page, { name: "Assistentevirtualedelcomunediesempiodivaldoria", theme: { messageMetaShow } }, { daysAgo: 1 });
+    if (!clip) await withoutClip(answer);
+    for (const width of [240, 280, 320, 400]) {
+      await page.setViewportSize({ width, height: 675 });
+      await frames(page);
+      const seen = await answer.evaluate((a) => {
+        const line = a.querySelector(".ga-meta");
+        const [l, s, msg] = [line, line.querySelector(".ga-stamp"), a].map((e) => e.getBoundingClientRect());
+        const body = a.closest(".ga-body");
+        return {
+          clip: getComputedStyle(line).overflowX,
+          inside: l.left >= msg.left - 0.5 && l.right <= msg.right + 0.5 && s.left >= msg.left - 0.5 && s.right <= msg.right + 0.5,
+          scroll: body.scrollWidth > body.clientWidth,
+          time: s.top >= l.top - 0.5 && s.bottom <= l.bottom + 0.5,
+        };
+      });
+      expect(seen, `${width} px`).toEqual({ clip: clip ? "clip" : "hidden", inside: true, scroll: false, time: true });
+    }
+  });
+}
+
 // A person on the team: their dot and their name stay under their reply, the name cut with "…" where it is long (whole
 // on hover), never "· 11:39" alone.
 const PERSON = "Maria Cristina dell'Ufficio Relazioni con il Pubblico";
