@@ -455,6 +455,7 @@ function pathLabel(path, form) {
 /** Why a test call was not made (its `code`), in words; null for any other code. */
 export function notCalledText(code) {
   if (code === "secret_unreadable") return tx("Headers not readable: enter them again.");
+  if (code === "invalid_arguments") return tx("Not called: the arguments do not match the action's parameters.");
   // In a test both mean that the arguments move the call to another site: the address has to change, not the headers.
   return code === "placeholder_in_host" || code === "secret_origin_changed" ? REASONS.placeholder_in_host(pathLabel("url")) : null;
 }

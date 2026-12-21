@@ -47,7 +47,7 @@ import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { isSupportedSchema } from "../../lib/jsonSchema.js";
+import { isSupportedSchema, validateArguments } from "../../lib/jsonSchema.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
@@ -183,12 +183,15 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/actions/{id}/test", tag: A, summary: "Call an action with test arguments",
-      description: "Not called, with `code: \"placeholder_in_host\"` (1.0.45), when the action's address, saved before that was refused, takes its scheme, host or port from the arguments; with `code: \"secret_origin_changed\"` when the arguments would take its saved headers to another site.",
+      description: "Not called, with `code: \"placeholder_in_host\"` (1.0.45), when the action's address, saved before that was refused, takes its scheme, host or port from the arguments; with `code: \"secret_origin_changed\"` when the arguments would take its saved headers to another site; with `code: \"invalid_arguments\"` (1.0.55) when the arguments do not match its parameters, which an assistant's run also refuses.",
       auth: "admin", body: ActionTestRequest, response: { status: 200, schema: ActionTestResult },
     },
     async (c, { body }) => {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
+      // Checked as a run checks a model's arguments, before anything is sent.
+      const invalid = validateArguments(a.parameters, body.arguments);
+      if (invalid) return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${invalid}).`, durationMs: 0, code: "invalid_arguments" as const });
       const r = await callAction(a, body.arguments, {
         key: s.secretsKey,
         signingSecret: null,
