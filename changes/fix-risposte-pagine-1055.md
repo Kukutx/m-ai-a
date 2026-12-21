@@ -1,6 +1,6 @@
 ### Before you upgrade
 
-- **Website pages are read again at their next sync.** The page reader's version is 8 (card headings, below): each website source reads all its pages again at its next sync instead of asking only for changes, and a page whose text changes is cut and embedded again, the others keep their passages and vectors. Each page's passages are replaced in one transaction once the new ones are ready, so search keeps the old ones until then, and a sync stopped midway leaves each page either old or new: the next sync goes on. On a municipal portal's index (378 pages, 3,447 passages) the sync took about 30 seconds and 620 passages changed (some 170,000 characters, about 45,000 tokens to embed). To have it done at a known time, press «Sync now» on each website source after the upgrade.
+- **Website pages are read again at their next sync.** The page reader's version is 8 (card headings, below): each website source reads all its pages again at its next sync instead of asking only for changes, and a page whose text changes is cut and embedded again, the others keep their passages and vectors. Each page's passages are replaced in one transaction once the new ones are ready, so search keeps the old ones until then, and a sync stopped midway leaves each page either old or new: the next sync goes on. **Right after the upgrade, press «Sync now» on each website source**, so this happens then and not at the source's next scheduled sync (up to a day later, possibly while it is in use). On a municipal portal's index (378 pages, 3,447 passages) a full re-read took 31 to 46 seconds and 620 passages changed (some 170,000 characters, about 45,000 tokens to embed with an embeddings model; none without one); search answered meanwhile in 38 ms at the median (30 ms idle).
 
 ### Fixes
 
@@ -20,7 +20,7 @@
 
 ### Prima di aggiornare
 
-- **Le pagine dei siti sono rilette alla prossima sincronizzazione.** Dopo l'aggiornamento ogni fonte di tipo sito rilegge tutte le pagine alla sua prossima sincronizzazione; le pagine cambiate restano consultabili con il testo precedente finché le nuove non sono pronte. Per farlo subito, premere «Sincronizza ora» su ogni fonte di tipo sito.
+- **Le pagine dei siti sono rilette alla prossima sincronizzazione.** Dopo l'aggiornamento ogni fonte di tipo sito rilegge tutte le pagine alla sua prossima sincronizzazione; le pagine cambiate restano consultabili con il testo precedente finché le nuove non sono pronte. **Subito dopo l'aggiornamento, premere «Sincronizza ora» su ogni fonte di tipo sito**: la rilettura avviene allora (meno di un minuto per un portale di circa 400 pagine) e non alla sincronizzazione programmata successiva.
 
 ### Correzioni
 
