@@ -51,11 +51,11 @@ describe("reply by e-mail: texts (no database)", () => {
 
   it("keeps the reply as written, then the footer; the name on one line", () => {
     const m = mailReplyMail({ organisation: "Ufficio\ndi prova", content: "  Buongiorno,\r\nil documento è pronto.\r\n\r\nSaluti  ", answered: false }, "it");
-    expect(m.subject).toBe("Ufficio di prova: risposta alla Sua richiesta");
+    expect(m.subject).toBe("Ufficio di prova: risposta alla richiesta");
     expect(m.text).toBe(
-      "Buongiorno,\nil documento è pronto.\n\nSaluti\n\n-- \nUfficio di prova: risposta alla richiesta che ha lasciato sul sito.\n" +
-        "Questa e-mail non riceve risposte: per continuare torni sul sito.\n" +
-        "Se non ha lasciato nessuna richiesta, può ignorare questa e-mail.\n",
+      "Buongiorno,\nil documento è pronto.\n\nSaluti\n\n-- \nUfficio di prova: risposta alla richiesta lasciata sul sito.\n" +
+        "Questa e-mail non riceve risposte: per continuare, tornare sul sito.\n" +
+        "Se non è stata lasciata alcuna richiesta, questa e-mail può essere ignorata.\n",
     );
     expect(mailReplyMail({ organisation: "Office", content: "Hi", answered: true }, "en").subject).toBe("Office: reply to your request");
   });
@@ -188,10 +188,10 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     expect(msg).toMatchObject({ role: "assistant", content: "Buongiorno, il documento è pronto allo sportello.", author: { type: "human", name: "Anna" }, via: "email", viaAddress: VISITOR_MAIL });
     expect(mail.sent).toHaveLength(1);
     const m = mail.sent[0]!;
-    expect(m).toMatchObject({ to: VISITOR_MAIL, fromName: "Ufficio di prova", subject: "Ufficio di prova: risposta alla Sua richiesta" });
+    expect(m).toMatchObject({ to: VISITOR_MAIL, fromName: "Ufficio di prova", subject: "Ufficio di prova: risposta alla richiesta" });
     // No office address: answers do not go to the server's shared sender, and the e-mail says they are not read.
     expect(m.replyTo).toBeUndefined();
-    expect(m.text).toContain("Buongiorno, il documento è pronto allo sportello.\n\n-- \nUfficio di prova: risposta alla richiesta che ha lasciato sul sito.\nQuesta e-mail non riceve risposte");
+    expect(m.text).toContain("Buongiorno, il documento è pronto allo sportello.\n\n-- \nUfficio di prova: risposta alla richiesta lasciata sul sito.\nQuesta e-mail non riceve risposte");
     clean();
     // Kept in the conversation; the request stays as it was (not taken over).
     const rows = await sql<{ content: string; author_name: string }[]>`SELECT content, author_name FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`;

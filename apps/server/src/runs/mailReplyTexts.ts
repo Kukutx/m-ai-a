@@ -4,7 +4,7 @@
  * it answers the request left on the website, and what to do if the reader left none (the address is not verified).
  * When the office has no public address for answers (Reply-To), one more line says answers to it are not read and to go
  * back to the website. Nothing else of the visitor's: not their message, their phone or the conversation. The polite form of address
- * where the language has one, as an office writes.
+ * where the language has one, as an office writes; in Italian impersonal, as the built-in visitor texts.
  */
 import type { Language } from "../i18n/languages/index.js";
 import { oneLine } from "./handoffMailTexts.js";
@@ -25,10 +25,10 @@ export const MAIL_REPLY_TEXTS = {
     noReplies: "Replies to this e-mail are not read: to continue, go back to the website.",
   },
   it: {
-    subject: (o) => `${o}: risposta alla Sua richiesta`,
-    footer: (o) => `${o}: risposta alla richiesta che ha lasciato sul sito.`,
-    notYours: "Se non ha lasciato nessuna richiesta, può ignorare questa e-mail.",
-    noReplies: "Questa e-mail non riceve risposte: per continuare torni sul sito.",
+    subject: (o) => `${o}: risposta alla richiesta`,
+    footer: (o) => `${o}: risposta alla richiesta lasciata sul sito.`,
+    notYours: "Se non è stata lasciata alcuna richiesta, questa e-mail può essere ignorata.",
+    noReplies: "Questa e-mail non riceve risposte: per continuare, tornare sul sito.",
   },
   zh: {
     subject: (o) => `${o}：对您请求的回复`,
