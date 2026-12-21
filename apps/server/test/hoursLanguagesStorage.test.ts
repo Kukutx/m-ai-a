@@ -147,6 +147,25 @@ describe("server texts and forms of address", () => {
           expect(placeholders(LANGUAGE_FILES[l].messages.when[form][kind]), `${l} ${form} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when[form][kind]));
     expect(LANGUAGES.map((l) => LANGUAGE_FILES[l].messages.languageInList)).toEqual(LANGUAGES.map((l) => (l === "fr" ? "en {language}" : "{language}")));
   });
+
+  it("asks the model for the assistant's form of address: one rule line, none for the default", () => {
+    const base = { assistantName: "Helper", instructions: "", groundedOnly: true };
+    const style = (address?: "default" | "formal" | "informal") => AnswerStyle.parse({ tone: "formal", ...(address ? { address } : {}) });
+    const usual = buildSystemPrompt({ ...base, style: style() });
+    expect(buildSystemPrompt({ ...base, style: style("default") })).toBe(usual);
+    expect(usual).not.toContain("Always address the user");
+    for (const [address, words] of [
+      ["formal", ["formally", "Lei in Italian", "Sie in German"]],
+      ["informal", ["informally", "tu in Italian", "du in German"]],
+    ] as const) {
+      const out = buildSystemPrompt({ ...base, style: style(address) });
+      const added = out.split("\n").filter((line) => !usual.split("\n").includes(line));
+      expect(added, address).toHaveLength(1);
+      for (const w of words) expect(added[0], address).toContain(w);
+      // Separate from the tone: the formal tone's rule stays.
+      expect(out).toContain("Use a formal, professional tone");
+    }
+  });
 });
 
 describe("stored values", () => {

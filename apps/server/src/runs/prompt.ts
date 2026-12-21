@@ -86,6 +86,7 @@ export function buildSystemPrompt(
     "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
     LENGTH_RULES[p.style?.length ?? "medium"],
     ...(p.style && p.style.tone !== "neutral" ? [TONE_RULES[p.style.tone]] : []),
+    ...(p.style?.address && p.style.address !== "default" ? [ADDRESS_RULES[p.style.address]] : []),
     p.groundedOnly
       ? "Use ONLY the information inside <sources> in the user's message (and returned by tools). If the sources do not answer the question, say plainly that you don't know and suggest contacting a human. Never invent URLs, prices, policies, product features or steps."
       : "Prefer the information inside <sources> when it is relevant. If you answer from general knowledge, say so.",
@@ -131,6 +132,10 @@ const LENGTH_RULES: Record<AnswerStyle["length"], string> = {
 const TONE_RULES: Record<Exclude<AnswerStyle["tone"], "neutral">, string> = {
   friendly: "Use a warm, friendly, encouraging tone.",
   formal: "Use a formal, professional tone; avoid casual phrasing and emoji.",
+};
+const ADDRESS_RULES: Record<Exclude<NonNullable<AnswerStyle["address"]>, "default">, string> = {
+  formal: "Always address the user formally where the language has a polite form (for example Lei in Italian, Sie in German, vous in French, usted in Spanish, 您 in Chinese), even if the user writes informally or earlier messages used the familiar form.",
+  informal: "Always address the user informally where the language has a familiar form (for example tu in Italian, du in German, tu in French, tú in Spanish, 你 in Chinese), even if earlier messages used the polite form.",
 };
 
 const MEMORY_RULE =
