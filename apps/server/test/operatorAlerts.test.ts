@@ -18,7 +18,8 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { streamAccess } from "../src/http/streamAccess.js";
-import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, type AlertDeps } from "../src/inbox/alerts.js";
+import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, type AlertDeps } from "../src/inbox/alerts.js";
+import { generateVAPIDKeys } from "web-push";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -75,6 +76,21 @@ describe("operator alerts: where they may go and what they say", () => {
 
   it("refuses half a key pair", async () => {
     expect(() => loadConfig({ SECRET_KEY, DATABASE_URL: "postgres://x/y", WEB_PUSH_PUBLIC_KEY: "B".repeat(87) })).toThrow(/WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY together/);
+  });
+
+  it("sends no push with a set pair whose halves do not match, and says so once without the keys", async () => {
+    const one = generateVAPIDKeys();
+    const two = generateVAPIDKeys();
+    expect(samePair(one.publicKey, one.privateKey)).toBe(true);
+    expect(samePair(one.publicKey, two.privateKey)).toBe(false);
+    const said: string[] = [];
+    const deps = { sql: null as never, key: Buffer.alloc(32), log: { warn: (_o: object, m: string) => void said.push(m) } };
+    const cfg = (pub: string, priv: string) => ({ WEB_PUSH: true, WEB_PUSH_PUBLIC_KEY: pub, WEB_PUSH_PRIVATE_KEY: priv, WEB_PUSH_SUBJECT: "mailto:ops@example.org", MAIL_FROM: undefined, PUBLIC_BASE_URL: "https://assist.example.org" });
+    expect(await pushKeys({ ...deps, cfg: cfg(one.publicKey, one.privateKey) })).toMatchObject({ publicKey: one.publicKey });
+    expect(await pushKeys({ ...deps, cfg: cfg(one.publicKey, two.privateKey) })).toBeNull();
+    expect(await pushKeys({ ...deps, cfg: cfg(one.publicKey, two.privateKey) })).toBeNull();
+    expect(said).toHaveLength(1);
+    expect(said.join()).not.toContain(two.privateKey);
   });
 });
 

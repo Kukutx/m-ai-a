@@ -13,7 +13,7 @@
  * job of the queue, sent by one instance; a computer the push service no longer knows (404, 410) is forgotten, and an
  * alert older than a few minutes is dropped.
  */
-import { createHmac } from "node:crypto";
+import { createECDH, createHmac } from "node:crypto";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
@@ -114,7 +114,16 @@ export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; l
   const { cfg } = deps;
   if (!cfg.WEB_PUSH) return null;
   const subject = pushSubject(cfg);
-  if (cfg.WEB_PUSH_PUBLIC_KEY && cfg.WEB_PUSH_PRIVATE_KEY) return { publicKey: cfg.WEB_PUSH_PUBLIC_KEY, privateKey: cfg.WEB_PUSH_PRIVATE_KEY, subject };
+  if (cfg.WEB_PUSH_PUBLIC_KEY && cfg.WEB_PUSH_PRIVATE_KEY) {
+    // Two halves of different pairs (one changed alone): no push at all, rather than alerts the push services refuse
+    // and computers forgotten for it; said once in the log (the keys never).
+    if (!samePair(cfg.WEB_PUSH_PUBLIC_KEY, cfg.WEB_PUSH_PRIVATE_KEY)) {
+      if (!pairWarned) deps.log.warn({}, "WEB_PUSH_PUBLIC_KEY is not the public key of WEB_PUSH_PRIVATE_KEY: alerts by push are off until the pair is set right");
+      pairWarned = true;
+      return null;
+    }
+    return { publicKey: cfg.WEB_PUSH_PUBLIC_KEY, privateKey: cfg.WEB_PUSH_PRIVATE_KEY, subject };
+  }
   const id = deps.key.toString("base64url").slice(0, 12);
   if (keysRead?.key !== id) {
     const keys = opts.make ? await makePushKeys(deps) : openKeys(deps.key, await readKeys(deps.sql));
@@ -122,6 +131,18 @@ export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; l
     keysRead = { key: id, keys };
   }
   return { ...keysRead.keys, subject };
+}
+
+let pairWarned = false;
+/** Whether the public key is the one of the private key (P-256, base64url, as WEB_PUSH_* hold them). */
+export function samePair(publicKey: string, privateKey: string): boolean {
+  try {
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(privateKey, "base64url"));
+    return ecdh.getPublicKey().equals(Buffer.from(publicKey, "base64url"));
+  } catch {
+    return false;
+  }
 }
 
 type KeptKeys = { publicKey?: string; privateKey?: string };
