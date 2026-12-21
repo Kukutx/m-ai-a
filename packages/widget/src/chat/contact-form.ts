@@ -96,7 +96,8 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     d.chat
       .withAck(id, () => d.client.handoffContact(id, fields))
       .then((r) => {
-        closed(t.contactFormSent);
+        // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
+        closed(t.contactFormSent.replace("{contact}", body.email || body.phone));
         d.chat.human.contactLeft(id, r);
       })
       .catch((err: unknown) => {

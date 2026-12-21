@@ -30,6 +30,18 @@ export interface Strings {
   helpful: string;
   notHelpful: string;
   thanks: string;
+  /**
+   * Downloading the conversation (1.0.55, the header menu): the item, what is read out after, the file's first line
+   * (`{name}`: the assistant, `{site}`: the site's address, `{date}`: when) and the word that starts its name.
+   */
+  download: string;
+  downloaded: string;
+  transcriptHead: string;
+  transcriptFile: string;
+  /** Asked before the menu's clearChat deletes the conversation from this device (1.0.55), with clearChat and `cancel` as its buttons. */
+  clearConfirm: string;
+  /** A button that goes back on a choice: in a notice (keeping, deleting). */
+  cancel: string;
   retry: string;
   thinking: string;
   searching: string;
@@ -245,6 +257,7 @@ export interface Strings {
   contactFormNeeded: string;
   contactFormInvalid: string;
   contactFormFailed: string;
+  /** `{contact}`: the e-mail address, else the phone number, the visitor left. */
   contactFormSent: string;
   contactFormTaken: string;
   /** Short fixed tag next to the assistant's name: it is an AI system. */

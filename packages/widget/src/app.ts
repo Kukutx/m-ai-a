@@ -17,6 +17,7 @@ import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
+import { saveTranscript, transcriptName, transcriptText } from "./chat/transcript.js";
 import { Composer } from "./composer.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
@@ -176,6 +177,8 @@ class App {
   private historyBtn!: HTMLButtonElement;
   /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
   private keepBtn!: HTMLButtonElement;
+  /** The menu's item to download the conversation on screen (1.0.55). */
+  private downloadBtn!: HTMLButtonElement;
   /** The language choices in the menu (two or more languages offered). */
   private langGroup!: HTMLDivElement;
   private expandBtn!: HTMLButtonElement;
@@ -840,8 +843,9 @@ class App {
       h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
+    this.downloadBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.download, hidden: true }, h("span"));
     this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.clearBtn, this.langGroup);
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -1023,9 +1027,13 @@ class App {
       this.closeMenu(true);
       this.keepChat();
     });
+    this.downloadBtn.addEventListener("click", () => {
+      this.closeMenu(true);
+      this.downloadChat();
+    });
     this.clearBtn.addEventListener("click", () => {
       this.closeMenu(false);
-      this.clearChat();
+      this.confirmClear();
     });
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
@@ -1076,6 +1084,8 @@ class App {
     const until = id && days ? this.client.keptUntil(id) : null;
     this.keepBtn.hidden = !id || !days || this.nav.view !== "chat";
     this.clearBtn.hidden = !id || this.nav.view !== "chat";
+    // Download: once the conversation on screen has words to put in the file.
+    this.downloadBtn.hidden = this.nav.view !== "chat" || !this.chat.messages.some((m) => m.role !== "notice" && !m.error && !!m.content.trim());
     const [text, hint] = this.keepBtn.querySelectorAll<HTMLElement>(".ga-menu-text > span");
     text!.textContent = until ? t.keepStop : days === 1 ? t.keepForOne : t.keepFor.replace("{n}", String(days));
     hint!.textContent = until ? t.keptUntil.replace("{date}", this.untilText(until)) : t.keepHint;
@@ -1087,23 +1097,33 @@ class App {
     if (!id) return;
     const t = this.env.t;
     let said: string;
+    let kept = false;
     if (this.client.keptUntil(id) !== null) {
       this.client.unkeep(id);
-      said = t.unkept;
+      // Gone from this device only: the server's own keeping is said here, where it could be taken for a deletion.
+      said = `${t.unkept} ${t.keepServer}`;
     } else {
       const until = this.client.keep(id);
       if (until === null) return void this.showBanner(t.errorGeneric); // storage full or blocked meanwhile
-      said = t.kept.replace("{date}", this.untilText(until));
+      said = t.kept.replace("{date}", this.untilText(until, true));
+      kept = true;
     }
     this.syncKeep();
-    this.showBanner(`${said} ${t.keepServer}`, true);
+    // Short (XC-17): the date in figures, and the way back as a button in the notice itself.
+    this.showBanner(said, true, kept ? [{ label: t.cancel, run: () => this.keepChat() }] : []);
   }
 
-  /** When keeping ends, in the visitor's language and time zone: the day and the time, the year when it is not this one. */
-  private untilText(ms: number): string {
+  /**
+   * When keeping ends, in the visitor's language and time zone: the day and the time, the year when it is not this one;
+   * `short`: the date in figures («28/12, 21:05»), else with the weekday and the month in words.
+   */
+  private untilText(ms: number, short = false): string {
     const d = new Date(ms);
     const year = d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
-    return d.toLocaleString(this.env.lang, { weekday: "long", day: "numeric", month: "long", year, hour: "numeric", minute: "2-digit" });
+    return d.toLocaleString(
+      this.env.lang,
+      short ? { day: "numeric", month: "numeric", year, hour: "numeric", minute: "2-digit" } : { weekday: "long", day: "numeric", month: "long", year, hour: "numeric", minute: "2-digit" },
+    );
   }
 
   private menuItems(): HTMLButtonElement[] {
@@ -1267,6 +1287,7 @@ class App {
     this.historyBtn.lastElementChild!.textContent = t.history;
     this.newBtn.lastElementChild!.textContent = t.newChat;
     this.clearBtn.lastElementChild!.textContent = t.clearChat;
+    this.downloadBtn.lastElementChild!.textContent = t.download;
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();
@@ -1623,6 +1644,30 @@ class App {
   }
 
   /**
+   * Asked first (XC-20): deleting cannot be undone, so the menu's item asks in a notice above the message box, its two
+   * buttons in it; Cancel has the focus, and the conversation stays until the visitor confirms (no dialog over the chat).
+   */
+  private confirmClear() {
+    const t = this.env.t;
+    const id = this.chat.conversationId;
+    const banner = this.showBanner(t.clearConfirm, true, [
+      // Only the conversation it asked about: another one opened meanwhile is not deleted by an old notice.
+      { label: t.clearChat, run: () => this.chat.conversationId === id && this.clearChat() },
+      { label: t.cancel, run: () => {} },
+    ]);
+    banner?.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")[1]?.focus();
+  }
+
+  /** The visitor's own copy of the conversation on screen, as a text file (1.0.55, chat/transcript.ts); nothing goes to the server. */
+  private downloadChat() {
+    const { env } = this;
+    const now = new Date();
+    const text = transcriptText({ t: env.t, lang: env.lang, name: env.cfg?.assistant.name ?? "", site: location.host, messages: this.chat.messages, now });
+    saveTranscript(text, transcriptName(env.t, now), this.ctx.root);
+    this.announce(env.t.downloaded);
+  }
+
+  /**
    * The visitor was here now: the time a conversation left alone is measured from (theme.resumeAfterMinutes, 1.0.50).
    * `closed`: they closed the chat. Otherwise this tab has it open, and keeps that for its next pages only (in
    * sessionStorage), so another tab, or another person after the tab is closed, is asked first. Nothing changes while
@@ -1855,13 +1900,32 @@ class App {
     if (had) back(), requestAnimationFrame(back);
   }
 
-  /** An error or notice above the composer (in every view), announced at once. `info`: it confirms, nothing went wrong. */
-  private showBanner(text: string, info = false) {
+  /**
+   * An error or notice above the composer (in every view), announced at once. `info`: it confirms, nothing went wrong.
+   * `actions`: buttons after its text (Cancel, a confirmation); each closes the notice, then does what it does.
+   */
+  private showBanner(text: string, info = false, actions: { label: string; run(): void }[] = []) {
     if (!this.built) return;
     const t = this.env.t;
     const close = h("button", { class: "ga-icon-btn", type: "button", html: I.x, "aria-label": t.dismiss, title: t.dismiss });
+    const buttons = actions.map((a) => {
+      const b = h("button", { class: "ga-link-btn", type: "button", text: a.label });
+      b.addEventListener("click", () => {
+        const had = this.panel.contains(this.rootActive());
+        banner.remove();
+        a.run();
+        // The focus stays in the chat: on the message box, unless what the button did moved it.
+        if (had && !this.rootActive() && this.nav.view === "chat" && !this.composer.footer.hidden) this.composer.input.focus();
+      });
+      return b;
+    });
     // An error interrupts (alert); a confirmation is read out politely.
-    const banner = h("div", { class: info ? "ga-banner ga-banner-info" : "ga-banner", role: info ? undefined : "alert" }, h("span", { class: "ga-banner-text", text }), close);
+    const banner = h(
+      "div",
+      { class: info ? "ga-banner ga-banner-info" : "ga-banner", role: info ? undefined : "alert" },
+      h("span", { class: "ga-banner-text", text }, ...buttons.flatMap((b) => [" ", b])),
+      close,
+    );
     if (info) this.announce(text);
     close.addEventListener("click", () => {
       banner.remove();

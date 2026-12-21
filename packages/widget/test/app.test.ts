@@ -167,6 +167,97 @@ describe("header icon", () => {
   });
 });
 
+describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
+  const menuItem = (w: ReturnType<typeof mount>, text: string) => {
+    if (w.$<HTMLElement>(".ga-menu")!.hidden) w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    return w.$$("[role=menuitem]").find((b) => b.textContent === text)!;
+  };
+  const liveOf = (w: ReturnType<typeof mount>) => {
+    const live = w.$(".ga-sr[aria-live=polite]")!;
+    const said: string[] = [];
+    new MutationObserver(() => said.push(live.textContent!)).observe(live, { childList: true, characterData: true, subtree: true });
+    return said;
+  };
+
+  it("download: offered once there is a conversation; a text file of it is saved here, nothing is sent; said to screen readers", async () => {
+    const made: Blob[] = [];
+    const names: string[] = [];
+    const spies = [
+      vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript")),
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {}),
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+      }),
+    ];
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      expect(menuItem(w, "Scarica la conversazione").hidden).toBe(true);
+      w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click(); // closes the menu
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      const said = liveOf(w);
+      const requests = w.sent.length;
+      const item = menuItem(w, "Scarica la conversazione");
+      expect(item.hidden).toBe(false);
+      item.click();
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^conversazione-\d{4}-\d{2}-\d{2}-\d{4}\.txt$/);
+      const text = await made[0]!.text();
+      expect(text).toContain("Conversazione con Assistente del Comune su www.comune.example.com, scaricata il ");
+      expect(text).toContain("\nOrari dell'anagrafe\n");
+      expect(text).toContain("L'anagrafe è aperta dal lunedì al venerdì");
+      expect(text).toContain("[1] Orari — https://www.comune.example.com/orari");
+      expect(w.sent.length).toBe(requests);
+      await until(() => said.includes("Conversazione scaricata."));
+      expect(w.$<HTMLElement>(".ga-menu")!.hidden).toBe(true);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
+    const w = mount(undefined);
+    await ask(w);
+    menuItem(w, "Cancella conversazione").click();
+    const banner = w.$(".ga-banner")!;
+    expect(banner.querySelector(".ga-banner-text")!.textContent).toBe(`${IT.clearConfirm} ${IT.clearChat} ${IT.cancel}`);
+    const [, no] = [...banner.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")];
+    expect(w.root.activeElement).toBe(no);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    no!.click();
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.$$(".ga-msg")).toHaveLength(2);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+    // The notice asked about a conversation left meanwhile deletes nothing.
+    menuItem(w, "Cancella conversazione").click();
+    const old = w.$$(".ga-banner-text button")[0]!;
+    menuItem(w, "Nuova conversazione").click();
+    old.click();
+    expect(localStorage.getItem("m-ai-a:wgt_1:hidden")).toBeNull();
+  });
+
+  it("a rating with the icons shows its thanks beside them for 3 seconds", async () => {
+    const w = mount(undefined);
+    await ask(w);
+    const up = w.$$(".ga-actions .ga-icon-btn[aria-pressed]")[0]!;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      up.click();
+      await vi.waitFor(() => expect(w.$(".ga-actions .ga-thanks")?.textContent).toBe(IT.thanks));
+      expect(w.$(".ga-thanks")!.getAttribute("aria-hidden")).toBe("true");
+      vi.advanceTimersByTime(2900);
+      expect(w.$(".ga-thanks")).not.toBeNull();
+      vi.advanceTimersByTime(100);
+      expect(w.$(".ga-thanks")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("theme before the settings arrive", () => {
   it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of blue)", async () => {
     let release!: () => void;
@@ -4464,6 +4555,9 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     const item = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
     expect(item.hidden).toBe(false);
     item.click();
+    // Asked first (1.0.55): the notice's «Cancella conversazione» deletes.
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    w.$<HTMLButtonElement>(".ga-banner .ga-banner-text button")!.click();
     expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
     expect(w.$(".ga-msg")).toBeNull();
     await until(() => w.root.textContent!.includes("Conversazione cancellata da questo dispositivo."));

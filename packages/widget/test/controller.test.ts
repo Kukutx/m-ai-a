@@ -244,6 +244,17 @@ describe("asking", () => {
     expect([key, tools, attachments]).toEqual(["key_1", undefined, []]);
   });
 
+  it("a long answer: only its first sentence is read out with «Answer ready»; the whole text stays in the conversation (XC-21)", async () => {
+    const long = "The registry office is open Monday to Friday from 9 to 12. On Thursday it is also open from 15 to 17. Bring an identity document.";
+    const events = ANSWER.map((e) =>
+      e.type === "message.delta" ? ev("message.delta", { messageId: "msg_a", text: long }) : e.type === "message.completed" ? ev("message.completed", { message: msg({ id: "msg_a", role: "assistant", content: long }) }) : e,
+    );
+    const s = setup({ events });
+    await s.chat.send("When is the registry open?");
+    expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The registry office is open Monday to Friday from 9 to 12.`);
+    expect(s.chat.messages[1]!.content).toBe(long);
+  });
+
   it("sends the host's context, and leaves the answer text out of the event when asked", async () => {
     const s = setup({ messageContent: false });
     s.chat.context = { locale: "it-IT", attributes: { plan: "x".repeat(600) } };
@@ -863,6 +874,68 @@ describe("after the answer, while the follow-up questions come", () => {
       expect(s.chat.messages.map((m) => m.status)).toEqual(["complete", "complete", "complete", "complete"]);
       expect(s.client.listMessages).not.toHaveBeenCalled();
       expect(s.chat.running).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a page shown again from the back/forward cache loads the conversation stored for the site, as a reload would (E13)", async () => {
+    const pg = page();
+    try {
+      const s = setup();
+      await s.chat.send("Q1");
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+      pg.hide();
+      // Meanwhile the visitor went on in the same conversation on another page of the site.
+      const later = [msg({ id: "msg_u", role: "user", content: "Q1" }), msg({ id: "msg_a", role: "assistant", content: TEXT }), msg({ id: "msg_u2", role: "user", content: "Q2" }), msg({ id: "msg_b", role: "assistant", content: "Bring an identity document." })];
+      s.client.listMessages.mockResolvedValueOnce({ items: later, nextCursor: null });
+      pg.show();
+      await vi.waitFor(() => expect(s.chat.messages.map((m) => m.content)).toEqual(["Q1", TEXT, "Q2", "Bring an identity document."]));
+      expect(s.client.listMessages).toHaveBeenCalledExactlyOnceWith("conv_1");
+      // Another conversation started there: that one, the one this site now has.
+      pg.hide();
+      s.store.set("conversation", "conv_2");
+      pg.show();
+      await vi.waitFor(() => expect(s.client.listMessages).toHaveBeenLastCalledWith("conv_2"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shown again: the start screen stays; a conversation deleted or left for a new one on another page is gone, as after a reload", async () => {
+    const pg = page();
+    try {
+      const s = setup({ stored: "conv_1" });
+      pg.hide();
+      pg.show();
+      await Promise.resolve();
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+      expect(s.view.cleared).not.toHaveBeenCalled();
+      await s.chat.send("Q1");
+      pg.hide();
+      s.store.delete("conversation"); // deleted on another page of the site
+      pg.show();
+      expect(s.chat.conversationId).toBeNull();
+      expect(s.chat.messages).toEqual([]);
+      expect(s.view.cleared).toHaveBeenCalledExactlyOnceWith(false);
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shown again with the browser's storage blocked (nothing stored, ever): the conversation on screen stays", async () => {
+    const pg = page();
+    try {
+      const s = setup();
+      await s.chat.send("Q1");
+      s.store.clear(); // what a blocked storage reads
+      pg.hide();
+      pg.show();
+      await Promise.resolve();
+      expect(s.chat.conversationId).toBe("conv_1");
+      expect(s.chat.messages).toHaveLength(2);
+      expect(s.view.cleared).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

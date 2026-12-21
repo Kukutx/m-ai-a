@@ -81,8 +81,12 @@ export function resolveWidgetDir(configured: string | undefined): string {
 }
 export const CONSOLE_DIR = join(here, "..", "..", "static");
 
-/** The classic console's page rule. */
-export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
+/**
+ * The consoles' page rule. Images also from https sites (1.0.55): the widget editor's preview shows a widget's pictures
+ * where the widget does, on the customer's site, as the demo page on this origin already does (DEMO_CSP); scripts,
+ * requests and forms stay this server's own.
+ */
+export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /** The brand fonts of @m-ai-a/tokens (fonts.css and its WOFF2 files, one copy in the repository), or null without the package. */
 export function resolveFontsDir(): string | null {

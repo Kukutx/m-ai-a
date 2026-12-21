@@ -19,6 +19,9 @@ import { cardTexts } from "./human.js";
 import { handoffParts, type Handoff, type ViewMessage } from "./model.js";
 import { openImage } from "../image-viewer.js";
 
+/** How long the thanks shows beside the rating icons (XC-24). */
+export const THANKS_MS = 3000;
+
 export interface MessageDeps {
   env: Env;
   nav: Nav;
@@ -149,6 +152,9 @@ export class MessageView {
       this.body.scrollTop = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
     } else {
       this.scrollToEnd();
+      // A notice taller than the view (the leave-a-contact form under its explanation, XC-26) reads from its start.
+      const top = el.offsetTop - 12;
+      if (vm.role === "notice" && top < this.body.scrollTop) this.body.scrollTop = top;
     }
   }
 
@@ -683,6 +689,13 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
       try {
         await d.client.feedback(vm.id!, rating);
         d.announce(asText ? t.feedbackThanks : t.thanks);
+        // Icons only fill when pressed: a thanks beside them for a few seconds says it was taken (XC-24); read out above.
+        if (!asText) {
+          row.querySelector(".ga-thanks")?.remove();
+          const thanks = h("span", { class: "ga-thanks", "aria-hidden": "true", text: t.thanks });
+          buttons[buttons.length - 1]!.after(thanks);
+          setTimeout(() => thanks.remove(), THANKS_MS);
+        }
         d.ctx.emit("feedback", { conversationId: d.chat.conversationId, messageId: vm.id, rating });
       } catch {
         vm.feedback = prev;
