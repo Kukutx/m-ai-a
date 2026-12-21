@@ -140,7 +140,7 @@ function keysCard(keys) {
       {},
       h(
         "td",
-        {},
+        { "data-label": tx("Name") },
         h("strong", { dir: "auto", text: k.name }),
         // «In use», and the whole sentence for screen readers and on hover.
         inUse(k) ? h("span", { class: "badge ok", style: "margin-inline-start:6px", title: tx("This is the key you are signed in with.") }, h("span", { "aria-hidden": "true", text: tx("In use") }), h("span", { class: "visually-hidden", text: tx("This is the key you are signed in with.") })) : null,
