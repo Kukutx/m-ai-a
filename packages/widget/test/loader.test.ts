@@ -270,6 +270,14 @@ describe("loader, 1.0.42", () => {
     await vi.waitFor(() => expect(app.ctx()).toBeDefined());
   });
 
+  it("a page opened from the chat by a link of this site (the followLinks trial's mark): the chat UI loads at once, to open again", async () => {
+    const items = new Map([["m-ai-a:wgt_1:follow", String(Date.now())]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => items.get(k) ?? null, setItem() {}, removeItem() {} });
+    const app = fakeApp();
+    await load({ "data-widget-id": "wgt_1" });
+    await vi.waitFor(() => expect(app.ctx()).toBeDefined());
+  });
+
   it("without one, the chat UI waits for the visitor", async () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
     const app = fakeApp();

@@ -507,8 +507,9 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
             .finally(() => hide || (launcher!.hidden = false));
         if (options.open || options.inline) api.open();
         else if (!look) teaser();
-        // A request for a person still open (set by the chat UI): it loads now to follow the replies (unread badge).
-        if (stored("handoff")) void loadApp();
+        // A request for a person still open (set by the chat UI): it loads now to follow the replies (unread badge). A page
+        // opened from the chat by a link of this site (the followLinks trial, app.ts followOpen): it loads to open again.
+        if (stored("handoff") || stored("follow")) void loadApp();
       })
       .catch((err: Error) => {
         console.warn("[m-ai-a] widget unavailable on this site:", err.message);
