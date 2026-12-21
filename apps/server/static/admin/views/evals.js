@@ -222,7 +222,9 @@ function parseCases(text, input) {
 }
 
 function importCases(suiteId, done, existing = []) {
-  const area = h("textarea", { name: "cases", rows: 12, class: "mono", placeholder: tx("e.g. {0}", '\nWhat are your opening hours?\n{"question": "Can I book an appointment online?", "mustInclude": ["appointment"], "expectedOutcome": "answer"}') });
+  // The example in the console's language; the field names and "answer" are the format's, never translated.
+  const example = `\n${tx("What are your opening hours?")}\n{"question": ${JSON.stringify(tx("Can I book an appointment online?"))}, "mustInclude": [${JSON.stringify(tx("appointment"))}], "expectedOutcome": "answer"}`;
+  const area = h("textarea", { name: "cases", rows: 12, class: "mono", placeholder: tx("e.g. {0}", example) });
   const msg = h("div");
   const form = h(
     "form",
