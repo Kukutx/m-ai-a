@@ -6,6 +6,7 @@
 // action and «⋯» on a narrower screen; a channel's name in two lines at most. Operator hours are answered here
 // (page.route): nothing changes the server's schedule, which other specs use.
 import { audit } from "./form-audit.js";
+import { handoffWidget } from "./handoff-widget.js";
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 // Each test makes its data, reads a page or two and resizes: more than the default 30 s on a busy machine.
@@ -368,6 +369,37 @@ test("Quick setup: each step asks its question once, the optional one in its lab
   const hints = await dialog.locator(".hint").allTextContents();
   expect(hints.filter((t) => /^optional/i.test(t.trim()))).toEqual([]);
   expect.soft(await audit(dialog, { only: "fields" })).toEqual([]);
+});
+
+test("Conversations: a person asked for before any message shows the request and the step to the Inbox", async ({ page, request, baseURL }) => {
+  const w = await handoffWidget(request);
+  try {
+    // A visitor who asks for a person at once, without writing.
+    const origin = new URL(baseURL).origin;
+    const call = async (path, data, token) => {
+      const res = await request.post(path, { data, headers: { origin, ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+      expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
+      return res.json();
+    };
+    const { token } = await call("/v1/sessions", { widgetId: w.widget.id, anonymousId: `e2e-forms-c-empty-${Date.now()}` });
+    const conv = await call("/v1/conversations", {}, token);
+    await call(`/v1/conversations/${conv.id}/handoff`, { reason: "a question for the office" }, token);
+    await signIn(page);
+    await openPage(page, "conversations");
+    const row = shownPage(page).locator("tr", { has: page.locator(`td span[title*="${w.assistant.name}"]`) });
+    await expect(row).toHaveCount(1, { timeout: 15_000 });
+    await row.getByRole("button").first().click();
+    const dialog = page.locator("dialog[open]");
+    const asked = dialog.locator(".cv-request");
+    await expect(asked).toContainText("Request for a person: waiting for");
+    await expect(asked.getByRole("link", { name: "Open in the Inbox" })).toHaveAttribute("href", `#/inbox?tab=waiting&c=${conv.id}`);
+    // Then that it has no messages, under the request.
+    const none = dialog.getByText("This conversation has no messages.");
+    await expect(none).toBeVisible();
+    expect(await asked.evaluate((el, text) => !!(el.compareDocumentPosition([...el.parentElement.children].find((x) => x.textContent === text)) & Node.DOCUMENT_POSITION_FOLLOWING), "This conversation has no messages.")).toBe(true);
+  } finally {
+    await w.remove();
+  }
 });
 
 test("Conversations: a long channel name takes two lines at most and shows whole on hover", async ({ page, request, baseURL }) => {
