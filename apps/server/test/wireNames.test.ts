@@ -6,7 +6,7 @@
 // (startup.test.ts), old metric names (api.test.ts), the old type declarations address (smoke.test.ts), an install
 // made before 1.0.45 (upgradeScript.test.ts).
 // The widget's names (page API, data-* attributes, CSS tokens, classes, storage keys) are in packages/widget/test/wireNames.test.ts.
-import { createHmac } from "node:crypto";
+import { createHmac, hkdfSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { WebhookEventType } from "@m-ai-a/protocol";
@@ -20,7 +20,7 @@ import { loadConfig } from "../src/config.js";
 import { CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { extractPage } from "../src/knowledge/html.js";
 import { DEFAULT_USER_AGENT, type SafeFetchOptions } from "../src/knowledge/safeFetch.js";
-import { deriveKey } from "../src/lib/crypto.js";
+import { decrypt, deriveKey, encrypt, keyring, previousKeys } from "../src/lib/crypto.js";
 import { metrics } from "../src/lib/metrics.js";
 import { maskSecrets } from "../src/lib/secrets.js";
 import { McpClient } from "../src/mcp/client.js";
@@ -169,6 +169,19 @@ describe("keys and secrets", () => {
     // HKDF over SECRET_KEY with the salt "m-ai-a" (since 1.0.45, computed on 2026-12-09).
     const key = deriveKey(SECRET_KEY, "session");
     expect(key.toString("hex")).toBe("b6c4941a07830107841eee7a208fcc88ff9aff3c4c260790af1b28bafc760417");
+  });
+
+  it("no longer read what the key of before 1.0.45 (HKDF salt embed-assistant) wrote: stored secrets and chat sessions", async () => {
+    const before1045 = (purpose: string) => Buffer.from(hkdfSync("sha256", SECRET_KEY, "embed-assistant", purpose, 32));
+    const secrets = deriveKey(SECRET_KEY, "widget-secret-encryption");
+    expect(decrypt(secrets, encrypt(secrets, "stored"))).toBe("stored");
+    expect(() => decrypt(secrets, encrypt(before1045("widget-secret-encryption"), "stored"))).toThrow();
+    // As services.ts builds the signer: the key, and those of SECRET_KEY_PREVIOUS (none here).
+    const signer = new SessionSigner(deriveKey(SECRET_KEY, "session-token"), 600, previousKeys(keyring(deriveKey(SECRET_KEY, "session-token"), [])));
+    const claims = { tenantId: "ten_1", widgetId: "wgt_1", assistantId: "ast_1", subjectId: "anon_1", subjectKind: "anonymous" as const, subjectName: null, access: ["public"] };
+    const { token } = await new SessionSigner(new Uint8Array(before1045("session-token")), 600).sign(claims);
+    await expect(signer.verify(token)).rejects.toThrow();
+    await expect(signer.verify((await signer.sign(claims)).token)).resolves.toMatchObject({ tenantId: "ten_1" });
   });
 });
 
