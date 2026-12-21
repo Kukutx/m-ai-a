@@ -3087,6 +3087,25 @@ describe("a paused widget (1.0.45)", () => {
     expect(sent).toEqual(["Orari dell'anagrafe", "Ci siete?"]);
   });
 
+  it("a failed answer with nothing to show is the error alone, without the assistant's name and AI tag, also once others follow (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path) =>
+      path === "/v1/runs/run_1/events" ? sse([["message.started", { messageId: "msg_a" }], ["run.failed", { code: "model_error", message: "Nessun modello ha risposto." }]]) : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-error .ga-link-btn"));
+    typeAndSend(w, "Ci siete?");
+    await until(() => w.$$(".ga-error").length === 2);
+    for (const failed of w.$$(".ga-msg-assistant")) {
+      expect(failed.querySelector(".ga-error")).not.toBeNull();
+      expect(failed.querySelector(".ga-meta")).toBeNull();
+      expect([...failed.children].some((c) => c.classList.contains("ga-sr"))).toBe(false);
+    }
+    // The visitor's questions keep their line.
+    expect(w.$$(".ga-msg-user .ga-meta")).toHaveLength(2);
+  });
+
   it("paused after a failed answer: no Retry to press, nothing is sent (1.0.46)", async () => {
     const sent: string[] = [];
     const w = mount(undefined, {}, pausedAfter([["message.started", { messageId: "msg_a" }], ["run.failed", { code: "model_error", message: "Nessun modello ha risposto." }]], sent));

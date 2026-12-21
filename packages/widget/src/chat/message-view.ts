@@ -294,7 +294,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     if (!vm.proposal && vm.handoff?.recorded === false) appendForm(d, wrap, vm);
     return;
   }
-  wrap.appendChild(speakerLabel(env, vm));
+  // A failed answer with nothing of it to show is the error alone: not dressed as an answer, no name and no AI tag.
+  const failedOnly = !!vm.error && !vm.content && !vm.tools.length && !vm.confirm && !streaming;
+  if (!failedOnly) wrap.appendChild(speakerLabel(env, vm));
   if (vm.tools.length) {
     // Once the answer is complete and every step went well, the steps are a quiet line (1.0.50), not chips.
     const quiet = done && vm.tools.every((x) => x.state === "done");
@@ -330,7 +332,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (content.firstChild) wrap.appendChild(content);
   if (offer && !answered) wrap.appendChild(offer);
   // Under the answer or reply, from its start, so it does not jump in.
-  wrap.appendChild(metaLine(env, vm));
+  if (!failedOnly) wrap.appendChild(metaLine(env, vm));
 
   const note = (text: string) => wrap.appendChild(h("div", { class: "ga-note", text }));
   // Only under passages: the "nothing found" answer of the same mode quotes none.
