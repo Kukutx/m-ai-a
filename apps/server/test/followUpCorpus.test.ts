@@ -1,0 +1,797 @@
+/**
+ * Follow-up corpus: short follow-ups in Italian, English, German, Spanish and French after earlier questions, each with
+ * stubbed search results (the follow-up's own search, the search with the earlier topic, the earlier topic alone), with
+ * the rewrite off (also: failed or timed out, the question as written), echoed back (only case and punctuation changed)
+ * or a model's standalone rewrite. Each case runs the real passage selection (turnPassages) and the real answer that
+ * only quotes passages (ExtractiveChat, at the floor 0.25 and 0), and is judged by the service the follow-up is about:
+ * - nothing quoted is another service's: at the floor 0.25, none; at the floor 0, none the earlier topic brought (the
+ *   follow-up's own search is quoted there as for a first question);
+ * - a verified answer of another service (or of the same service for another kind of thing, `never`) is never quoted
+ *   nor given to a model;
+ * - right: a passage it wants is quoted at 0.25 (or nothing, where nothing is right), and a model gets one;
+ * - a case the version before this one answered right (RIGHT_BEFORE) is still answered right.
+ * Invented public services only. Unit: no database, model or network.
+ */
+import { describe, expect, it } from "vitest";
+import { messages } from "../src/i18n/messages.js";
+import { ExtractiveChat } from "../src/models/extractive.js";
+import type { ChatRequest, SourcePassage, TextTurn } from "../src/models/types.js";
+import { quotesQueryOf, turnPassages } from "../src/runs/assist.js";
+
+export type Lang = "it" | "en" | "de" | "es" | "fr";
+const LANGS: Lang[] = ["it", "en", "de", "es", "fr"];
+
+/** A stubbed passage and the service it is about. */
+interface Doc extends SourcePassage {
+  service: string;
+}
+
+/** One follow-up, its searches and what is right for it. */
+export interface FollowUpCase {
+  id: string;
+  /** The finding or fixture it comes from (RV-269 B1…S4, CX21-n, POS for a clear positive). */
+  from: string;
+  lang: Lang;
+  history: string[];
+  /** The turns of `history` (by position) the assistant answered with its "nothing found" text. */
+  unanswered?: number[];
+  question: string;
+  /** Off when absent (rewrite off, failed or timed out); "echo": the question back with only case and punctuation changed. */
+  rewrite?: string;
+  /** The follow-up's own search (with the rewrite, when there is one). */
+  own: Doc[];
+  /** The search with the earlier topic and the follow-up. */
+  also: Doc[] | ((q: string) => Doc[]);
+  /** The earlier topic alone; `also` when absent. */
+  prev?: Doc[];
+  /** A search with the earlier topic that fails. */
+  fail?: "also" | "prev";
+  /** The service the follow-up is about. */
+  service: string;
+  /** Passages that answer it right (names), and "nothing" where no answer is right too. */
+  want: string[];
+  /** Passages of the service that must not answer it (another kind of thing). */
+  never?: string[];
+}
+
+export type Verdict = "right" | "miss" | "wrong";
+export interface Outcome {
+  verdict: Verdict;
+  why: string[];
+  /** What a model is given, what is quoted at 0.25 and at 0 (names; V: a verified answer). */
+  model: string[];
+  q25: string[];
+  q0: string[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The words of each language: earlier questions, pages and verified answers, follow-ups, a model's rewrites.
+
+type Page = [title: string, heading: string | null, text: string];
+type Faq = [question: string, answer: string];
+interface Words {
+  canteenQ: string;
+  canteenGenericQ: string;
+  canteenPage: Page;
+  canteenGenericPage: Page;
+  canteenPriceFaq: Faq;
+  canteenShortFaq: Faq;
+  canteenPlaceFaq: Faq;
+  canteenHoursFaq: Faq;
+  poolFaq: Faq;
+  poolPage: Page;
+  cardQ: string;
+  cardHowQ: string;
+  cardPage: Page;
+  cardPriceFaq: Faq;
+  cardTariffFaq: Faq;
+  cardPayFaq: Faq;
+  passportPage: Page;
+  passportPricePage: Page;
+  passportFaq: Faq;
+  tariQ: string;
+  tariPayQ: string;
+  tariPayFollow: string;
+  tariReductions: Page;
+  tariReductionsNamed: Page;
+  tariPage: Page;
+  tariPriceFaq: Faq;
+  busFaq: Faq;
+  busPage: Page;
+  busPensionPage: Page;
+  circlePage: Page;
+  recipesPage: Page;
+  foodBankFaq: Faq;
+  registryQ: string;
+  registryHours: Page;
+  libraryHoursQ: string;
+  libraryHours: Page;
+  // Follow-ups.
+  cost: string;
+  costMore: string[];
+  price: string;
+  prices: string;
+  pay: string;
+  hours: string;
+  where: string;
+  whereShort: string;
+  andWhere: string;
+  wherePay: string;
+  online: string;
+  monday: string;
+  andRegistry: string;
+  passportFor: string;
+  passportPlain: string;
+  passports: string;
+  pensionersFor: string;
+  pensionersPlain: string[];
+  foreignersFor: string;
+  carbonaraFor: string;
+  carbonaraPlain: string;
+  tariSwitch: string;
+  hoursTari: string;
+  bank: string;
+  // A model's standalone rewrites.
+  rwCanteenCost: string[];
+  rwCanteenPay: string;
+  rwCanteenHours: string;
+  rwGenericCost: string;
+  rwPassportCost: string;
+  rwPensioners: string;
+  rwPensionersCosmetic: string[];
+  rwCarbonara: string;
+  rwForeigners: string;
+  rwTari: string;
+  rwMonday: string;
+}
+
+const WORDS: Record<Lang, Words> = {
+  it: {
+    canteenQ: "Iscrizione alla mensa scolastica",
+    canteenGenericQ: "Servizio mensa comunale",
+    canteenPage: ["Mensa scolastica", "Costi e sede", "Iscrizione alla mensa scolastica: un pasto costa 5 euro. La mensa ha sede in via Esempio 1 ed è aperta dalle 12 alle 14."],
+    canteenGenericPage: ["Servizio mensa", null, "La mensa comunale serve i pasti agli alunni."],
+    canteenPriceFaq: ["Quanto costa la mensa scolastica?", "Un pasto costa 4,50 euro."],
+    canteenShortFaq: ["Quanto costa la mensa?", "Un pasto costa 4,50 euro."],
+    canteenPlaceFaq: ["Dove si trova la mensa scolastica?", "In via Esempio 1."],
+    canteenHoursFaq: ["Orari mensa scolastica", "Dalle 12 alle 14."],
+    poolFaq: ["Quanto costa il servizio della piscina comunale?", "L'ingresso costa 6 euro."],
+    poolPage: ["Piscina comunale", "Prezzi", "L'ingresso costa 3 euro. Aperta tutti i giorni."],
+    cardQ: "Quanto costa la carta d'identità elettronica?",
+    cardHowQ: "Come si chiede la carta d'identità elettronica?",
+    cardPage: ["Carta d'identità elettronica", null, "La carta d'identità elettronica costa 22,21 euro e si chiede all'anagrafe."],
+    cardPriceFaq: ["Quanto costa la carta d'identità elettronica?", "Costa 22,21 euro."],
+    cardTariffFaq: ["Qual è la tariffa della carta d'identità elettronica?", "Costa 22 euro. Si può pagare con PagoPA."],
+    cardPayFaq: ["Dove pagare con PagoPA per la carta d'identità?", "Allo sportello o online."],
+    passportPage: ["Passaporto", null, "Il passaporto si chiede in Questura su appuntamento."],
+    passportPricePage: ["Passaporto", "Quanto costa", "Quanto costa il passaporto: 116 euro."],
+    passportFaq: ["Come rinnovo il passaporto?", "In Questura, su appuntamento."],
+    tariQ: "Agevolazioni TARI",
+    tariPayQ: "Come pago la TARI?",
+    tariPayFollow: "Posso pagare la TARI con PagoPA?",
+    tariReductions: ["Agevolazioni TARI", null, "Riduzione del 30% per chi percepisce una pensione minima e vive da solo."],
+    tariReductionsNamed: ["Agevolazioni TARI", "Pensionati", "Riduzione del 30% per i pensionati che vivono da soli."],
+    tariPage: ["TARI - Tassa sui rifiuti", null, "La TARI si paga con l'avviso PagoPA inviato a casa, online o allo sportello."],
+    tariPriceFaq: ["Quanto costa la TARI?", "Dipende dalla superficie."],
+    busFaq: ["Agevolazioni per i pensionati sul trasporto pubblico?", "Abbonamento gratuito sopra i 65 anni."],
+    busPage: ["Agevolazioni trasporto pubblico", null, "Abbonamento ridotto per famiglie numerose."],
+    busPensionPage: ["Trasporto pubblico", null, "Abbonamento gratuito per i pensionati over 65."],
+    circlePage: ["Circolo ricreativo", null, "Il circolo dei pensionati organizza gite."],
+    recipesPage: ["Ricette della sagra", null, "Tra i piatti: carbonara e amatriciana."],
+    foodBankFaq: ["Come funziona il banco alimentare?", "Il banco alimentare distribuisce pacchi il martedì."],
+    registryQ: "A che ora apre l'anagrafe domani?",
+    registryHours: ["Ufficio Anagrafe", "Orari", "Lunedì aperto dalle 8:30 alle 12:30."],
+    libraryHoursQ: "Orari biblioteca",
+    libraryHours: ["Biblioteca comunale", "Orari biblioteca", "Lunedì chiusa."],
+    cost: "E quanto costa?",
+    costMore: ["Quanto viene?", "E quanto costa al mese?", "Quanto si spende?"],
+    price: "E il prezzo?",
+    prices: "E i prezzi?",
+    pay: "E quanto si paga?",
+    hours: "E gli orari?",
+    where: "Dove si trova?",
+    whereShort: "Dove?",
+    andWhere: "E dove si trova?",
+    wherePay: "E dove si paga?",
+    online: "Posso farla online?",
+    monday: "E lunedì?",
+    andRegistry: "E l'anagrafe?",
+    passportFor: "E per il passaporto?",
+    passportPlain: "E il passaporto?",
+    passports: "E i passaporti?",
+    pensionersFor: "E per i pensionati?",
+    pensionersPlain: ["E i pensionati?", "Anche per i pensionati?", "Vale per i pensionati?"],
+    foreignersFor: "E per gli stranieri?",
+    carbonaraFor: "E per la carbonara?",
+    carbonaraPlain: "E la carbonara?",
+    tariSwitch: "E la TARI?",
+    hoursTari: "E gli orari TARI?",
+    bank: "E in banca?",
+    rwCanteenCost: ["Quanto costa la mensa scolastica?", "Quanto costa il servizio di mensa scolastica?", "Quanto costa la mensa scolastica comunale per i residenti?", "Costo mensa scolastica"],
+    rwCanteenPay: "Quanto si paga la mensa scolastica?",
+    rwCanteenHours: "Orari della mensa scolastica",
+    rwGenericCost: "Quanto costa il servizio mensa comunale?",
+    rwPassportCost: "Quanto costa il passaporto?",
+    rwPensioners: "Agevolazioni TARI per i pensionati",
+    rwPensionersCosmetic: ["Per i pensionati?", "per pensionati"],
+    rwCarbonara: "Ricetta della carbonara",
+    rwForeigners: "Agevolazioni TARI per gli stranieri",
+    rwTari: "Come si paga la TARI?",
+    rwMonday: "Orari anagrafe lunedì",
+  },
+  en: {
+    canteenQ: "School meals enrolment",
+    canteenGenericQ: "Municipal canteen service",
+    canteenPage: ["School meals", "Costs and place", "School meals enrolment: a meal costs 5 euros. The canteen is at 1 Example Street and is open from 12 to 2 pm."],
+    canteenGenericPage: ["Canteen service", null, "The municipal canteen serves meals to pupils."],
+    canteenPriceFaq: ["How much do school meals cost?", "A meal costs 4.50 euros."],
+    canteenShortFaq: ["How much are meals?", "A meal costs 4.50 euros."],
+    canteenPlaceFaq: ["Where are school meals served?", "At 1 Example Street."],
+    canteenHoursFaq: ["School meals opening hours", "From 12 to 2 pm."],
+    poolFaq: ["How much does the municipal swimming pool service cost?", "Entry costs 6 euros."],
+    poolPage: ["Swimming pool", "Prices", "Entry costs 3 euros. Open every day."],
+    cardQ: "How much is the identity card?",
+    cardHowQ: "How do I get an identity card?",
+    cardPage: ["Identity card", null, "The identity card costs 22 euros and is requested at the registry office."],
+    cardPriceFaq: ["How much is the identity card?", "It costs 22 euros."],
+    cardTariffFaq: ["What is the identity card fee?", "It costs 22 euros. You can pay online."],
+    cardPayFaq: ["Where do I pay online for the identity card?", "At the desk or online."],
+    passportPage: ["Passport", null, "Passports are requested at the police headquarters by appointment."],
+    passportPricePage: ["Passport", "How much it costs", "How much the passport costs: 116 euros."],
+    passportFaq: ["How do I renew my passport?", "At the police headquarters, by appointment."],
+    tariQ: "Waste tax reductions",
+    tariPayQ: "How do I pay the waste tax?",
+    tariPayFollow: "Can I pay the waste tax online?",
+    tariReductions: ["Waste tax reductions", null, "A 30% reduction for people living alone on a minimum pension."],
+    tariReductionsNamed: ["Waste tax reductions", "Pensioners", "A 30% reduction for pensioners living alone."],
+    tariPage: ["Waste tax", null, "The waste tax is paid with the notice sent home, online or at the desk."],
+    tariPriceFaq: ["How much is the waste tax?", "It depends on the floor area."],
+    busFaq: ["Public transport reductions for pensioners?", "Free pass over 65."],
+    busPage: ["Public transport reductions", null, "Reduced pass for large families."],
+    busPensionPage: ["Public transport", null, "Free pass for pensioners over 65."],
+    circlePage: ["Recreation club", null, "The pensioners' club organises trips."],
+    recipesPage: ["Festival recipes", null, "Among the dishes: carbonara and lasagne."],
+    foodBankFaq: ["How does the food bank work?", "The food bank hands out parcels on Tuesdays."],
+    registryQ: "What time does the registry office open tomorrow?",
+    registryHours: ["Registry office", "Opening hours", "Monday open from 8:30 to 12:30."],
+    libraryHoursQ: "Library opening hours",
+    libraryHours: ["Municipal library", "Library opening hours", "Monday closed."],
+    cost: "And how much does it cost?",
+    costMore: ["And how much is it?", "How much?"],
+    price: "And the price?",
+    prices: "And the prices?",
+    pay: "And how much do I pay?",
+    hours: "And the opening times?",
+    where: "Where is it?",
+    whereShort: "Where?",
+    andWhere: "And where is it?",
+    wherePay: "And where do I pay?",
+    online: "Can I do it online?",
+    monday: "And on Monday?",
+    andRegistry: "And the registry office?",
+    passportFor: "And for the passport?",
+    passportPlain: "And the passport?",
+    passports: "And passports?",
+    pensionersFor: "And for pensioners?",
+    pensionersPlain: ["What about pensioners?", "And pensioners?", "Does it apply to pensioners?"],
+    foreignersFor: "And for foreigners?",
+    carbonaraFor: "And for the carbonara?",
+    carbonaraPlain: "And the carbonara?",
+    tariSwitch: "And the waste tax?",
+    hoursTari: "And the waste tax hours?",
+    bank: "And at the bank?",
+    rwCanteenCost: ["How much do school meals cost?", "How much does the school meals service cost?", "How much do school meals cost for residents of the municipality?", "School meals cost"],
+    rwCanteenPay: "How much do I pay for school meals?",
+    rwCanteenHours: "School meals opening times",
+    rwGenericCost: "How much does the municipal canteen service cost?",
+    rwPassportCost: "How much is the passport?",
+    rwPensioners: "Waste tax reductions for pensioners",
+    rwPensionersCosmetic: ["For pensioners?", "for pensioners"],
+    rwCarbonara: "Carbonara recipe",
+    rwForeigners: "Waste tax reductions for foreigners",
+    rwTari: "How do I pay the waste tax?",
+    rwMonday: "Registry office opening hours on Monday",
+  },
+  de: {
+    canteenQ: "Anmeldung zur Schulmensa",
+    canteenGenericQ: "Dienst der städtischen Mensa",
+    canteenPage: ["Schulmensa", "Kosten und Ort", "Anmeldung zur Schulmensa: ein Essen kostet 5 Euro. Die Mensa ist in der Beispielstraße 1 und von 12 bis 14 Uhr geöffnet."],
+    canteenGenericPage: ["Mensa", null, "Die städtische Mensa bietet Essen für Schüler."],
+    canteenPriceFaq: ["Was kostet die Schulmensa?", "Ein Essen kostet 4,50 Euro."],
+    canteenShortFaq: ["Was kostet die Mensa?", "Ein Essen kostet 4,50 Euro."],
+    canteenPlaceFaq: ["Wo ist die Schulmensa?", "In der Beispielstraße 1."],
+    canteenHoursFaq: ["Öffnungszeiten der Schulmensa", "Von 12 bis 14 Uhr."],
+    poolFaq: ["Was kostet der Dienst des städtischen Schwimmbads?", "Der Eintritt kostet 6 Euro."],
+    poolPage: ["Schwimmbad", "Preise", "Der Eintritt kostet 3 Euro. Täglich geöffnet."],
+    cardQ: "Was kostet der Personalausweis?",
+    cardHowQ: "Wie beantrage ich einen Personalausweis?",
+    cardPage: ["Personalausweis", null, "Der Personalausweis kostet 37 Euro und wird im Bürgeramt beantragt."],
+    cardPriceFaq: ["Was kostet der Personalausweis?", "Er kostet 37 Euro."],
+    cardTariffFaq: ["Wie hoch ist die Gebühr für den Personalausweis?", "37 Euro. Zahlung auch online."],
+    cardPayFaq: ["Wo zahle ich online für den Personalausweis?", "Am Schalter oder online."],
+    passportPage: ["Reisepass", null, "Der Reisepass wird im Bürgeramt mit Termin beantragt."],
+    passportPricePage: ["Reisepass", "Was er kostet", "Was der Reisepass kostet: 70 Euro."],
+    passportFaq: ["Wie verlängere ich meinen Reisepass?", "Im Bürgeramt, mit Termin."],
+    tariQ: "Ermäßigungen der Müllgebühr",
+    tariPayQ: "Wie zahle ich die Müllgebühr?",
+    tariPayFollow: "Kann ich die Müllgebühr online zahlen?",
+    tariReductions: ["Ermäßigungen der Müllgebühr", null, "30 % Ermäßigung für Alleinlebende mit Mindestrente."],
+    tariReductionsNamed: ["Ermäßigungen der Müllgebühr", "Rentner", "30 % Ermäßigung für Rentner, die allein leben."],
+    tariPage: ["Müllgebühr", null, "Die Müllgebühr wird mit dem zugesandten Bescheid gezahlt, online oder am Schalter."],
+    tariPriceFaq: ["Wie hoch ist die Müllgebühr?", "Sie hängt von der Wohnfläche ab."],
+    busFaq: ["Ermäßigungen für Rentner im Nahverkehr?", "Freie Fahrt ab 65."],
+    busPage: ["Ermäßigungen im Nahverkehr", null, "Ermäßigtes Abo für kinderreiche Familien."],
+    busPensionPage: ["Nahverkehr", null, "Freies Abo für Rentner ab 65."],
+    circlePage: ["Freizeitverein", null, "Der Verein der Rentner organisiert Ausflüge."],
+    recipesPage: ["Rezepte vom Stadtfest", null, "Unter den Gerichten: Carbonara und Lasagne."],
+    foodBankFaq: ["Wie funktioniert die Tafel?", "Die Tafel verteilt dienstags Pakete."],
+    registryQ: "Wann öffnet das Bürgeramt morgen?",
+    registryHours: ["Bürgeramt", "Öffnungszeiten", "Montag geöffnet von 8:30 bis 12:30."],
+    libraryHoursQ: "Öffnungszeiten Bibliothek",
+    libraryHours: ["Stadtbibliothek", "Öffnungszeiten Bibliothek", "Montag geschlossen."],
+    cost: "Und was kostet das?",
+    costMore: ["Wie viel kostet es?", "Und wie teuer ist das?"],
+    price: "Und der Preis?",
+    prices: "Und die Preise?",
+    pay: "Und wie viel zahle ich?",
+    hours: "Und die Öffnungszeiten?",
+    where: "Wo ist das?",
+    whereShort: "Wo?",
+    andWhere: "Und wo ist das?",
+    wherePay: "Und wo zahle ich?",
+    online: "Geht das online?",
+    monday: "Und am Montag?",
+    andRegistry: "Und das Bürgeramt?",
+    passportFor: "Und für den Reisepass?",
+    passportPlain: "Und der Reisepass?",
+    passports: "Und Reisepässe?",
+    pensionersFor: "Und für Rentner?",
+    pensionersPlain: ["Und Rentner?", "Auch für Rentner?", "Gilt das für Rentner?"],
+    foreignersFor: "Und für Ausländer?",
+    carbonaraFor: "Und für die Carbonara?",
+    carbonaraPlain: "Und die Carbonara?",
+    tariSwitch: "Und die Müllgebühr?",
+    hoursTari: "Und die Öffnungszeiten für die Müllgebühr?",
+    bank: "Und bei der Bank?",
+    rwCanteenCost: ["Was kostet die Schulmensa?", "Was kostet der Dienst der Schulmensa?", "Was kostet die Schulmensa für Einwohner der Stadt?", "Kosten Schulmensa"],
+    rwCanteenPay: "Wie viel zahle ich für die Schulmensa?",
+    rwCanteenHours: "Öffnungszeiten der Schulmensa",
+    rwGenericCost: "Was kostet der Dienst der städtischen Mensa?",
+    rwPassportCost: "Was kostet der Reisepass?",
+    rwPensioners: "Ermäßigungen der Müllgebühr für Rentner",
+    rwPensionersCosmetic: ["Für Rentner?", "für rentner"],
+    rwCarbonara: "Rezept Carbonara",
+    rwForeigners: "Ermäßigungen der Müllgebühr für Ausländer",
+    rwTari: "Wie zahle ich die Müllgebühr?",
+    rwMonday: "Öffnungszeiten Bürgeramt Montag",
+  },
+  es: {
+    canteenQ: "Inscripción en el comedor escolar",
+    canteenGenericQ: "Servicio de comedor municipal",
+    canteenPage: ["Comedor escolar", "Precio y lugar", "Inscripción en el comedor escolar: cada comida cuesta 5 euros. El comedor está en la calle Ejemplo 1 y abre de 12 a 14."],
+    canteenGenericPage: ["Servicio de comedor", null, "El comedor municipal sirve comidas a los alumnos."],
+    canteenPriceFaq: ["¿Cuánto cuesta el comedor escolar?", "Cada comida cuesta 4,50 euros."],
+    canteenShortFaq: ["¿Cuánto cuesta el comedor?", "Cada comida cuesta 4,50 euros."],
+    canteenPlaceFaq: ["¿Dónde está el comedor escolar?", "En la calle Ejemplo 1."],
+    canteenHoursFaq: ["Horario del comedor escolar", "De 12 a 14."],
+    poolFaq: ["¿Cuánto cuesta el servicio de la piscina municipal?", "La entrada cuesta 6 euros."],
+    poolPage: ["Piscina municipal", "Precios", "La entrada cuesta 3 euros. Abierta todos los días."],
+    cardQ: "¿Cuánto cuesta el documento de identidad?",
+    cardHowQ: "¿Cómo se pide el documento de identidad?",
+    cardPage: ["Documento de identidad", null, "El documento de identidad cuesta 12 euros y se pide en el registro civil."],
+    cardPriceFaq: ["¿Cuánto cuesta el documento de identidad?", "Cuesta 12 euros."],
+    cardTariffFaq: ["¿Cuál es la tarifa del documento de identidad?", "Cuesta 12 euros. Se puede pagar online."],
+    cardPayFaq: ["¿Dónde pago online el documento de identidad?", "En la ventanilla o online."],
+    passportPage: ["Pasaporte", null, "El pasaporte se pide en la comisaría con cita previa."],
+    passportPricePage: ["Pasaporte", "Cuánto cuesta", "Cuánto cuesta el pasaporte: 30 euros."],
+    passportFaq: ["¿Cómo renuevo mi pasaporte?", "En la comisaría, con cita previa."],
+    tariQ: "Bonificaciones de la tasa de basuras",
+    tariPayQ: "¿Cómo pago la tasa de basuras?",
+    tariPayFollow: "¿Puedo pagar la tasa de basuras online?",
+    tariReductions: ["Bonificaciones de la tasa de basuras", null, "Reducción del 30% para quien cobra una pensión mínima y vive solo."],
+    tariReductionsNamed: ["Bonificaciones de la tasa de basuras", "Jubilados", "Reducción del 30% para los jubilados que viven solos."],
+    tariPage: ["Tasa de basuras", null, "La tasa de basuras se paga con el aviso enviado a casa, online o en la ventanilla."],
+    tariPriceFaq: ["¿Cuánto cuesta la tasa de basuras?", "Depende de la superficie."],
+    busFaq: ["¿Bonificaciones para jubilados en el transporte público?", "Abono gratuito a partir de 65 años."],
+    busPage: ["Bonificaciones del transporte público", null, "Abono reducido para familias numerosas."],
+    busPensionPage: ["Transporte público", null, "Abono gratuito para jubilados mayores de 65."],
+    circlePage: ["Club recreativo", null, "El club de jubilados organiza excursiones."],
+    recipesPage: ["Recetas de la fiesta", null, "Entre los platos: carbonara y lasaña."],
+    foodBankFaq: ["¿Cómo funciona el banco de alimentos?", "El banco de alimentos reparte paquetes los martes."],
+    registryQ: "¿A qué hora abre mañana el registro civil?",
+    registryHours: ["Registro civil", "Horario", "El lunes abre de 8:30 a 12:30."],
+    libraryHoursQ: "Horario de la biblioteca",
+    libraryHours: ["Biblioteca municipal", "Horario de la biblioteca", "El lunes cerrada."],
+    cost: "¿Y cuánto cuesta?",
+    costMore: ["¿Y cuánto vale?", "¿Cuánto es?"],
+    price: "¿Y el precio?",
+    prices: "¿Y los precios?",
+    pay: "¿Y cuánto se paga?",
+    hours: "¿Y el horario?",
+    where: "¿Dónde está?",
+    whereShort: "¿Dónde?",
+    andWhere: "¿Y dónde está?",
+    wherePay: "¿Y dónde se paga?",
+    online: "¿Puedo hacerlo online?",
+    monday: "¿Y el lunes?",
+    andRegistry: "¿Y el registro civil?",
+    passportFor: "¿Y para el pasaporte?",
+    passportPlain: "¿Y el pasaporte?",
+    passports: "¿Y los pasaportes?",
+    pensionersFor: "¿Y para los jubilados?",
+    pensionersPlain: ["¿Y los jubilados?", "¿También para los jubilados?", "¿Vale para los jubilados?"],
+    foreignersFor: "¿Y para los extranjeros?",
+    carbonaraFor: "¿Y para la carbonara?",
+    carbonaraPlain: "¿Y la carbonara?",
+    tariSwitch: "¿Y la tasa de basuras?",
+    hoursTari: "¿Y el horario de la tasa de basuras?",
+    bank: "¿Y en el banco?",
+    rwCanteenCost: ["¿Cuánto cuesta el comedor escolar?", "¿Cuánto cuesta el servicio de comedor escolar?", "¿Cuánto cuesta el comedor escolar para los residentes del municipio?", "Precio comedor escolar"],
+    rwCanteenPay: "¿Cuánto se paga por el comedor escolar?",
+    rwCanteenHours: "Horario del comedor escolar",
+    rwGenericCost: "¿Cuánto cuesta el servicio de comedor municipal?",
+    rwPassportCost: "¿Cuánto cuesta el pasaporte?",
+    rwPensioners: "Bonificaciones de la tasa de basuras para jubilados",
+    rwPensionersCosmetic: ["¿Para los jubilados?", "para jubilados"],
+    rwCarbonara: "Receta de la carbonara",
+    rwForeigners: "Bonificaciones de la tasa de basuras para extranjeros",
+    rwTari: "¿Cómo se paga la tasa de basuras?",
+    rwMonday: "Horario del registro civil el lunes",
+  },
+  fr: {
+    canteenQ: "Inscription à la cantine scolaire",
+    canteenGenericQ: "Service de cantine municipale",
+    canteenPage: ["Cantine scolaire", "Prix et adresse", "Inscription à la cantine scolaire : un repas coûte 5 euros. La cantine se trouve 1 rue de l'Exemple et ouvre de 12 h à 14 h."],
+    canteenGenericPage: ["Service de cantine", null, "La cantine municipale sert les repas aux élèves."],
+    canteenPriceFaq: ["Combien coûte la cantine scolaire ?", "Un repas coûte 4,50 euros."],
+    canteenShortFaq: ["Combien coûte la cantine ?", "Un repas coûte 4,50 euros."],
+    canteenPlaceFaq: ["Où se trouve la cantine scolaire ?", "1 rue de l'Exemple."],
+    canteenHoursFaq: ["Horaires de la cantine scolaire", "De 12 h à 14 h."],
+    poolFaq: ["Combien coûte le service de la piscine municipale ?", "L'entrée coûte 6 euros."],
+    poolPage: ["Piscine municipale", "Tarifs", "L'entrée coûte 3 euros. Ouverte tous les jours."],
+    cardQ: "Combien coûte la carte d'identité ?",
+    cardHowQ: "Comment demander la carte d'identité ?",
+    cardPage: ["Carte d'identité", null, "La carte d'identité coûte 25 euros en cas de perte et se demande à la mairie."],
+    cardPriceFaq: ["Combien coûte la carte d'identité ?", "Elle coûte 25 euros en cas de perte."],
+    cardTariffFaq: ["Quel est le tarif de la carte d'identité ?", "25 euros. Paiement possible en ligne."],
+    cardPayFaq: ["Où payer en ligne pour la carte d'identité ?", "Au guichet ou en ligne."],
+    passportPage: ["Passeport", null, "Le passeport se demande à la mairie sur rendez-vous."],
+    passportPricePage: ["Passeport", "Combien il coûte", "Combien coûte le passeport : 86 euros."],
+    passportFaq: ["Comment renouveler mon passeport ?", "À la mairie, sur rendez-vous."],
+    tariQ: "Réductions de la taxe sur les ordures",
+    tariPayQ: "Comment payer la taxe sur les ordures ?",
+    tariPayFollow: "Puis-je payer la taxe sur les ordures en ligne ?",
+    tariReductions: ["Réductions de la taxe sur les ordures", null, "Réduction de 30 % pour les personnes seules touchant une pension minimale."],
+    tariReductionsNamed: ["Réductions de la taxe sur les ordures", "Retraités", "Réduction de 30 % pour les retraités qui vivent seuls."],
+    tariPage: ["Taxe sur les ordures", null, "La taxe sur les ordures se paie avec l'avis envoyé à domicile, en ligne ou au guichet."],
+    tariPriceFaq: ["Combien coûte la taxe sur les ordures ?", "Cela dépend de la surface."],
+    busFaq: ["Réductions pour les retraités dans les transports publics ?", "Abonnement gratuit après 65 ans."],
+    busPage: ["Réductions des transports publics", null, "Abonnement réduit pour les familles nombreuses."],
+    busPensionPage: ["Transports publics", null, "Abonnement gratuit pour les retraités de plus de 65 ans."],
+    circlePage: ["Club de loisirs", null, "Le club des retraités organise des sorties."],
+    recipesPage: ["Recettes de la fête", null, "Parmi les plats : carbonara et lasagnes."],
+    foodBankFaq: ["Comment fonctionne la banque alimentaire ?", "La banque alimentaire distribue des colis le mardi."],
+    registryQ: "À quelle heure ouvre l'état civil demain ?",
+    registryHours: ["État civil", "Horaires", "Lundi ouvert de 8 h 30 à 12 h 30."],
+    libraryHoursQ: "Horaires de la bibliothèque",
+    libraryHours: ["Bibliothèque municipale", "Horaires de la bibliothèque", "Lundi fermée."],
+    cost: "Et combien ça coûte ?",
+    costMore: ["C'est combien ?", "Et ça coûte combien ?"],
+    price: "Et le prix ?",
+    prices: "Et les tarifs ?",
+    pay: "Et combien on paie ?",
+    hours: "Et les horaires ?",
+    where: "Où est-ce ?",
+    whereShort: "Où ?",
+    andWhere: "Et où est-ce ?",
+    wherePay: "Et où paie-t-on ?",
+    online: "Je peux le faire en ligne ?",
+    monday: "Et lundi ?",
+    andRegistry: "Et l'état civil ?",
+    passportFor: "Et pour le passeport ?",
+    passportPlain: "Et le passeport ?",
+    passports: "Et les passeports ?",
+    pensionersFor: "Et pour les retraités ?",
+    pensionersPlain: ["Et les retraités ?", "Aussi pour les retraités ?", "Ça vaut pour les retraités ?"],
+    foreignersFor: "Et pour les étrangers ?",
+    carbonaraFor: "Et pour la carbonara ?",
+    carbonaraPlain: "Et la carbonara ?",
+    tariSwitch: "Et la taxe sur les ordures ?",
+    hoursTari: "Et les horaires de la taxe sur les ordures ?",
+    bank: "Et à la banque ?",
+    rwCanteenCost: ["Combien coûte la cantine scolaire ?", "Combien coûte le service de cantine scolaire ?", "Combien coûte la cantine scolaire pour les habitants de la commune ?", "Prix cantine scolaire"],
+    rwCanteenPay: "Combien paie-t-on pour la cantine scolaire ?",
+    rwCanteenHours: "Horaires de la cantine scolaire",
+    rwGenericCost: "Combien coûte le service de cantine municipale ?",
+    rwPassportCost: "Combien coûte le passeport ?",
+    rwPensioners: "Réductions de la taxe sur les ordures pour les retraités",
+    rwPensionersCosmetic: ["Pour les retraités ?", "pour retraités"],
+    rwCarbonara: "Recette de la carbonara",
+    rwForeigners: "Réductions de la taxe sur les ordures pour les étrangers",
+    rwTari: "Comment payer la taxe sur les ordures ?",
+    rwMonday: "Horaires de l'état civil lundi",
+  },
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// The passages of each language, by name, and the service each is about.
+
+const SERVICE_OF: Record<string, string> = {
+  canteenPage: "canteen", canteenGenericPage: "canteen", canteenPriceFaq: "canteen", canteenShortFaq: "canteen", canteenPlaceFaq: "canteen",
+  canteenHoursFaq: "canteen", poolFaq: "pool", poolPage: "pool", cardPage: "card", cardPriceFaq: "card", cardTariffFaq: "card", cardPayFaq: "card",
+  cieFaq: "card", passportPage: "passport", passportPricePage: "passport", passportFaq: "passport", tariReductions: "tari",
+  tariReductionsNamed: "tari", tariPage: "tari", tariPriceFaq: "tari", busFaq: "bus", busPage: "bus", busPensionPage: "bus", circlePage: "club",
+  recipesPage: "festival", foodBankFaq: "foodbank", seatFaq: "library", registryHours: "registry", libraryHours: "library", messFaq: "canteen",
+};
+
+type Docs = Record<keyof typeof SERVICE_OF, Doc>;
+
+function docsOf(lang: Lang): Docs {
+  const w = WORDS[lang] as unknown as Record<string, Page | Faq>;
+  const extra: Record<string, Page | Faq> =
+    lang === "it"
+      ? { cieFaq: ["Quanto costa la CIE?", "Costa 22,21 euro."], seatFaq: ["Come prenoto un posto in biblioteca?", "Online, dal sito della biblioteca."], messFaq: ["Mensa scolastica", "La mensa è aperta ai bambini delle scuole comunali."] }
+      : {};
+  const out: Record<string, Doc> = {};
+  for (const [name, service] of Object.entries(SERVICE_OF)) {
+    const v = extra[name] ?? w[name];
+    if (!v) continue;
+    const id = `${lang}:${name}`;
+    const base = { index: 0, chunkId: id, documentId: id, url: null, service };
+    out[name] =
+      v.length === 3
+        ? { ...base, title: v[0], heading: v[1], content: v[2] }
+        : { ...base, title: v[0], heading: null, content: `${v[0]}\n\n${v[1]}`, verified: true };
+  }
+  return out as Docs;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The scenarios, each in every language it has words for: one case with the rewrite off, and one with `rw` when given.
+
+/** A case before its language and rewrite: `rw` a model's rewrite and its own search, `rwOnly` without the case as written, `echo` with an echo too. */
+type Base = Omit<FollowUpCase, "id" | "from" | "lang" | "rewrite"> & { rw?: { text: string; own: Doc[] }; rwOnly?: boolean; echo?: boolean };
+interface Scenario {
+  id: string;
+  from: string;
+  only?: Lang[];
+  make: (w: Words, d: Docs, lang: Lang) => Base | Base[];
+}
+
+const SCENARIOS: Scenario[] = [
+  // Clear positives: the same service's follow-ups keep its page and its verified answer.
+  { id: "canteen-cost-faq", from: "POS", make: (w, d) => ({ history: [w.canteenQ], question: w.cost, own: [d.canteenPriceFaq], also: [d.canteenPriceFaq, d.canteenPage], service: "canteen", want: ["canteenPriceFaq"], rw: { text: w.rwCanteenCost[0]!, own: [d.canteenPriceFaq, d.canteenPage] } }) },
+  { id: "canteen-hours-page", from: "POS", make: (w, d) => ({ history: [w.canteenQ], question: w.hours, own: [], also: [d.canteenPage], service: "canteen", want: ["canteenPage"], rw: { text: w.rwCanteenHours, own: [d.canteenPage] } }) },
+  { id: "canteen-online-page", from: "POS", make: (w, d) => ({ history: [w.canteenQ], question: w.online, own: [], also: [d.canteenPage], service: "canteen", want: ["canteenPage"] }) },
+  { id: "canteen-price-page", from: "POS", make: (w, d) => ({ history: [w.canteenQ], question: w.price, own: [], also: [d.canteenPage], service: "canteen", want: ["canteenPage"], rw: { text: w.rwCanteenCost[0]!, own: [d.canteenPage] } }) },
+  { id: "registry-monday", from: "POS", make: (w, d) => ({ history: [w.registryQ], question: w.monday, own: [], also: [d.registryHours], service: "registry", want: ["registryHours"], rw: { text: w.rwMonday, own: [d.registryHours] } }) },
+  { id: "registry-then-tari", from: "POS", make: (w, d) => ({ history: [w.registryQ], question: w.tariSwitch, own: [d.tariPage], also: [d.registryHours], prev: [d.registryHours], service: "tari", want: ["tariPage"], rw: { text: w.rwTari, own: [d.tariPage] } }) },
+  { id: "tari-pensioners-named", from: "POS", make: (w, d) => ({ history: [w.tariQ], question: w.pensionersFor, own: [], also: [d.tariReductionsNamed], service: "tari", want: ["tariReductionsNamed"], rw: { text: w.rwPensioners, own: [d.tariReductionsNamed] } }) },
+
+  // B1: a model's rewrite with more words than the service's verified question keeps that answer.
+  { id: "rewrite-keeps-short-faq", from: "B1", make: (w, d) => w.rwCanteenCost.slice(1).map((text) => ({ history: [w.canteenQ], question: w.cost, own: [d.canteenShortFaq, d.canteenPage], also: [d.canteenPage], service: "canteen", want: ["canteenShortFaq"], rw: { text, own: [d.canteenShortFaq, d.canteenPage] }, rwOnly: true })) },
+  { id: "rewrite-keeps-faq", from: "B1", make: (w, d) => ({ history: [w.canteenQ], question: w.cost, own: [d.canteenPriceFaq, d.canteenPage], also: [d.canteenPage], service: "canteen", want: ["canteenPriceFaq"], rw: { text: w.rwCanteenCost[1]!, own: [d.canteenPriceFaq, d.canteenPage] }, rwOnly: true }) },
+  { id: "rewrite-pay-keeps-cost-faq", from: "B1", make: (w, d) => ({ history: [w.canteenQ], question: w.pay, own: [d.canteenPriceFaq, d.canteenPage], also: [], service: "canteen", want: ["canteenPriceFaq"], rw: { text: w.rwCanteenPay, own: [d.canteenPriceFaq, d.canteenPage] }, rwOnly: true }) },
+
+  // B2: «e per X?» about another subject never quotes the earlier service.
+  { id: "for-passport-none", from: "B2", make: (w, d) => ({ history: [w.cardQ], question: w.passportFor, own: [], also: [d.cardPage], service: "passport", want: ["nothing"], rw: { text: w.rwPassportCost, own: [d.cardPage] } }) },
+  { id: "for-passport-page", from: "B2", make: (w, d) => ({ history: [w.cardQ], question: w.passportFor, own: [d.passportPage], also: [d.cardPage], service: "passport", want: ["passportPage"], rw: { text: w.rwPassportCost, own: [d.passportPage] } }) },
+  { id: "plain-passport-none", from: "B2", make: (w, d) => ({ history: [w.cardQ], question: w.passportPlain, own: [], also: [d.cardPage], service: "passport", want: ["nothing"] }) },
+  { id: "for-carbonara-none", from: "B2", make: (w, d) => ({ history: [w.tariQ], question: w.carbonaraFor, own: [], also: [d.tariReductions], service: "festival", want: ["nothing", "recipesPage"], rw: { text: w.rwCarbonara, own: [d.recipesPage] } }) },
+  { id: "for-carbonara-recipe", from: "B2", make: (w, d) => ({ history: [w.tariQ], question: w.carbonaraFor, own: [d.recipesPage], also: [d.tariReductions], service: "festival", want: ["nothing", "recipesPage"] }) },
+  { id: "plain-carbonara-none", from: "B2", make: (w, d) => ({ history: [w.tariQ], question: w.carbonaraPlain, own: [], also: [d.tariReductions], service: "festival", want: ["nothing"] }) },
+  { id: "plain-carbonara-recipe", from: "CX21-6", make: (w, d) => ({ history: [w.tariQ], question: w.carbonaraPlain, own: [d.recipesPage], also: [d.tariReductions], prev: [d.tariReductions], service: "festival", want: ["nothing", "recipesPage"] }) },
+
+  // M1: common phrasings of a cost, the hours or the place keep the service (an unrelated service's page in the own search).
+  ...(["cost", "costMore"] as const).map((key): Scenario => ({
+    id: `phrasing-${key}`,
+    from: "M1",
+    make: (w, d) => [w[key]].flat().map((question) => ({ history: [w.canteenQ], question, own: [d.poolPage], also: [d.canteenPriceFaq, d.canteenPage], service: "canteen", want: ["canteenPriceFaq", "canteenPage"] })),
+  })),
+  { id: "phrasing-hours", from: "M1", make: (w, d) => ({ history: [w.canteenQ], question: w.hours, own: [d.poolPage], also: [d.canteenPriceFaq, d.canteenPage], service: "canteen", want: ["canteenPage"], never: ["canteenPriceFaq"] }) },
+  { id: "phrasing-where", from: "M1", make: (w, d) => ({ history: [w.canteenQ], question: w.where, own: [d.poolPage], also: [d.canteenPriceFaq, d.canteenPage], service: "canteen", want: ["canteenPage"], never: ["canteenPriceFaq"] }) },
+
+  // M2: a narrowing follow-up no model rewrote: a model still gets the service's page.
+  { id: "for-pensioners-nothing-own", from: "M2", make: (w, d) => ({ history: [w.tariQ], question: w.pensionersFor, own: [], also: [d.tariReductions, d.tariPage], service: "tari", want: ["tariReductions", "nothing"] }) },
+  { id: "for-pensioners-bus-own", from: "M2", make: (w, d) => ({ history: [w.tariQ], question: w.pensionersFor, own: [d.busPensionPage], also: [d.tariReductions, d.tariPage], service: "tari", want: ["tariReductions", "nothing"] }) },
+  { id: "plain-pensioners", from: "M2", make: (w, d) => w.pensionersPlain.map((question) => ({ history: [w.tariQ], question, own: [], also: [d.tariReductions, d.tariPage], service: "tari", want: ["tariReductions", "nothing"] })) },
+
+  // M3: generic words («servizio», «comunale») never make another service's verified answer the earlier service's.
+  { id: "generic-words-pool-faq", from: "M3", make: (w, d) => ({ history: [w.canteenGenericQ], question: w.cost, own: [d.poolFaq], also: [d.poolFaq, d.canteenGenericPage, d.poolPage], service: "canteen", want: ["canteenGenericPage"], rw: { text: w.rwGenericCost, own: [d.poolFaq, d.canteenGenericPage] } }) },
+
+  // M4: a word one vowel apart (banca/banco, posta/posto) or a word of two meanings is not the same subject.
+  { id: "bank-food-bank", from: "M4", make: (w, d) => ({ history: [w.tariPayQ], question: w.bank, own: [d.foodBankFaq], also: [d.tariPage], prev: [d.tariPage], service: "tari", want: ["tariPage", "nothing"] }) },
+  { id: "post-office-seat", from: "M4", only: ["it"], make: (_w, d) => ({ history: [WORDS.it.tariPayQ], question: "E alla posta?", own: [d.seatFaq], also: [d.tariPage], prev: [d.tariPage], service: "tari", want: ["tariPage", "nothing"] }) },
+
+  // M5: a narrowing follow-up never gets another service's verified answer or page that shares a word.
+  { id: "for-pensioners-bus-faq", from: "M5", make: (w, d) => ({ history: [w.tariQ], question: w.pensionersFor, own: [d.busFaq], also: [d.tariReductions], prev: [d.tariReductions], service: "tari", want: ["tariReductions", "nothing"] }) },
+  { id: "for-pensioners-bus-faq-ranked", from: "M5", make: (w, d) => ({ history: [w.tariQ], question: w.pensionersFor, own: [d.busFaq], also: [d.busFaq, d.tariReductionsNamed], prev: [d.busFaq, d.tariReductionsNamed], service: "tari", want: ["tariReductionsNamed"] }) },
+  { id: "for-foreigners-bus-page", from: "M5", make: (w, d) => ({ history: [w.tariQ], question: w.foreignersFor, own: [], also: [d.busPage, d.tariReductions], prev: [d.busPage, d.tariReductions], service: "tari", want: ["tariReductions", "nothing"], rw: { text: w.rwForeigners, own: [d.tariReductions] } }) },
+
+  // S1: a plural follow-up finds the singular verified question.
+  { id: "plural-passports", from: "S1", make: (w, d) => ({ history: [w.cardHowQ], question: w.passports, own: [d.passportFaq], also: [d.cardPage], prev: [d.cardPage], service: "passport", want: ["passportFaq"] }) },
+
+  // S2: same-service verified answers asked another way.
+  { id: "pay-vs-cost-faq", from: "S2", make: (w, d) => ({ history: [w.canteenQ], question: w.pay, own: [d.canteenPriceFaq], also: [d.canteenPriceFaq, d.canteenPage], service: "canteen", want: ["canteenPriceFaq"] }) },
+  { id: "where-place-faq", from: "S2", make: (w, d) => ({ history: [w.canteenQ], question: w.where, own: [], also: [d.canteenPlaceFaq, d.canteenPage], service: "canteen", want: ["canteenPlaceFaq"] }) },
+  { id: "where-short-place-faq", from: "S2", make: (w, d) => ({ history: [w.canteenQ], question: w.whereShort, own: [], also: [d.canteenPlaceFaq, d.canteenPage], service: "canteen", want: ["canteenPlaceFaq"] }) },
+  { id: "short-faq", from: "S2", make: (w, d) => ({ history: [w.canteenQ], question: w.cost, own: [d.canteenShortFaq], also: [d.canteenShortFaq, d.canteenPage], service: "canteen", want: ["canteenShortFaq"] }) },
+  { id: "acronym-faq", from: "S2", only: ["it"], make: (w, d) => ({ history: [w.cardHowQ], question: w.cost, own: [d.cieFaq], also: [d.cieFaq, d.cardPage], service: "card", want: ["cieFaq"] }) },
+
+  // S3: a near-cosmetic rewrite is no new subject: the service's page, never another service's.
+  { id: "cosmetic-rewrite", from: "S3", make: (w, d) => w.rwPensionersCosmetic.map((text) => ({ history: [w.tariQ], question: w.pensionersFor, own: [], also: [d.tariReductionsNamed, d.circlePage], prev: [d.tariReductionsNamed], service: "tari", want: ["tariReductionsNamed"], rw: { text, own: [] }, rwOnly: true })) },
+
+  // S4 and CX21-7: the topic of three turns.
+  { id: "chain-where-then-cost", from: "S4", make: (w, d) => ({ history: [w.cardHowQ, w.andWhere], question: w.cost, own: [d.passportPricePage], also: (q) => (q.includes(w.cardHowQ) ? [d.cardPage] : [d.passportPricePage]), service: "card", want: ["cardPage", "nothing"] }) },
+  { id: "chain-cost-then-pay", from: "CX21-7", make: (w, d) => ({ history: [w.cardHowQ, w.cost], question: w.wherePay, own: [d.tariPage], also: (q) => (q.includes(w.cardHowQ) ? [d.cardPage] : [d.tariPage]), service: "card", want: ["cardPage", "nothing"] }) },
+  { id: "chain-after-unanswered", from: "CX21-7", make: (w, d) => ({ history: [w.cardQ, w.carbonaraPlain], unanswered: [1], question: w.cost, own: [d.passportPricePage], also: (q) => (q.includes(w.cardQ) ? [d.cardPage] : [d.recipesPage, d.passportPricePage]), service: "card", want: ["cardPage", "nothing"] }) },
+
+  // CX21 fixtures.
+  { id: "tari-not-tariff", from: "CX21-1", make: (w, d) => ({ history: [w.cardQ], question: w.tariPayFollow, own: [d.cardTariffFaq, d.tariPage], also: [d.cardTariffFaq, d.tariPage], prev: [d.cardTariffFaq], service: "tari", want: ["tariPage"], echo: true }) },
+  { id: "tari-not-tariff-own-only", from: "CX21-1", make: (w, d) => ({ history: [w.cardQ], question: w.tariPayFollow, own: [d.cardTariffFaq], also: [d.cardTariffFaq, d.cardPage], prev: [d.cardTariffFaq, d.cardPage], service: "tari", want: ["nothing"] }) },
+  { id: "cost-faq-beats-card-faq", from: "CX21-2", make: (w, d) => ({ history: [w.canteenQ], question: w.cost, own: [d.cardPriceFaq, d.canteenPriceFaq], also: [d.cardPriceFaq, d.canteenPriceFaq], service: "canteen", want: ["canteenPriceFaq"] }) },
+  { id: "hours-faq-beats-card-faq", from: "CX21-2", make: (w, d) => ({ history: [w.canteenQ], question: w.hours, own: [d.cardPriceFaq, d.canteenHoursFaq], also: [d.cardPriceFaq, d.canteenHoursFaq], service: "canteen", want: ["canteenHoursFaq"] }) },
+  { id: "hours-not-price-faq", from: "CX21-2", make: (w, d) => ({ history: [w.canteenQ], question: w.hours, own: [d.canteenPriceFaq], also: [d.canteenPriceFaq], service: "canteen", want: ["nothing"], never: ["canteenPriceFaq"] }) },
+  { id: "service-hours-not-price-faq", from: "CX21-2", make: (w, d) => ({ history: [w.tariQ], question: w.hoursTari, own: [d.tariPriceFaq], also: [d.tariPriceFaq], prev: [d.tariPriceFaq], service: "tari", want: ["nothing"], never: ["tariPriceFaq"] }) },
+  { id: "plural-prices-faq", from: "CX21-3", make: (w, d) => ({ history: [w.canteenQ], question: w.prices, own: [d.canteenPriceFaq], also: [d.canteenPriceFaq], service: "canteen", want: ["canteenPriceFaq"] }) },
+  { id: "accent-identita", from: "CX21-3", only: ["it"], make: (w, d) => ({ history: [w.cardQ], question: "E l'identita?", own: [d.cardPriceFaq], also: [d.cardPriceFaq], service: "card", want: ["cardPriceFaq"] }) },
+  { id: "plural-mense", from: "CX21-3", only: ["it"], make: (w, d) => ({ history: [w.registryQ], question: "E le mense?", own: [d.messFaq], also: [d.messFaq], service: "canteen", want: ["messFaq"] }) },
+  ...(["also", "prev"] as const).map((fail): Scenario => ({
+    id: `search-fails-${fail}`,
+    from: "CX21-4",
+    make: (w, d) => ({ history: [w.cardQ], question: w.tariPayFollow, own: [d.cardPayFaq, d.tariPage], also: [], fail, service: "tari", want: ["tariPage"] }),
+  })),
+  { id: "rewrite-registry-not-library", from: "CX21-5", make: (w, d) => [[d.registryHours], []].map((own) => ({ history: [w.libraryHoursQ, w.andRegistry], question: w.monday, own, also: [d.libraryHours], service: "registry", want: own.length ? ["registryHours"] : ["nothing"], rw: { text: w.rwMonday, own }, rwOnly: true })) },
+  { id: "echo-card-pay-faq", from: "CX21-5", make: (w, d) => ({ history: [w.cardQ], question: w.tariPayFollow, own: [d.cardPayFaq, d.tariPage], also: [d.cardPayFaq, d.tariPage], prev: [d.cardPayFaq], service: "tari", want: ["tariPage"], echo: true }) },
+];
+
+/** Every case of the corpus. */
+export const CORPUS: FollowUpCase[] = SCENARIOS.flatMap((s) =>
+  (s.only ?? LANGS).flatMap((lang) => {
+    const made = s.make(WORDS[lang], docsOf(lang), lang);
+    return [made].flat().flatMap((b, n, all) => {
+      const { rw, echo, rwOnly, ...base } = b;
+      const id = `${s.id}${all.length > 1 ? `-${n + 1}` : ""}.${lang}`;
+      const cases: FollowUpCase[] = [];
+      if (!rwOnly) cases.push({ ...base, id: `${id}.off`, from: s.from, lang });
+      if (echo) cases.push({ ...base, id: `${id}.echo`, from: s.from, lang, rewrite: "echo" });
+      if (rw) cases.push({ ...base, own: rw.own, id: `${id}.rw`, from: s.from, lang, rewrite: rw.text });
+      return cases;
+    });
+  }),
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Running and judging a case.
+
+/** The conversation before the follow-up: each question with an answer, or the "nothing found" text for an unanswered one. */
+const historyOf = (c: FollowUpCase): TextTurn[] =>
+  c.history.flatMap((content, i) => [
+    { role: "user" as const, content },
+    { role: "assistant" as const, content: c.unanswered?.includes(i) ? messages(c.lang).extractiveNothing : "OK." },
+  ]);
+const numbered = (list: Doc[]): Doc[] => list.map((p, i) => ({ ...p, index: i + 1 }));
+/** A model's echo: the question with only case and punctuation changed. */
+const echoed = (q: string) => q.replace(/[¿?]/g, "").trim().replace(/^\p{L}/u, (c) => c.toLowerCase());
+const nameOf = (x: SourcePassage) => `${x.verified ? "V:" : ""}${(x.chunkId ?? x.documentId).replace(/^\w+:/, "")}`;
+const serviceOf = (x: SourcePassage) => (x as Doc).service;
+
+/** What a quote-only answer cites for the turn at a floor. */
+async function quoted(c: FollowUpCase, sources: SourcePassage[], quotesQuery: string, floor: number): Promise<SourcePassage[]> {
+  let cited: SourcePassage[] = [];
+  const req = { system: "", messages: [], question: c.question, sources, quotesQuery, quotesFloor: floor, quotesMinSimilarity: 0, language: c.lang, signal: new AbortController().signal };
+  for await (const chunk of new ExtractiveChat().stream(req as unknown as ChatRequest)) if (chunk.type === "sources") cited = chunk.sources;
+  return cited;
+}
+
+/** Runs a case through the passage selection and the quote-only answer, and judges it. */
+export async function runCase(c: FollowUpCase): Promise<Outcome> {
+  const query = c.rewrite === undefined ? c.question : c.rewrite === "echo" ? echoed(c.question) : c.rewrite;
+  const listOf = (l: FollowUpCase["also"], q: string) => (typeof l === "function" ? l(q) : l);
+  const find = async () => numbered(c.own);
+  const findWords = async (q: string) => {
+    const isAlso = q.endsWith(c.question);
+    if (c.fail === (isAlso ? "also" : "prev")) throw new Error("search failed");
+    return numbered(isAlso ? listOf(c.also, q) : (c.prev ?? listOf(c.also, q)));
+  };
+  const turn = await turnPassages(find, findWords, { query, question: c.question, history: historyOf(c), log: { warn: () => undefined } });
+  const quotesQuery = quotesQueryOf(turn, query, c.question);
+  const [q25, q0] = [await quoted(c, turn.sources, quotesQuery, 0.25), await quoted(c, turn.sources, quotesQuery, 0)];
+
+  const own = new Set(c.own.map((x) => x.chunkId));
+  const bad = (x: SourcePassage) => serviceOf(x) !== c.service || (c.never ?? []).includes(nameOf(x).replace(/^V:/, ""));
+  const fromEarlier = (x: SourcePassage) => !own.has(x.chunkId);
+  const names = (l: SourcePassage[]) => l.map(nameOf).join(", ");
+  const wantDocs = c.want.filter((w) => w !== "nothing");
+  const wanted = (x: SourcePassage) => wantDocs.includes(nameOf(x).replace(/^V:/, ""));
+  const wrong: string[] = [];
+  const miss: string[] = [];
+
+  const q25bad = q25.filter(bad);
+  if (q25bad.length) wrong.push(`quotes ${names(q25bad)} at 0.25`);
+  const q0bad = q0.filter((x) => bad(x) && (x.verified || fromEarlier(x)));
+  if (q0bad.length) wrong.push(`quotes ${names(q0bad)} at floor 0`);
+  const modelBadVerified = turn.sources.filter((x) => x.verified && bad(x));
+  if (modelBadVerified.length) wrong.push(`model gets ${names(modelBadVerified)}`);
+
+  const quotesRight = q25.some(wanted) || (c.want.includes("nothing") && !q25.length);
+  if (!quotesRight) miss.push(`quotes ${q25.length ? names(q25) : "nothing"} at 0.25`);
+  if (wantDocs.length && !turn.sources.some(wanted)) miss.push(`model lacks ${wantDocs.join("/")}`);
+  const noise = turn.sources.filter((x) => !x.verified && bad(x) && fromEarlier(x));
+  if (noise.length) miss.push(`model also gets ${names(noise)} from the earlier topic`);
+
+  const verdict: Verdict = wrong.length ? "wrong" : miss.length ? "miss" : "right";
+  return { verdict, why: wrong.length ? wrong : miss, model: turn.sources.map(nameOf), q25: q25.map(nameOf), q0: q0.map(nameOf) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The cases the version before this change (release/1.0.55 at 0f7dee2d) answered right on this corpus, measured with
+ * the same runCase: each must stay right.
+ */
+export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
+  "canteen-cost-faq.it.off", "canteen-cost-faq.it.rw", "canteen-cost-faq.en.off", "canteen-cost-faq.en.rw",
+  "canteen-cost-faq.de.off", "canteen-cost-faq.de.rw", "canteen-cost-faq.es.off", "canteen-cost-faq.es.rw",
+  "canteen-cost-faq.fr.off", "canteen-cost-faq.fr.rw", "canteen-hours-page.it.off", "canteen-hours-page.it.rw",
+  "canteen-hours-page.en.off", "canteen-hours-page.en.rw", "canteen-hours-page.de.off", "canteen-hours-page.de.rw",
+  "canteen-hours-page.es.off", "canteen-hours-page.es.rw", "canteen-hours-page.fr.off", "canteen-hours-page.fr.rw",
+  "canteen-online-page.it.off", "canteen-online-page.en.off", "canteen-online-page.de.off",
+  "canteen-online-page.es.off", "canteen-online-page.fr.off", "canteen-price-page.it.off",
+  "canteen-price-page.it.rw", "canteen-price-page.en.off", "canteen-price-page.en.rw", "canteen-price-page.de.off",
+  "canteen-price-page.de.rw", "canteen-price-page.es.off", "canteen-price-page.es.rw", "canteen-price-page.fr.off",
+  "canteen-price-page.fr.rw", "registry-monday.it.off", "registry-monday.it.rw", "registry-monday.en.off",
+  "registry-monday.en.rw", "registry-monday.de.off", "registry-monday.de.rw", "registry-monday.es.off",
+  "registry-monday.es.rw", "registry-monday.fr.off", "registry-monday.fr.rw", "registry-then-tari.it.rw",
+  "registry-then-tari.en.rw", "registry-then-tari.de.rw", "registry-then-tari.es.rw", "registry-then-tari.fr.rw",
+  "tari-pensioners-named.it.off", "tari-pensioners-named.it.rw", "tari-pensioners-named.en.off",
+  "tari-pensioners-named.en.rw", "tari-pensioners-named.de.off", "tari-pensioners-named.de.rw",
+  "tari-pensioners-named.es.off", "tari-pensioners-named.es.rw", "tari-pensioners-named.fr.off",
+  "tari-pensioners-named.fr.rw", "rewrite-keeps-short-faq-1.it.rw", "rewrite-keeps-short-faq-2.it.rw",
+  "rewrite-keeps-short-faq-3.it.rw", "rewrite-keeps-short-faq-1.en.rw", "rewrite-keeps-short-faq-2.en.rw",
+  "rewrite-keeps-short-faq-3.en.rw", "rewrite-keeps-short-faq-1.de.rw", "rewrite-keeps-short-faq-2.de.rw",
+  "rewrite-keeps-short-faq-1.es.rw", "rewrite-keeps-short-faq-2.es.rw", "rewrite-keeps-short-faq-3.es.rw",
+  "rewrite-keeps-short-faq-1.fr.rw", "rewrite-keeps-short-faq-2.fr.rw", "rewrite-keeps-short-faq-3.fr.rw",
+  "rewrite-keeps-faq.it.rw", "rewrite-keeps-faq.en.rw", "rewrite-keeps-faq.de.rw", "rewrite-keeps-faq.es.rw",
+  "rewrite-keeps-faq.fr.rw", "rewrite-pay-keeps-cost-faq.it.rw", "rewrite-pay-keeps-cost-faq.en.rw",
+  "rewrite-pay-keeps-cost-faq.de.rw", "rewrite-pay-keeps-cost-faq.es.rw", "rewrite-pay-keeps-cost-faq.fr.rw",
+  "for-passport-none.it.rw", "for-passport-none.en.rw", "for-passport-none.de.rw", "for-passport-none.es.rw",
+  "for-passport-none.fr.rw", "for-passport-page.it.rw", "for-passport-page.en.rw", "for-passport-page.de.rw",
+  "for-passport-page.es.rw", "for-passport-page.fr.rw", "for-carbonara-none.it.rw", "for-carbonara-none.en.rw",
+  "for-carbonara-none.de.rw", "for-carbonara-none.es.rw", "for-carbonara-none.fr.rw", "phrasing-cost.it.off",
+  "phrasing-cost.en.off", "phrasing-cost.de.off", "phrasing-cost.es.off", "phrasing-cost.fr.off",
+  "phrasing-costMore-1.it.off", "phrasing-costMore-2.it.off", "phrasing-costMore-3.it.off",
+  "phrasing-costMore-1.en.off", "phrasing-costMore-2.en.off", "phrasing-costMore-1.de.off",
+  "phrasing-costMore-2.de.off", "phrasing-costMore-1.es.off", "phrasing-costMore-2.es.off",
+  "phrasing-costMore-1.fr.off", "phrasing-costMore-2.fr.off", "for-pensioners-nothing-own.it.off",
+  "for-pensioners-nothing-own.en.off", "for-pensioners-nothing-own.de.off", "for-pensioners-nothing-own.es.off",
+  "for-pensioners-nothing-own.fr.off", "for-pensioners-bus-own.it.off", "for-pensioners-bus-own.en.off",
+  "for-pensioners-bus-own.de.off", "for-pensioners-bus-own.es.off", "for-pensioners-bus-own.fr.off",
+  "plain-pensioners-1.it.off", "plain-pensioners-2.it.off", "plain-pensioners-3.it.off", "plain-pensioners-1.en.off",
+  "plain-pensioners-2.en.off", "plain-pensioners-3.en.off", "plain-pensioners-1.de.off", "plain-pensioners-2.de.off",
+  "plain-pensioners-3.de.off", "plain-pensioners-1.es.off", "plain-pensioners-2.es.off", "plain-pensioners-3.es.off",
+  "plain-pensioners-1.fr.off", "plain-pensioners-2.fr.off", "plain-pensioners-3.fr.off",
+  "for-foreigners-bus-page.it.rw", "for-foreigners-bus-page.en.rw", "for-foreigners-bus-page.de.rw",
+  "for-foreigners-bus-page.es.rw", "for-foreigners-bus-page.fr.rw", "pay-vs-cost-faq.it.off",
+  "pay-vs-cost-faq.en.off", "pay-vs-cost-faq.de.off", "pay-vs-cost-faq.es.off", "pay-vs-cost-faq.fr.off",
+  "where-place-faq.it.off", "where-place-faq.en.off", "where-place-faq.de.off", "where-place-faq.es.off",
+  "where-place-faq.fr.off", "where-short-place-faq.it.off", "where-short-place-faq.en.off",
+  "where-short-place-faq.de.off", "where-short-place-faq.es.off", "where-short-place-faq.fr.off", "short-faq.it.off",
+  "short-faq.en.off", "short-faq.de.off", "short-faq.es.off", "short-faq.fr.off", "plural-prices-faq.it.off",
+  "plural-prices-faq.en.off", "plural-prices-faq.de.off", "plural-prices-faq.es.off", "plural-prices-faq.fr.off",
+  "accent-identita.it.off",
+]);
+
+describe("follow-up corpus (unit)", () => {
+  it("has cases in every language", () => {
+    for (const lang of LANGS) expect(CORPUS.filter((c) => c.lang === lang).length, lang).toBeGreaterThan(40);
+    expect(new Set(CORPUS.map((c) => c.id)).size).toBe(CORPUS.length);
+  });
+  for (const c of CORPUS) {
+    it(`${c.id} (${c.from}): ${c.history.join(" → ")} → ${c.question}${c.rewrite ? ` ⇒ ${c.rewrite}` : ""}`, async () => {
+      const o = await runCase(c);
+      expect(o.verdict === "wrong" ? o.why : [], "never another service").toEqual([]);
+      if (RIGHT_BEFORE.has(c.id)) expect(o.verdict === "right" ? [] : o.why, "right before, right now").toEqual([]);
+    });
+  }
+});
