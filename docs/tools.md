@@ -180,12 +180,22 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could not
   be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and to
   point to the competent office.
-- **Follow-ups.** A follow-up keeps the law in context: the articles the latest of the last two answers cited (at most
-  three, with the commi it named) are read again, in force today, and given to the model with this answer's sources, so
-  «e se pago dopo?» is answered from the same article and its sentences pass the check without a new read. Texts read
-  in the day come from the server's cache; a read that takes more than 3 seconds is left out (the model can still read
-  the article with the tool). These reads take no limit: they were counted when first read. Single answers (previews,
-  quality tests) given a history do the same with the article links in its answers.
+- **Follow-ups.** A follow-up keeps the law in context: when the question is a follow-up as the search reads one (a
+  short question after another) and the previous answer cited articles read from Normattiva, those articles (at most
+  three) are read again, in force today, with the commi read for that answer (a citation of an article read in part
+  keeps them as `commi`; one read from its first comma is read whole), and given to the model with this answer's
+  sources, so «e se pago dopo?» is answered from the same article and its sentences pass the check without a new read.
+  The model gets each one as the tool gives it (an article that only amends other acts, commi repealed or not read, how
+  many commi it has), and is told of one that is now repealed, not found or not read in time; all of it as information
+  for a follow-up of that topic: a question on another subject or article reads the right article with the tool. An
+  article read in the day comes from the server's cache (it is kept whole for the day, whatever commi were asked); one
+  read again from Normattiva waits its turn in the queue, and the answer waits at most 3 seconds for the first and one
+  queue gap more for each other one, while the question is searched. In a widget run these reads take no limit: they
+  were counted when first read. Carried passages are the earlier topic's: they are not counted in the run's
+  `source_count`, and an answer that cites none of them and found nothing else counts as without an answer in Insights.
+  Single answers (previews, quality tests) given a history do the same with the article links in its answers (the commi
+  its text names for each, or the whole article); there the caller wrote that history, so these reads are taken from
+  the answer's `perConversation` and from the day's count (the previews' own) before anything is read.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
   named by the organization's own pages («decreto 36/2023» without its kind: the act read, or named by a page, with that
@@ -210,10 +220,13 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   shown as they are written while each already passes the check; from the first that might not, and from the «taken from
   normattiva.it» sentence, the rest waits and arrives once checked.
 - **Limits.** `perConversation` articles per conversation (default 6, at most 20) and `perDay` per assistant (default
-  300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds and
-  wait their turn in one queue: a request whose answer is stopped leaves it, and one that would wait more than 12
-  seconds is not queued (the text «could not be read now»); after a 5xx the API is not asked again for 5 minutes; acts
-  and texts are kept for a day. Normattiva receives only the act's
+  300, UTC days); previews count apart. A read that never reached Normattiva (refused by the queue, or stopped while it
+  waited for its turn) is given back to both. All requests of the server to Normattiva are spaced by at least 2 seconds
+  and wait their turn: each tenant has its own queue and the tenants take turns, visitors before previews and quality
+  tests, so one busy tenant never holds the others' places; a request whose answer is stopped leaves its queue, and one
+  that would wait more than 12 seconds for its turn is not queued (the text «could not be read now»). One call of the
+  tool reads its articles together and takes at most 20 seconds; those not read by then are said as such. After a 5xx
+  the API is not asked again for 5 minutes; acts and articles are kept for a day. Normattiva receives only the act's
   kind, number and year and the article, each checked against the shape an act has before anything is sent (a year from
   1800 to next year, a number of at most 5 digits, an article of at most 4 digits with its Latin suffix, an annex from 1
   to 20): nothing of the visitor, digits of a phone number or a tax code included.
