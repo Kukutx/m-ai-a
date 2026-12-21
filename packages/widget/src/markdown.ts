@@ -6,6 +6,8 @@
  * Tolerates incomplete input while an answer is still streaming.
  */
 
+import { last } from "./compat.js";
+
 export interface RenderOptions {
   /** Build the element for a citation marker [n]; return null to render it as text. */
   citation?: (n: number) => Node | null;
@@ -165,8 +167,8 @@ export function shortUrl(href: string): string {
   const path = parts.join("/");
   if (!path) return host;
   if (path.length <= SHORT_PATH) return `${host}/${path}`;
-  const last = parts.at(-1)!;
-  return `${host}/…/${last.length > SHORT_PATH ? `${last.slice(0, SHORT_PATH - 1)}…` : last}`;
+  const tail = last(parts)!;
+  return `${host}/…/${tail.length > SHORT_PATH ? `${tail.slice(0, SHORT_PATH - 1)}…` : tail}`;
 }
 
 function finishLink(a: HTMLAnchorElement, opts: RenderOptions): void {
@@ -524,9 +526,9 @@ export function collapseCitations(md: string): string {
   const blocks: string[][] = [[]];
   for (const line of md.split("\n")) {
     const fence = isFence(line);
-    if (!fenced && !fence && !line.trim() && blocks.at(-1)!.length) blocks.push([]);
+    if (!fenced && !fence && !line.trim() && last(blocks)!.length) blocks.push([]);
     if (fence) fenced = !fenced;
-    blocks.at(-1)!.push(line);
+    last(blocks)!.push(line);
   }
   return blocks
     .map((lines) => {

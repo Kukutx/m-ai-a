@@ -6,6 +6,8 @@
 
 - **Italian texts for visitors no longer mix «tu» and «Lei».** The widget's own Italian texts and the server's Italian texts for visitors (errors, the hand-over card and its messages, the replies on messaging channels) use neutral wording that suits an assistant set to either form, for example «Risponde Maria Rossi», «Scrivi una domanda…», «Richiesta annullata.», «Parlare con un operatore?». The built-in hand-over, refusal and support messages are neutral too; an assistant that stored the earlier wording gets the new one. Button labels stay as they were, and other languages are unchanged.
 
+- **The chat works again in the oldest supported browsers.** Sending a question failed in Chrome 90–91 and Safari 15.0–15.3, and the privacy acknowledgement in Chrome 90–92, Firefox 90–91 and Safari 15.0–15.3: the widget used two built-in functions those versions lack. It no longer does, and the build now stops on any built-in newer than the supported browsers, in our code or a dependency's.
+
 ## Per i clienti
 
 ### Correzioni
@@ -15,3 +17,5 @@
 - **Sul telefono il campo di scrittura resta sopra la tastiera, con spazio per la conversazione.** La chat a schermo intero è alta quanto la parte di pagina visibile, anche con la tastiera aperta: il campo non viene coperto, l'intestazione resta in vista e la conversazione letta fino in fondo resta in fondo. Sul telefono in orizzontale il campo cresce solo fin dove il pulsante di invio resta visibile. Mentre il visitatore scrive, e su finestre alte meno di 600 px, l'avviso sull'intelligenza artificiale si raccoglie dietro il pulsante (i), come già succedeva sotto i 480 px.
 
 - **I testi in italiano per i visitatori non mescolano più «tu» e «Lei».** I testi del widget e quelli del server per i visitatori (errori, scheda e messaggi del passaggio a un operatore, risposte sui canali di messaggistica) usano una forma neutra, adatta sia a un assistente che dà del tu sia a uno che dà del Lei: ad esempio «Risponde Maria Rossi», «Scrivi una domanda…», «Richiesta annullata.», «Parlare con un operatore?». Sono neutri anche i messaggi predefiniti di passaggio a un operatore, di rifiuto e di supporto. Le etichette dei pulsanti restano come prima; le altre lingue non cambiano.
+
+- **La chat funziona di nuovo nei browser più vecchi supportati.** Su Chrome 90–91 e Safari 15.0–15.3 l'invio di una domanda non riusciva, e su Chrome 90–92, Firefox 90–91 e Safari 15.0–15.3 non riusciva la conferma dell'informativa privacy: il widget usava due funzioni che quelle versioni non hanno. Ora non le usa più.

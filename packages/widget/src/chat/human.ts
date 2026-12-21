@@ -4,6 +4,7 @@
  */
 import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, notTheirs } from "../client.js";
+import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
@@ -432,8 +433,8 @@ export class Human {
     if (said && vm.id) this.d.client.set("offers", JSON.stringify([...this.answers().filter((x) => x.slice(1) !== vm.id), said + vm.id].slice(-ANSWERS_KEPT)));
     if (vm.role === "notice") {
       this.chat.remove(vm);
-      const last = this.chat.messages.at(-1);
-      if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
+      const latest = last(this.chat.messages);
+      if (said === "n" && latest?.role === "notice" && latest.content === this.d.env.t.offerNo) return;
       if (said === "n" && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", this.d.env.t[said === "y" ? "offerYes" : "offerNo"]));
       return;

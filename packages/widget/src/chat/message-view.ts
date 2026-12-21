@@ -5,6 +5,7 @@
  */
 import type { Citation } from "@m-ai-a/protocol";
 import type { Client } from "../client.js";
+import { last } from "../compat.js";
 import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } from "../dom.js";
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
@@ -259,7 +260,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const streaming = vm.status === "streaming";
   const done = vm.status === "complete";
   const stopped = vm.status === "cancelled";
-  const last = chat.messages.at(-1) === vm;
+  const isLast = last(chat.messages) === vm;
   // The focus in an offer's card stays where it was when the message is drawn again (its answer streams on).
   const active = (wrap.getRootNode() as Document | ShadowRoot).activeElement;
   const kept = vm.proposal && active && wrap.contains(active) ? (active as HTMLElement).dataset.k : undefined;
@@ -348,7 +349,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     }
     wrap.appendChild(err);
     // The start-screen links, as another way to find the answer (while paused, the paused view's own links do that).
-    const alt = last && d.nav.view !== "paused" ? d.links() : null;
+    const alt = isLast && d.nav.view !== "paused" ? d.links() : null;
     if (alt) wrap.appendChild(h("div", { class: "ga-error-alt" }, h("p", { class: "ga-section-title", text: t.errorAlternatives }), alt));
   }
 
@@ -361,7 +362,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (vm.handoff?.recorded === false && done) appendForm(d, wrap, vm);
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
   if (done && vm.content && !vm.author && !(said && text === said)) wrap.appendChild(actions(d, vm));
-  if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
+  if (done && vm.suggestions.length && !chat.answering && isLast && d.nav.view !== "paused") {
     // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
     const box = h("div", { class: "ga-followups", role: "group", "aria-labelledby": `ga-related-${vm.key}` }, h("div", { class: "ga-followups-label ga-sr", id: `ga-related-${vm.key}`, text: t.related }));
     for (const q of vm.suggestions.slice(0, 3)) {

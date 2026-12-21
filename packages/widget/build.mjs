@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
+import { TARGETS, newerApis } from "./compat.mjs";
 
 const pkg = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -24,7 +25,7 @@ const css = {
     });
   },
 };
-const common = { bundle: true, minify: true, format: "iife", target: ["es2020", "chrome90", "firefox90", "safari15"], legalComments: "none", write: false, plugins: [css] };
+const common = { bundle: true, minify: true, format: "iife", target: TARGETS, legalComments: "none", write: false, plugins: [css] };
 
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
@@ -191,6 +192,15 @@ for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, loo
   const at = out.outputFiles[0].text.search(/[\u0080-￿]/);
   if (at >= 0) {
     console.error(`widget: ${name} has a non-ASCII character at ${at}: ${JSON.stringify(out.outputFiles[0].text.slice(at - 30, at + 10))}`);
+    process.exit(1);
+  }
+}
+
+// Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there.
+for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
+  const found = newerApis(out.outputFiles[0].text);
+  if (found.length) {
+    console.error(`widget: ${name} uses ${[...new Set(found.map((f) => `${f.name} (${f.since})`))].join(", ")}: older than that throws (src/compat.ts)`);
     process.exit(1);
   }
 }
