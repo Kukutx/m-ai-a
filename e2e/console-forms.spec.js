@@ -375,7 +375,7 @@ test.describe("the form pattern", () => {
   test("after a move, the model list is the new server's and the saved key is said to stay with its server", async ({ page }) => {
     // One server lists a model, the other refuses.
     await recordProbes(page, (body) =>
-      body.baseUrl?.startsWith("https://llm.example.com") ? { json: { models: ["listed-model"] } } : { status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "unreachable" } } } },
+      URL.canParse(body.baseUrl ?? "") && new URL(body.baseUrl).host === "llm.example.com" ? { json: { models: ["listed-model"] } } : { status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "unreachable" } } } },
     );
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
     const saved = await (
@@ -538,7 +538,7 @@ test.describe("the form pattern", () => {
       // Filled in without an input event (as some password managers do): not sent, and the saved key not dropped.
       await key.evaluate((el) => (el.value = "sk-e2e-filled-not-a-real-key-1111"));
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(key).toHaveAccessibleDescription(new RegExp(again.replace(/\./g, "\\.")));
+      await expect(key).toHaveAccessibleDescription(new RegExp(again.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
       await expect(key).toBeFocused();
       expect(saves).toEqual([]);
       // Typed again: it goes to the server shown.
