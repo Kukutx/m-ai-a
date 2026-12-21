@@ -5,7 +5,7 @@ The complete, machine-readable description is served at `GET /openapi.json`. Thi
 ## Chat flow
 
 1. `GET /v1/widgets/{widgetId}/config`: public settings (name, greeting, suggestions, theme, `access`: `everyone` or `signed-in`, and `paused`: absent or `null` while the widget runs, `{ mode }` while it is [paused](#pausing-a-widget)). Cacheable.
-2. `POST /v1/sessions` with `{ widgetId, anonymousId }` or `{ widgetId, userToken }` returns `{ token, expiresAt, subject }`. Send the token as `Authorization: Bearer …` below.
+2. `POST /v1/sessions` with `{ widgetId, anonymousId }` or `{ widgetId, userToken }` returns `{ token, expiresAt, subject }`. Send the token as `Authorization: Bearer …` below. Every answer on a session carries `Cache-Control: no-store` (1.0.55). For an anonymous id it also returns `closedTo` (1.0.55): the conversation the id is closed to, or `null` ([below](#an-anonymous-id-closed-to-one-conversation)).
 3. `POST /v1/conversations` returns a conversation.
 4. `POST /v1/conversations/{id}/runs` with `{ content, context?, attachmentIds?, idempotencyKey? }` returns `202 { run, userMessage }`. `content` may be empty when `attachmentIds` are sent (1.0.50): the message is stored without text and the model is asked to say briefly what the files are and how it can help.
 5. `GET /v1/runs/{runId}/events` streams Server-Sent Events until a terminal event.
@@ -167,6 +167,25 @@ Rules:
 - Text with NUL characters or unpaired surrogates is refused anywhere (body, query, path) with `400` and `details[].reason: text_unstorable`.
 - Every public response carries `Vary: Origin`, and CORS headers for the request's `Origin` (errors and downloads too).
 - Every response carries `x-request-id` (send your own, up to 64 characters of `[A-Za-z0-9_.-]`, to correlate with your logs). Requests may carry a W3C `traceparent`; with tracing on, the server continues that trace.
+
+
+## An anonymous id closed to one conversation
+
+1.0.55, used by the widget's question at the first close (`features.keepAsk`, [privacy](privacy.md#opening-the-chat-again)).
+`POST /v1/conversations/{id}/close-identity` closes the session's anonymous id to conversation `id`, for the widget's
+days kept on the device (`features.keepDays`, 7 by default), and returns `{ conversationId, until }`. Only while the id
+owns that conversation and no other, whatever its state: otherwise `409 conflict` with `details.reason`
+`other_conversations`, and nothing changes. Asked again for the same conversation, it returns the end set the first
+time. A signed-in user gets `403`. From then on, for that id:
+
+- `POST /v1/conversations` answers `409 conflict` with `details.reason` `identity_closed`: start the new conversation
+  under a new anonymous id (the widget does so by itself).
+- Every visitor route reads only that conversation: the list holds it alone, any other answers `404`.
+- `POST /v1/sessions` returns `closedTo` with its id; past its end, or after
+  `POST /v1/conversations/{id}/revoke-identity` (the visitor deleted it from the device, `204`), it answers `409
+  conflict` with `details.reason` `identity_ended`.
+
+The closure is never lifted, also when the conversation is deleted.
 
 ## Admin API
 

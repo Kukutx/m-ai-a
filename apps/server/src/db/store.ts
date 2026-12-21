@@ -52,7 +52,7 @@ import {
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
 import { storedText } from "../i18n/messages.js";
-import { refuseOlderRevision } from "../lib/errors.js";
+import { conflictBecause, refuseOlderRevision } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { newId } from "../lib/ids.js";
@@ -1092,28 +1092,93 @@ export interface Owner {
   subjectId: string;
 }
 
-/** `privacyAckVersion`: the privacy notice the visitor acknowledged, recorded with the server's time (see lib/privacyAck.ts). */
+/** The lock an owner's conversations are created and its id closed under (closeIdentity), until the transaction ends. */
+const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0))`;
+
+/** The conversation an owner's id is closed to (closeIdentity), whatever its state. */
+const closedTo = (tx: Tx, o: Owner) =>
+  tx<{ conversation_id: string; until: Date; revoked_at: Date | null }[]>`
+    SELECT conversation_id, until, revoked_at FROM closed_identities
+    WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}`;
+
+/**
+ * `privacyAckVersion`: the privacy notice the visitor acknowledged, recorded with the server's time (see lib/privacyAck.ts).
+ * The only place a conversation is created (a test holds it so): an id closed to another conversation starts none
+ * (409 `identity_closed`, closeIdentity).
+ */
 export async function createConversation(
   sql: Tx,
   owner: Owner & { assistantId: string; subjectKind: "anonymous" | "user" },
   title: string | null,
   privacyAckVersion: string | null = null,
 ): Promise<ConversationRow> {
-  const id = newId("conv");
-  const rows = await sql<ConversationRow[]>`
-    INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, privacy_ack_at, privacy_ack_version)
-    VALUES (${id}, ${owner.tenantId}, ${owner.assistantId}, ${owner.widgetId}, ${owner.subjectId},
-            ${owner.subjectKind}, ${title}, ${privacyAckVersion ? sql`now()` : null}, ${privacyAckVersion})
-    RETURNING *`;
-  return rows[0]!;
+  return inTransaction(sql, async (tx) => {
+    await lockOwner(tx, owner);
+    if ((await closedTo(tx, owner)).length) throw conflictBecause("this visitor id is kept for one conversation: start a new session without it", "identity_closed");
+    const id = newId("conv");
+    const rows = await tx<ConversationRow[]>`
+      INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, privacy_ack_at, privacy_ack_version)
+      VALUES (${id}, ${owner.tenantId}, ${owner.assistantId}, ${owner.widgetId}, ${owner.subjectId},
+              ${owner.subjectKind}, ${title}, ${privacyAckVersion ? tx`now()` : null}, ${privacyAckVersion})
+      RETURNING *`;
+    return rows[0]!;
+  });
 }
+
+/**
+ * Closes an anonymous visitor id of a widget to its conversation `id` (1.0.55, migration 093), for `days` from now: the
+ * id starts no other conversation (createConversation) and reads no other (getOwnedConversation, listOwnedConversations).
+ * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes.
+ * Never lifted. Again for the same conversation: its end as set then. Null: the id owns another conversation too, or
+ * is closed to another one.
+ */
+export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<Date | null> {
+  return inTransaction(sql, async (tx) => {
+    await lockOwner(tx, owner);
+    const [closed] = await closedTo(tx, owner);
+    if (closed) return closed.conversation_id === id && !closed.revoked_at ? closed.until : null;
+    const own = await tx<{ id: string }[]>`
+      SELECT id FROM conversations
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
+      LIMIT 2`;
+    if (own.length !== 1 || own[0]!.id !== id) return null;
+    const [row] = await tx<{ until: Date }[]>`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now() + make_interval(days => ${days}))
+      RETURNING until`;
+    return row!.until;
+  });
+}
+
+/** The conversation an owner's id is closed to, or null; ended: past its days, or deleted from the visitor's device. */
+export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; ended: boolean } | null> {
+  const [closed] = await closedTo(sql, owner);
+  return closed ? { conversationId: closed.conversation_id, ended: !!closed.revoked_at || closed.until.getTime() <= Date.now() } : null;
+}
+
+/** The visitor deleted conversation `id`, the one their id is closed to, from their device: the id gets no session any more. */
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
+  await sql`
+    UPDATE closed_identities SET revoked_at = coalesce(revoked_at, now())
+    WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
+      AND conversation_id = ${id}`;
+}
+
+/**
+ * Another conversation than the one the owner's id is closed to (closeIdentity) is none of its own. `conv`: the
+ * conversation's id column in the query (a run's read joins its conversation as `cv`).
+ */
+export const notClosedAway = (sql: Tx, owner: Owner, conv = sql`conversations.id`) => sql`
+  AND NOT EXISTS (SELECT 1 FROM closed_identities ci
+                  WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
+                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id <> ${conv})`;
 
 /** Only the owning subject (same tenant + widget + subject) can see a conversation. */
 export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<ConversationRow | null> {
   const rows = await sql<ConversationRow[]>`
     SELECT *, ${waitExpiry(sql)} FROM conversations
     WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL`;
+      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL ${notClosedAway(sql, owner)}`;
   return rows[0] ?? null;
 }
 
@@ -1126,7 +1191,7 @@ export async function listOwnedConversations(
   return sql<ConversationRow[]>`
     SELECT *, ${waitExpiry(sql)} FROM conversations
     WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL
+      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL ${notClosedAway(sql, owner)}
       ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE id = ${before} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})` : sql``}
     ORDER BY updated_at DESC, id DESC
     LIMIT ${limit}`;
