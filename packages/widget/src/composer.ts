@@ -162,22 +162,33 @@ export class Composer {
     this.dictDiscard = h("button", { class: "ga-icon-btn ga-dict-x", type: "button", html: I.x });
     this.dictKeep = h("button", { class: "ga-icon-btn ga-dict-ok", type: "button", html: I.check });
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
-    this.footer = h(
-      "div",
-      { class: "ga-footer" },
-      this.tray,
-      this.attachHint,
-      d.ack.el,
-      this.dictBar,
-      h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn),
-      this.count,
-      this.disclaimer,
-    );
+    const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
+    this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
+    // Full screen, the footer scrolls when it holds more than fits and the message box stays at its bottom
+    // (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it.
+    if (typeof ResizeObserver === "function") {
+      const sized = () => {
+        const f = getComputedStyle(this.footer);
+        const high = row.offsetHeight;
+        this.footer.style.setProperty("--ga-row", `${high}px`);
+        this.footer.style.setProperty("--ga-footer-min", `${high + parseFloat(f.paddingTop) + parseFloat(f.paddingBottom)}px`);
+        // No room for a control above the row (about 44px).
+        this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + parseFloat(f.paddingTop) + parseFloat(f.paddingBottom));
+      };
+      const watch = new ResizeObserver(sized);
+      watch.observe(row);
+      watch.observe(this.footer);
+    }
 
     this.notesBtn.addEventListener("click", () => {
       const open = !this.disclaimer.classList.contains("ga-notes-open");
       this.disclaimer.classList.toggle("ga-notes-open", open);
       this.notesBtn.setAttribute("aria-expanded", String(open));
+      // In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      if (open) {
+        const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
+        if (below > 0) this.footer.scrollTop += below;
+      }
     });
     this.sendBtn.addEventListener("click", () => {
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).

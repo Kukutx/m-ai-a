@@ -870,7 +870,7 @@ class App {
       if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
     });
     body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
-    this.bannerSlot = h("div");
+    this.bannerSlot = h("div", { class: "ga-banner-slot" });
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
     this.waitText = h("span", { class: "ga-wait-text" });

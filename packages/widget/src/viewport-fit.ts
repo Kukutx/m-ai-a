@@ -9,6 +9,9 @@
  * is shorter, and never more than the room it lost. The keyboard closing (the box losing focus) and a turned phone
  * (the window's size) are looked at again, Safari's late figures a moment later too.
  */
+/** Under this height (px) the full-screen panel is short (a landscape phone with its keyboard open): `ga-short`. */
+export const SHORT_PANEL = 320;
+
 export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, full: () => boolean): () => void {
   const vv = window.visualViewport;
   if (!vv) return () => {};
@@ -46,6 +49,8 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     // Only the keyboard (or the browser's own bars) took room: at the page's normal scale, shorter than the window.
     const fit = full() && Math.abs(vv.scale - 1) < 0.01 && lost > 1;
     const top = `${Math.min(Math.max(0, vv.offsetTop), lost)}px`;
+    // Short: the waiting and error lines fold to one, so the message box keeps its row (styles/across.ts).
+    panel.classList.toggle("ga-short", full() && (fit ? vv.height : window.innerHeight) < SHORT_PANEL);
     // The same height as before (the page scrolled under the keyboard, a check that finds nothing new): at most the
     // top moves, and the conversation stays where the visitor has it.
     if (fit ? fitted !== null && Math.abs(vv.height - fitted) < 1 : fitted === null) {
@@ -97,5 +102,6 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     window.removeEventListener("resize", dismissed);
     panel.removeEventListener("focusout", dismissed);
     clear();
+    panel.classList.remove("ga-short");
   };
 }

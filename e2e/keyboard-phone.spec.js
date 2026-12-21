@@ -1,4 +1,5 @@
-import { answeringAssistant, expect, seed, test } from "./helpers.js";
+import { handoffWidget, openChat } from "./handoff-widget.js";
+import { allowConsoleError, answeringAssistant, expect, seed, test } from "./helpers.js";
 
 // A phone's keyboard (1.0.55). Chromium here cannot open a real one: it is played by a visual viewport the test shrinks
 // (what Safari on iOS and Chrome on Android do), and by a shorter window. Not a real device.
@@ -179,6 +180,139 @@ test.describe("a landscape phone with its keyboard open", () => {
         expect(fit.field, `${visible}px`).toBeGreaterThanOrEqual(24);
         // The files are not lost: their part of the footer scrolls.
         expect(fit.footerScrolls || fit.footerFits, `${visible}px`).toBe(true);
+      }
+    });
+  }
+});
+
+/**
+ * Whether the visitor can see and press `el` (window.__reach): the part of it inside every box that clips it and the
+ * visible part of the page, and at the middle of that part, it is what a tap hits (nothing drawn over it).
+ */
+const reachable = () => {
+  window.__reach = (el) => {
+    const r = el.getBoundingClientRect();
+    let box = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    const cut = (c) => (box = { l: Math.max(box.l, c.left), t: Math.max(box.t, c.top), r: Math.min(box.r, c.right), b: Math.min(box.b, c.bottom) });
+    for (let a = el.parentElement ?? el.getRootNode().host; a; a = a.parentElement ?? a.getRootNode().host) {
+      const s = getComputedStyle(a);
+      if (s.overflowX !== "visible" || s.overflowY !== "visible") cut(a.getBoundingClientRect());
+    }
+    const vv = window.visualViewport;
+    cut({ left: 0, top: vv.offsetTop, right: innerWidth, bottom: vv.offsetTop + vv.height });
+    const w = box.r - box.l;
+    const h = box.b - box.t;
+    if (w < 1 || h < 1) return { ok: false, why: `clipped to ${Math.round(w)}x${Math.round(h)}` };
+    const hit = el.getRootNode().elementFromPoint((box.l + box.r) / 2, (box.t + box.b) / 2);
+    return { ok: !!hit && (hit === el || el.contains(hit)), why: hit ? `under ${hit.className || hit.tagName}` : "nothing", h: Math.round(h), full: Math.round(r.height) };
+  };
+};
+
+test.describe("a landscape phone with its keyboard open, at 200 % text, with everything the footer can hold", () => {
+  for (const preset of ["default", "institutional"]) {
+    test(`${preset}: the privacy question, files, a request waiting for a person and an error leave the message box usable at 160-240 px`, async ({ page, request }) => {
+      test.setTimeout(120_000);
+      const notice = `http://localhost:${process.env.E2E_PORT ?? 8788}/privacy-notice`;
+      const w = await handoffWidget(request, {}, { preset, privacyUrl: notice, privacyAck: { enabled: true } });
+      try {
+        await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { attachments: true } });
+        // The built-in answers read no files: the chat is told they are taken, so it offers to attach one.
+        await page.route(`**/v1/widgets/${w.widget.id}/config`, async (route) => {
+          const res = await route.fetch();
+          const cfg = await res.json();
+          await route.fulfill({ response: res, json: { ...cfg, features: { ...cfg.features, files: true } } });
+        });
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 13 } });
+        await page.addInitScript(fakeViewport);
+        await page.addInitScript(reachable);
+        await page.setViewportSize({ width: 800, height: 400 });
+        const { panel, person } = await openChat(page, w.widget.id);
+        const input = panel.getByRole("textbox").last();
+        const file = (name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(`Contenuto di ${name}`) });
+        // Refused until the notice is acknowledged: they wait in the tray.
+        allowConsoleError(page, /status of (428|503) .*\/attachments/);
+        await panel.locator("input[type=file]").setInputFiles([file("modulo-uno.txt"), file("modulo-due.txt")]);
+        await expect(panel.locator(".ga-tray-item")).toHaveCount(2);
+        await input.fill(Array.from({ length: 6 }, (_, i) => `Riga ${i + 1} di una domanda lunga`).join("\n"));
+
+        /** At each height: the box and Send usable, and each control of the footer reached with Tab is in view. */
+        const check = async (state) => {
+          for (const visible of [160, 200, 240]) {
+            const at = `${state}, ${visible}px`;
+            await page.evaluate(([v]) => window.__keyboard(v, 0), [visible]);
+            await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height)), at).toBe(visible);
+            await expect(panel).toHaveClass(/ga-short/);
+            for (const sel of [".ga-input", ".ga-send"]) {
+              const r = await panel.locator(sel).evaluate((el) => window.__reach(el));
+              expect(r, `${at}: ${sel}: ${r.why}`).toMatchObject({ ok: true });
+            }
+            if (process.env.WG_LAYOUT) console.log("LAYOUT", at, JSON.stringify(await panel.evaluate((p) => [...p.children].map((c) => [c.className.split(" ")[0] || c.tagName, Math.round(c.getBoundingClientRect().height)]).concat([["row", Math.round(p.querySelector(".ga-composer").getBoundingClientRect().height)], ["min", p.querySelector(".ga-footer").style.getPropertyValue("--ga-footer-min")]]))));
+            // Backwards from the box through the footer and the lines above it.
+            await input.focus();
+            const seen = [];
+            for (let i = 0; i < 16; i++) {
+              await page.keyboard.press("Shift+Tab");
+              const step = await panel.evaluate((p) => {
+                let a = document.activeElement;
+                while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+                if (!a || !p.contains(a)) return { done: true };
+                const where = a.closest(".ga-footer,.ga-wait,.ga-banner");
+                if (!where) return { done: true };
+                return { name: `${where.className.split(" ")[0]} ${a.getAttribute("aria-label") || a.textContent.trim().slice(0, 24) || a.className}`, ...window.__reach(a) };
+              });
+              if (step.done) break;
+              seen.push(step.name);
+              expect(step, `${at}: ${step.name}: ${step.why}`).toMatchObject({ ok: true });
+            }
+            expect(seen.length, `${at}: controls reached`).toBeGreaterThan(0);
+            for (const sel of [".ga-input", ".ga-send"]) {
+              const r = await panel.locator(sel).evaluate((el) => window.__reach(el));
+              expect(r, `${at}, after Tab: ${sel}: ${r.why}`).toMatchObject({ ok: true });
+            }
+          }
+        };
+
+        // The privacy question in the footer, with the files.
+        const block = panel.getByRole("group", { name: /informativa/i });
+        await expect(block).toBeVisible();
+        await check("privacy question");
+
+        // Acknowledged; a person asked for: the request waits, with its cancel button. (The question set aside meanwhile:
+        // at 200 % text its lines and the files leave the conversation no room for the card's buttons.)
+        await page.evaluate(([v]) => window.__keyboard(v, 0), [400]);
+        const question = await input.inputValue();
+        await input.fill("");
+        await block.getByRole("button", { name: "Confermo" }).press("Enter");
+        await expect(block).toBeHidden();
+        const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
+        if (!(await card.isVisible())) await person.click();
+        await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
+        const cancel = panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" });
+        await expect(cancel).toBeVisible();
+        // A file the server cannot take now (a Retry beside it), and a question that cannot be sent (an error line).
+        await page.route((url) => url.pathname.endsWith("/attachments"), (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Unavailable" } } }));
+        await panel.locator("input[type=file]").setInputFiles([file("modulo-tre.txt")]);
+        await expect(panel.locator(".ga-tray-retry").first()).toBeVisible();
+        await page.route((url) => url.pathname.endsWith("/messages"), (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+        allowConsoleError(page, /Failed to load resource|ERR_FAILED/);
+        await input.fill("Una domanda che non parte");
+        await input.press("Enter");
+        await expect(panel.locator(".ga-banner")).toBeVisible();
+        await input.fill(question);
+        await check("waiting, error, files");
+        // The cancel button on its one line, beside the waiting text, and the error in view where there is room.
+        for (const visible of [200, 240]) {
+          await page.evaluate(([v]) => window.__keyboard(v, 0), [visible]);
+          await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(visible);
+          const r = await cancel.evaluate((el) => window.__reach(el));
+          expect(r, `cancel at ${visible}px: ${r.why}`).toMatchObject({ ok: true });
+          // Most of it in view, not a sliver.
+          expect(r.h, `cancel at ${visible}px`).toBeGreaterThanOrEqual(Math.min(r.full, 24));
+          if (visible === 240) expect(await panel.locator(".ga-banner-slot").evaluate((el) => el.getBoundingClientRect().height), "the error at 240px").toBeGreaterThanOrEqual(24);
+        }
+      } finally {
+        await w.remove();
       }
     });
   }
