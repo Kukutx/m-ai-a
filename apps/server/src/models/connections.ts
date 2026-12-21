@@ -19,7 +19,7 @@ import { OpenAICompatibleChat } from "./openaiCompatible.js";
 import type { ModelRegistry, TenantDeployment, TenantOrder } from "./registry.js";
 import { ModelError, type ChatModel } from "./types.js";
 import { modelProblem, type ModelProblemCode } from "./problems.js";
-import { ApiError } from "../lib/errors.js";
+import { ApiError, badRequest } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
@@ -136,12 +136,29 @@ export async function createConnection(d: ConnectionDeps, tenantId: string, inpu
 const addressOf = (t: { provider: string; baseUrl: string | null }) => t.baseUrl ?? (t.provider === "anthropic" ? ANTHROPIC_API_URL : null);
 
 /**
+ * Whether a connection saved with `saved`'s details would call another provider or another origin with `next`'s
+ * (an address whose origin cannot be told counts as another). A new path on the same origin does not.
+ */
+export function destinationMoves(saved: Pick<ModelConnectionRow, "provider" | "base_url">, next: { provider: string; baseUrl: string | null }): boolean {
+  const from = { provider: saved.provider, baseUrl: saved.base_url };
+  return next.provider !== from.provider || secretMoves(addressOf(from), addressOf(next));
+}
+
+/**
  * A saved key is sent only to the provider and origin it was saved for: a probe or a change that points it elsewhere
  * without a new key is refused (400 `secret_origin_changed` at `apiKey`).
  */
 function assertKeyStays(saved: Pick<ModelConnectionRow, "provider" | "base_url">, next: { provider: string; baseUrl: string | null }): void {
-  const from = { provider: saved.provider, baseUrl: saved.base_url };
-  if (next.provider !== from.provider || secretMoves(addressOf(from), addressOf(next))) throw secretOriginChanged("apiKey", "API key", addressOf(from), from.provider);
+  if (destinationMoves(saved, next)) throw secretOriginChanged("apiKey", "API key", addressOf({ provider: saved.provider, baseUrl: saved.base_url }), saved.provider);
+}
+
+/**
+ * The approval for confidential data a change leaves: it was given for one provider and origin, so a change that moves
+ * the connection to another drops it, unless the same change approves again (`trustedPrivate: true`).
+ */
+export function trustAfter(saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">, patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "trustedPrivate">): boolean {
+  if (patch.trustedPrivate !== undefined) return patch.trustedPrivate;
+  return saved.trusted_private && !destinationMoves(saved, { provider: patch.provider ?? saved.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : saved.base_url });
 }
 
 export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
@@ -170,6 +187,17 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
     }
+    // Read from the row under the lock, as the key: a move saved meanwhile counts too.
+    const trusted = trustAfter(c, patch);
+    if (trusted !== c.trusted_private) set.trusted_private = trusted;
+    // The rules of a whole connection, on the row as it stands under the lock (the route checked the one it read
+    // before): what it needs to make calls, and private only inside this network or with the approval. A row saved
+    // before the private rule can still be renamed or turned off.
+    const next = { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url };
+    const problem = targetProblem({ ...next, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
+    if (problem) throw badRequest(problem);
+    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
+    if (placement && privateProblem({ ...next, aliases: patch.aliases ?? c.aliases, trustedPrivate: trusted }, d.allowPrivate)) throw outsidePrivate();
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).
     const moved = [
@@ -218,6 +246,12 @@ export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" |
 export type ProbeTarget = ConnectionTarget & { keyUnreadable?: boolean };
 
 const KEY_UNREADABLE = "The saved API key cannot be read (it was saved under another SECRET_KEY): enter it again.";
+
+/** The refusal of a model outside this network for `private` without the approval (400 `private_external` at `aliases`). */
+export const outsidePrivate = (): ApiError =>
+  badRequest("a model outside your network can serve the private alias only when it is trusted with private data", [
+    { path: "aliases", message: "remove private, or mark the model as trusted with private data", code: "custom", reason: "private_external" },
+  ]);
 
 /** A model outside this network may serve `private` only when trusted with private data. */
 export function privateProblem(t: { provider: string; baseUrl: string | null; aliases: string[]; trustedPrivate: boolean }, allowPrivate: boolean): boolean {
