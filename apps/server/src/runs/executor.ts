@@ -601,7 +601,7 @@ export class RunExecutor {
       // Groups (1.0.55), only asking first: the card offers them, each with whether someone of it can answer now; nobody
       // is away while one of them can.
       const groups = confirm ? await listTeams(sql, job.tenantId) : [];
-      const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups) : null;
+      const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups, new Date(), job.widgetId) : null;
       const someGroupOpen = !!groupsNow && [...groupsNow.values()].some((g) => g.open);
       const away = someGroupOpen ? null : team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
       /** The offer of a person this answer makes, with the request's reason (one per answer). */

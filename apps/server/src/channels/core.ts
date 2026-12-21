@@ -43,6 +43,10 @@ import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type Privacy
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
 import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
+
+/** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
+const teamGone = (err: unknown): boolean =>
+  err instanceof ApiError && err.code === ErrorCode.Conflict && (err.details as { reason?: unknown } | undefined)?.reason === "team_not_offered";
 import { listTeams, teamsNow } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { availabilityText } from "../runs/hours.js";
@@ -98,13 +102,18 @@ export type ChoiceAction =
   | { type: "no" }
   | { type: "ack"; version: string }
   | { type: "cancel" }
-  | { type: "leave" };
+  | { type: "leave"; teamId?: string | null };
 
 /** The card's texts as a run's `handoff.proposed` stored them, with its groups (1.0.55). */
 type CardData = { question: string; line: string; yes: string; no: string; teams?: PublicTeam[]; proposedTeamId?: string };
 
 export interface StoredChoice extends Choice {
   action: ChoiceAction;
+  /**
+   * Shown as numbered lines even where the channel has buttons (1.0.55: a card with groups, or more options than the
+   * channel's buttons): its number is the answer, as on a channel without buttons.
+   */
+  numbered?: true;
 }
 
 export interface OutboundRow {
@@ -591,7 +600,7 @@ export class ChannelService {
     const options = last?.choices;
     if (!options?.length) return null;
     const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
-    if (number) return ctx.buttons === 0 ? (options[Number(number[1]) - 1] ?? null) : null;
+    if (number) return ctx.buttons === 0 || options.some((c) => c.numbered) ? (options[Number(number[1]) - 1] ?? null) : null;
     const words = bare(text);
     return (words && options.find((c) => bare(c.label) === words)) || null;
   }
@@ -842,8 +851,9 @@ export class ChannelService {
         await this.mark([r.id], "told");
         return;
       }
-      // The chat is the way back: no e-mail or phone is asked; the team replies here.
-      await requestHandoff(deps, {
+      // The chat is the way back: no e-mail or phone is asked; the team replies here. To the group chosen on the card it
+      // follows (1.0.55), never one guessed.
+      const gone = await requestHandoff(deps, {
         tenantId: conv.tenant_id,
         conversationId: conv.id,
         assistant: ctx.assistant,
@@ -852,9 +862,20 @@ export class ChannelService {
         subject,
         locales,
         contact: { email: null, phone: null, message: null, at: new Date().toISOString() },
-      }).catch((err: unknown) => {
-        if (!(err instanceof ApiError && err.code === ErrorCode.Conflict)) throw err;
-      });
+        ...(a.teamId !== undefined ? { teamId: a.teamId } : {}),
+      }).then(
+        () => false,
+        (err: unknown) => {
+          if (teamGone(err)) return true;
+          if (!(err instanceof ApiError && err.code === ErrorCode.Conflict)) throw err;
+          return false;
+        },
+      );
+      if (gone) {
+        await this.offerAgain(ctx, `in:${r.id}`, null);
+        await this.mark([r.id], "told");
+        return;
+      }
       await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }] });
       if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
       await this.mark([r.id], "told");
@@ -867,19 +888,28 @@ export class ChannelService {
         SELECT reason FROM handoff_proposals WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND message_id = ${a.proposalId}`;
       reason = p?.reason ?? null;
     }
-    const result = await requestHandoff(deps, {
-      tenantId: conv.tenant_id,
-      conversationId: conv.id,
-      assistant: ctx.assistant,
-      reason,
-      trigger: a.proposalId ? "assistant" : "visitor",
-      subject,
-      locales,
-      // A group chosen among the card's numbered options (1.0.55); absent on a card without groups.
-      ...(a.teamId !== undefined ? { teamId: a.teamId, proposalId: a.proposalId } : {}),
-    });
+    let result: HandoffResult;
+    try {
+      result = await requestHandoff(deps, {
+        tenantId: conv.tenant_id,
+        conversationId: conv.id,
+        assistant: ctx.assistant,
+        reason,
+        trigger: a.proposalId ? "assistant" : "visitor",
+        subject,
+        locales,
+        // A group chosen among the card's numbered options (1.0.55); absent on a card without groups.
+        ...(a.teamId !== undefined ? { teamId: a.teamId, proposalId: a.proposalId } : {}),
+      });
+    } catch (err) {
+      if (!teamGone(err)) throw err;
+      await this.offerAgain(ctx, `in:${r.id}`, a.proposalId);
+      await this.mark([r.id], "told");
+      return;
+    }
     ctx.conv = (await this.conversation(conv.tenant_id, conv.id)) ?? conv;
-    await this.handoffText(ctx, `in:${r.id}`, result);
+    // The leave option under it goes to the same group.
+    await this.handoffText(ctx, `in:${r.id}`, result, [], "handoff", a.teamId);
     await this.mark([r.id], "told");
   }
 
@@ -888,16 +918,28 @@ export class ChannelService {
    * the contact page; when it was not passed on (outside operator hours), the office's contacts and, with the
    * leave-a-contact form on, the option to leave the request to the team; while the person waits, the option to cancel.
    */
-  private async handoffText(ctx: Ctx, source: string, r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded">, before: Part[] = [], kind = "handoff"): Promise<void> {
+  private async handoffText(
+    ctx: Ctx,
+    source: string,
+    r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded" | "contacts">,
+    before: Part[] = [],
+    kind = "handoff",
+    teamId?: string | null,
+  ): Promise<void> {
     const t = (await this.texts(ctx)).channel;
     const parts: Part[] = [...before];
     if (r.lead?.text) parts.push({ text: r.lead.text, convert: this.plain(ctx) });
     parts.push({ text: r.message, convert: (x) => toChannelText(x, ctx.markup) });
     let choices: StoredChoice[] | null = null;
     if (r.recorded === false) {
-      const contacts = await this.contactLines(ctx, t);
+      const contacts = await this.contactLines(ctx, t, r);
       if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
-      if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave" } }];
+      // Left, the request goes to the group of the card (1.0.55).
+      if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave", ...(teamId !== undefined ? { teamId } : {}) } }];
+    } else if (r.contacts) {
+      // A group's request while nobody of it can answer (1.0.55): its contacts, as the widget's box.
+      const contacts = await this.contactLines(ctx, t, r);
+      if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
     } else {
       if (r.url) parts.push({ text: `${await this.pageName(ctx, t)}: ${r.url}`, convert: this.plain(ctx) });
       const conv = ctx.conv;
@@ -909,10 +951,24 @@ export class ChannelService {
     await this.queue(ctx, { source, kind, parts, choices });
   }
 
-  /** The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. */
-  private async contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string[]> {
+  /**
+   * The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. With
+   * a request's result (1.0.55), a group's own: its page (the result's), and its phone and e-mail, each one it lacks the
+   * office's, as the widget shows them.
+   */
+  private async contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"], r?: Pick<HandoffResult, "url" | "contacts">): Promise<string[]> {
     const h = handoffOf(ctx.assistant.handoff);
-    return [h.url ? `${await this.pageName(ctx, t)}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+    const url = r?.contacts ? (r.url ?? h.url) : h.url;
+    const phone = r?.contacts?.phone ?? h.phone;
+    const email = r?.contacts?.email ?? h.email;
+    return [url ? `${await this.pageName(ctx, t)}: ${url}` : null, phone ? `${t.phone}: ${phone}` : null, email ? `${t.email}: ${email}` : null].filter((x): x is string => !!x);
+  }
+
+  /** A group chosen that is no longer offered (1.0.55): said, and the card again with the groups of now. */
+  private async offerAgain(ctx: Ctx, source: string, proposalId: string | null): Promise<void> {
+    const t = (await this.texts(ctx)).channel;
+    const card = await this.card(ctx, null, proposalId);
+    await this.queue(ctx, { source, kind: "offer", parts: [{ text: t.teamGone, convert: this.plain(ctx) }, ...card.parts], choices: card.choices });
   }
 
   /**
@@ -1055,7 +1111,7 @@ export class ChannelService {
    * that line (when the team is back, outside the hours), the office's contacts, what leaving the request leads to, and
    * the options to leave it or go on with the assistant.
    */
-  private async card(ctx: Ctx, data: CardData | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+  private async card(ctx: Ctx, data: CardData | null, proposalId: string | null): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
     const now = new Date();
@@ -1085,7 +1141,7 @@ export class ChannelService {
     if (!handoffOf(ctx.assistant.handoff).confirm) return [];
     const rows = await listTeams(this.s.sql, ctx.t.tenant_id);
     if (!rows.length) return [];
-    const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows);
+    const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows, new Date(), ctx.widget.id);
     return rows.map((r) => ({ id: r.id, name: r.name, open: now.get(r.id)?.open ?? true }));
   }
 
@@ -1094,7 +1150,7 @@ export class ChannelService {
    * nobody can now), the line «A chi vuoi scrivere?», one option per group (the proposed one first, marked; one nobody of
    * which can answer now, said so), the general queue, and No (or going on with the assistant).
    */
-  private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+  private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string | null, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const m = messages(lang);
     const words = m.teamCard;
     const open = groups.some((g) => g.open);
@@ -1102,14 +1158,17 @@ export class ChannelService {
     const ordered = [...groups].sort((a, b) => Number(b.id === proposedId) - Number(a.id === proposedId));
     return {
       parts: [{ text: [...(open ? [c.question, c.line] : [back]), words.pick].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      // Numbered lines on every channel (a chat's buttons hold a few options at most): the number is the answer.
       choices: [
         ...ordered.map((g) => ({
           id: choiceId(),
-          label: g.id === proposedId ? `${g.name} (${words.suggested})` : g.open ? g.name : `${g.name} (${words.unavailable})`,
+          // Both marks when both hold (a proposed group nobody of which can answer now).
+          label: ((marks) => (marks.length ? `${g.name} (${marks.join(", ")})` : g.name))([...(g.id === proposedId ? [words.suggested] : []), ...(g.open ? [] : [words.unavailable])]),
           action: { type: "handoff" as const, proposalId, teamId: g.id },
+          numbered: true as const,
         })),
-        { id: choiceId(), label: words.any, action: { type: "handoff", proposalId, teamId: null } },
-        { id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" } },
+        { id: choiceId(), label: words.any, action: { type: "handoff", proposalId, teamId: null }, numbered: true },
+        { id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" }, numbered: true },
       ],
     };
   }
@@ -1328,9 +1387,12 @@ export class ChannelService {
     o: { source: string; kind: string; parts: Part[]; choices?: StoredChoice[] | null; noticed?: boolean; prefix?: string },
   ): Promise<void> {
     const parts = [...o.parts];
-    // A channel without buttons lists the options, numbered, with how to answer.
-    if (o.choices?.length && ctx.buttons === 0) {
-      parts.push({ text: o.choices.map((c, i) => `${i + 1}. ${c.label}`).join("\n"), convert: this.plain(ctx) });
+    // A channel without buttons lists the options, numbered, with how to answer; so does one with buttons for a card with
+    // groups or more options than its buttons (1.0.55), and the options are kept as numbered (pick reads the number).
+    const numbered = !!o.choices?.length && (ctx.buttons === 0 || o.choices.length > ctx.buttons || o.choices.some((c) => c.numbered));
+    const choices = numbered && ctx.buttons > 0 ? o.choices!.map((c) => ({ ...c, numbered: true as const })) : o.choices;
+    if (numbered) {
+      parts.push({ text: o.choices!.map((c, i) => `${i + 1}. ${c.label}`).join("\n"), convert: this.plain(ctx) });
       parts.push({ text: (await this.texts(ctx)).channel.chooseNumber, convert: this.plain(ctx) });
     }
     // A prefix ("Name: ") starts the first message: room is kept for it.
@@ -1345,7 +1407,7 @@ export class ChannelService {
         const [row] = await tx<{ id: string }[]>`
           INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, choices)
           VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${ctx.conv?.id ?? null}, ${source}, ${o.kind}, ${text},
-                  ${i === pieces.length - 1 && o.choices?.length ? tx.json(o.choices as never) : null})
+                  ${i === pieces.length - 1 && choices?.length ? tx.json(choices as never) : null})
           ON CONFLICT (thread_id, source) DO NOTHING RETURNING id`;
         if (first && !row) return false;
         first = false;
@@ -1450,7 +1512,8 @@ export class ChannelService {
       }
       if (!(await this.renew(ctx))) return;
       await this.pace(ctx);
-      const choices = row.choices && ctx.buttons > 0 ? row.choices.slice(0, ctx.buttons).map((c) => ({ id: c.id, label: c.label })) : undefined;
+      // Options kept as numbered (1.0.55) are in the text: no buttons.
+      const choices = row.choices && ctx.buttons > 0 && !row.choices.some((c) => c.numbered) ? row.choices.slice(0, ctx.buttons).map((c) => ({ id: c.id, label: c.label })) : undefined;
       const result: SendResult = await ctx.adapter
         .send(ctx.conn, { address: ctx.t.address, text: row.text, choices }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
         .catch((): SendResult => ({ ok: false, retry: true, error: "the send failed unexpectedly" }));

@@ -77,6 +77,7 @@ export default {
       stopped: "Sie erhalten hier keine Nachrichten mehr. Schreiben Sie wieder, wann immer Sie möchten.",
       stopWords: ["stop", "stopp", "abmelden"],
       chooseNumber: "Antworten Sie mit der Nummer Ihrer Wahl.",
+      teamGone: "Die gewählte Option ist nicht mehr verfügbar.",
       sources: "Quellen",
       ackRequired: "Bitte bestätigen Sie vor Ihrer ersten Frage, dass Sie die Datenschutzhinweise gelesen haben.",
       ackButton: "Gelesen",

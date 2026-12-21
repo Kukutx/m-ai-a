@@ -77,6 +77,7 @@ export default {
       stopped: "Nu veți mai primi mesaje aici. Scrieți din nou oricând aveți nevoie.",
       stopWords: ["stop", "dezabonare"],
       chooseNumber: "Răspundeți cu numărul opțiunii alese.",
+      teamGone: "Opțiunea aleasă nu mai este disponibilă.",
       sources: "Surse",
       ackRequired: "Înainte de prima întrebare, confirmați că ați citit informarea privind confidențialitatea.",
       ackButton: "Am citit",
