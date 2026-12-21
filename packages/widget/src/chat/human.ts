@@ -160,6 +160,8 @@ export class Human {
         if (notTheirs(err) && this.note()?.c === id) this.clearNote();
         // The assistant is now for signed-in users only: the sign-in screen instead of retrying.
         if (needsSignIn(err)) this.d.view.signIn();
+        // Opened but never readable (1.0.55): said, instead of asking for it again forever.
+        else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
       });
   }
 
