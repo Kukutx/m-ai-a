@@ -17,6 +17,7 @@ import type { Services } from "../src/http/env.js";
 import {
   alternativesQuery,
   cleanGlossary,
+  crowdedTerms,
   glossaryCredit,
   glossaryExpansion,
   loadGlossary,
@@ -95,7 +96,7 @@ describe("glossaryExpansion", () => {
       { words: "citta", stands: ["town"] },
       { words: "città", stands: ["town"] },
     ]);
-    expect(alternativesQuery(expand("town", across).alternatives)).toBe("(città | citta) | citta");
+    expect(alternativesQuery(expand("town", across).alternatives)).toBe("città | citta");
   });
 
   it("recognises an abbreviation made of a common word in questions but never searches pages for one", () => {
@@ -103,6 +104,41 @@ describe("glossaryExpansion", () => {
     expect(alternatives("IT", it_)).toEqual([{ words: "informatica", stands: ["it"] }]);
     expect(expand("IT", it_).matched).toEqual(["it"]);
     expect(alternatives("informatica", it_)).toEqual([]);
+    // Only as written, capitals included: "it" in an ordinary question is not the abbreviation.
+    expect(alternatives("is it open", it_)).toEqual([]);
+    expect(alternatives("It is open", it_)).toEqual([]);
+    expect(alternatives("is the IT office open", it_)).toEqual([{ words: "informatica", stands: ["it"] }]);
+  });
+
+  it("reads a capital dotted I and accents typed apart as the letters they are", () => {
+    const g = [group(["istanbul", "metropolis"]), group(["città vecchia", "old town"])];
+    expect(searchTokens("İstanbul İSTANBUL")).toEqual(["istanbul", "istanbul"]);
+    expect(alternatives("İstanbul", g)).toEqual([{ words: "metropolis", stands: ["istanbul"] }]);
+    expect(alternatives("İSTANBUL hours", g)).toEqual([{ words: "metropolis", stands: ["istanbul"] }]);
+    expect(alternatives("citta\u0300 vecchia", g)).toEqual([{ words: "old town", stands: ["città", "vecchia"] }]);
+  });
+
+  it("shares the budget among groups with the same term, whatever their order, and names the term when saved", () => {
+    const four = Array.from({ length: 4 }, (_, g) => group(["door", ...Array.from({ length: 9 }, (_, i) => `d${g}${i}x`)]));
+    const got = alternatives("door", four).map((a) => a.words);
+    expect(got).toHaveLength(MAX_GLOSSARY_ALTERNATIVES);
+    // Each group's first eight: none left out only because its group comes later.
+    for (let g = 0; g < 4; g++) expect(got.filter((w) => w.startsWith(`d${g}`))).toEqual(Array.from({ length: 8 }, (_, i) => `d${g}${i}x`));
+    expect(new Set(alternatives("door", [...four].reverse()).map((a) => a.words))).toEqual(new Set(got));
+    expect(crowdedTerms(four)).toEqual([{ term: "door", alternatives: 36 }]);
+    expect(crowdedTerms(four.slice(0, 3))).toEqual([]);
+  });
+
+  it("matches a question against many terms that start alike without going through each of them", () => {
+    const groups = Array.from({ length: 200 }, (_, g) => group(Array.from({ length: 10 }, (_, t) => `trigger w${g}x${t}`)));
+    const ready = readyGlossary(groups);
+    const question = Array.from({ length: 200 }, () => "trigger").join(" ");
+    glossaryExpansion(question, ready, null);
+    const started = performance.now();
+    for (let i = 0; i < 10; i++) expect(glossaryExpansion(question, ready, null).alternatives).toEqual([]);
+    // Each of 2,000 terms compared at each of 200 words took tens of milliseconds a question.
+    expect((performance.now() - started) / 10).toBeLessThan(8);
+    expect(glossaryExpansion(`trigger w7x3 ${question}`, ready, null).alternatives).toHaveLength(9);
   });
 
   it("keeps a budget of alternatives, those of longer matched terms first, the same for the same glossary", () => {
@@ -127,6 +163,15 @@ describe("alternativesQuery and glossaryCredit", () => {
     const a = expand("old town", [group(["old town", "Città vecchia", "bins"])]).alternatives;
     expect(alternativesQuery(a)).toBe("((città | citta) <-> vecchia) | bins");
     expect(alternativesQuery([])).toBeNull();
+  });
+
+  it("does not search again the spelling the question holds, nor a common word an accent hides", () => {
+    // The question's own search looks for «citta»: the glossary's looks only for «città».
+    expect(alternativesQuery(expand("citta", [group(["citta", "città", "town"])]).alternatives)).toBe("città | town");
+    expect(alternativesQuery(expand("town", [group(["citta", "città", "town"])]).alternatives)).toBe("citta | città");
+    expect(alternativesQuery(expand("old town", [group(["old town", "città"])]).alternatives)).toBe("(città | citta)");
+    // «ít» without its accent is «it», which would find any page.
+    expect(alternativesQuery(expand("help desk", [group(["help desk", "ít"])]).alternatives)).toBe("ít");
   });
 
   it("credits the question's words to a passage holding an alternative, as whole words, with or without accents", () => {
@@ -295,7 +340,7 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(await t.titles("rubbish timetable")).toEqual([]);
 
     const saved = await t.call("PUT", "/search-glossary", { groups: [{ terms: ["rubbish", " Refuse   collection "] }], revision: 0 });
-    expect(saved).toEqual({ status: 200, body: { groups: [group(["rubbish", "Refuse collection"])], revision: 1 } });
+    expect(saved).toEqual({ status: 200, body: { groups: [group(["rubbish", "Refuse collection"])], revision: 1, crowded: [] } });
     expect(await t.titles("rubbish timetable")).toEqual(["+Refuse collection"]);
 
     // A save from the revision before is refused, names the revision now, and changes nothing.
@@ -308,7 +353,7 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(short.status).toBe(400);
     expect(short.body.error).toMatchObject({ details: { reason: "glossary_group_short", group: 0 } });
 
-    expect(await t.call("PUT", "/search-glossary", { groups: [], revision: 1 })).toEqual({ status: 200, body: { groups: [], revision: 2 } });
+    expect(await t.call("PUT", "/search-glossary", { groups: [], revision: 1 })).toEqual({ status: 200, body: { groups: [], revision: 2, crowded: [] } });
     expect(await t.titles("rubbish timetable")).toEqual([]);
     const [row] = await sql<{ search_glossary: unknown }[]>`SELECT search_glossary FROM tenants WHERE id = ${t.tenantId}`;
     expect(row!.search_glossary).toBeNull();
@@ -404,6 +449,22 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(await t.titles("upper town")).toEqual(["+Citta alta"]);
     expect(await t.titles("IT")).toEqual(["+Ufficio informatica"]);
     expect(await t.titles("informatica")).toEqual(["Ufficio informatica"]);
+  });
+
+  it("never adds a passage with the same words as one given, however short, and names crowded terms and question languages", async () => {
+    const t = await tenant([
+      { title: "town", content: "open daily" },
+      { title: "citta", content: "open daily" },
+      { title: "Borgo", content: "Market on Mondays." },
+    ]);
+    const saved = await t.save([group(["town", "citta", "borgo"])]);
+    expect(saved.body.crowded).toEqual([]);
+    expect(await t.titles("town")).toEqual(["town", "+Borgo"]);
+    const four = Array.from({ length: 4 }, (_, g) => group(["door", ...Array.from({ length: 9 }, (_, i) => `d${g}${i}x`)]));
+    expect((await t.save(four)).body.crowded).toEqual([{ term: "door", alternatives: 36 }]);
+    // A group can be for any language a question is recognised in, as the console offers.
+    const defaults = await t.call("GET", "/defaults");
+    expect(defaults.body.detectable).toEqual(expect.arrayContaining(["it", "en", "ko", "zh"]));
   });
 
   it("answers with the question's own passages when the glossary's search is ended by the database or waited for too long", async () => {

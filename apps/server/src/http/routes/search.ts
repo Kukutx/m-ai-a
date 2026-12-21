@@ -1,9 +1,9 @@
 /** Knowledge search without an answer: for a help-center search box, or to test what the assistant would find. */
 import type { Hono } from "hono";
 import { z } from "zod";
-import { AdminSearchResponse, SearchGlossary, SearchRequest, SearchResponse } from "@m-ai-a/protocol";
+import { AdminSearchResponse, SavedSearchGlossary, SearchGlossary, SearchRequest, SearchResponse } from "@m-ai-a/protocol";
 import { getAssistant, widgetPausedNow } from "../../db/store.js";
-import { cleanGlossary, loadGlossary, storedGlossary } from "../../knowledge/glossary.js";
+import { cleanGlossary, crowdedTerms, loadGlossary, storedGlossary } from "../../knowledge/glossary.js";
 import { retrieve } from "../../knowledge/retrieve.js";
 import { conflictBecause, notFound, widgetPaused } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
@@ -109,8 +109,9 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Replaces every group; `{\"groups\": [], \"revision\": …}` removes the glossary. The next question of any assistant uses it. Send the `revision` " +
         "the glossary was read at: when someone saved it since, 409 with `reason: \"changed\"` and the `revision` saved now, and nothing is saved. " +
-        "Terms are trimmed and kept once (the same term in another case counts once). 400 with a `reason` and the `group` at fault (from 0): see SearchGlossary. Needs `knowledge:write`.",
-      auth: "admin", body: SearchGlossary, response: { status: 200, schema: SearchGlossary },
+        "Terms are trimmed and kept once (the same term in another case counts once). 400 with a `reason` and the `group` at fault (from 0): see SearchGlossary. " +
+        "The answer adds `crowded`: terms that would give a question more other terms than one search looks for (see SavedSearchGlossary). Needs `knowledge:write`.",
+      auth: "admin", body: SearchGlossary, response: { status: 200, schema: SavedSearchGlossary },
     },
     async (c, { body }) => {
       const groups = cleanGlossary(body.groups);
@@ -124,6 +125,7 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
         const now = await saved(tenantId);
         throw conflictBecause("someone saved the search glossary since it was read: read it again", "changed", { revision: now.revision });
       }
-      return c.json({ groups: storedGlossary(rows[0]!.search_glossary), revision: rows[0]!.search_glossary_revision });
+      const now = storedGlossary(rows[0]!.search_glossary);
+      return c.json({ groups: now, revision: rows[0]!.search_glossary_revision, crowded: crowdedTerms(now) } satisfies SavedSearchGlossary);
     });
 }

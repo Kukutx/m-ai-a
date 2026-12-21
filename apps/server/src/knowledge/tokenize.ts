@@ -54,21 +54,27 @@ export function cjkPairs(run: string): string[] {
   return out;
 }
 
-/** Words and CJK runs of a text, in order, lowercased (NFKC). */
-function* pieces(text: string): Generator<{ cjk: boolean; text: string }> {
-  for (const match of text.normalize("NFKC").toLowerCase().matchAll(WORD)) {
+/**
+ * A word in lower case. The capital dotted İ lowercases to i and a combining dot, which would end the word there
+ * ("İstanbul" read as "i" and "stanbul"): it reads as i.
+ */
+const lower = (word: string): string => word.toLowerCase().replace(/i\u0307/g, "i");
+
+/** Words and CJK runs of a text, in order, lowercased (NFKC); `cased`: the same as written. */
+function* pieces(text: string): Generator<{ cjk: boolean; text: string; cased: string }> {
+  for (const match of text.normalize("NFKC").matchAll(WORD)) {
     let run = "";
     let kind = false;
     for (const ch of match[0]) {
       const cjk = CJK.test(ch);
       if (run && cjk !== kind) {
-        yield { cjk: kind, text: run };
+        yield { cjk: kind, text: lower(run), cased: run };
         run = "";
       }
       kind = cjk;
       run += ch;
     }
-    if (run) yield { cjk: kind, text: run };
+    if (run) yield { cjk: kind, text: lower(run), cased: run };
   }
 }
 
@@ -82,12 +88,20 @@ export const wordsText = (text: string): string =>
 
 /** The words of a text (see wordsText), CJK runs as character pairs. Every rule that compares words uses these. */
 export function searchTokens(text: string): string[] {
-  const out: string[] = [];
+  return casedTokens(text).words;
+}
+
+/** searchTokens, and each word as written (capitals kept), at most `most` of them: a long text is read no further. */
+export function casedTokens(text: string, most = Infinity): { words: string[]; cased: string[] } {
+  const words: string[] = [];
+  const cased: string[] = [];
   for (const p of pieces(wordsText(text))) {
-    if (p.cjk) out.push(...cjkPairs(p.text));
-    else out.push(p.text);
+    if (words.length >= most) break;
+    const pairs = p.cjk ? cjkPairs(p.text) : null;
+    words.push(...(pairs ?? [p.text]));
+    cased.push(...(pairs ?? [p.cased]));
   }
-  return out;
+  return { words: words.slice(0, most), cased: cased.slice(0, most) };
 }
 
 /** Text without the addresses of its Markdown links (`[text](https://…)` becomes `[text]`), for its visible length. */

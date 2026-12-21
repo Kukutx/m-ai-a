@@ -11,7 +11,7 @@ import { MAX_GLOSSARY_TERMS, type GlossaryGroup } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { DETECTABLE_LANGUAGES } from "../i18n/messages.js";
 import { badRequest } from "../lib/errors.js";
-import { isSearchWord, searchTokens, stripAccents } from "./tokenize.js";
+import { casedTokens, isSearchWord, stripAccents } from "./tokenize.js";
 
 /** The most alternatives one question searches for, and the most words in them, so the query stays small. */
 export const MAX_GLOSSARY_ALTERNATIVES = 32;
@@ -23,7 +23,12 @@ export const MAX_GLOSSARY_TERM_WORDS = 8;
 interface Term {
   words: string[];
   folded: string[];
-  /** Whether pages are searched for it: not only stop words or single letters ("IT", "a"), which would find any page. */
+  /** The words as written, capitals kept. */
+  cased: string[];
+  /**
+   * Whether pages are searched for it: not only stop words or single letters ("IT", "a"), which would find any page.
+   * A term that is not is recognised in a question only as written, capitals included: "IT", not "it" in "is it open".
+   */
   searchable: boolean;
 }
 /** A saved group, read once per revision. */
@@ -33,9 +38,10 @@ export interface ReadyGroup {
 }
 
 const termOf = (text: string): Term => {
-  const words = searchTokens(text).filter((w) => /^[\p{L}\p{N}]+$/u.test(w));
-  const folded = words.map(stripAccents);
-  return { words, folded, searchable: words.some(isSearchWord) };
+  const t = casedTokens(text);
+  const keep = t.words.map((w) => /^[\p{L}\p{N}]+$/u.test(w));
+  const words = t.words.filter((_, i) => keep[i]);
+  return { words, folded: words.map(stripAccents), cased: t.cased.filter((_, i) => keep[i]), searchable: words.some(isSearchWord) };
 };
 
 /** The groups made ready for questions (terms without words left out). */
@@ -46,22 +52,34 @@ export function readyGlossary(groups: readonly GlossaryGroup[]): ReadyGroup[] {
 /** The words of a question the glossary reads, at most: a long message is not scanned to its end. */
 const MAX_QUESTION_WORDS = 200;
 
-/** The groups' terms by their first word without accents, made once per glossary read (one entry per term). */
-const firstWords = new WeakMap<readonly ReadyGroup[], Map<string, { group: number; term: Term }[]>>();
-function byFirstWord(groups: readonly ReadyGroup[]): Map<string, { group: number; term: Term }[]> {
-  let index = firstWords.get(groups);
-  if (!index) {
-    index = new Map();
+/**
+ * The groups' terms as a tree of their words without accents, made once per glossary read: a question's word leads only
+ * to the terms that go on with its next words, however many terms start the same way.
+ */
+interface Node {
+  next: Map<string, Node>;
+  /** The terms that end here. */
+  ends: { group: number; term: Term }[];
+}
+const trees = new WeakMap<readonly ReadyGroup[], Node>();
+function termTree(groups: readonly ReadyGroup[]): Node {
+  let root = trees.get(groups);
+  if (!root) {
+    root = { next: new Map(), ends: [] };
     for (const [group, g] of groups.entries()) {
       for (const term of g.terms) {
-        const list = index.get(term.folded[0]!) ?? [];
-        list.push({ group, term });
-        index.set(term.folded[0]!, list);
+        let node = root;
+        for (const w of term.folded) {
+          let child = node.next.get(w);
+          if (!child) node.next.set(w, (child = { next: new Map(), ends: [] }));
+          node = child;
+        }
+        node.ends.push({ group, term });
       }
     }
-    firstWords.set(groups, index);
+    trees.set(groups, root);
   }
-  return index;
+  return root;
 }
 
 /** Where `phrase` starts in `words`, or -1. */
@@ -75,6 +93,11 @@ export interface GlossaryAlternative {
   words: string[];
   folded: string[];
   stands: string[];
+  /**
+   * For each word, whether pages are searched for it without its accents too (default yes): not when the question
+   * holds that spelling itself (its own search looks for it), nor, for a one-word term, when it is a common word.
+   */
+  foldedToo?: boolean[];
 }
 /** What the glossary adds to a question: its alternatives, and every word of the question a term matched. */
 export interface GlossaryExpansion {
@@ -92,21 +115,58 @@ export const NO_EXPANSION: GlossaryExpansion = { alternatives: [], matched: [] }
  */
 export function glossaryExpansion(question: string, groups: readonly ReadyGroup[], language: string | null): GlossaryExpansion {
   if (!groups.length) return NO_EXPANSION;
-  const asked = searchTokens(question).slice(0, MAX_QUESTION_WORDS);
-  const askedFolded = asked.map(stripAccents);
-  // The terms the question holds, by group: each of its words looks up the terms that start with it.
-  const held = new Map<number, { stands: Set<string>; weight: number }>();
-  const index = byFirstWord(groups);
-  askedFolded.forEach((word, at) => {
-    for (const { group, term } of index.get(word) ?? []) {
-      if (!term.folded.every((w, j) => askedFolded[at + j] === w)) continue;
-      const h = held.get(group) ?? { stands: new Set<string>(), weight: 0 };
-      for (const w of asked.slice(at, at + term.folded.length)) h.stands.add(w);
-      h.weight = Math.max(h.weight, term.folded.length);
-      held.set(group, h);
-    }
+  const { found, matched, asked } = candidates(question, groups, language);
+  const kept: Found[] = [];
+  let words = 0;
+  for (const f of found) {
+    if (kept.length >= MAX_GLOSSARY_ALTERNATIVES) break;
+    if (words + f.term.words.length > MAX_GLOSSARY_WORDS) continue;
+    words += f.term.words.length;
+    kept.push(f);
+  }
+  // Each spelling once: a word's spelling without accents is not searched again when the question holds it (its own
+  // search looks for it) or another alternative is that spelling, nor for a one-word term when it is a common word.
+  const own = new Set(asked);
+  const spelled = new Set(kept.map((f) => f.term.words.join(" ")));
+  const alternatives = kept.map((f): GlossaryAlternative => {
+    const again = spelled.has(f.term.folded.join(" "));
+    const one = f.term.words.length === 1;
+    const foldedToo = f.term.words.map((w, i) => {
+      const folded = f.term.folded[i]!;
+      return folded !== w && !again && !own.has(folded) && (!one || isSearchWord(folded));
+    });
+    return { words: f.term.words, folded: f.term.folded, stands: [...f.stands], foldedToo };
   });
-  const found = new Map<string, { term: Term; stands: Set<string>; weight: number; order: number }>();
+  return { alternatives, matched: [...matched] };
+}
+
+type Found = { term: Term; stands: Set<string>; weight: number; rank: number; order: number };
+
+/**
+ * Every alternative a question gets before the budget, in the order the budget takes them: those of longer matched
+ * terms first; of equal ones, each group's first, then each group's second and so on, so that groups sharing a term
+ * share the budget; then by the groups' order.
+ */
+function candidates(question: string, groups: readonly ReadyGroup[], language: string | null): { found: Found[]; matched: Set<string>; asked: string[] } {
+  const { words: asked, cased } = casedTokens(question, MAX_QUESTION_WORDS);
+  const askedFolded = asked.map(stripAccents);
+  // The terms the question holds, by group: from each of its words, the terms that go on with its next words.
+  const held = new Map<number, { stands: Set<string>; weight: number }>();
+  const root = termTree(groups);
+  for (let at = 0; at < askedFolded.length; at++) {
+    let node = root.next.get(askedFolded[at]!);
+    for (let j = 1; node; j++) {
+      for (const { group, term } of node.ends) {
+        if (!term.searchable && !term.cased.every((w, k) => cased[at + k] === w)) continue;
+        const h = held.get(group) ?? { stands: new Set<string>(), weight: 0 };
+        for (const w of asked.slice(at, at + j)) h.stands.add(w);
+        h.weight = Math.max(h.weight, j);
+        held.set(group, h);
+      }
+      node = at + j < askedFolded.length ? node.next.get(askedFolded[at + j]!) : undefined;
+    }
+  }
+  const found = new Map<string, Found>();
   const matched = new Set<string>();
   let order = 0;
   for (const [i, g] of groups.entries()) {
@@ -116,6 +176,7 @@ export function glossaryExpansion(question: string, groups: readonly ReadyGroup[
     for (const w of stands) matched.add(w);
     // Every spelling saved is searched (citta and città are two), but the one the question itself holds as written,
     // which its own search already looks for.
+    let rank = 0;
     for (const t of g.terms) {
       if (!t.searchable || indexOf(asked, t.words) >= 0) continue;
       const key = t.words.join(" ");
@@ -123,29 +184,44 @@ export function glossaryExpansion(question: string, groups: readonly ReadyGroup[
       if (had) {
         for (const w of stands) had.stands.add(w);
         had.weight = Math.max(had.weight, weight);
-      } else found.set(key, { term: t, stands: new Set(stands), weight, order: order++ });
+        had.rank = Math.min(had.rank, rank);
+      } else found.set(key, { term: t, stands: new Set(stands), weight, rank, order: order++ });
+      rank++;
     }
   }
-  const alternatives: GlossaryAlternative[] = [];
-  let words = 0;
-  for (const f of [...found.values()].sort((a, b) => b.weight - a.weight || a.order - b.order)) {
-    if (alternatives.length >= MAX_GLOSSARY_ALTERNATIVES) break;
-    if (words + f.term.words.length > MAX_GLOSSARY_WORDS) continue;
-    words += f.term.words.length;
-    alternatives.push({ words: f.term.words, folded: f.term.folded, stands: [...f.stands] });
+  return { found: [...found.values()].sort((a, b) => b.weight - a.weight || a.rank - b.rank || a.order - b.order), matched, asked };
+}
+
+/**
+ * The terms a question holding them would get more alternatives for than one search looks for (every group that has
+ * them counts), with how many: some are then left out, the same ones each time. For the editor, when a glossary is saved.
+ */
+export function crowdedTerms(groups: readonly GlossaryGroup[]): { term: string; alternatives: number }[] {
+  const ready = readyGlossary(groups);
+  const out: { term: string; alternatives: number }[] = [];
+  const seen = new Set<string>();
+  for (const g of groups) {
+    for (const term of g.terms) {
+      const key = termOf(term).folded.join(" ");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const { found } = candidates(term, ready, null);
+      const words = found.reduce((n, f) => n + f.term.words.length, 0);
+      if (found.length > MAX_GLOSSARY_ALTERNATIVES || words > MAX_GLOSSARY_WORDS) out.push({ term, alternatives: found.length });
+    }
   }
-  return { alternatives, matched: [...matched] };
+  return out;
 }
 
 /** One word of an alternative in a tsquery: the whole word as written, or as written or without its accents. */
-const tsWord = (word: string, folded: string) => (word === folded ? word : `(${word} | ${folded})`);
+const tsWord = (word: string, folded: string, foldedToo = true) => (word === folded || !foldedToo ? word : `(${word} | ${folded})`);
 
 /** The alternatives as a tsquery (a phrase as its words in order), or null without any. */
 export function alternativesQuery(alternatives: readonly GlossaryAlternative[]): string | null {
   if (!alternatives.length) return null;
   return alternatives
     .map((a) => {
-      const words = a.words.map((w, i) => tsWord(w, a.folded[i]!));
+      const words = a.words.map((w, i) => tsWord(w, a.folded[i]!, a.foldedToo?.[i]));
       return words.length === 1 ? words[0]! : `(${words.join(" <-> ")})`;
     })
     .join(" | ");

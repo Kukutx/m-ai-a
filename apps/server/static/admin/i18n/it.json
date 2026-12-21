@@ -3076,5 +3076,6 @@
 "Enter the key again for the server shown above.": "Inserisci di nuovo la chiave per il server indicato sopra.",
 "The server's address changed: read what that changes above, then save again.": "L'indirizzo del server è cambiato: leggi sopra che cosa cambia, poi salva di nuovo.",
 "No free time left on this day for another range.": "In questo giorno non resta tempo libero per un'altra fascia.",
-"This page could not be updated; it still shows what it showed before. {0}": "Non è stato possibile aggiornare questa pagina: mostra ancora quello che mostrava prima. {0}"
+"This page could not be updated; it still shows what it showed before. {0}": "Non è stato possibile aggiornare questa pagina: mostra ancora quello che mostrava prima. {0}",
+"“{0}” brings {1} other terms across its groups, and a question with it searches only {2} of them. Remove some, or move them to groups without it.": "«{0}» porta {1} altri termini nei suoi gruppi, e una domanda che lo contiene ne cerca solo {2}. Togline alcuni o spostali in gruppi senza questo termine."
 }

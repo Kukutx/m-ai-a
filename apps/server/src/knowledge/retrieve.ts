@@ -652,7 +652,9 @@ export async function retrieve(
       if (picked.length + added.length >= most) break;
       if (given.has(c.id) || (perDoc.get(c.document_id) ?? 0) >= (c.verified ? 1 : 2)) continue;
       const next: Copy = { c, tokens: shingles(c.content), alike: [] };
-      if ([...picked, ...added].some((x) => x.c.document_id !== c.document_id && sameText(x, next))) continue;
+      // Not a copy of one given: the same words (a short passage too, in any document), or most of them on another page.
+      const words = norm(c.content);
+      if ([...picked, ...added].some((x) => norm(x.c.content) === words || (x.c.document_id !== c.document_id && sameText(x, next)))) continue;
       count(c.document_id, 1);
       given.add(c.id);
       fromGlossary.add(c.id);

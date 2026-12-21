@@ -4,7 +4,7 @@ import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, 
 import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
-import { installation, interfaceLanguages } from "../lib/languages.js";
+import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -589,7 +589,7 @@ async function searchTester() {
 }
 
 /** Search glossary limits, as the server's (MAX_GLOSSARY_GROUPS, MAX_GLOSSARY_TERMS, MAX_GLOSSARY_TERM, MAX_GLOSSARY_TERM_WORDS). */
-const GLOSSARY = { groups: 200, terms: 10, term: 80, words: 8 };
+const GLOSSARY = { groups: 200, terms: 10, term: 80, words: 8, alternatives: 32 };
 /** Terms the server keeps once: the same in another case (NFKC, lower case); spellings with and without accents both stay. */
 const sameTerm = (t) => t.normalize("NFKC").toLowerCase();
 /** The server's refusals of a glossary, in the console's words (`n`: the row). */
@@ -619,7 +619,7 @@ async function glossaryCard() {
   const edit = canEdit();
   if (!edit && !saved.groups.length) return null;
   const base = { revision: saved.revision };
-  const languages = interfaceLanguages();
+  const languages = questionLanguages();
   const rows = h("div", { class: "stack", style: "gap:8px" });
   const numbered = () =>
     [...rows.children].forEach((row, i) => {
@@ -720,7 +720,11 @@ async function glossaryCard() {
               draw(now.groups);
               card.dataset.revision = String(base.revision);
               done();
-              msg.replaceChildren(notice(tx("Saved. The next question uses it.")));
+              // A term in groups with more other terms than one search looks for: some are left out, the same each time.
+              const crowded = (now.crowded ?? []).map((c) =>
+                notice(tx("“{0}” brings {1} other terms across its groups, and a question with it searches only {2} of them. Remove some, or move them to groups without it.", c.term, c.alternatives, GLOSSARY.alternatives)),
+              );
+              msg.replaceChildren(notice(tx("Saved. The next question uses it.")), ...crowded);
             }
           } catch (err) {
             const refused = GLOSSARY_REFUSED[err?.details?.reason];
