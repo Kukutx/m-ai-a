@@ -185,9 +185,6 @@ export interface AppHandle {
 
 export const DEFAULT_ACCENT = "#2563eb";
 
-/** The last item of a list (`at(-1)` is missing before Safari 15.4). */
-export const lastOf = <T>(list: readonly T[]): T | undefined => list[list.length - 1];
-
 /**
  * The languages asked for, in this order everywhere (button, chat, dictation, session, questions) while the widget
  * offers one language: the embed option (data-locale), the widget's default language (the console's texts are written

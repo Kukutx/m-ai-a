@@ -7,7 +7,7 @@ import { ApiError, needsSignIn, pause, privacyAckVersion, type Client } from "..
 import { errorText, maskedData, uploadCode, uploadErrorText } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
-import { QUESTION_MAX_CHARS, lastOf, type MountContext, type PageContextInput } from "../shared.js";
+import { QUESTION_MAX_CHARS, type MountContext, type PageContextInput } from "../shared.js";
 import { cardTexts, hoursOf, Human } from "./human.js";
 import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Handoff, type Part, type PendingFile, type ViewMessage } from "./model.js";
 
@@ -344,7 +344,7 @@ export class ChatController {
       this.messages = this.withNotes(id, page.items.map(fromMessage));
       this.human.resume(id, conv);
       // The latest answer still being written (e.g. the page was reloaded meanwhile): followed again.
-      const last = lastOf(this.messages.filter((m) => m.role !== "notice"));
+      const last = this.messages.filter((m) => m.role !== "notice").at(-1);
       const active = conv.activeRunId ?? null;
       if (last?.role === "assistant" && last.status === "streaming") {
         last.runId ??= active;
@@ -452,7 +452,7 @@ export class ChatController {
    * an answer closes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card.
    */
   append(vm: ViewMessage, key?: string) {
-    const prev = lastOf(this.messages);
+    const prev = this.messages.at(-1);
     if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined });
     if (vm.role !== "notice") this.human.closeOffers();
     this.messages.push(vm);
@@ -679,8 +679,7 @@ export class ChatController {
     if (this.human.mode === "human" && this.conversationId) return this.human.sendToPerson(content, files);
     const user = localMessage("user", content, files.length ? { images: this.shownFiles(files) } : undefined);
     // A failed answer asked again: its question is shown already.
-    const before = lastOf(this.messages);
-    const shown = retried && before?.content === content ? before : user;
+    const shown = retried && this.messages.at(-1)?.content === content ? this.messages.at(-1)! : user;
     if (shown === user) this.append(user);
     const vm = localMessage("assistant", "", { status: "streaming", phase: "searching" });
     this.append(vm);
@@ -1109,7 +1108,7 @@ export class ChatController {
         break;
       case "message.suggestions":
         // Late, after the next question was asked: dropped.
-        if (lastOf(this.messages) !== vm) break;
+        if (this.messages.at(-1) !== vm) break;
         vm.suggestions = e.data.suggestions.slice(0, 4);
         break;
       case "handoff.proposed": {
@@ -1269,7 +1268,7 @@ export class ChatController {
 
   /** Keeps the last message, a notice put there while the conversation loads, under `key`. */
   noteLast(key: string) {
-    const vm = lastOf(this.messages);
+    const vm = this.messages.at(-1);
     const before = this.messages.slice(0, -1);
     const a = [...before].reverse().find((m) => m.id)?.id ?? null;
     if (vm?.role === "notice") this.keepNote({ a, t: vm.content || undefined, k: key, x: vm.contacts ? 1 : undefined });
