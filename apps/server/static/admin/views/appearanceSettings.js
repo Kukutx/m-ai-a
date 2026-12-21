@@ -96,8 +96,9 @@ function pageVersion(code, saved, main, ro) {
 function signInPageForm(view) {
   const p = view.page;
   const ro = !view.editable;
-  const text = (name, max, placeholder) => h("input", { name, value: p[name] ?? "", maxlength: max, readonly: ro, placeholder });
-  const image = (name) => h("input", { name, value: p[name] ?? "", maxlength: 500, readonly: ro, placeholder: "/…", spellcheck: "false", autocapitalize: "off", class: "mono" });
+  // A text's placeholder is the product's own text, which an empty field shows; a picture's is an example of its address.
+  const text = (name, max, placeholder) => h("input", { name, value: p[name] ?? "", maxlength: max, readonly: ro, placeholder, "data-placeholder": placeholder && "default" });
+  const image = (name) => h("input", { name, value: p[name] ?? "", maxlength: 500, readonly: ro, placeholder: tx("e.g. {0}", { logo: "/images/logo.svg", mascot: "/images/picture.png", background: "/images/background.jpg", serviceLogo: "/images/service-logo.svg", poweredByLogo: "/images/powered-by.svg" }[name] ?? "/images/logo.png"), spellcheck: "false", autocapitalize: "off", class: "mono" });
   // Texts saved before 1.0.52 name no language: they are in the installation's.
   const installed = installationLanguage() ?? "en";
   const mainLanguage = p.language ?? installed;
