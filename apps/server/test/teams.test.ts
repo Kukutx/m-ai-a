@@ -383,16 +383,18 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(v.mode).toBe("assistant");
       // The next group's member reads the note; taking it ends the moved state for the visitor.
       expect((await admin("GET", `/conversations/${conv}/teams`, undefined, 200, people.tributi.token)).at(-1)).toMatchObject({ kind: "transferred", note: "Per la TARI" });
+      const seenWaiting = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
       await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.tributi.token);
       expect(await visitorConv(token, conv)).not.toHaveProperty("handoffTransfer");
       // Moved or closed only as the caller saw it handled: a colleague's request is theirs (409, nothing changes).
       expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
       expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: null }, 409, people.anagrafe.token))).toContain("already_handled");
-      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seenWaiting }, 409, people.anagrafe.token))).toContain("already_handled");
       expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: tributi.id, name: "Tributi" });
       // As seen by the one handling it: moved back, then closed as seen (waiting, nobody handles it).
       await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.tributi.id, note: "Era per l'anagrafe" }, 200, people.tributi.token);
-      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifHandledBy: null }, 200, people.anagrafe.token)).mode).toBe("assistant");
+      const seen = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
+      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seen }, 200, people.anagrafe.token)).mode).toBe("assistant");
     } finally {
       await sql`UPDATE conversations SET mode = 'assistant', handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();
@@ -567,6 +569,72 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("a request keeps its group: answered as it while open, its contacts with a timed wait, a contact after its limit goes to it", async () => {
+    const own = { url: "https://www.example.org/tributi", phone: "+39 06 1111 2222", email: "tributi@example.org" };
+    const tributi = await team("Tributi", { contacts: own, memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    await online(people.tributi.id, true);
+    try {
+      // Someone of the group can answer: a wait with a limit, and the group's page and contacts for when it ends there.
+      const { token, conv, result } = await waiting("main", tributi.id);
+      expect(result).toMatchObject({ available: true, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      expect(result.expiresAt).not.toBeNull();
+      // Nobody of the group online, someone of another: a reminder, or another choice sent with the open request, answers
+      // as the request's group, which stays.
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, true);
+      expect(await handoff(token, conv, {})).toMatchObject({ available: false, url: own.url, contacts: { phone: own.phone } });
+      expect(await handoff(token, conv, { teamId: anagrafe.id })).toMatchObject({ available: false, url: own.url });
+      expect((await row(conv)).team_id).toBe(tributi.id);
+      // The wait ends at its limit; the form under that end sends no group: the contact goes to that request's group.
+      await sql`UPDATE conversations SET handoff_resolved_at = now(), handoff_expired_at = now(), handoff_wait_ended_at = now() WHERE id = ${conv}`;
+      expect(await contact(token, conv, { email: "visitatore@example.org" })).toMatchObject({ url: own.url, contacts: { email: own.email } });
+      expect((await row(conv)).team_id).toBe(tributi.id);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.tributi.id]);
+
+      // An open request whose group was deleted: a contact sent under its notice with that group is still attached.
+      const gone = await team("Temporaneo", { memberIds: [people.tributi.id] });
+      const w = await waiting("main", gone.id);
+      await admin("DELETE", `/teams/${gone.id}`, undefined, 204);
+      await contact(w.token, w.conv, { email: "visitatore@example.org", teamId: gone.id });
+      const [kept] = await sql<{ handoff_contact: unknown; team_id: string | null }[]>`SELECT handoff_contact, team_id FROM conversations WHERE id = ${w.conv}`;
+      expect(kept).toMatchObject({ team_id: null, handoff_contact: { email: "visitatore@example.org" } });
+    } finally {
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, false);
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a group deleted while it is chosen is 409 team_not_offered, never a server error", async () => {
+    const doomed = await team("Temporaneo", { memberIds: [people.tributi.id] });
+    const token = await session("main");
+    const conv = await conversation(token);
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+    // The group's deletion is under way (not committed) when the visitor's choice arrives, and commits while it is read.
+    const deleting = await sql.reserve();
+    try {
+      await deleting`BEGIN`;
+      await deleting`DELETE FROM teams WHERE tenant_id = ${tenantId} AND id = ${doomed.id}`;
+      const chosen = req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { teamId: doomed.id } });
+      await new Promise((r) => setTimeout(r, 300));
+      await deleting`COMMIT`;
+      const res = await chosen;
+      expect(res.status, await res.clone().text()).toBe(409);
+      expect(await res.text()).toContain("team_not_offered");
+      expect((await row(conv)).team_id).toBeNull();
+      expect(await sql`SELECT 1 FROM team_events WHERE conversation_id = ${conv}`).toHaveLength(0);
+    } finally {
+      deleting.release();
+      await removeTeams();
+    }
+  });
+
   it("counts only people who may answer on the request's site: presence, alerts and the office e-mail share the rule", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     await openAllWeek();
@@ -621,8 +689,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
-  // Fails until the request's group and site are read in runs/handoff.ts (this pull request's next commit there): then plain it.
-  it.fails("the start screen and a request count only people who may answer on their site, without groups too (the alerts' rule)", async () => {
+  it("the start screen and a request count only people who may answer on their site, without groups too (the alerts' rule)", async () => {
     await openAllWeek();
     // Tina may answer only on the other site, and is online; nobody else is.
     await sql`UPDATE console_users SET widget_scope = ${[sites.direct!]} WHERE id = ${people.tributi.id}`;

@@ -1,13 +1,15 @@
 // ------------------------------------------------------------------ inbox: reply by e-mail (1.0.55)
 // To the e-mail address a person left with the leave-a-contact form: the text goes in the organization's name and the
 // person's language, with a line saying it answers the request they left on the site, and is kept in the conversation.
-// A tool of the reply box (inbox.js), shown only when an address was left; off, it says why. In the thread, such a reply
-// says it went by e-mail (mailReplyMark), so the next person does not take it for one the visitor read in the chat.
+// A tool of the reply box (inbox.js), shown only when an address was left; off, it says why. The dialog says where the
+// person's answers go (or that they are not read), and that the address is not verified. In the thread, such a reply says
+// it went by e-mail and to whom (mailReplyMark), so the next person does not take it for one the visitor read in the chat.
 import { tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice } from "../lib/ui.js";
 
 /** Why a reply cannot go by e-mail (GET .../reply/email `reason`, and the 409s of sending). */
 const REASONS = () => ({
+  mail_reply_off: tx("Replies by e-mail are off for this organization. An owner or admin can turn them on in Settings."),
   mail_not_configured: tx("This server does not send e-mail. Ask whoever runs the server to set up e-mail; until then, call or write to the person yourself."),
   no_contact_email: tx("The person left no e-mail address."),
   mail_failed: tx("The mail server did not take the e-mail. Try again in a few minutes."),
@@ -64,8 +66,14 @@ function keepSendInRow(button, label) {
   });
 }
 
-function openDialog(path, to, status, input) {
+/** One key per reply being written: a second tab's or a retry's send of it returns the first e-mail. */
+const newKey = () =>
+  typeof crypto?.randomUUID === "function" ? crypto.randomUUID().replace(/-/g, "") : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+
+function openDialog(path, shown, status, input) {
   const reasons = REASONS();
+  let to = status?.to ?? shown;
+  const key = newKey();
   if (status && !status.available) {
     modal(tx("Reply by e-mail"), h("div", { class: "form" }, notice(reasons[status.reason] ?? reasons.mail_failed), formActions(null)));
     return;
@@ -74,6 +82,8 @@ function openDialog(path, to, status, input) {
   const text = h("textarea", { name: "content", rows: 8, maxlength: 8000, required: true, dir: "auto" });
   text.value = fromBox;
   const msg = h("div");
+  const toLine = () => (status?.from ? tx("To {0}, from {1}, in the person's language.", to, status.from) : tx("To {0}, in the person's language.", to));
+  const line = h("p", { class: "muted", dir: "auto", text: toLine() });
   const form = h(
     "form",
     {
@@ -83,10 +93,18 @@ function openDialog(path, to, status, input) {
           msg.replaceChildren();
           const content = text.value.trim();
           if (!content) return;
+          let sent;
           try {
-            await api("POST", path, { content });
+            sent = await api("POST", path, { content, to, key });
           } catch (err) {
             const reason = err?.details?.reason;
+            if (reason === "contact_changed" && err.details.to) {
+              // The person left another address after this was opened: shown, and sent only when asked again.
+              to = err.details.to;
+              line.textContent = toLine();
+              msg.replaceChildren(notice(tx("The person left another address meanwhile: {0}. Check it and send again.", to), true));
+              return;
+            }
             msg.replaceChildren(reasons[reason] ? notice(reasons[reason], true) : errorNotice(err, form));
             return;
           }
@@ -97,10 +115,14 @@ function openDialog(path, to, status, input) {
             input.dispatchEvent(new Event("input", { bubbles: true }));
           }
           dlg.close();
-          announce(tx("Sent by e-mail to {0}.", to));
+          announce(tx("Sent by e-mail to {0}.", sent?.viaAddress ?? to));
         }),
     },
-    h("p", { class: "muted", dir: "auto", text: status?.from ? tx("To {0}, from {1}, in the person's language.", to, status.from) : tx("To {0}, in the person's language.", to) }),
+    line,
+    h("p", { class: "muted", dir: "auto", text: tx("The address was typed by the person and is not verified: write only what answers the request.") }),
+    status?.replyTo
+      ? h("p", { class: "muted", dir: "auto", text: tx("Answers go to {0}.", status.replyTo) })
+      : notice(tx("Answers to this e-mail are not read: it asks the person to come back to the site. To receive them, set the office e-mail in the assistant's handoff settings or in the group's contacts.")),
     field(tx("Reply"), text, tx("It ends with a line saying it answers the request left on the site. It is also kept in this conversation; the request stays as it is.")),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Send by e-mail") })),
@@ -109,6 +131,16 @@ function openDialog(path, to, status, input) {
   const dlg = modal(tx("Reply by e-mail"), form);
 }
 
-/** Beside the author and time of a reply that went by e-mail (`via`) in the Inbox thread: an envelope and «Sent by e-mail». */
+/**
+ * Beside the author and time of a reply that went by e-mail (`via`) in the Inbox thread: an envelope and «Sent by e-mail
+ * to …» (the address only for those who reply to visitors, `viaAddress`).
+ */
 export const mailReplyMark = (m) =>
-  m?.via === "email" ? h("span", { class: "ib-msg-via", style: "display:inline-flex;align-items:center;gap:4px" }, icon("mail"), h("span", { text: tx("Sent by e-mail") })) : null;
+  m?.via === "email"
+    ? h(
+        "span",
+        { class: "ib-msg-via", style: "display:inline-flex;align-items:center;gap:4px" },
+        icon("mail"),
+        h("span", { dir: "auto", text: m.viaAddress ? tx("Sent by e-mail to {0}", m.viaAddress) : tx("Sent by e-mail") }),
+      )
+    : null;

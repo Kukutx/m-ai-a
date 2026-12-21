@@ -11,16 +11,21 @@ import { z } from "zod";
 import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, type AlertDeps } from "../../inbox/alerts.js";
+import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
 import { encrypt, sha256 } from "../../lib/crypto.js";
+import { streamIds } from "../../lib/streamIds.js";
 import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { route } from "../define.js";
+import { streamAccess, writeGate } from "../streamAccess.js";
 import type { AppEnv, Services } from "../env.js";
 
 /** The inbox stream ends after a minute and the console opens it again, so a sign-out or a changed role or sites stop it soon. */
 const STREAM_MAX_MS = 60_000;
 const STREAM_KEEPALIVE_MS = 15_000;
 const STREAM_CHECK_MS = 5_000;
+/** At most one read per stream in this time: events of every organization wake every stream. */
+const STREAM_MIN_GAP_MS = 1_000;
 /** Open inbox streams per console user or API key at once (tabs left open add up); more answer 429. */
 const STREAMS_PER_ACTOR = 12;
 
@@ -28,6 +33,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
   const ME = "Admin: my account";
   const deps: AlertDeps = { sql, log: s.log, cfg, key: s.secretsKey };
+  const ids = streamIds(cfg.SECRET_KEY, cfg.SECRET_KEY_PREVIOUS);
 
   /** The signed-in person who may answer, and their sign-in; alerts are not for API keys or other roles. */
   const person = (c: Context<AppEnv>) => {
@@ -43,15 +49,19 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     const token = c.get("consoleToken");
     const answers = actor.type === "user" && !!token && can(actor.role, "conversations:reply");
     const keys = answers ? await pushKeys(deps) : null;
-    const [d] = answers ? await sql`SELECT 1 FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}` : [];
-    return { push: !!keys, publicKey: keys?.publicKey ?? null, device: !!d, answers };
+    const [d] = answers
+      ? await sql<{ last_sent_at: Date | null; failures: number }[]>`
+          SELECT last_sent_at, failures FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}`
+      : [];
+    return { push: !!keys, publicKey: keys?.publicKey ?? null, device: !!d, lastSentAt: d?.last_sent_at?.toISOString() ?? null, failures: d?.failures ?? 0, answers };
   };
 
   route(app, {
       method: "get", path: "/v1/admin/me/alerts", tag: ME, summary: "Alerts on this computer",
       description:
         "1.0.55. Whether the server sends alerts while the console is closed (`push`, with its `publicKey` for the browser's PushManager), whether this " +
-        "sign-in has a computer registered (`device`), and whether the caller answers requests (`answers`: alerts are only for console users who may).",
+        "sign-in has a computer registered (`device`), when its push service last accepted an alert for it (`lastSentAt`) and how many in a row it did not " +
+        "(`failures`), and whether the caller answers requests (`answers`: alerts are only for console users who may).",
       auth: "admin", response: { status: 200, schema: MyAlerts },
     },
     async (c) => c.json(await state(c)));
@@ -68,12 +78,21 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const { actor, hash } = person(c);
       await s.limiter.hit(`alerts-device:${actor.id}`, 20, 60);
-      if (!(await pushKeys(deps))) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
+      if (!(await pushKeys(deps, { make: true }))) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
       const sub = body.subscription;
       if (!pushEndpointAllowed(sub.endpoint, cfg)) throw badRequest("the address is not one of a browser's push service", { reason: "push_service" });
       const endpointHash = sha256(sub.endpoint);
       const stored = encrypt(s.secretsKey, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }));
       await sql.begin(async (tx) => {
+        // One registration of a sign-in at a time (tabs restored together each register), and of a computer at a time
+        // (two sign-ins in one browser share its subscription): the second waits for the first, then finds its row.
+        await tx`SELECT 1 FROM console_sessions WHERE token_hash = ${hash} FOR UPDATE`;
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`push-endpoint:${endpointHash.toString("hex")}`}, 0))`;
+        // Already registered by this sign-in (another of its tabs got there first): kept as it is, in the language sent now.
+        const kept = await tx`
+          UPDATE operator_push_devices SET subscription = ${stored}, language = ${alertLanguage(body.language)}
+          WHERE session_hash = ${hash} AND endpoint_hash = ${endpointHash} AND user_id = ${actor.id} RETURNING id`;
+        if (kept.length) return;
         // One computer per sign-in, one sign-in per computer: the newest registration wins both.
         await tx`DELETE FROM operator_push_devices WHERE session_hash = ${hash} OR endpoint_hash = ${endpointHash}`;
         await tx`
@@ -96,18 +115,21 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/me/alerts/test", tag: ME, summary: "Send a test alert to this computer",
-      description: "1.0.55. A notification «Test notification» to the computer registered with this sign-in; `sent` false when none is, or the push service refused it.",
-      auth: "admin", response: { status: 200, schema: z.object({ sent: z.boolean() }) },
+      description:
+        "1.0.55. A notification «Test notification» to the computer registered with this sign-in. `sent` false with `reason`: `no_device` when none is " +
+        "registered (or its sign-in ended), `push_failed` when its push service did not accept it (unreachable from the server, or refused).",
+      auth: "admin", response: { status: 200, schema: z.object({ sent: z.boolean(), reason: z.enum(["no_device", "push_failed"]).optional() }) },
     },
     async (c) => {
       const { actor, hash } = person(c);
       await s.limiter.hit(`alerts-test:${actor.id}`, 5, 60);
       const keys = await pushKeys(deps);
-      if (!keys) return c.json({ sent: false });
+      if (!keys) return c.json({ sent: false, reason: "no_device" as const });
       const [mine] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE session_hash = ${hash} AND user_id = ${actor.id}`;
       const device = (await liveDevices(sql, actor.tenantId, [actor.id], cfg.CONSOLE_IDLE_MINUTES)).find((d) => d.id === mine?.id);
-      if (!device) return c.json({ sent: false });
-      return c.json({ sent: (await pushToDevices(deps, keys, [device], (language) => alertPayload("test", language, ""))) > 0 });
+      if (!device) return c.json({ sent: false, reason: "no_device" as const });
+      const sent = (await pushToDevices(deps, keys, [device], (language) => alertPayload("test", language, ""))) > 0;
+      return c.json(sent ? { sent } : { sent, reason: "push_failed" as const });
     });
 
   // ------------------------------------------------------------------ the inbox's stream
@@ -117,8 +139,10 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
-        "handles and `update` otherwise. No text of the conversation. The first line, `: ready`, carries the id it starts after; reconnect with " +
-        "Last-Event-ID to go on after the last event read. The server closes the stream after a minute; reconnect to continue. 429 with more than " +
+        "handles and `update` otherwise, and `id` the change's own id (the same each time it is sent). No text of the conversation. Each frame's " +
+        "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
+        "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
+        "closes the stream after a minute; reconnect to continue. 429 with more than " +
         `${STREAMS_PER_ACTOR} open at once for one person or key.`,
       auth: "admin", response: { status: 200, description: "text/event-stream of changes", contentType: "text/event-stream" },
     },
@@ -126,6 +150,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       const actor = c.get("actor");
       const tenantId = c.get("tenantId");
       const scope = actor.widgetScope ?? null;
+      const stillServed = streamAccess(c, s);
       const who = `${actor.type}:${actor.id}`;
       if ((streams.get(who) ?? 0) >= STREAMS_PER_ACTOR) throw new ApiError(ErrorCode.RateLimited, "too many open inbox streams; close another tab or try again shortly", undefined, 5);
       streams.set(who, (streams.get(who) ?? 0) + 1);
@@ -138,11 +163,9 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         else streams.delete(who);
       };
       try {
-        const top = async () => Number((await sql<{ id: string | null }[]>`SELECT max(id) AS id FROM conversation_events`)[0]?.id ?? 0);
-        const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
-        // Resumed from an id read before, never further back than the last 500 events (a stale or made-up id).
-        const newest = await top();
-        let last = Number.isFinite(header) && header >= 0 ? Math.max(header, newest - 500) : newest;
+        // Resumed from a position read before, within the last minutes (eventCursor.ts); no event number leaves the server
+        // (streamIds.ts).
+        let last = await resumeAfter(sql, ids.read(tenantId, c.req.header("last-event-id")), await newestEventId(sql));
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         return streamSSE(c, async (stream) => {
@@ -158,12 +181,44 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
             wake?.();
           });
           const started = Date.now();
+          const may = writeGate(stillServed, started + STREAM_MAX_MS);
           let lastWrite = Date.now();
+          let lastRead = 0;
+          // Never past an event written earlier but not visible yet (eventCursor.ts); one gone past is looked for again.
+          const settled = eventCursor(sql);
+          const late = lateEvents();
           try {
-            await stream.write(`: ready\nid: ${last}\n\n`);
+            await stream.write(`: ready\nid: ${ids.position(tenantId, last)}\n\n`);
             while (!closed && Date.now() - started < STREAM_MAX_MS) {
               dirty = false;
-              const upTo = await top();
+              const pause = lastRead + STREAM_MIN_GAP_MS - Date.now();
+              if (pause > 0) await new Promise((r) => setTimeout(r, pause));
+              lastRead = Date.now();
+              const { upTo, held, more, skipped } = await settled(last, await newestEventId(sql));
+              late.add(skipped);
+              const lateIds = late.ids();
+              if (lateIds.length) {
+                const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; message: boolean }[]>`
+                  SELECT e.id, e.conversation_id, c.widget_id, c.tenant_id,
+                    (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
+                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message
+                  FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id WHERE e.id = ANY(${lateIds}) ORDER BY e.id`;
+                shown.forEach((r) => late.found(Number(r.id)));
+                const mine = shown.filter((r) => r.tenant_id === tenantId && (!scope || scope.includes(r.widget_id)));
+                if (mine.length > 0 && !(await may(true))) break;
+                let ended = false;
+                for (const r of mine) {
+                  if (!(await may())) {
+                    ended = true;
+                    break;
+                  }
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  // Seen late: the position stays where the stream is.
+                  await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
+                  lastWrite = Date.now();
+                }
+                if (ended) break;
+              }
               if (upTo > last) {
                 const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id,
@@ -173,13 +228,22 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                   WHERE e.id > ${last} AND e.id <= ${upTo} AND c.tenant_id = ${tenantId}
                     ${scope ? sql`AND c.widget_id = ANY(${scope})` : sql``}
                   ORDER BY e.id LIMIT 200`;
+                // Signed out, or the role or the sites changed meanwhile: nothing more, and the stream ends (streamAccess.ts),
+                // also between two events of a batch when a write waited for a slow connection.
+                if (rows.length > 0 && !(await may(true))) break;
+                let ended = false;
                 for (const r of rows) {
-                  const data = { id: Number(r.id), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
-                  await stream.writeSSE({ id: r.id, event: "changed", data: JSON.stringify(data) });
+                  if (!(await may())) {
+                    ended = true;
+                    break;
+                  }
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  await stream.writeSSE({ id: ids.position(tenantId, Number(r.id)), event: "changed", data: JSON.stringify(data) });
                   lastWrite = Date.now();
                 }
+                if (ended) break;
                 last = rows.length === 200 ? Number(rows.at(-1)!.id) : upTo;
-                if (rows.length === 200) continue;
+                if (rows.length === 200 || more) continue;
               }
               if (Date.now() - lastWrite >= STREAM_KEEPALIVE_MS) {
                 await stream.write(": keepalive\n\n");
@@ -187,7 +251,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               }
               if (dirty || closed) continue;
               await new Promise<void>((resolve) => {
-                const t = setTimeout(resolve, Math.min(STREAM_CHECK_MS, Math.max(0, STREAM_MAX_MS - (Date.now() - started))));
+                const t = setTimeout(resolve, Math.min(held ? 250 : STREAM_CHECK_MS, Math.max(0, STREAM_MAX_MS - (Date.now() - started))));
                 wake = () => {
                   clearTimeout(t);
                   resolve();
