@@ -9,7 +9,7 @@ import { auditTrail } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
-import { adminAuth, publicCors, requestContext, sessionAuth, WidgetCache } from "./middleware.js";
+import { adminAuth, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
@@ -106,6 +106,8 @@ const tooLarge = (c: Context) => {
   const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: "request body too large" } };
   return c.json(body, 413);
 };
+/** The visitor API behind a session token (sessionAuth). In Hono "/x/*" also matches "/x". */
+const VISITOR_SESSION_PATHS = ["/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"];
 const publicBodyLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
 
 /**
@@ -189,6 +191,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   for (const p of ["/v1/widgets/*", "/v1/sessions", "/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
     app.use(p, publicCors());
   }
+  // A visitor's sessions and conversations: no answer is stored on the way, errors before authentication included.
+  for (const p of ["/v1/sessions", ...VISITOR_SESSION_PATHS]) app.use(p, visitorNoStore());
   // Bound request bodies before anything parses them.
   // File uploads get a larger limit; everything else in the admin API stays small.
   const adminLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
@@ -222,7 +226,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     return publicBodyLimit(c, next);
   });
   const chatAuth = sessionAuth(s, widgets);
-  for (const p of ["/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
+  for (const p of VISITOR_SESSION_PATHS) {
     app.use(p, async (c, next) => (c.req.method === "OPTIONS" ? next() : chatAuth(c, next)));
   }
   app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));

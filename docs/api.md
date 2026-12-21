@@ -181,11 +181,22 @@ time. A signed-in user gets `403`. From then on, for that id:
 - `POST /v1/conversations` answers `409 conflict` with `details.reason` `identity_closed`: start the new conversation
   under a new anonymous id (the widget does so by itself).
 - Every visitor route reads only that conversation: the list holds it alone, any other answers `404`.
-- `POST /v1/sessions` returns `closedTo` with its id; past its end, or after
-  `POST /v1/conversations/{id}/revoke-identity` (the visitor deleted it from the device, `204`), it answers `409
-  conflict` with `details.reason` `identity_ended`.
+- `POST /v1/sessions` returns `closedTo` with its id, and its sessions end with the closure's days at the latest
+  (`expiresAt`).
 
-The closure is never lifted, also when the conversation is deleted.
+`POST /v1/conversations/{id}/revoke-identity` (`204`) ends the session's anonymous id, closed to `id` or not: the
+visitor deleted the conversation from the device, or chose not to keep it. `404` when the id does not own `id`, `403`
+for a signed-in user. An id past its closure's days, or ended so, never opens again:
+
+- `POST /v1/sessions` answers `409 conflict` with `details.reason` `identity_ended`.
+- Every route of a session it already has answers `401 unauthorized` with `details.reason` `identity_ended`, and an
+  open event stream ends before its next event; reconnecting gets the same answer.
+- The conversation stays on the server under the site's rules.
+
+The server keeps the record (the anonymous id, the conversation's id and its dates) while the id owns a conversation,
+and a closure still within its days also when its conversation is deleted. Then retention deletes it, and so does
+erasing the visitor's data (`DELETE /v1/admin/subjects/{subjectId}`). Answers on the visitor API's sessions and
+conversations carry `Cache-Control: no-store`, errors included.
 
 ## Admin API
 

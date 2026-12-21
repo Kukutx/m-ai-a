@@ -533,9 +533,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const subjectId = param(c, "subjectId");
       const thread = threadOfSubject(subjectId);
-      const [rows, memories, threads] = await sql.begin(async (tx) => [
+      const [rows, memories, , threads] = await sql.begin(async (tx) => [
         await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
         await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`,
         // Its incoming and outgoing rows go with it (cascade).
         thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
       ]);

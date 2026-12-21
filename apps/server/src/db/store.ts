@@ -1095,10 +1095,10 @@ export interface Owner {
 /** The lock an owner's conversations are created and its id closed under (closeIdentity), until the transaction ends. */
 const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0))`;
 
-/** The conversation an owner's id is closed to (closeIdentity), whatever its state. */
+/** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
 const closedTo = (tx: Tx, o: Owner) =>
-  tx<{ conversation_id: string; until: Date; revoked_at: Date | null }[]>`
-    SELECT conversation_id, until, revoked_at FROM closed_identities
+  tx<{ conversation_id: string; until: Date; ended: boolean }[]>`
+    SELECT conversation_id, until, (revoked_at IS NOT NULL OR until <= now()) AS ended FROM closed_identities
     WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}`;
 
 /**
@@ -1136,7 +1136,7 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
   return inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
     const [closed] = await closedTo(tx, owner);
-    if (closed) return closed.conversation_id === id && !closed.revoked_at ? closed.until : null;
+    if (closed) return closed.conversation_id === id && !closed.ended ? closed.until : null;
     const own = await tx<{ id: string }[]>`
       SELECT id FROM conversations
       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
@@ -1150,18 +1150,28 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
   });
 }
 
-/** The conversation an owner's id is closed to, or null; ended: past its days, or deleted from the visitor's device. */
-export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; ended: boolean } | null> {
+/**
+ * The conversation an owner's id is closed to, or null; `until`: the end of its days; ended: past them, or ended by
+ * the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
+ */
+export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; until: Date; ended: boolean } | null> {
   const [closed] = await closedTo(sql, owner);
-  return closed ? { conversationId: closed.conversation_id, ended: !!closed.revoked_at || closed.until.getTime() <= Date.now() } : null;
+  return closed ? { conversationId: closed.conversation_id, until: closed.until, ended: closed.ended } : null;
 }
 
-/** The visitor deleted conversation `id`, the one their id is closed to, from their device: the id gets no session any more. */
+/**
+ * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
+ * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
+ * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused.
+ */
 export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
-  await sql`
-    UPDATE closed_identities SET revoked_at = coalesce(revoked_at, now())
-    WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
-      AND conversation_id = ${id}`;
+  await inTransaction(sql, async (tx) => {
+    await lockOwner(tx, owner);
+    await tx`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
+      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
+      ON CONFLICT (tenant_id, widget_id, subject_id) DO UPDATE SET revoked_at = coalesce(closed_identities.revoked_at, now())`;
+  });
 }
 
 /**
