@@ -269,10 +269,17 @@ async function asOperator(page) {
   return { changed, entered };
 }
 
-/** Nothing is wider than the screen. */
+/** Nothing is wider than the screen; when something is, the message names the innermost parts that stick out. */
 async function fits(page, label) {
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(over, `${label}: wider than the screen by ${over}px`).toBeLessThanOrEqual(0);
+  const { over, out } = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const over = document.documentElement.scrollWidth - width;
+    const sticking = over > 0 ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > width + 0.5) : [];
+    const innermost = sticking.filter((e) => !sticking.some((o) => o !== e && e.contains(o)));
+    const name = (e) => `${e.tagName.toLowerCase()}[${String(e.getAttribute("class") ?? "").slice(0, 80)}] "${(e.textContent ?? "").trim().slice(0, 40)}" right ${Math.round(e.getBoundingClientRect().right)}`;
+    return { over, out: innermost.slice(0, 6).map(name) };
+  });
+  expect(over, `${label}: wider than the screen by ${over}px; sticking out: ${out.join(" | ")}`).toBeLessThanOrEqual(0);
 }
 
 const PAGES = [
