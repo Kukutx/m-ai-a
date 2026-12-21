@@ -202,7 +202,7 @@ describe("readiness checks", () => {
     expect(state(ready({ connections: [conn("expired", -3, false)] }), "model_expiry")).toBe("ok:");
   });
 
-  it("security contact (1.0.54): advice while the installation names none, or its address is not https", () => {
+  it("security contact (1.0.55): advice while the installation names none, or its address is not https", () => {
     const sec = (securityContact: boolean, publicHttps: boolean) => item(ready({ installation: { securityContact, publicHttps } }), "security_contact")!;
     expect(state(ready(), "security_contact")).toBe("ok:");
     const none = sec(false, true);

@@ -256,7 +256,7 @@ export interface ReadinessContext {
   languages: ReadinessLanguages;
   suggestions: ReadinessSuggestions;
   /**
-   * The installation, the same for every widget (1.0.54): its security contact is set (security.txt and the page
+   * The installation, the same for every widget (1.0.55): its security contact is set (security.txt and the page
    * /security name it), and PUBLIC_BASE_URL is https (only then may security.txt name itself and its policy).
    */
   installation: { securityContact: boolean; publicHttps: boolean };
@@ -754,7 +754,7 @@ export const CHECKS: CheckDef[] = [
       return ok(null, { languages: shown.map((l) => l.language) });
     },
   },
-  // 1.0.54: where people report a vulnerability in this service (RFC 9116 security.txt and the page /security), as the
+  // 1.0.55: where people report a vulnerability in this service (RFC 9116 security.txt and the page /security), as the
   // ACN cloud regulation (RS.AN-05) and DPCM 30/04/2025 Annex 1 ask of a supplier. The installation's, on every widget.
   {
     id: "security_contact",

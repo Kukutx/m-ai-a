@@ -42,7 +42,7 @@ Security fixes are released as new patch versions of the latest release and note
 
 ## Software bill of materials (SBOM)
 
-Each GitHub release from 1.0.54 carries its SBOMs in CycloneDX JSON, made by the [Release workflow](.github/workflows/release.yml) with [Syft](https://github.com/anchore/syft) ([scripts/sbom.sh](scripts/sbom.sh)):
+Each GitHub release from 1.0.55 carries its SBOMs in CycloneDX JSON, made by the [Release workflow](.github/workflows/release.yml) with [Syft](https://github.com/anchore/syft) ([scripts/sbom.sh](scripts/sbom.sh)):
 
 - `m-ai-a-<version>-source.cdx.json`: the code's dependencies, from the lockfile;
 - `m-ai-a-<version>-image-linux-amd64.cdx.json` and `m-ai-a-<version>-image-linux-arm64.cdx.json`: the packages of the Docker image of that version, as published.

@@ -111,7 +111,7 @@ The loader assumes the page may be hostile or broken (user content in a CMS, thi
 ## Reporting vulnerabilities
 
 A vulnerability in the software goes to the project ([SECURITY.md](../SECURITY.md)); a problem with an installation
-goes to whoever runs it. An installation says where (1.0.54), from one setting: the **security contact** of the
+goes to whoever runs it. An installation says where (1.0.55), from one setting: the **security contact** of the
 vendor settings (an e-mail address, optionally `mailto:`, or an `https://` page), set under **Settings → Vendor
 details**, with `PATCH /v1/admin/settings/vendor`, or by the operator with `PATCH /v1/platform/vendor`
 ([vendor settings](api.md#vendor-settings)). It is empty by default.

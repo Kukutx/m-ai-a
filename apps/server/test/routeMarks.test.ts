@@ -72,7 +72,7 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "m
   "GET /demo/demo.js": "product file",
   "GET /demo/sites.json": "json",
   "GET /openapi.json": "json",
-  // How to report a vulnerability (1.0.54): a page the server writes, with no script and its own rule (frame-ancestors
+  // How to report a vulnerability (1.0.55): a page the server writes, with no script and its own rule (frame-ancestors
   // 'none': security.test.ts), and the top-level security.txt sent to the one under /.well-known/ (RFC 9116 §3).
   "GET /security": "page",
   "GET /security.txt": "redirect",

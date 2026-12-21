@@ -38,7 +38,7 @@ Prepare these once, and check them at every exercise:
   Processing Addendum §9.4).
 - **A security contact for vulnerability reports**: the installation's
   `securityContact` in the vendor settings
-  ([API](api.md#vendor-settings)). From 1.0.54 the server publishes it at
+  ([API](api.md#vendor-settings)). From 1.0.55 the server publishes it at
   `/.well-known/security.txt` and on its `/security` page. The disclosure
   policy of the open-source project is in [SECURITY.md](../SECURITY.md).
 - **Exercises.** Walk through one scenario of the table below at least

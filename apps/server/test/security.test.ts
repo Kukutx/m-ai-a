@@ -1,4 +1,4 @@
-/** Where people report a vulnerability (1.0.54): security.txt (RFC 9116), the page /security, and the readiness item. */
+/** Where people report a vulnerability (1.0.55): security.txt (RFC 9116), the page /security, and the readiness item. */
 import { createHash } from "node:crypto";
 import { VendorSettingsPatch } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

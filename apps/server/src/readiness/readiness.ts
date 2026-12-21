@@ -182,7 +182,7 @@ export async function contexts(
   const now = Date.now();
   // Channel widgets' connections (1.0.52), read once for all.
   const channelRows = widgets.some((w) => w.kind === "channel") ? await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${tenantId}` : [];
-  // Where people report a vulnerability (1.0.54): the installation's security contact, and an https address.
+  // Where people report a vulnerability (1.0.55): the installation's security contact, and an https address.
   const installation = { securityContact: (await readVendor(sql)).vendor.securityContact !== null, publicHttps: isHttpsBase(d.publicBaseUrl ?? "https://") };
   const channelOf = (w: WidgetRow): ReadinessChannel | null => {
     const row = channelRows.find((r) => r.widget_id === w.id);

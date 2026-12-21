@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes ghcr.io/kukutx/m-ai-a:<version> (and :latest) with a GitHub release, which carries the React package
-# of that version as m-ai-a-react-<version>.tgz (docs/react.md) and its SBOMs in CycloneDX JSON (1.0.54, SECURITY.md):
+# of that version as m-ai-a-react-<version>.tgz (docs/react.md) and its SBOMs in CycloneDX JSON (1.0.55, SECURITY.md):
 # m-ai-a-<version>-source.cdx.json and m-ai-a-<version>-image-linux-<arch>.cdx.json. Push a tag like v1.0.1, or run
 # this workflow by hand ("Run workflow") on main, which releases the version in package.json.
 on:

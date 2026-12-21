@@ -14,7 +14,7 @@ import type { AppEnv, Services } from "../env.js";
 export const SECURITY_PAGE_CSP = `default-src 'none'; style-src 'self' ${STYLE_SOURCE}; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 /**
- * Where people report a vulnerability in this installation (1.0.54): security.txt (RFC 9116) with the vendor settings'
+ * Where people report a vulnerability in this installation (1.0.55): security.txt (RFC 9116) with the vendor settings'
  * security contact, and the page with the policy. Read on each request (one row), so a change shows at once.
  */
 export function securityRoutes(app: Hono<AppEnv>, s: Services): void {
