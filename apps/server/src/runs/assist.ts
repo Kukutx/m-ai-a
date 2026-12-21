@@ -180,6 +180,9 @@ interface Asked {
 const OPENERS = new Set(PHRASE_OPENERS);
 const PRONOUN_FORMS = new Set(PRONOUN_ARTICLES);
 const PRONOUN_AFTER = new Set(BEFORE_PRONOUN);
+const ANY_OPENER = new Set([...PHRASE_OPENERS, ...Object.values(LANGUAGE_OPENERS).flat()]);
+/** "And" in each language: a follow-up made of it, articles, prepositions and its subject is bare ("E il passaporto?"). */
+const AND = new Set(["e", "ed", "and", "und", "y", "et", "o", "or", "oder", "ou", "ma", "but", "aber", "pero", "mais", "mas"]);
 /** Whether a word opens a noun phrase: an article or preposition, not an object pronoun ("je la récupère"). */
 const opens = (word: string, before: string, language: string | null) =>
   (OPENERS.has(word) || (language !== null && (LANGUAGE_OPENERS[language] ?? []).includes(word))) &&
@@ -196,27 +199,37 @@ function askedIn(question: string): Asked {
   const forms = kindsOfForms();
   const subject: string[] = [];
   const kinds = new Set<string>();
-  // Noun phrases: the words after an article or preposition up to the next word of no topic.
+  // Noun phrases: the words after an article or preposition up to the next word of no topic ("con quanto anticipo",
+  // "in welchem Saal": an interrogative ends it). An object pronoun ("je la récupère", "edad los aceptan") opens none.
   const phrases: string[][] = [];
   let phrase: string[] | null = null;
   let before = "";
+  let afterSubject = false;
+  // Only "and", articles and prepositions besides its subject ("E per il passaporto?", "And passports?").
+  let bare = true;
   for (const token of searchTokens(question)) {
     const plain = stripAccents(token);
     const last = before;
+    const lastWasSubject = afterSubject;
     before = plain;
+    afterSubject = false;
     const asks = QUESTION_WORD_KINDS[plain];
     if (asks) {
       for (const kind of asks) kinds.add(kind);
       phrase = null;
+      bare = false;
       continue;
     }
-    if (WITH_PRONOUN.test(token) || /^\d+$/.test(token)) continue;
+    if (WITH_PRONOUN.test(token) || /^\d+$/.test(token)) {
+      bare = false;
+      continue;
+    }
     const folded = queryParts(token, language).words;
     if (!folded.length) {
-      // An article after a preposition ("per i", "for the") goes on with its phrase; another word of no topic ends it.
-      if (opens(plain, last, language)) {
+      if (!ANY_OPENER.has(plain) && !AND.has(plain)) bare = false;
+      if (opens(plain, last, language) && !(lastWasSubject && PRONOUN_FORMS.has(plain))) {
         if (!phrase || phrase.length) phrases.push((phrase = []));
-      } else if (phrase?.length) phrase = null;
+      } else phrase = null;
       continue;
     }
     const of = folded.map((w) => forms.get(w) ?? forms.get(plain));
@@ -224,12 +237,14 @@ function askedIn(question: string): Asked {
     else {
       subject.push(plain);
       phrase?.push(plain);
+      afterSubject = true;
     }
   }
   kinds.delete("other");
   const cjk = queryParts(question).cjk.flatMap(cjkPairs);
-  // Who it is for names them wherever it stands ("Quanto pagano i pensionati?").
-  const named = kinds.size ? subject.filter((w) => phrases.some((x) => x.includes(w)) || isGroup(w)) : subject;
+  // A bare one names all its words; another, those of its noun phrases, and who it is for wherever it stands
+  // ("Quanto pagano i pensionati?").
+  const named = bare && !kinds.size ? subject : subject.filter((w) => phrases.some((x) => x.includes(w)) || isGroup(w));
   return { subject: [...new Set([...subject, ...cjk])], named: [...new Set([...named, ...cjk])], kinds, language };
 }
 
@@ -456,20 +471,19 @@ export async function turnPassages(
     }
   }
   if (asked.subject.length) {
-    const names = holdsSame(asked.subject, asked.language);
     // Only who it is for ("e per i pensionati?"): the earlier question for them.
     const narrows = asked.subject.every(isGroup);
+    const names = holdsSame(asked.subject, asked.language);
     const first = found.filter((x) => names(x) && ofService(x) && fits(x));
     // Of its own passages, those of the service and those about what it names ("e la TARI?" after the registry, whose
     // page has a TARI desk: that desk first, then the waste tax's pages).
     const kept = mine.filter((x) => (narrows ? x.verified || ofService(x) : ofIt(x) || aboutWords(asked.subject)(x)));
     const given = first.length ? merged([...first, ...kept], queryTokens(also)) : kept;
-    // One that only says who it is for, when nothing given names them: a model also gets the earlier service's pages
-    // (the earlier topic's, when no title names its service), as context it may use and an answer that only quotes
-    // never quotes ("e per i pensionati?": the model says what the pages say, or that they do not say). Never for
-    // another subject ("e per il passaporto?").
+    // When nothing given names it, a model also gets the earlier service's pages (the earlier topic's, when no title
+    // names its service), as context it may use and an answer that only quotes never quotes ("e per i pensionati?",
+    // "In welchem Saal ist das?": the model says what the pages say, or that they do not say). Never another service's.
     const namesAny = (x: SourcePassage) => searchTokens(wholeText(x)).some((d) => asked.subject.some((w) => sameWord(w, d, asked.language)));
-    const context = p.forModel && narrows && !given.some(namesAny)
+    const context = p.forModel && !given.some(namesAny)
       ? found
           .filter((x) => !x.verified && (ofService(x) || (!service.length && topic.has(x.documentId))) && !given.some((g) => passageKey(g) === passageKey(x)))
           .slice(0, EARLIER_MOST)

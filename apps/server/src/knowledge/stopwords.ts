@@ -12,6 +12,7 @@
  */
 export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
   it: [
+    "alcuni", "alcune", "diversi", "diverse", "vari", "varie", "parecchi", "parecchie",
     "il", "lo", "la", "le", "gli", "un", "uno", "una",
     "di", "da", "in", "con", "su", "per", "tra", "fra",
     "del", "dello", "della", "dei", "degli", "delle", "dell", "al", "allo", "alla", "ai", "agli", "alle", "all",
@@ -33,6 +34,7 @@ export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
     "invece", "allora", "poi", "dunque", "comunque",
   ],
   en: [
+    "several", "few", "many",
     "a", "an", "the", "and", "or", "but", "if", "then", "so", "as", "at", "by", "for", "from", "in", "into", "of", "on", "to",
     "with", "without", "about", "than", "too", "very", "also", "just", "only", "even", "here", "there", "now",
     "this", "that", "these", "those", "i", "me", "my", "mine", "you", "your", "yours", "we", "us", "our", "ours",
@@ -44,6 +46,7 @@ export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
     "instead",
   ],
   es: [
+    "varios", "varias", "algunos", "algunas",
     "el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "de", "del", "al", "en", "con", "por", "para", "sin", "sobre", "entre", "hasta", "desde",
     "y", "ni", "pero", "que", "qué", "como", "cómo", "cuál", "cuáles", "cuándo", "cuando", "dónde", "donde", "quién", "quien", "quiénes",
     "cuánto", "cuánta", "cuántos", "cuántas", "porque",
@@ -56,6 +59,7 @@ export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
     "entonces", "pues",
   ],
   fr: [
+    "plusieurs", "quelques",
     "le", "la", "les", "un", "une", "des", "du", "de", "au", "aux", "en", "dans", "par", "pour", "sur", "sous", "avec", "sans", "chez", "entre",
     "et", "ou", "mais", "donc", "ni", "que", "qu", "qui", "quoi", "quel", "quelle", "quels", "quelles", "quand", "où", "comment", "combien", "pourquoi",
     "est", "sont", "être", "suis", "es", "sommes", "êtes", "été", "ai", "as", "avons", "avez", "ont", "avoir",
@@ -67,8 +71,9 @@ export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
     "information", "informations", "alors", "plutôt",
   ],
   de: [
+    "mehrere", "einige", "wenige",
     "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "und", "oder", "aber", "wenn", "dann", "als",
-    "wie", "was", "wer", "wen", "wem", "wessen", "wo", "wann", "warum", "wieso", "weshalb", "welche", "welcher", "welches", "welchen", "woher", "wohin",
+    "wie", "was", "wer", "wen", "wem", "wessen", "wo", "wann", "warum", "wieso", "weshalb", "welche", "welcher", "welches", "welchen", "welchem", "woher", "wohin",
     "ist", "sind", "war", "waren", "bin", "bist", "sein", "seid", "habe", "hast", "hat", "haben", "hatte",
     "kann", "kannst", "können", "könnte", "könnten", "muss", "musst", "müssen", "soll", "sollte", "will", "willst", "wollen", "möchte", "möchten",
     "darf", "dürfen", "werden", "wird", "würde", "gibt", "geben", "wissen", "machen",
@@ -79,6 +84,7 @@ export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
     "bitte", "danke", "hallo", "guten", "info", "infos", "information", "informationen", "stattdessen",
   ],
   pt: [
+    "vários", "várias", "alguns", "algumas",
     "o", "os", "as", "um", "uma", "uns", "umas", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "num", "numa", "ao", "aos", "à", "às",
     "pelo", "pela", "pelos", "pelas", "para", "com", "sem", "sobre", "entre", "até", "ou", "mas", "que", "quê", "como", "qual", "quais",
     "quando", "onde", "quem", "quanto", "quanta", "quantos", "quantas", "porque", "porquê",
@@ -256,19 +262,19 @@ export const QUESTION_WORD_KINDS: Readonly<Record<string, readonly string[]>> = 
  * "the last day") only say more about what it asks of the earlier topic (runs/assist.ts). Lowercase, without accents.
  */
 export const PHRASE_OPENERS: readonly string[] = [
-  "il", "lo", "la", "le", "gli", "l", "un", "uno", "una", "del", "dello", "della", "dei", "degli", "delle", "dell", "al", "allo", "alla",
+  "lo", "la", "le", "gli", "l", "un", "uno", "una", "del", "dello", "della", "dei", "degli", "delle", "dell", "al", "allo", "alla",
   "ai", "agli", "alle", "all", "dal", "dallo", "dalla", "dai", "dagli", "dalle", "dall", "nel", "nello", "nella", "nei", "negli", "nelle", "nell",
   "sul", "sullo", "sulla", "sui", "sugli", "sulle", "sull", "per", "di", "da", "con", "su", "tra", "fra", "in",
   "the", "a", "an", "for", "of", "about", "with", "at", "on", "in",
   "el", "los", "las", "unos", "unas", "del", "para", "por", "de", "con", "sobre", "en",
   "les", "une", "des", "du", "au", "aux", "pour", "avec", "sur", "dans", "chez",
-  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "im", "am", "zum", "zur", "vom", "beim", "ins",
+  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "im", "zum", "zur", "vom", "beim", "ins",
   "fur", "mit", "von", "uber", "bei", "zu",
   "os", "um", "uma", "dos", "das", "na", "nos", "nas", "ao", "aos", "pelo", "pela", "com", "em",
 ];
 
-/** Openers that are other words in other languages ("I", "do", "no", "as"): openers only in a question of their language. */
-export const LANGUAGE_OPENERS: Readonly<Record<string, readonly string[]>> = { it: ["i"], pt: ["o", "do", "no", "as"] };
+/** Openers that are other words in other languages ("I", "il", "am", "do", "no"): openers only in a question of their language. */
+export const LANGUAGE_OPENERS: Readonly<Record<string, readonly string[]>> = { it: ["il", "i"], de: ["am"], pt: ["o", "do", "no", "as"] };
 
 /**
  * Of those, the forms that are also object pronouns before a verb ("E dove lo ritiro?", "je la récupère", "puis-je

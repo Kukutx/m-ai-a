@@ -532,10 +532,13 @@ describe("short follow-ups (unit)", () => {
     // When the model fails and the answer only quotes them, at any floor: nothing.
     const m = await ask("E per gli stranieri?", [], true);
     expect(quotedPassages({ sources: m.sources, question: "E per gli stranieri?", quotesQuery: quotesQueryOf(m, "E per gli stranieri?", "E per gli stranieri?"), quotesFloor: 0 })).toEqual([]);
-    // Another subject («e per il passaporto?», «e per la carbonara?»): nothing of the waste tax, with a model too.
+    // Another thing with no page of its own («e per il passaporto?», «e per la carbonara?»): nothing to quote; a model
+    // gets the waste tax's pages as context only (it can say they do not tell), never quoted, never another service's.
     for (const question of ["E per il passaporto?", "E per la carbonara?", "E il passaporto?"]) {
       expect(shown(await ask(question, [], false)), question).toEqual([]);
-      expect(shown(await ask(question, [], true)), question).toEqual([]);
+      const withModel = await ask(question, [], true);
+      expect(shown(withModel), question).toEqual(["reductions (context)", "other (context)"]);
+      expect(quotedPassages({ sources: withModel.sources, question, quotesQuery: quotesQueryOf(withModel, question, question), quotesFloor: 0 }), question).toEqual([]);
     }
     // «per» further on is no narrowing: «Posso pagare la TARI per il negozio?» after the identity card is the waste tax.
     const CARD = "Quanto costa la carta d'identità elettronica?";
@@ -549,7 +552,7 @@ describe("short follow-ups (unit)", () => {
     for (const [question, context] of [
       ["And for students?", ["waste (context)"]],
       ["What about students?", ["waste (context)"]],
-      ["And for the passport?", []],
+      ["And for the passport?", ["waste (context)"]],
     ] as const) {
       const e = stub({ [`Waste tax reductions ${question}`]: [waste], ["Waste tax reductions"]: [waste] });
       expect(shown(await turnPassages(e.find, e.findWords, { query: question, question, history: history("Waste tax reductions") })), question).toEqual([]);
@@ -557,8 +560,8 @@ describe("short follow-ups (unit)", () => {
     }
     const id = passage("id", "Der Personalausweis kostet 37 Euro.", { documentId: "doc_id", title: "Personalausweis" });
     const g = stub({ ["Was kostet der Personalausweis? Und für den Reisepass?"]: [id], ["Was kostet der Personalausweis?"]: [id] });
-    for (const forModel of [false, true]) {
-      expect(shown(await turnPassages(g.find, g.findWords, { query: "Und für den Reisepass?", question: "Und für den Reisepass?", history: history("Was kostet der Personalausweis?"), forModel }))).toEqual([]);
+    for (const [forModel, want] of [[false, []], [true, ["id (context)"]]] as const) {
+      expect(shown(await turnPassages(g.find, g.findWords, { query: "Und für den Reisepass?", question: "Und für den Reisepass?", history: history("Was kostet der Personalausweis?"), forModel }))).toEqual(want);
     }
   });
 
@@ -949,8 +952,10 @@ describe.skipIf(!DB)("short follow-ups (postgres)", () => {
     expect(await alone("e il passaporto?")).toEqual([]);
     try {
       model.cites = false;
+      // The model gets the registry's pages only as context (it can say they do not tell); cited none: counted.
       const [, passport] = await converse(REGISTRY, "e il passaporto?");
-      expect(passport!.sources).toEqual([]);
+      expect(passport!.sources.length).toBeGreaterThan(0);
+      expect(passport!.sources.every((x) => x.context && x.title === "Ufficio Anagrafe")).toBe(true);
       expect(passport!.unanswered).toBe(true);
       // The Monday hours hold the follow-up's word: found for it, so not counted (the model did not search again).
       const [, monday] = await converse(REGISTRY, "e lunedì?");
@@ -961,9 +966,10 @@ describe.skipIf(!DB)("short follow-ups (postgres)", () => {
       expect(thanks!.sources.length).toBeGreaterThan(0);
       expect(thanks!.sources.every((x) => x.title === "Ufficio Anagrafe")).toBe(true);
       expect(thanks!.unanswered).toBe(true);
-      // A subject no page has, with one word the registry's hours share: nothing of the registry.
+      // A subject no page has, with one word the registry's hours share: the registry's pages as context only.
       const [, library] = await converse(REGISTRY, "e gli orari della biblioteca comunale?");
-      expect(library!.sources).toEqual([]);
+      expect(library!.sources.every((x) => x.context)).toBe(true);
+      expect(library!.unanswered).toBe(true);
     } finally {
       model.cites = true;
     }
