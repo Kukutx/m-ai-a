@@ -3,24 +3,35 @@
  * format, or a Tech Provider's app. The provider's address, the API version, the path of the send call, the header the
  * token travels in and the way a call is verified are settings, so one adapter covers all three.
  *
- * Formats (Meta's documentation):
+ * Formats (Meta's documentation; what Meta's channels share is in meta.ts):
  * - incoming calls: https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples
- * - their signature (X-Hub-Signature-256, HMAC-SHA256 of the body with the app secret):
- *   https://developers.facebook.com/docs/graph-api/webhooks/getting-started#validate-payloads
- * - the first handshake (hub.mode, hub.verify_token, hub.challenge): same page, "Verification Requests"
- * - sending a text: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
+ * - their signature and the first handshake: https://developers.facebook.com/docs/graph-api/webhooks/getting-started
+ * - sending a text, reply buttons (`interactive`, type `button`: at most 3, a title of 20 characters, a body of 1,024)
+ *   and a template: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages and
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages
+ * - the typing indicator (it also marks the person's message read):
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
+ * - a file the person sent (GET the media id for its address, then the address with the token):
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media
  * - error codes: https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes
  */
 import type { ChannelAdapter, InboundKind, InboundMessage, SendResult } from "../adapter.js";
-import { retryableStatus } from "../adapter.js";
-import { callProvider, hmacSha256Hex, networkFailure, providerText, retryAfterMs, sameSecret, str } from "./http.js";
+import { callProvider, downloadFromProvider, networkFailure, providerText, sameSecret, str } from "./http.js";
+import { graphSend, META_MEDIA_HOSTS, metaHandshake, metaSignatureValid, type GraphErrorCodes } from "./meta.js";
 
-/** Meta's error codes that mean: wait and try again (limits, a temporary failure). */
-const RETRY_CODES = new Set([1, 2, 4, 17, 341, 613, 80007, 130429, 131000, 131016, 131056, 133004]);
-/** Re-engagement: more than 24 hours since the person last wrote. The text is kept for their next message. */
-const WINDOW_CLOSED = 131047;
-/** The person stopped receiving the business's messages (the service told us). */
-const OPTED_OUT_CODES = new Set([131050]);
+const ERRORS: GraphErrorCodes = {
+  // Limits and temporary failures: wait and try again.
+  retry: new Set<number | string>([1, 2, 4, 17, 341, 613, 80007, 130429, 131000, 131016, 131056, 133004]),
+  // Re-engagement: more than 24 hours since the person last wrote. The text is kept for their next message.
+  windowClosed: new Set<number | string>([131047]),
+  // The person stopped receiving the business's messages (the service told us).
+  optedOut: new Set<number | string>([131050]),
+};
+
+/** Reply buttons: at most 3 in a message, a title of 20 characters, a body of 1,024. */
+export const WHATSAPP_BUTTONS = 3;
+export const WHATSAPP_BUTTON_TITLE = 20;
+export const WHATSAPP_BUTTON_BODY = 1024;
 
 const KIND_OF: Record<string, InboundKind> = {
   image: "image",
@@ -31,25 +42,32 @@ const KIND_OF: Record<string, InboundKind> = {
   location: "location",
   contacts: "contact",
 };
+/** The kinds whose file can reach the person of the team handling the chat. */
+const MEDIA_TYPES = new Set(["image", "document"]);
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
 const arr = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : []);
+type Settings = Record<string, string | number | boolean | null>;
 
-function messagesUrl(settings: Record<string, string | number | boolean | null>): string {
-  const base = str(settings.apiBaseUrl, "https://graph.facebook.com").replace(/\/+$/, "");
+const baseOf = (settings: Settings) => str(settings.apiBaseUrl, "https://graph.facebook.com").replace(/\/+$/, "");
+
+function messagesUrl(settings: Settings): string {
   const path = str(settings.messagesPath, "{version}/{phoneNumberId}/messages")
     .replace("{version}", encodeURIComponent(str(settings.apiVersion)))
     .replace("{phoneNumberId}", encodeURIComponent(str(settings.phoneNumberId)))
     .replace(/^\/+/, "");
-  return `${base}/${path}`;
+  return `${baseOf(settings)}/${path}`;
 }
 
-function authHeaders(settings: Record<string, string | number | boolean | null>, token: string | undefined): Record<string, string> {
+function authHeaders(settings: Settings, token: string | undefined): Record<string, string> {
   if (!token) return {};
   const name = str(settings.authHeader, "Authorization").trim() || "Authorization";
   return { [name]: name.toLowerCase() === "authorization" ? `Bearer ${token}` : token };
 }
+
+const idOf = (json: unknown): string | null => str(arr(obj(json).messages)[0]?.id) || null;
+const reopenTemplate = (settings: Settings) => str(settings.reopenTemplate).trim();
 
 export const whatsapp: ChannelAdapter = {
   id: "whatsapp",
@@ -60,6 +78,9 @@ export const whatsapp: ChannelAdapter = {
     { name: "accessToken", kind: "secret", label: "Access token", required: true, default: null, help: "A system user's permanent token with whatsapp_business_messaging, or the partner's API key.", helpUrl: "https://developers.facebook.com/docs/whatsapp/business-management-api/get-started" },
     { name: "appSecret", kind: "secret", label: "App secret", required: false, default: null, sentTo: [], help: "The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.", helpUrl: "https://developers.facebook.com/docs/graph-api/webhooks/getting-started" },
     { name: "verifyToken", kind: "generated", label: "Verify token", required: true, default: null, shown: true, sentTo: [], help: "Paste it with the callback address in the app's WhatsApp webhook settings.", helpUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api/guides/set-up-webhooks" },
+    { name: "typing", kind: "boolean", label: "Show \"typing…\"", required: false, default: true, help: "While an answer is written the person sees the typing sign; WhatsApp then also marks their message read." },
+    { name: "reopenTemplate", kind: "text", label: "Template that reopens the chat", required: false, default: null, help: "Empty: a reply written more than 24 hours after the person's last message waits until they write again. A template's name (approved in WhatsApp Manager, without variables): it is sent once to ask them to write, and Meta bills it.", helpUrl: "https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates" },
+    { name: "reopenLanguage", kind: "text", label: "Template language", required: false, default: null, help: "The language code of the template's approved translation (it, en_US…)." },
     { name: "verification", advanced: true, kind: "choice", label: "How calls are checked", required: true, default: "signature", options: ["signature", "header"], help: "signature: Meta's X-Hub-Signature-256. header: a gateway that sends the verify token in a header of its calls." },
     { name: "verifyHeader", advanced: true, kind: "text", label: "Header with the verify token", required: false, default: "X-Webhook-Token", help: "Only with the header check.", onlyWith: { field: "verification", value: "header" } },
     { name: "apiBaseUrl", advanced: true, kind: "url", label: "Provider address", required: true, default: "https://graph.facebook.com", hosts: ["graph.facebook.com"], help: "Meta's Graph API, or the partner gateway's address." },
@@ -67,52 +88,52 @@ export const whatsapp: ChannelAdapter = {
     { name: "messagesPath", advanced: true, kind: "text", label: "Send path", required: true, default: "{version}/{phoneNumberId}/messages", help: "Path of the send call after the provider address; a gateway may use another (e.g. messages)." },
     { name: "authHeader", advanced: true, kind: "text", label: "Token header", required: true, default: "Authorization", help: "Authorization sends Bearer <token>; another name sends the token as it is." },
   ],
-  capabilities: () => ({
+  capabilities: (conn) => ({
     maxText: 4096,
     markup: "stars",
     replyWindowHours: 24,
-    // Interactive buttons are for a later version: options come as a numbered list.
-    buttons: 0,
+    buttons: WHATSAPP_BUTTONS,
+    buttonLabelMax: WHATSAPP_BUTTON_TITLE,
+    buttonTextMax: WHATSAPP_BUTTON_BODY,
     // Default throughput of a Cloud API number [U: depends on the number's tier]; Meta answers 130429 above it.
     perSecond: 60,
     perChatPerSecond: 1,
     register: false,
     simulate: false,
-    // The Cloud API's typing indicator also marks the person's message read (blue ticks): not used until tried.
-    typing: false,
+    typing: conn.settings.typing !== false,
+    reopen: !!reopenTemplate(conn.settings),
+    media: true,
   }),
+  // The indicator lasts 25 seconds or until a message is sent: shown again before it ends.
+  typingRepeatMs: 20_000,
   // The test record: automated tests only so far (Meta's test number comes next); "real_account" once tried on it.
   evidence: [
     { capability: "verify", kind: "unit_test", note: "X-Hub-Signature-256 over the raw body with the app secret, in constant time; the verify-token handshake" },
-    { capability: "receive", kind: "unit_test", note: "message ids (a repeat is dropped); text, button reply, media; reactions, statuses and other numbers dropped" },
+    { capability: "receive", kind: "unit_test", note: "message ids (a repeat is dropped); text, button reply, media with caption; reactions, statuses and other numbers dropped" },
     { capability: "send", kind: "unit_test", note: "POST {phoneNumberId}/messages with a Bearer token, against a local stand-in of the Graph API" },
     { capability: "markup", kind: "unit_test", note: "WhatsApp's *bold* _italic_; links as text" },
     { capability: "split", kind: "unit_test", note: "at 4,096 characters between paragraphs" },
-    { capability: "choices", kind: "unit_test", note: "numbered options (\"reply with the number\"); interactive buttons are not used yet" },
+    { capability: "choices", kind: "unit_test", note: "up to 3 reply buttons (titles of 20 characters, a body of 1,024); more or longer options numbered" },
     { capability: "retry", kind: "unit_test", note: "Retry-After and Meta's rate-limit codes wait and try again" },
     { capability: "opt_out", kind: "unit_test", note: "131050 (the person stopped marketing messages) stops sending" },
     { capability: "reply_window", kind: "unit_test", note: "131047: a reply after 24 hours is kept until the person writes again" },
     { capability: "register", kind: "blocked", note: "the callback address is set in the Meta app's dashboard, not from the server" },
     { capability: "check", kind: "unit_test", note: "GET of the phone number id" },
-    { capability: "typing", kind: "blocked", note: "not used: the Cloud API's typing indicator also marks the message read; unverified on a real number" },
+    { capability: "typing", kind: "unit_test", note: "status read with typing_indicator on the person's latest message" },
+    { capability: "media", kind: "unit_test", note: "an image or document: GET of the media id for its address, then the file with the token from Meta's hosts" },
+    { capability: "reopen", kind: "unit_test", note: "the template named in the settings, in its language, once a person's reply is kept after 24 hours" },
   ],
-  requiredFor: (settings) => (str(settings.verification, "signature") === "signature" ? ["appSecret"] : ["verifyHeader"]),
-  handshake: (req, conn) => {
-    const q = req.url.searchParams;
-    if (q.get("hub.mode") === null && q.get("hub.verify_token") === null) return null;
-    if (q.get("hub.mode") === "subscribe" && sameSecret(q.get("hub.verify_token"), conn.secrets.verifyToken)) {
-      return { status: 200, body: q.get("hub.challenge") ?? "" };
-    }
-    return { status: 403, body: "forbidden" };
-  },
+  requiredFor: (settings) => [
+    ...(str(settings.verification, "signature") === "signature" ? ["appSecret"] : ["verifyHeader"]),
+    ...(reopenTemplate(settings) ? ["reopenLanguage"] : []),
+  ],
+  handshake: (req, conn) => metaHandshake(req, conn.secrets.verifyToken),
   verify: (req, conn) => {
     if (str(conn.settings.verification, "signature") === "header") {
       const name = str(conn.settings.verifyHeader, "X-Webhook-Token").trim();
       return Boolean(name) && sameSecret(req.headers.get(name), conn.secrets.verifyToken);
     }
-    const secret = conn.secrets.appSecret;
-    if (!secret) return false;
-    return sameSecret(req.headers.get("x-hub-signature-256"), `sha256=${hmacSha256Hex(secret, req.body)}`);
+    return metaSignatureValid(req, conn.secrets.appSecret);
   },
   parse: (req, conn) => {
     let body: Obj;
@@ -139,6 +160,7 @@ export const whatsapp: ChannelAdapter = {
           if (type === "reaction") continue;
           let kind: InboundKind = KIND_OF[type] ?? "other";
           let text: string | null = null;
+          let media: InboundMessage["media"];
           if (type === "text") {
             kind = "text";
             text = str(obj(m.text).body);
@@ -150,46 +172,63 @@ export const whatsapp: ChannelAdapter = {
             const reply = obj(i.button_reply ?? i.list_reply);
             kind = "choice";
             text = str(reply.id);
+          } else if (MEDIA_TYPES.has(type)) {
+            const f = obj(m[type]);
+            text = str(f.caption) || null;
+            if (str(f.id)) media = { ref: str(f.id), mime: str(f.mime_type) || null, name: str(f.filename) || null };
           }
           const seconds = Number(str(m.timestamp));
-          out.push({ id, address: from, name: names.get(from) ?? null, kind, text, sentAt: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date() });
+          out.push({
+            id,
+            address: from,
+            name: names.get(from) ?? null,
+            kind,
+            text,
+            sentAt: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date(),
+            ...(media ? { media } : {}),
+          });
         }
       }
     }
     return { messages: out };
   },
-  send: async (conn, msg, signal): Promise<SendResult> => {
-    let res;
-    try {
-      res = await callProvider(
-        conn,
-        messagesUrl(conn.settings),
-        {
-          method: "POST",
-          headers: authHeaders(conn.settings, conn.secrets.accessToken),
-          json: { messaging_product: "whatsapp", recipient_type: "individual", to: msg.address, type: "text", text: { preview_url: false, body: msg.text } },
-        },
-        signal,
-      );
-    } catch (err) {
-      return networkFailure(err, conn.allowPrivate);
-    }
-    if (res.status >= 200 && res.status < 300) {
-      const id = str(arr(obj(res.json).messages)[0]?.id) || null;
-      return { ok: true, id };
-    }
-    const e = obj(obj(res.json).error);
-    const code = Number(e.code);
-    const detail = providerText(e.message ?? obj(e.error_data).details ?? `HTTP ${res.status}`);
-    const error = `HTTP ${res.status}${Number.isFinite(code) ? ` (${code})` : ""}: ${detail}`;
-    if (code === WINDOW_CLOSED) return { ok: false, retry: false, windowClosed: true, error };
-    if (OPTED_OUT_CODES.has(code)) return { ok: false, retry: false, optedOut: true, error };
-    if (RETRY_CODES.has(code) || retryableStatus(res.status)) return { ok: false, retry: true, retryAfterMs: retryAfterMs(res.headers), error };
-    return { ok: false, retry: false, error };
+  send: (conn, msg, signal): Promise<SendResult> => {
+    const buttons = (msg.choices ?? []).slice(0, WHATSAPP_BUTTONS).map((c) => ({ type: "reply", reply: { id: c.id, title: [...c.label].slice(0, WHATSAPP_BUTTON_TITLE).join("") } }));
+    const body = buttons.length
+      ? { messaging_product: "whatsapp", recipient_type: "individual", to: msg.address, type: "interactive", interactive: { type: "button", body: { text: msg.text }, action: { buttons } } }
+      : { messaging_product: "whatsapp", recipient_type: "individual", to: msg.address, type: "text", text: { preview_url: false, body: msg.text } };
+    return graphSend(conn, messagesUrl(conn.settings), authHeaders(conn.settings, conn.secrets.accessToken), body, ERRORS, idOf, signal);
+  },
+  typing: async (conn, _address, signal, replyTo) => {
+    if (!replyTo) return;
+    await callProvider(
+      conn,
+      messagesUrl(conn.settings),
+      { method: "POST", headers: authHeaders(conn.settings, conn.secrets.accessToken), json: { messaging_product: "whatsapp", status: "read", message_id: replyTo, typing_indicator: { type: "text" } } },
+      signal,
+    );
+  },
+  reopen: (conn, address, signal) => {
+    const name = reopenTemplate(conn.settings);
+    if (!name) return Promise.resolve({ ok: false, retry: false, error: "no template" });
+    const body = { messaging_product: "whatsapp", recipient_type: "individual", to: address, type: "template", template: { name, language: { code: str(conn.settings.reopenLanguage).trim() } } };
+    return graphSend(conn, messagesUrl(conn.settings), authHeaders(conn.settings, conn.secrets.accessToken), body, ERRORS, idOf, signal);
+  },
+  fetchMedia: async (conn, media, maxBytes, signal) => {
+    // The media id gives a short-lived address on Meta's hosts, fetched with the same token.
+    const headers = authHeaders(conn.settings, conn.secrets.accessToken);
+    const info = await callProvider(conn, `${baseOf(conn.settings)}/${encodeURIComponent(str(conn.settings.apiVersion))}/${encodeURIComponent(media.ref)}`, { method: "GET", headers }, signal);
+    if (info.status === 404 || info.status === 410) return null;
+    if (info.status < 200 || info.status >= 300) throw new Error(`the provider answered HTTP ${info.status} for the file: ${providerText(obj(obj(info.json).error).message ?? "")}`);
+    const url = str(obj(info.json).url);
+    if (!url) return null;
+    const size = Number(obj(info.json).file_size);
+    if (Number.isFinite(size) && size > maxBytes) throw new Error(`the file is larger than ${maxBytes} bytes`);
+    const got = await downloadFromProvider(conn, url, { headers, maxBytes, hosts: META_MEDIA_HOSTS }, signal);
+    return got ? { data: got.data, mime: got.mime ?? (str(obj(info.json).mime_type) || null) } : null;
   },
   check: async (conn, signal) => {
-    const base = str(conn.settings.apiBaseUrl, "https://graph.facebook.com").replace(/\/+$/, "");
-    const url = `${base}/${encodeURIComponent(str(conn.settings.apiVersion))}/${encodeURIComponent(str(conn.settings.phoneNumberId))}?fields=display_phone_number,verified_name`;
+    const url = `${baseOf(conn.settings)}/${encodeURIComponent(str(conn.settings.apiVersion))}/${encodeURIComponent(str(conn.settings.phoneNumberId))}?fields=display_phone_number,verified_name`;
     try {
       const res = await callProvider(conn, url, { method: "GET", headers: authHeaders(conn.settings, conn.secrets.accessToken) }, signal);
       if (res.status >= 200 && res.status < 300) return { ok: true, code: null, detail: providerText(obj(res.json).verified_name ?? null) || null };

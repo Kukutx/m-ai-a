@@ -1,11 +1,13 @@
-# Channels: the assistant on Telegram and WhatsApp
+# Channels: the assistant on Telegram, WhatsApp, Messenger and Instagram
 
-A **channel** puts the assistant on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the same **Inbox** as the website's. A channel is a widget of kind `channel`: its assistant, language, daily budget, retention, privacy notice and readiness check work as for a website widget, and its conversations are ordinary conversations.
+A **channel** puts the assistant on a messaging service: people write to your organization's Telegram bot, WhatsApp number, Facebook Page or Instagram account, the assistant answers there from the same knowledge, and a request for a person reaches the same **Inbox** as the website's. A channel is a widget of kind `channel`: its assistant, language, daily budget, retention, privacy notice and readiness check work as for a website widget, and its conversations are ordinary conversations.
 
 Nothing more is installed: the adapters are part of the server (1.0.52), and every channel is **off** until someone switches it on. The server needs its public HTTPS address (`PUBLIC_BASE_URL`, with a certificate from a public authority) and outgoing HTTPS to the provider.
 
 - [Set up Telegram](#telegram)
 - [Set up WhatsApp with Meta's test number](#whatsapp)
+- [Set up Messenger](#messenger) and [Instagram](#instagram)
+- [Settings every channel has](#settings-every-channel-has)
 - [The simulator](#the-simulator)
 - [Switching a channel on and off](#switching-a-channel-on-and-off)
 - [What a person sees](#what-a-person-sees)
@@ -95,14 +97,55 @@ The adapter speaks Meta's **WhatsApp Cloud API** format: an organization's own M
 | App secret | The Meta app's secret: Meta signs each call with it (`X-Hub-Signature-256`) |
 | Verify token | Made by the server: **Show**, then paste it at Meta with the callback address |
 | How calls are checked (advanced) | `signature` (Meta) or `header` (a gateway that sends the verify token in a header you name) |
+| Show "typing…" | On by default: while an answer is written the person sees the typing indicator on their latest message, which WhatsApp also marks read (blue ticks) |
+| Template that reopens the chat | Empty by default. The name of a template approved in WhatsApp Manager, without variables (for example «You have a reply from our office: write to us to read it»). See the reply window below |
+| Template language | With a template: the language code of its approved translation (`it`, `en_US`…) |
 | Provider address, API version, send path, token header (advanced) | `https://graph.facebook.com`, `v24.0`, `{version}/{phoneNumberId}/messages`, `Authorization` (sent as `Bearer <token>`; another name sends the token as it is). Meta retires API versions: keep one listed as current in Meta's changelog. In production another host than Meta's must be in `CHANNEL_PROVIDER_HOSTS` |
 
 - 4,096 characters per text; bold and italic as `*…*` and `_…_`; links stay as addresses, previews off.
-- Options come as a numbered list ("Reply with the number of your choice"); interactive buttons are not used yet.
-- **Reply window:** 24 hours from the person's last message. Above the reply box the Inbox says until when a reply reaches the person and, once the window has closed, that replies go when the person writes again, with how many replies wait or were not delivered. A reply written after it (or refused with Meta error `131047`) is kept, marked under it as not delivered and why, and sent when the person next writes, for up to `CHANNEL_KEPT_DAYS` days (7 by default); then it is marked not delivered (`expired`) and never sent. **Withdraw reply** cancels a kept one (all its texts, and the "<name> joined" line before it when no reply of theirs is left). A kept "<name> joined" line goes out only with a reply, or while that person still handles the conversation. Paid templates that reopen a chat are not in this version.
+- Options come as reply buttons when there are at most 3, each label fits 20 characters and the text fits 1,024; otherwise as a numbered list ("Reply with the number of your choice"). A pressed button comes back as the option's opaque id.
+- **Reply window:** 24 hours from the person's last message. Above the reply box the Inbox says until when a reply reaches the person and, once the window has closed, that replies go when the person writes again, with how many replies wait or were not delivered. A reply written after it (or refused with Meta error `131047`) is kept, marked under it as not delivered and why, and sent when the person next writes, for up to `CHANNEL_KEPT_DAYS` days (7 by default); then it is marked not delivered (`expired`) and never sent. **Withdraw reply** cancels a kept one (all its texts, and the "<name> joined" line before it when no reply of theirs is left). A kept "<name> joined" line goes out only with a reply, or while that person still handles the conversation. With **Template that reopens the chat** set (1.0.55), a reply from the team kept this way also sends that template once per closed window: the person reads it, writes back, and the kept replies go at once. Meta bills each template it delivers (a utility or marketing message, by country); the Inbox lists it among the outgoing texts as `reopen`. Without a template nothing is billed and the replies wait, as before.
 - Meta's rate-limit errors and `Retry-After` wait and try again.
 - Meta bills per message past its free service replies, by country and category: see Meta's pricing page before going live. Without a payment method, delivery stops past the free replies.
 - Several numbers in one Meta app call the same app-level address: give each number its own channel and its own callback override at Meta, or the server reads only the messages of the number the channel names.
+
+- A photo or a document the person sends reaches the person of the team handling the chat (see [Settings every channel has](#settings-every-channel-has)): the server reads the media id's address at Meta and fetches the file with the same token, from Meta's own hosts only.
+
+### Messenger
+
+The conversations of a Facebook Page, through the Messenger Platform (`messenger`).
+
+1. At [developers.facebook.com](https://developers.facebook.com/apps), in a Meta app of type **Business**, add **Messenger**, connect the Page and generate its **Page access token** (`pages_messaging`; for a token that does not expire, a system user's in Business Manager).
+2. In **App settings → Basic**, copy the **App secret**.
+3. In the console: **Channels → New channel**, channel **Messenger**; paste **Page ID**, **Page access token** and **App secret**, fill in **Privacy notice**, **Save**. The form shows the **Address to paste at the provider** and the server's **Verify token**.
+4. In the app's **Messenger → Webhooks**: callback address and verify token, then subscribe the Page to `messages` and `messaging_postbacks`.
+5. **Switch on**, then **Test connection** (it reads the Page's name).
+
+- Texts up to 2,000 characters, plain (Messenger shows no markup); options as quick replies (up to 13, labels of 20 characters), otherwise numbered.
+- Reply window: 24 hours, as WhatsApp's (a reply after it is kept until the person writes again; tagged messages after it are not used). Typing sign (`typing_on`) on by default. Photos and documents the person sends come from Meta's CDN addresses in the call.
+
+### Instagram
+
+The direct messages of an Instagram professional account (`instagram`), through the Instagram API with Instagram Login (`graph.instagram.com`, an Instagram user access token with `instagram_business_manage_messages`) or, set as the provider address, the older way through a Facebook Page (`graph.facebook.com`, the Page's token). Both send to `me/messages`.
+
+1. In the Meta app, add **Instagram** and connect the professional account; generate its **access token**; copy the **Instagram account ID** and the app's **App secret**.
+2. In the console: **Channels → New channel**, channel **Instagram**; paste the three values, fill in **Privacy notice**, **Save**.
+3. In the app's **Instagram → Webhooks**: callback address and verify token, subscribe to `messages` and `messaging_postbacks`.
+4. **Switch on**, then **Test connection** (it reads the account's user name).
+
+- Texts up to 1,000 bytes (about 500 characters in Chinese or Japanese), split between paragraphs; quick replies as on Messenger; 24-hour window; typing sign on by default; photos and documents as on Messenger.
+- Meta reviews an app that answers people other than its own testers (Advanced Access for the messaging permission): until then only the app's roles can write to the account.
+
+## Settings every channel has
+
+Under the provider's own fields, every channel's form has these (1.0.55; `PUT /v1/admin/widgets/{id}/channel`, `settings`):
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Waiting for a person** (`handoffWait`) | `limit` | `limit`: a request for a person waits the assistant's wait limit (**Handoff** settings), then the person is told the team is busy, with the office's contacts, as on the website. `queue`: the request stays in the Inbox until someone of the team answers, whoever made it (the person, or the assistant passing them on); the person is told the answer comes in this chat and that they may close the app. Someone on a messaging app is not watching a page, so `queue` is how help desks run their messaging channels; the default keeps the website's behaviour until you choose |
+| **Copy and erasure by chat command** (`dataCommands`) | on | The person writes «export» (or «esporta», «/export», in any language the server speaks) and gets a copy of their conversations on this channel in the chat: one line per message with its time and who wrote it, the 300 most recent at most. «Delete my data» («cancella i miei dati»…) asks first, with two options; **Yes** erases what `DELETE /v1/admin/subjects/channel:<thread>` erases (conversations, memories, the number and the channel's rows), stops answers being written, writes `subjects.erase` in the audit log (actor `channels`, no number) and sends one last line. The website chat lets a visitor delete a conversation in the same way |
+
+**Files to a person.** With the website widget setting **Files to a person** on (the channel widget's **Features**), a photo or a document the person sends while someone of the team handles the conversation reaches that person in the Inbox, as a file sent from the website does: the type is read from the bytes (images PNG, JPEG, GIF, WebP up to 3.75 MiB, stored without their location and camera data; PDF, Word, text and CSV up to 10 MiB), with the same limits (30 files an hour per person, the daily bytes, the organization's storage). A file that cannot be taken gets one line saying what can be sent. Otherwise, and for voice notes, videos and stickers, the one polite line per conversation stays.
 
 ### The simulator
 
@@ -125,18 +168,21 @@ Each feature of the website chat, as a text-only client shows it:
 | AI notice | The first answer of each conversation starts with the assistant's notice (or the built-in one) and, under it, the widget's privacy notice address |
 | Privacy acknowledgement (widget setting) | As on the website: before the first question the person gets the notice with one option to confirm it; questions wait and are asked once they confirm. The person's confirmation holds for later conversations until the notice changes or the widget asks again |
 | Answer | Whole, when complete (no streaming); one message when it fits, split between paragraphs otherwise. Markdown becomes the channel's markup; tables become lines |
-| "typing…" | While an answer is written, where the channel shows it (Telegram) |
+| "typing…" | While an answer is written, where the channel shows it (Telegram, WhatsApp, Messenger, Instagram; a setting of each, on by default) |
 | Sources («Fonti») | Under the answer: one line per cited page, `n. title: address` (a link on Telegram), each `[n]` of the answer findable in it. Off when the widget's **Show sources** is off |
-| Suggested questions | On `/start` (Telegram): buttons with opaque ids. Where a channel has no buttons: a numbered list and "Reply with the number of your choice"; the number or the option's exact words pick it |
+| Suggested questions | On `/start` (Telegram): buttons with opaque ids. Where the options do not fit the channel's buttons (none, too many, a label or the text too long): a numbered list and "Reply with the number of your choice"; the number or the option's exact words pick it. On Telegram the buttons come off a message once one of them is pressed |
 | Answer languages | As on the website: the person's language when the assistant answers in it; the server's own lines follow the person's language, else the channel's |
 | Events of a period | As on the website (the same search) |
 | Asking for a person | First a card "Do you want to talk to a person?" with Yes / No; nothing reaches the team before Yes. Asking only for a person costs no model call |
 | Waiting for a person | The handoff message with the contact page, and an option to cancel. When someone replies: "<name> joined the conversation", then each reply as "<name>: …". The take-over greeting (Quick replies) is not sent on a channel: this line says who answers. While a person handles it, the person's messages go to them without an AI answer |
+| Waiting with **Waiting for a person** `queue` | One more line: someone will answer in this chat, and the person may close the app. No limit: the request stays in the Inbox until someone answers |
 | Nobody joined within the wait limit | "All operators are busy…", the office's contact page, phone and e-mail, and, with **Let people leave their request to the team**, an option to leave the request: it waits in the Inbox, and the team replies in the same chat |
 | Outside operator hours | The closed text with when the team is back, the contacts, and the same option to leave the request |
 | End of a request | One line: closed, handed back to the assistant, or cancelled |
 | Confirmations and forms of actions | Declined at once; one line says the step can be completed on the website |
-| Follow-up suggestions, feedback, attachments | Not on channels. An image, voice note, file, position or contact gets one polite line per conversation for each kind |
+| Follow-up suggestions, feedback | Not on channels |
+| Photos and documents | To the person of the team handling the chat, with **Files to a person** on (see [Settings every channel has](#settings-every-channel-has)); otherwise, and voice notes, videos, positions and contacts, one polite line per conversation for each kind |
+| A copy of the person's data, its erasure | By chat command, with **Copy and erasure by chat command** on |
 | Failed answer, restart in the middle | The run's own line (the answer failed, write again) |
 | Server busy or restarting | The question waits and is asked again; after a minute one line asks to try later |
 | Over the daily budget, no model | Passages of the sources, as on the website |
@@ -145,8 +191,8 @@ Each feature of the website chat, as a text-only client shows it:
 ## Security
 
 - **Telegram:** `setWebhook` gets a `secret_token` made by the server (never shown); every call must carry it in `X-Telegram-Bot-Api-Secret-Token`. It is compared in constant time (SHA-256 of both values, then `timingSafeEqual`, so the length leaks nothing either).
-- **WhatsApp:** every call must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the **raw body** with the app secret, compared in constant time. The `GET` handshake answers `hub.challenge` only with the server's verify token. With `verification: header` (a gateway), the verify token in the header you name, in constant time.
-- **Where calls go.** A token travels with every call to the provider, so in production a channel calls only `https://` addresses on the provider's own hosts (`api.telegram.org`, `graph.facebook.com`) and those in `CHANNEL_PROVIDER_HOSTS` (a partner gateway, your own Bot API server): saving another address is refused with `400` (`reason: "channel_host"`), and a call to one is never made. A port other than 443 is taken only when listed with its host (`host:port`). `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true` does not widen the list: a gateway in your own network is listed in `CHANNEL_PROVIDER_HOSTS` too. A provider's redirect is not followed: the call fails and says so, so the token never reaches an address nobody saved. An address with a user name or password is refused (`400`, `reason: "channel_credentials"`): secrets go in their own fields. Outside production any address is taken.
+- **WhatsApp, Messenger, Instagram:** every call must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the **raw body** with the app secret, compared in constant time. The `GET` handshake answers `hub.challenge` only with the server's verify token. With `verification: header` (a gateway), the verify token in the header you name, in constant time.
+- **Where calls go.** A token travels with every call to the provider, so in production a channel calls only `https://` addresses on the provider's own hosts (`api.telegram.org`, `graph.facebook.com`, `graph.instagram.com`; for the files people send, Meta's CDN hosts under `fbcdn.net`, `fbsbx.com` and `cdninstagram.com`) and those in `CHANNEL_PROVIDER_HOSTS` (a partner gateway, your own Bot API server): saving another address is refused with `400` (`reason: "channel_host"`), and a call to one is never made. A port other than 443 is taken only when listed with its host (`host:port`). `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true` does not widen the list: a gateway in your own network is listed in `CHANNEL_PROVIDER_HOSTS` too. A provider's redirect is not followed: the call fails and says so, so the token never reaches an address nobody saved. An address with a user name or password is refused (`400`, `reason: "channel_credentials"`): secrets go in their own fields. Outside production any address is taken.
 - **A saved secret goes only where it was saved for.** Saving a provider address on another site (scheme, host or port) clears each saved secret sent to it unless it is entered again in the same save; the console says which before saving. Secrets never sent to the provider stay (WhatsApp's app secret and verify token), and Telegram gets a new webhook secret. A new bot token gets a new webhook secret too: the old bot's calls no longer pass.
 - **The simulator:** `X-Simulator-Signature`, the same HMAC with its own signing secret; an empty secret never passes.
 - A call that does not pass gets `401` before anything is stored; an unknown or not connected channel `404`; secrets that cannot be read `503` (the provider tries again later).

@@ -106,6 +106,32 @@ export interface ChannelMessages {
   stopped: string;
   /** Whole messages that ask to receive nothing more (compared without case and surrounding spaces or punctuation). */
   stopWords: string[];
+  /** 1.0.55: waiting for a person on a channel, files to a person, and the person's copy and erasure by chat command. */
+  more: {
+    /** With «Waiting for a person» `queue`: the request waits until someone answers, in this chat. */
+    queued: string;
+    /** A photo or document for the person of the team that could not be taken (too large, of a kind not taken, gone). */
+    mediaFailed: string;
+    /** Whole messages that ask for a copy of the person's conversations, and for their erasure (compared as stopWords). */
+    exportWords: string[];
+    eraseWords: string[];
+    /** Before the copy: `{count}` messages. */
+    exportHeader: string;
+    exportNone: string;
+    /** After a copy cut to the most recent `{count}` messages. */
+    exportRecent: string;
+    /** Who wrote each line of the copy: the person, the assistant (a person of the team by their name). */
+    you: string;
+    assistant: string;
+    /** A file in the copy: `{name}`. */
+    file: string;
+    /** Erasure asks first, with two options; then one line either way. */
+    eraseConfirm: string;
+    eraseYes: string;
+    eraseNo: string;
+    eraseKept: string;
+    erased: string;
+  };
   /** Under options numbered on a channel without buttons. */
   chooseNumber: string;
   /** Before the list of cited pages (the widget's «Fonti»). */
