@@ -954,6 +954,10 @@ class App {
       if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
     });
     body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
+    // What is below the fold changes with content added (a view drawn, an answer written), a picture loaded, a new size.
+    new MutationObserver(() => this.syncLatest()).observe(body, { childList: true, subtree: true, characterData: true });
+    body.addEventListener("load", () => this.syncLatest(), true);
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => this.syncLatest()).observe(body);
     this.bannerSlot = h("div", { class: "ga-banner-slot" });
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
@@ -1271,6 +1275,7 @@ class App {
     if (!items.length) return;
     this.menu.hidden = false;
     this.menuBtn.setAttribute("aria-expanded", "true");
+    this.syncLatest();
     items[last ? items.length - 1 : 0]!.focus();
   }
 
@@ -1278,6 +1283,7 @@ class App {
     if (!this.built || this.menu.hidden) return;
     this.menu.hidden = true;
     this.menuBtn.setAttribute("aria-expanded", "false");
+    this.syncLatest();
     if (focusButton) this.menuBtn.focus();
   }
 
@@ -1499,7 +1505,10 @@ class App {
 
   // ---------------------------------------------------------------- views
   /** Header buttons, title, composer and tab bar for the current view. */
-  /** The button to the newest content: in the conversation, while what is below the fold is more than a line. */
+  /**
+   * The button to the newest content: in the conversation, while what is below the fold is more than a line, not over
+   * the open menu. The shadow at the bottom of the body: in every view, while anything is below the fold.
+   */
   private syncLatest() {
     if (this.latestFrame || !this.toLatest) return;
     this.latestFrame = requestAnimationFrame(() => {
@@ -1507,7 +1516,8 @@ class App {
       if (!this.toLatest.isConnected) return; // removed from the page meanwhile
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
-      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80;
+      this.panel.classList.toggle("ga-below", below > 2);
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && this.menu.hidden;
       if (show) label(this.toLatest, this.env.t.toLatest);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
       if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
@@ -1541,7 +1551,11 @@ class App {
     this.newBtn.hidden = gate || (tabs && v !== "chat");
     this.historyBtn.hidden = gate || !env.cfg?.features.history || tabs;
     this.syncKeep();
-    this.handoffBtn.hidden = gate || !env.cfg?.handoff?.enabled;
+    // History and Help: no request for a person there (Help's articles too), and no wider panel in their lists (unless
+    // it is wider: its way back, also while it has the focus), so their titles have the room.
+    const list = v === "history" || v === "help";
+    this.handoffBtn.hidden = gate || list || v === "article" || !env.cfg?.handoff?.enabled;
+    if (!this.ctx.options.inline) this.expandBtn.hidden = list && !this.expanded && this.ctx.root.activeElement !== this.expandBtn;
     this.menuBtn.hidden = !this.menuItems().length;
     if (this.menuBtn.hidden) this.closeMenu(false);
     const t = env.t;
