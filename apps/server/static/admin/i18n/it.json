@@ -2874,7 +2874,7 @@
 "Dotted path of the next cursor.": "Percorso in notazione a punti del cursore successivo.",
 "Dotted path of the next page's address.": "Percorso in notazione a punti dell'indirizzo della pagina successiva.",
 "For items without their own address.": "Per gli elementi senza un indirizzo proprio.",
-"URL (optional)": "URL (facoltativo)",
+"Page address (optional)": "Indirizzo della pagina (facoltativo)",
 "Already reads this source.": "Legge già questa fonte.",
 "In use": "In uso",
 "{0} (Owner and Admin only)": "{0} (solo Proprietario e Amministratore)",

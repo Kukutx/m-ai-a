@@ -2874,7 +2874,7 @@
 "Dotted path of the next cursor.": "下一个游标的点分路径。",
 "Dotted path of the next page's address.": "下一页地址的点分路径。",
 "For items without their own address.": "用于没有自身地址的条目。",
-"URL (optional)": "URL（可选）",
+"Page address (optional)": "页面地址（可选）",
 "Already reads this source.": "已在使用这个来源。",
 "In use": "正在使用",
 "{0} (Owner and Admin only)": "{0}（仅限所有者和管理员）",

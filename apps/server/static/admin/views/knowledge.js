@@ -1351,7 +1351,7 @@ async function documentsDialog(s) {
                 }
               }),
           },
-          row(field(tx("Title"), f.title), field(tx("URL (optional)"), f.url)),
+          row(field(tx("Title"), f.title), field(tx("Page address (optional)"), f.url)),
           field(tx("Content"), f.content, tx("Markdown or plain text.")),
           msg,
           h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
