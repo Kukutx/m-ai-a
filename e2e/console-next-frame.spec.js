@@ -77,9 +77,10 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   const b = await box(page, "header.cf-band");
   const framed = await box(page, ".cf-box");
   expect(b.top).toBe(0);
-  // The box: below the band by the gap, inside the gutters, no wider than the console without the frame.
-  expect(framed.top).toBeCloseTo(b.bottom + 16, 0);
-  expect(framed.left).toBeCloseTo(16, 0);
+  // The box: below the band by the gap, inside the gutters, no wider than the console without the frame (from 1280 px
+  // the gutters are 2rem and the gap 1.5rem, frame.css).
+  expect(framed.top).toBeCloseTo(b.bottom + 24, 0);
+  expect(framed.left).toBeCloseTo(32, 0);
   expect(framed.width).toBeLessThanOrEqual(plain.width);
   expect(await noSideScroll(page)).toBe(true);
   // The menu runs inside the box, from its top.
