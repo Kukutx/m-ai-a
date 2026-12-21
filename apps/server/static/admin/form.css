@@ -5,10 +5,10 @@
 /* A label, a tick box's text or a note with its «?»: the «?» right after the last word (Stripe's and Bootstrap Italia's
    help icon), also when the text wraps, never at the far edge of the field nor alone on a line. The text keeps the
    «?»'s room at its end (its gap and width), which wraps with the last word, and the «?» moves back into that room,
-   as a help line's does (look.css). */
+   as a help line's does (look.css), centred on its words without making the line taller (e2e/label-hint.spec.js). */
 .fm-label{display:block;min-width:0}
 :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
-:is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-block:0;margin-inline:-18px 0}
+:is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
 
 /* Fields side by side. auto-fit makes as many columns as fit and drops the ones no field uses, so a hidden field
    leaves no empty cell (its neighbour spans the row). Each field takes the rows of the grid as its own (subgrid):

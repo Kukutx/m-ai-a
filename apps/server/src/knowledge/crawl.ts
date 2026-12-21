@@ -24,6 +24,8 @@ export interface Robots {
   allow: string[];
   disallow: string[];
   sitemaps: string[];
+  /** Allow rules of the group that applies that were not read: longer than ROBOTS_RULE_MAX_CHARS, or after the first ROBOTS_MAX_RULES. Absent when none. */
+  skipped?: { tooLong: number; overLimit: number };
 }
 
 /**
@@ -63,21 +65,54 @@ export function parseRobots(txt: string): Robots {
   const alike = (name: string) => (name === CRAWLER_AGENT ? [CRAWLER_AGENT, OLD_CRAWLER_AGENT] : [name]);
   const naming = (name: string) => groups.filter((g) => g.agents.some((a) => a !== "*" && alike(name).some((n) => n.startsWith(a))));
   const chosen = names.map(naming).find((list) => list.length) ?? groups.filter((g) => g.agents.includes("*"));
-  return { allow: chosen.flatMap((g) => g.allow), disallow: chosen.flatMap((g) => g.disallow), sitemaps };
+  const allows = chosen.flatMap((g) => g.allow);
+  const short = allows.filter((path) => path.length <= ROBOTS_RULE_MAX_CHARS);
+  const allow = short.slice(0, ROBOTS_MAX_RULES);
+  const skipped = { tooLong: allows.length - short.length, overLimit: short.length - allow.length };
+  return { allow, disallow: chosen.flatMap((g) => g.disallow), sitemaps, ...(skipped.tooLong || skipped.overLimit ? { skipped } : {}) };
 }
 
-function ruleMatches(rule: string, path: string): boolean {
+/**
+ * Limits on the Allow rules parseRobots reads from the group that applies: those longer than ROBOTS_RULE_MAX_CHARS (as
+ * written; an address rarely passes 2,000 characters) and those after the first ROBOTS_MAX_RULES are skipped and
+ * counted in `skipped`, which the sync logs. Skipping an Allow rule can only forbid more. Every Disallow rule is read,
+ * whatever its length and number, so that no page the site forbids is read: matching takes linear time, and
+ * fetchRobots reads at most 512 KiB (RFC 9309 asks for at least 500 KiB).
+ */
+export const ROBOTS_RULE_MAX_CHARS = 2048;
+export const ROBOTS_MAX_RULES = 2000;
+
+/**
+ * Whether a robots.txt rule matches a path and query (RFC 9309, 2.2.3): from the path's start, `*` stands for any run
+ * of characters and a `$` that ends the rule for the path's end; any other character, a `$` elsewhere too, for itself.
+ * In linear time, without backtracking: each part between `*`s is taken at its first place after the part before
+ * (the first place leaves the most room for the rest), and with `$` the last part must end the path after them.
+ */
+export function robotsRuleMatches(rule: string, path: string): boolean {
   const anchored = rule.endsWith("$");
-  const body = (anchored ? rule.slice(0, -1) : rule).split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${body.join(".*")}${anchored ? "$" : ""}`).test(path);
+  const parts = (anchored ? rule.slice(0, -1) : rule).split("*");
+  const first = parts[0]!;
+  if (!path.startsWith(first)) return false;
+  if (parts.length === 1) return !anchored || path.length === first.length;
+  let at = first.length;
+  const last = parts.length - 1;
+  for (let i = 1; i < last; i++) {
+    const part = parts[i]!;
+    if (!part) continue;
+    const found = path.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  const tail = parts[last]!;
+  return anchored ? path.length - tail.length >= at && path.endsWith(tail) : path.indexOf(tail, at) >= 0;
 }
 
 /** Longest matching rule wins; Allow wins a tie (RFC 9309). */
 export function robotsAllows(robots: Robots, pathAndQuery: string): boolean {
   let best = -1;
   let allowed = true;
-  for (const r of robots.disallow) if (ruleMatches(r, pathAndQuery) && r.length > best) [best, allowed] = [r.length, false];
-  for (const r of robots.allow) if (ruleMatches(r, pathAndQuery) && r.length >= best) [best, allowed] = [r.length, true];
+  for (const r of robots.disallow) if (r.length > best && robotsRuleMatches(r, pathAndQuery)) [best, allowed] = [r.length, false];
+  for (const r of robots.allow) if (r.length >= best && robotsRuleMatches(r, pathAndQuery)) [best, allowed] = [r.length, true];
   return allowed;
 }
 

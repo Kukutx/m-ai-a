@@ -147,6 +147,8 @@
 "Allow your website": "Autorizza il tuo sito",
 "Allowed websites": "Siti autorizzati",
 "Analyze the last {0} days": "Analizza gli ultimi {0} giorni",
+"This analysis covers 1 day, not the period chosen.": "Questa analisi copre 1 giorno, non il periodo scelto.",
+"This analysis covers {0} days, not the period chosen.": "Questa analisi copre {0} giorni, non il periodo scelto.",
 "Analyzing…": "Analisi in corso…",
 "Analyst: conversations, exports and insights": "Analista: conversazioni, esportazioni e analisi",
 "Answer contained a blocked term (replaced)": "La risposta conteneva un termine bloccato (sostituita)",
