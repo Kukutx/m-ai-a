@@ -3055,5 +3055,8 @@
 "The server's address changed: read what that changes above, then save again.": "服务器地址已更改：请先阅读上方说明的变化，然后再次保存。",
 "No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。",
 "Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again.": "此窗口打开期间，有人更改了该模型的提供商或服务器地址，因此未保存任何内容。请关闭窗口，重新打开该模型。",
-"The server's address is not on screen, so nothing was sent. Close this window and open it again.": "服务器地址未显示在屏幕上，因此未发送任何内容。请关闭此窗口并重新打开。"
+"The server's address is not on screen, so nothing was sent. Close this window and open it again.": "服务器地址未显示在屏幕上，因此未发送任何内容。请关闭此窗口并重新打开。",
+"Remove the saved key": "移除已保存的密钥",
+"On saving. Until then the test and the model list go without it.": "保存时移除。在此之前，测试和模型列表都不使用它。",
+"The saved key (…{0}) is removed on saving.": "已保存的密钥（…{0}）将在保存时移除。"
 }

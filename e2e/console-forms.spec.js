@@ -846,6 +846,56 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("a key saved for a server that may go without one can be removed on purpose", async ({ page }) => {
+    const make = async (name, data) => (await page.request.post("/v1/admin/model-connections", { headers: auth(), data: { name, model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", ...data } })).json();
+    const gateway = await make("Forms keyless now", { provider: "openai-compatible", baseUrl: "https://llm.example.com/v1" });
+    const claude = await make("Forms Claude key", { provider: "anthropic", baseUrl: null, model: "claude-haiku-5-5" });
+    try {
+      const asked = await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes("/v1/admin/model-connections/") && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      const dialog = page.locator("dialog[open]");
+      const remove = dialog.getByRole("checkbox", { name: "Remove the saved key" });
+      const key = dialog.getByLabel(/^API key/);
+
+      // A provider that needs a key: nothing to remove it with.
+      await page.locator("main tr", { hasText: "Forms Claude key" }).getByRole("button", { name: "Edit" }).click();
+      await expect(dialog.locator(".top h2")).toHaveText("Edit Forms Claude key");
+      await expect(remove).toHaveCount(0);
+      await closeDialog(page);
+
+      await page.locator("main tr", { hasText: "Forms keyless now" }).getByRole("button", { name: "Edit" }).click();
+      await key.fill("sk-e2e-typed-then-dropped-0123");
+      // Ticked: the field is emptied and off, and its hint says what saving does.
+      await remove.check();
+      await expect(key).toHaveValue("");
+      await expect(key).toBeDisabled();
+      await expect(key).toHaveAccessibleDescription("The saved key (…6789) is removed on saving.");
+      // The test goes without it: neither the saved key nor one typed.
+      await dialog.getByRole("button", { name: "Test the connection" }).click();
+      await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+      const tried = asked.filter((a) => a.path === "test").at(-1);
+      expect(tried).toMatchObject({ provider: "openai-compatible", baseUrl: "https://llm.example.com/v1" });
+      expect(tried).not.toHaveProperty("connectionId");
+      expect(tried).not.toHaveProperty("apiKey");
+      // Unticked: the field is back, the saved key with it.
+      await remove.uncheck();
+      await expect(key).toBeEnabled();
+      await expect(key).toHaveAccessibleDescription("A key is saved (…6789). Leave empty to keep it.");
+      // Ticked and saved: removed.
+      await remove.check();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: null, baseUrl: "https://llm.example.com/v1" });
+      const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === gateway.id);
+      expect(now).toMatchObject({ hasApiKey: false, baseUrl: "https://llm.example.com/v1" });
+    } finally {
+      for (const c of [gateway, claude]) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
+    }
+  });
+
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
     // The list answers late, and with an error; the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);

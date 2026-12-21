@@ -454,6 +454,8 @@ function modelForm(x, names, markings, first, taken = []) {
     name: h("input", { ...NOT_SIGN_IN, name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
     baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: tx("e.g. {0}", "https://…/v1") }),
     apiKey: secretInput({ name: "apiKey", maxlength: 4096, value: "" }),
+    // Takes out the key saved for this server on purpose, where the server may go without one (a form's «Clear» box).
+    removeKey: h("input", { type: "checkbox", name: "removeKey" }),
     vision: h("input", { type: "checkbox", checked: x?.vision ?? false }),
     contextTokens: h("input", { name: "contextTokens", type: "number", min: MIN_CONTEXT, max: MAX_CONTEXT, step: 1, value: x?.contextTokens ?? "" }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -680,10 +682,12 @@ function modelForm(x, names, markings, first, taken = []) {
   const savedKeyHere = () => !!x?.hasApiKey && preset.provider === savedAt.provider && savedAt.origin !== null && destination().origin === savedAt.origin;
   const keyHint = () =>
     savedKeyHere()
-      ? // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
-        x.apiKeyUnreadable
-        ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
-        : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
+      ? removing()
+        ? tx("The saved key (…{0}) is removed on saving.", x.apiKeyHint ?? "••••")
+        : // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
+          x.apiKeyUnreadable
+          ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
+          : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
       : x?.hasApiKey
         ? preset.key === "required"
           ? tx("The saved key stays with the server it was saved for: enter the key for this one.")
@@ -696,7 +700,12 @@ function modelForm(x, names, markings, first, taken = []) {
     const usable = savedKeyHere();
     // A server that needs no key asks for none, unless one saved for it is kept.
     keyField.hidden = preset.key === "none" && !usable;
-    f.apiKey.disabled = keyField.hidden;
+    // Removing the saved key on purpose: offered for it here, where the server may go without one; hidden, it is not ticked.
+    removeBox.hidden = !usable || preset.key === "required";
+    f.removeKey.disabled = removeBox.hidden;
+    if (removeBox.hidden) f.removeKey.checked = false;
+    // While the saved key is to go, no key is typed in its place: unticking gives the field back.
+    f.apiKey.disabled = keyField.hidden || removing();
     f.apiKey.required = preset.key === "required" && !usable;
     // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
     keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
@@ -706,6 +715,9 @@ function modelForm(x, names, markings, first, taken = []) {
     else keyGone.remove();
   };
   const keyGone = note(tx("The saved key stays with the server it was saved for: saving removes it, as this server needs none."));
+  const removeBox = check(f.removeKey, tx("Remove the saved key"), tx("On saving. Until then the test and the model list go without it."));
+  /** Whether the saved key is to be removed on saving: its box ticked, while it is offered. */
+  const removing = () => !removeBox.hidden && f.removeKey.checked;
   // The key typed and where it was typed for. It is sent only there, once that has an address the person has left in
   // its field, only while the field still holds it, and never from a hidden field.
   let keyFor = null;
@@ -834,8 +846,8 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = { provider: preset.provider, baseUrl: shownAddress() || null, model: modelValue() || undefined };
     const key = typedKey();
     if (key) body.apiKey = key;
-    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound).
-    else if (savedKeyHere() && !f.apiKey.value.trim()) body.connectionId = x.id;
+    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound), nor once it is to go.
+    else if (savedKeyHere() && !removing() && !f.apiKey.value.trim()) body.connectionId = x.id;
     return body;
   };
   /** What a request was about, but the model: its answer no longer applies once this changes. */
@@ -942,6 +954,14 @@ function modelForm(x, names, markings, first, taken = []) {
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
   f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
   f.apiKey.addEventListener("change", loadSoon);
+  // The saved key to go, or kept after all: what was tried or listed with it, or without it, is for other details.
+  f.removeKey.addEventListener("change", () => {
+    if (f.removeKey.checked) dropKey();
+    forgetTest();
+    found.replaceChildren();
+    keyRules();
+    loadSoon();
+  });
   f.trusted.addEventListener("change", syncPrivate);
   f.trusted.addEventListener("change", approved);
   privateBox?.addEventListener("change", approved);
@@ -983,7 +1003,7 @@ function modelForm(x, names, markings, first, taken = []) {
           };
           if (typedKey()) body.apiKey = typedKey();
           // A saved key that cannot go to the new server (the field said so): removed, rather than refused on saving.
-          else if (x?.hasApiKey && !savedKeyHere()) body.apiKey = null;
+          else if (x?.hasApiKey && (!savedKeyHere() || removing())) body.apiKey = null;
           // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
           forgetList();
           msg.replaceChildren();
@@ -1040,6 +1060,7 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote,
     urlField,
     keyField,
+    removeBox,
     found,
     h("div", { class: "row" }, testButton),
     result,
