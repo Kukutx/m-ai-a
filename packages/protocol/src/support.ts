@@ -20,7 +20,7 @@
  *   organization's rule), and the owners get an e-mail when a request comes and when a session starts.
  */
 import { z } from "zod";
-import { PlatformRole } from "./platform.js";
+import { PlatformRole, TenantManagement } from "./platform.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -62,6 +62,17 @@ const Sites = z.array(Id).min(1).max(100);
 
 const Person = z.object({ id: Id.nullable(), name: z.string().nullable() });
 
+/**
+ * What approved a grant: `owner` (an owner of the customer, `decidedBy`), `standing` (the customer's standing rule),
+ * `management` (the management agreement: the customer is managed by the provider, `management` says who set it and
+ * when). Null while requested, and for a request denied, withdrawn or unanswered.
+ */
+export const SupportApprovedBy = z.enum(["owner", "standing", "management"]);
+export type SupportApprovedBy = z.infer<typeof SupportApprovedBy>;
+
+/** Who set a customer's management mode, and when (null: not known, set before 1.0.55's final build). */
+const ManagementSetting = z.object({ setBy: z.string().nullable(), setAt: Timestamp.nullable() });
+
 export const SupportGrant = z.object({
   id: Id,
   tenantId: Id,
@@ -79,10 +90,14 @@ export const SupportGrant = z.object({
   /** A request nobody answers ends then. */
   requestExpiresAt: Timestamp,
   decidedAt: Timestamp.nullable(),
-  /** Who approved or denied; null while requested, and for an approval by the standing rule (`standing`). */
+  /** The owner who approved or denied; null while requested, and when the standing rule or the management approved it. */
   decidedBy: Person.nullable(),
-  /** Approved at once by the customer's standing rule (`standing_configuration`). */
+  /** What approved it (see SupportApprovedBy). */
+  approvedBy: SupportApprovedBy.nullable(),
+  /** Approved at once by the customer's standing rule (`standing_configuration`): `approvedBy` `standing`. */
   standing: z.boolean(),
+  /** For `approvedBy` `management`: the management mode it was approved under, who set it and when. */
+  management: ManagementSetting.nullable(),
   startsAt: Timestamp.nullable(),
   expiresAt: Timestamp.nullable(),
   endedAt: Timestamp.nullable(),
@@ -124,7 +139,8 @@ export type SupportRequestInput = z.infer<typeof SupportRequestInput>;
 /**
  * POST /v1/platform/tenants/{id}/enter: a customer the provider manages (`management: managed`) entered in one step,
  * confirmed with one code: the operator's active grant there is used, else one is made and approved at once by the
- * management agreement (`standing`). `configuration` reads; `write` also changes what that scope lists.
+ * management agreement (`approvedBy: management`). `configuration` reads; `write` also changes what that scope lists,
+ * without the quality tests' cases and runs (they hold visitors' words: those need an owner's approval).
  */
 export const SupportEnterInput = z.object({
   scope: z.enum(["configuration", "write"]).default("configuration"),
@@ -172,11 +188,31 @@ export const SupportPolicy = z.object({
 export type SupportPolicy = z.infer<typeof SupportPolicy>;
 
 /**
+ * How the provider looks after this organization (tenants.management), as its own page shows it:
+ * - `mode` `managed`: the provider's operators enter without asking each time, for configuration and changes of it
+ *   (never conversations, nor the quality tests' cases and runs, without an owner); the owners get an e-mail at each
+ *   entry; the rule `off` stops it.
+ * - `paused`: an owner or admin revoked an entry approved by the management: no new one is approved that way until an
+ *   owner allows it again (POST /v1/admin/support/management/allow) or the provider sets the mode again.
+ */
+export const SupportManagement = ManagementSetting.extend({
+  mode: TenantManagement,
+  paused: z.object({ at: Timestamp, by: z.string().nullable() }).nullable(),
+});
+export type SupportManagement = z.infer<typeof SupportManagement>;
+
+/**
  * GET /v1/admin/support (owners and admins): the page «What the provider can see and when». Every figure and list on it
  * comes from here; it changes nothing.
  */
 export const SupportOverview = z.object({
+  /**
+   * Support access reaches this organization now (SUPPORT_ACCESS on, or managed by the provider). False: the page
+   * shows the history only (an organization the provider managed before).
+   */
+  available: z.boolean(),
   policy: SupportPolicy,
+  management: SupportManagement,
   /** The defaults of this installation, for the page to say them. */
   rules: z.object({
     grantHours: z.number().int(),

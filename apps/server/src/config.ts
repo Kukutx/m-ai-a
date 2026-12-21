@@ -301,6 +301,8 @@ const EnvSchema = z.object({
   SUPPORT_GRANT_MAX_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
   /** A support request nobody answered ends after this many hours. */
   SUPPORT_REQUEST_HOURS: z.coerce.number().int().min(1).max(720).default(72),
+  /** A support session unused this many minutes ends (a tab closed without leaving); the grant stays, entering again opens a new one. */
+  SUPPORT_IDLE_MINUTES: z.coerce.number().int().min(5).max(720).default(30),
   /** Support access to a suspended organization (off: refused, as its people cannot sign in to approve or watch it). */
   SUPPORT_WHEN_SUSPENDED: bool.default(false),
   /** Days before a model connection's "available until" date when the console, the overview and the readiness check start warning. */

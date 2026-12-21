@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS support_sessions (
   created_at       timestamptz NOT NULL DEFAULT now(),
   expires_at       timestamptz NOT NULL,
   last_seen_at     timestamptz NOT NULL DEFAULT now(),
+  -- Unused this long (SUPPORT_IDLE_MINUTES when it opened), it ends: a tab closed without leaving does not stay open.
+  idle_minutes     integer NOT NULL DEFAULT 30 CHECK (idle_minutes BETWEEN 1 AND 1440),
   ip               text,
   user_agent       text
 );
