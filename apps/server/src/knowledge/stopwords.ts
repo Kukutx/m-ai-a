@@ -224,12 +224,18 @@ export const ATTRIBUTE_WORDS: Readonly<Record<string, Readonly<Record<string, re
   online: { it: ["online"], en: ["online"], es: ["online", "línea"], fr: ["online", "ligne"], de: ["online"], pt: ["online"] },
   other: {
     it: ["farla", "farlo", "farle", "farli", "farne", "fare", "faccio", "fa", "fanno", "funziona", "funzionano", "vale", "valgono", "vuole", "vogliono",
-      "anche", "invece", "solo", "info", "informazioni", "ok", "grazie", "allora"],
-    en: ["about", "get", "it", "info", "information", "also", "instead", "only", "ok", "thanks", "then", "works", "work"],
-    es: ["funciona", "hacer", "hago", "información", "también", "solo", "gracias", "entonces"],
-    fr: ["ça", "ca", "fonctionne", "faire", "fais", "aussi", "seulement", "merci", "alors", "vaut", "valable"],
-    de: ["auch", "funktioniert", "machen", "mache", "nur", "danke", "dann", "geht", "gilt", "gelten"],
-    pt: ["funciona", "fazer", "faço", "também", "só", "obrigado", "então"],
+      "anche", "invece", "solo", "info", "informazioni", "ok", "grazie", "allora", "primo", "prima", "primi", "prime", "secondo", "seconda", "ultimo",
+      "ultima", "ultimi", "ultime", "prossimo", "prossima", "prossimi", "prossime", "precedente", "precedenti"],
+    en: ["about", "get", "it", "info", "information", "also", "instead", "only", "ok", "thanks", "then", "works", "work", "first", "second", "last",
+      "next", "previous", "latest", "earliest", "final"],
+    es: ["funciona", "hacer", "hago", "información", "también", "solo", "gracias", "entonces", "primero", "primera", "primer", "segundo", "segunda",
+      "último", "última", "últimos", "últimas", "próximo", "próxima", "anterior"],
+    fr: ["ça", "ca", "fonctionne", "faire", "fais", "aussi", "seulement", "merci", "alors", "vaut", "valable", "premier", "première", "deuxième",
+      "dernier", "dernière", "derniers", "prochain", "prochaine", "précédent"],
+    de: ["auch", "funktioniert", "machen", "mache", "nur", "danke", "dann", "geht", "gilt", "gelten", "erste", "ersten", "erster", "zweite",
+      "letzte", "letzten", "letzter", "nächste", "nächsten", "vorige"],
+    pt: ["funciona", "fazer", "faço", "também", "só", "obrigado", "então", "primeiro", "primeira", "segundo", "segunda", "último", "última",
+      "próximo", "próxima", "anterior"],
   },
 };
 
@@ -239,8 +245,43 @@ export const ATTRIBUTE_WORDS: Readonly<Record<string, Readonly<Record<string, re
  */
 export const QUESTION_WORD_KINDS: Readonly<Record<string, readonly string[]>> = {
   dove: ["place"], where: ["place"], donde: ["place"], ou: ["place"], wo: ["place"], onde: ["place"],
+  adonde: ["place"], aonde: ["place"], wohin: ["place"],
   quando: ["dates", "hours"], when: ["dates", "hours"], cuando: ["dates", "hours"], quand: ["dates", "hours"], wann: ["dates", "hours"],
 };
+
+/**
+ * Articles and prepositions that open a noun phrase: the word after one, in a phrase without words of
+ * ATTRIBUTE_WORDS, names a thing ("la TARI", "il passaporto", "das Schulgeld", "for a dropped kerb"). In a follow-up
+ * that asks for something, the other words that name no thing ("Dove devo andare?", "Wie viel zahlt man im Jahr?",
+ * "the last day") only say more about what it asks of the earlier topic (runs/assist.ts). Lowercase, without accents.
+ */
+export const PHRASE_OPENERS: readonly string[] = [
+  "il", "lo", "la", "le", "gli", "l", "un", "uno", "una", "del", "dello", "della", "dei", "degli", "delle", "dell", "al", "allo", "alla",
+  "ai", "agli", "alle", "all", "dal", "dallo", "dalla", "dai", "dagli", "dalle", "dall", "nel", "nello", "nella", "nei", "negli", "nelle", "nell",
+  "sul", "sullo", "sulla", "sui", "sugli", "sulle", "sull", "per", "di", "da", "con", "su", "tra", "fra", "in",
+  "the", "a", "an", "for", "of", "about", "with", "at", "on", "in",
+  "el", "los", "las", "unos", "unas", "del", "para", "por", "de", "con", "sobre", "en",
+  "les", "une", "des", "du", "au", "aux", "pour", "avec", "sur", "dans", "chez",
+  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "im", "am", "zum", "zur", "vom", "beim", "ins",
+  "fur", "mit", "von", "uber", "bei", "zu",
+  "os", "um", "uma", "dos", "das", "na", "nos", "nas", "ao", "aos", "pelo", "pela", "com", "em",
+];
+
+/** Openers that are other words in other languages ("I", "do", "no", "as"): openers only in a question of their language. */
+export const LANGUAGE_OPENERS: Readonly<Record<string, readonly string[]>> = { it: ["i"], pt: ["o", "do", "no", "as"] };
+
+/**
+ * Of those, the forms that are also object pronouns before a verb ("E dove lo ritiro?", "je la récupère", "puis-je
+ * l'inscrire"): a pronoun right after a subject pronoun or a question word (BEFORE_PRONOUN). Lowercase, without accents.
+ */
+export const PRONOUN_ARTICLES: readonly string[] = ["lo", "la", "le", "l", "gli", "los", "las", "les", "o", "a", "os", "as"];
+
+/** Subject pronouns and question words after which PRONOUN_ARTICLES are pronouns. Lowercase, without accents. */
+export const BEFORE_PRONOUN: readonly string[] = [
+  "io", "tu", "lui", "lei", "noi", "voi", "loro", "yo", "el", "ella", "usted", "nosotros", "ellos", "ellas", "ustedes", "je", "j", "il", "elle",
+  "on", "nous", "vous", "ils", "elles", "eu", "ele", "ela", "voce", "eles", "elas", "non", "no", "ne", "nao",
+  ...Object.keys(QUESTION_WORD_KINDS), "come", "como", "comment", "chi", "quien", "qui", "perche", "porque", "pourquoi",
+];
 
 /**
  * Words that say what kind of body something is, not which one ("servizio", "comunale"): never enough on their own to

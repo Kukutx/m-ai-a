@@ -117,7 +117,7 @@ describe("short follow-ups (unit)", () => {
     // Nothing added by the previous question: the follow-up's own passages exactly as its search gave them, even two
     // pages with the same text that the search kept.
     const text = "La TARI si paga in due rate, a giugno e a dicembre, con il modello F24 inviato a casa.";
-    const same = [passage("own1", text), passage("own2", text)];
+    const same = [passage("own1", text, { title: "TARI" }), passage("own2", text, { title: "TARI" })];
     for (const found of [[], registry]) {
       const v = stub({ "tari": same, [`${REGISTRY} e la TARI?`]: found });
       expect((await turnPassages(v.find, v.findWords, { query: "tari", question: "e la TARI?", history: history(REGISTRY) })).sources).toEqual(
@@ -244,7 +244,7 @@ describe("short follow-ups (unit)", () => {
     }
     // Two words, one of them on the registry's hours only: not more than half, the library's own passages alone.
     const libraryQ = "e gli orari della biblioteca?";
-    const library = ["b1", "b2"].map((id) => passage(id, `Orari della biblioteca, servizio ${id}.`));
+    const library = ["b1", "b2"].map((id) => passage(id, `Orari della biblioteca, servizio ${id}.`, { title: "Biblioteca comunale" }));
     const l = stub({ "orari della biblioteca": library, [`${REGISTRY} ${libraryQ}`]: [hours] });
     const lr = await turnPassages(l.find, l.findWords, { query: "orari della biblioteca", question: libraryQ, history: history(REGISTRY) });
     expect(lr.sources.map((x) => x.chunkId)).toEqual(["b1", "b2"]);
@@ -362,6 +362,41 @@ describe("short follow-ups (unit)", () => {
     }
   });
 
+  it("leaves the earlier service only for a page titled by what the follow-up names; other new words say more about what it asks", async () => {
+    const PARKING = "Come si chiede il permesso di sosta per residenti?";
+    const parking = passage("parking", "Il permesso costa 30 euro l'anno. Si chiede all'ufficio mobilità in piazza Esempio 2.", { documentId: "doc_parking", title: "Permesso di sosta per residenti" });
+    const gym = passage("gym", "L'abbonamento costa 20 euro al mese. Le domande entro il 30 giugno.", { documentId: "doc_gym", title: "Palestra comunale" });
+    const turn = async (previous: string, question: string, own: SourcePassage[], found: SourcePassage[]) => {
+      const s = stub({ [question]: own, [`${previous} ${question}`]: found, [previous]: found });
+      return (await turnPassages(s.find, s.findWords, { query: question, question, history: history(previous) })).sources.map((x) => x.chunkId);
+    };
+    // Words that name no thing (a verb, a pronoun, «last»): the service's page, never the gym its own search found.
+    for (const question of ["Dove devo andare?", "Where do I go?", "Wo muss ich hin?", "Wie viel zahlt man im Jahr?", "Jusqu'à quand puis-je l'inscrire ?", "What's the last day to apply?"]) {
+      expect(await turn(PARKING, question, [gym], [parking]), question).toEqual(["parking"]);
+    }
+    // A thing it names (after an article or a preposition) with no page titled by it: nothing, never the identity card.
+    const CARD = "Quanto costa la carta d'identità elettronica?";
+    const card = passage("card", "La carta d'identità elettronica costa 22,21 euro e si paga allo sportello.", { documentId: "doc_card", title: "Carta d'identità elettronica" });
+    for (const question of ["Posso pagare la TARI con PagoPA?", "How much is the passport fee?", "Quanto costa il passaporto?", "Kann ich die Müllgebühr online zahlen?"]) {
+      expect(await turn(CARD, question, [], [card]), question).toEqual([]);
+    }
+    // With a page titled by it: that page, as a first question gets it.
+    const tari = passage("tari", "La TARI si paga con l'avviso PagoPA.", { documentId: "doc_tari", title: "TARI" });
+    expect(await turn(CARD, "Posso pagare la TARI con PagoPA?", [tari], [card])).toEqual(["tari"]);
+    // A fee word another service's answer and page have, and the nursery's pages not: nothing of the music school.
+    const NURSERY = "Iscrizione all'asilo nido";
+    const nursery = passage("nursery", "La retta va da 100 a 400 euro al mese.", { documentId: "doc_nursery", title: "Asilo nido comunale" });
+    const musicFaq = passage("musicFaq", "What is the music school tuition?\n\n60 euros a month.", { documentId: "doc_musicfaq", title: "What is the music school tuition?", verified: true });
+    const musicPage = passage("musicPage", "The tuition is 60 euros a month.", { documentId: "doc_music", title: "Music school" });
+    expect(await turn(NURSERY, "And the tuition?", [musicFaq, musicPage], [nursery])).toEqual([]);
+    // A verified answer that asks only what it names is enough: «E le mense?» with the canteen's answer.
+    const canteen = passage("canteen", "Mensa scolastica\n\nLa mensa è aperta ai bambini.", { documentId: "doc_canteen", title: "Mensa scolastica", verified: true });
+    expect(await turn(PARKING, "E le mense?", [canteen], [parking])).toEqual(["canteen"]);
+    // Who it is for names them without an article too: the service's passages that name them, or nothing.
+    const disabled = passage("disabled", "Per i disabili il permesso è gratuito.", { documentId: "doc_parking", title: "Permesso di sosta per residenti", heading: "Disabili" });
+    expect(await turn(PARKING, "Quanto pagano i disabili?", [gym], [disabled, parking])).toEqual(["disabled"]);
+  });
+
   it("keeps a verified answer's own words apart from the search's prefixes, and reads accents and word forms as the quotes do", async () => {
     const CARD = "Quanto costa la carta d'identità elettronica?";
     const price = passage("price", `${CARD}\n\nCosta 22,21 euro.`, { documentId: "doc_price", title: CARD, verified: true });
@@ -438,11 +473,16 @@ describe("short follow-ups (unit)", () => {
     const PREVIOUS = "Agevolazioni TARI";
     const reductions = passage("reductions", "Riduzione del 30% per i pensionati che vivono da soli.", { documentId: "doc_reductions", title: "Agevolazioni TARI" });
     const other = passage("other", "Riduzione per il compostaggio domestico.", { documentId: "doc_reductions", title: "Agevolazioni TARI", heading: "Compostaggio" });
-    const recipes = passage("recipes", "Tra i piatti della festa: carbonara e amatriciana.", { documentId: "doc_recipes", title: "Ricette della sagra" });
-    // A recipe question: the recipe page its own search found, nothing of the waste tax.
+    const recipes = passage("recipes", "Tra i piatti della festa: carbonara e amatriciana.", { documentId: "doc_recipes", title: "Carbonara e amatriciana" });
+    // A recipe question: the recipe page its own search found, its title naming the dish; nothing of the waste tax.
     const s = stub({ "E la carbonara?": [recipes], [`${PREVIOUS} E la carbonara?`]: [reductions, other], [PREVIOUS]: [reductions, other] });
     const r = await turnPassages(s.find, s.findWords, { query: "E la carbonara?", question: "E la carbonara?", history: history(PREVIOUS) });
     expect(r.sources.map((x) => x.chunkId)).toEqual(["recipes"]);
+    // A page of another topic that names the dish only in its text is no sign that the follow-up leaves the waste tax:
+    // nothing (never the waste tax's pages).
+    const fair = passage("fair", "Tra i piatti della festa: carbonara e amatriciana.", { documentId: "doc_fair", title: "Sagra d'estate" });
+    const f = stub({ "E la carbonara?": [fair], [`${PREVIOUS} E la carbonara?`]: [reductions, other], [PREVIOUS]: [reductions, other] });
+    expect((await turnPassages(f.find, f.findWords, { query: "E la carbonara?", question: "E la carbonara?", history: history(PREVIOUS) })).sources).toEqual([]);
     // Nothing of its own: nothing at all.
     const t = stub({ [`${PREVIOUS} E la carbonara?`]: [reductions, other], [PREVIOUS]: [reductions, other] });
     expect((await turnPassages(t.find, t.findWords, { query: "E la carbonara?", question: "E la carbonara?", history: history(PREVIOUS) })).sources).toEqual([]);
