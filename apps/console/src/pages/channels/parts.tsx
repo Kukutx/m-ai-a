@@ -1,6 +1,6 @@
 /**
- * Small parts of the Channels and Webhooks pages: a value to copy (an address to paste at a provider), a value the
- * server made that is shown only when asked (a verify token), a tick box with its help, and the attributes that keep
+ * Small parts of the Channels and Webhooks pages: a value to copy (an address to paste at a provider, a signing
+ * secret), a value the server made that is shown only when asked (a verify token), and the attributes that keep
  * password managers out of a service's fields.
  */
 import * as React from "react";

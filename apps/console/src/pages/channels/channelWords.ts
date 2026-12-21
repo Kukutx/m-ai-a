@@ -47,7 +47,7 @@ export function adapterNote(t: T, a: Pick<ChannelAdapterInfo, "id"> | null | und
 }
 
 /** The example in a test message's recipient: a number in international format where the service uses numbers. */
-export const recipientExample = (provider: string): string => (provider === "whatsapp" ? "+39…" : "");
+export const recipientExample = (t: T, provider: string): string => (provider === "whatsapp" ? t("e.g. {0}", "+39…") : "");
 
 /** The example under a new channel's name, after the service chosen; none for the simulator or an unknown service. */
 export function nameExample(t: T, provider: string): string {

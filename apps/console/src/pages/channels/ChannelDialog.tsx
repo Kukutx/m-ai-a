@@ -433,7 +433,7 @@ export function ChannelDialog({
                           maxLength={64}
                           dir="ltr"
                           required
-                          placeholder={recipientExample(view.adapter.id)}
+                          placeholder={recipientExample(t, view.adapter.id)}
                           value={testTo}
                           onChange={setTestTo}
                           hint={t("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")}
@@ -510,7 +510,7 @@ export function ChannelDialog({
                     inputMode="url"
                     dir="ltr"
                     maxLength={2048}
-                    placeholder="https://www.example.org/privacy"
+                    placeholder={t("e.g. {0}", "https://www.example.org/privacy")}
                     readOnly={!write}
                     value={view.form.privacyUrl}
                     onChange={(privacyUrl) => set({ privacyUrl })}
