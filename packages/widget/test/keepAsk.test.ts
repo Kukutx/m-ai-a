@@ -39,6 +39,13 @@ function sse(text: string): Response {
 let pausedNow = false;
 /** The conversations the server lists for the session's identity (History). */
 let listedIds: string[] = ["conv_1"];
+/** The anonymous ids the server closed to a conversation (close-identity), and those ended (revoke-identity). */
+let closedIds: Record<string, string> = {};
+let endedIds: string[] = [];
+/** close-identity answers when this resolves (a late answer), else at once. */
+let closeGate: Promise<void> | null = null;
+/** More of the public config (a person on call). */
+let configExtra: Json = {};
 
 /** The server; `conv`: more of conv_1 (a person asked for or answering); `theme`: more of the widget's look; `failing`: no answer comes. */
 function server(features: Json, conv: Json = {}, theme: Json = {}, failing = false) {
@@ -66,12 +73,29 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
           features,
           protocolVersion: "1",
           ...(pausedNow ? { paused: { mode: "notice" } } : {}),
+          ...configExtra,
         });
+      const anon = String((init?.headers as Record<string, string> | undefined)?.authorization ?? "").replace("Bearer tok_", "");
       if (path === "/v1/sessions") {
         const { anonymousId, userToken } = body as { anonymousId?: string; userToken?: string };
+        if (anonymousId && endedIds.includes(anonymousId)) return json({ error: { code: "conflict", message: "ended", details: { reason: "identity_ended" } } }, 409);
         const subject = userToken ? { id: "user:42", kind: "user", name: "Maria" } : { id: `anon:${anonymousId}`, kind: "anonymous", name: null };
-        return json({ token: `tok_${anonymousId ?? "u"}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject });
+        return json({ token: `tok_${anonymousId ?? "u"}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject, ...(userToken ? {} : { closedTo: closedIds[anonymousId!] ?? null }) });
       }
+      if (path === "/v1/conversations/conv_1/close-identity") {
+        if (closeGate) await closeGate;
+        if (listedIds.length !== 1 || listedIds[0] !== "conv_1") return json({ error: { code: "conflict", message: "others", details: { reason: "other_conversations" } } }, 409);
+        closedIds[anon] = "conv_1";
+        return json({ conversationId: "conv_1", until: new Date(Date.now() + 7 * 86_400_000).toISOString() });
+      }
+      if (path === "/v1/conversations/conv_1/handoff" && method === "POST") return json({ message: "Richiesta inoltrata.", url: null, requestedAt: OLD, expiresAt: null });
+      // The conversation's own events: open, nothing comes.
+      if (path === "/v1/conversations/conv_1/events") return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start() {} }) } as unknown as Response;
+      if (path === "/v1/conversations/conv_1/revoke-identity") {
+        endedIds.push(anon);
+        return json(undefined, 204);
+      }
+      if (path === "/v1/conversations" && method === "POST" && closedIds[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
       if (path === "/v1/conversations" && method === "POST") return json(one("conv_1", "Orari"));
       if (path === "/v1/conversations" && method === "GET") return json({ items: listedIds.map((id) => one(id, "Orari")), nextCursor: null });
       if (path === "/v1/conversations/conv_1" && method === "GET") return json(one("conv_1", "Orari"));
@@ -169,6 +193,10 @@ beforeEach(() => {
   window.sessionStorage.clear();
   pausedNow = false;
   listedIds = ["conv_1"];
+  closedIds = {};
+  endedIds = [];
+  closeGate = null;
+  configExtra = {};
 });
 
 afterEach(() => {
@@ -263,6 +291,11 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(card(w)).not.toBeNull();
     expect(kept()).toEqual([]);
     expect(opened(w)).toBe(true);
+    // Pressed again once the other one is gone: kept.
+    listedIds = ["conv_1"];
+    yes(w).click();
+    await until(() => !opened(w));
+    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
   });
 
   it("the site's own texts, where it set them: the question with its days, the line, the buttons; the server's line always", async () => {
@@ -336,7 +369,7 @@ describe("the question at the first close whether to keep the conversation (keep
     server(ASK);
     // This device keeps an earlier conversation; this tab has its own visitor already.
     const t = Date.now();
-    window.localStorage.setItem(KEPT_KEY, JSON.stringify([{ c: "conv_0", a: "b".repeat(24), w: "a-earlier", t, u: t + 7 * 86_400_000 }]));
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([{ c: "conv_0", a: "b".repeat(24), w: "a-earlier", t, u: t + 7 * 86_400_000, v: 2 }]));
     window.sessionStorage.setItem("m-ai-a:wgt_1:anon", "c".repeat(24));
     const w = mount();
     await ask(w);
@@ -352,11 +385,14 @@ describe("the question at the first close whether to keep the conversation (keep
     const w = mount();
     await ask(w);
     await closeAsks(w);
+    window.sessionStorage.setItem("m-ai-a:wgt_1:lang", "it");
     no(w).click();
     expect(opened(w)).toBe(false);
     expect(kept()).toEqual([]);
-    expect(JSON.parse(window.sessionStorage.getItem("m-ai-a:wgt_1:hidden")!)).toEqual(["conv_1"]);
-    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+    // At once, before any new conversation: the conversation's visitor id, its session and identity tag go; the
+    // visitor's language stays.
+    for (const k of ["anon", "session", "who", "conversation", "hidden"]) expect(window.sessionStorage.getItem(`m-ai-a:wgt_1:${k}`), k).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:lang")).toBe("it");
     expect(sent.some((r) => r.method === "DELETE")).toBe(false);
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
@@ -464,7 +500,7 @@ describe("the question at the first close whether to keep the conversation (keep
     no(w).click();
     expect(opened(w)).toBe(true);
     expect(kept()).toEqual([]);
-    expect(JSON.parse(window.sessionStorage.getItem("m-ai-a:wgt_1:hidden")!)).toEqual(["conv_1"]);
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
     await until(() => w.$(".ga-suggestion"));
   });
 
@@ -864,5 +900,370 @@ describe("No when the browser does not take the record of it (storage full or bl
     REAL.localStorage!.get!.call(window).setItem(KEPT_KEY, JSON.stringify([rec("conv_0"), rec("conv_1")]));
     menuItem(w, IT.clearChat).click();
     expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+  });
+});
+
+describe("the choice to keep, answered late by the server (1.0.55)", () => {
+  /** close-identity held until release() (a slow network). */
+  const hold = () => {
+    let release!: () => void;
+    closeGate = new Promise<void>((r) => (release = r));
+    return () => release();
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+  const closing = (sent: { path: string }[]) => sent.filter((r) => r.path.endsWith("/close-identity")).length;
+  const keepItem = async (w: W) => {
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    await until(() => !w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!.hidden);
+    return w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!;
+  };
+  const yesPending = async () => {
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    closeBtn(w).click();
+    await until(() => card(w));
+    yes(w).click();
+    await until(() => closing(sent) === 1);
+    return { w, sent, release };
+  };
+
+  it("Yes, then No before the answer: nothing is written, the conversation's id is gone at once", async () => {
+    const { w, release } = await yesPending();
+    no(w).click();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+    expect(opened(w)).toBe(false);
+  });
+
+  it("Yes, then Delete conversation before the answer: nothing is written", async () => {
+    const { w, release } = await yesPending();
+    menuItem(w, IT.clearChat).click();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("Yes, then New conversation before the answer: nothing is written, the new one asks nothing", async () => {
+    const { w, release } = await yesPending();
+    menuItem(w, IT.newChat).click();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    expect(card(w)).toBeNull();
+  });
+
+  it("Yes, then someone else uses the widget (a sign-in) before the answer: nothing is written", async () => {
+    const { w, release } = await yesPending();
+    w.handle.identify(async () => "user-token");
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("the menu's Keep, then Delete conversation before the answer: nothing is written", async () => {
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    menuItem(w, IT.clearChat).click();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    // Nothing said either: the visitor moved on.
+    expect(w.$(".ga-banner")).toBeNull();
+  });
+
+  it("the menu's Keep, then New conversation before the answer: nothing is written", async () => {
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    menuItem(w, IT.newChat).click();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    expect(w.$(".ga-banner")).toBeNull();
+  });
+
+  it("the menu's Keep, then a close before the answer: a choice already, nothing asked; kept when the answer comes", async () => {
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    closeBtn(w).click();
+    await until(() => !opened(w));
+    expect(card(w)).toBeNull();
+    release();
+    await until(() => kept().length === 1);
+    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+  });
+
+  it("the menu's Keep, then a request for a person before the answer: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+    await settle();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("Yes, then a close before the answer: nothing is written", async () => {
+    const { w, release } = await yesPending();
+    closeBtn(w).click();
+    await until(() => !opened(w));
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("Yes, then a request for a person before the answer: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    const { w, sent, release } = await yesPending();
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+    await settle();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("Yes, then another view before the answer (the card goes with its banners): nothing is written", async () => {
+    const { w, release } = await yesPending();
+    menuItem(w, IT.history).click();
+    await until(() => !card(w));
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("answered in time: kept, with the server's end and marked as closed by the server", async () => {
+    const { w, release } = await yesPending();
+    release();
+    await until(() => !opened(w));
+    const [k] = JSON.parse(window.localStorage.getItem(KEPT_KEY)!) as { c: string; v?: number; u: number }[];
+    expect(k).toMatchObject({ c: "conv_1", v: 2 });
+    expect(k!.u).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
+  });
+});
+
+describe("what the device keeps holds only with the server's closure (1.0.55)", () => {
+  const rec = (a: string, c = "conv_1", v?: number) => {
+    const t = Date.now();
+    return { c, a, w: `a${[...`anon:${a}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 7).toString(36)}`, t, u: t + 7 * 86_400_000, ...(v ? { v } : {}) };
+  };
+  const ID = "k".repeat(24);
+  const sessions = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions").map((r) => (r.body as { anonymousId?: string }).anonymousId);
+
+  it("a record from before (no closure mark) is dropped with the question on, and its id is not taken up", async () => {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID)]));
+    const sent = server(ASK);
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(ID);
+    expect(sessions(sent)).not.toContain(ID);
+  });
+
+  it("the question off: a record from before stays as it was", async () => {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID)]));
+    server(KEEP);
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+  });
+
+  it("a record whose id the server does not hold closed to it is dropped, and the visitor starts under a new id", async () => {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID, "conv_1", 2)]));
+    const sent = server(ASK);
+    const w = mount();
+    w.handle.open();
+    await until(() => sessions(sent).length >= 2);
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    expect(sessions(sent)[0]).toBe(ID);
+    expect(sessions(sent).at(-1)).not.toBe(ID);
+    // What reads it now does so under the new id, which the server does not let reach it.
+    const reads = sent.filter((r) => r.path.startsWith("/v1/conversations/conv_1"));
+    expect(sent.indexOf(reads[0]!)).toBeGreaterThan(sent.findLastIndex((r) => r.path === "/v1/sessions"));
+  });
+
+  it("held closed by the server: taken up", async () => {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID, "conv_1", 2)]));
+    closedIds[ID] = "conv_1";
+    server(ASK);
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+  });
+
+  it("past its days on the server, or deleted from another device's copy: the id gets no session, its record goes, a new id", async () => {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID, "conv_1", 2)]));
+    closedIds[ID] = "conv_1";
+    endedIds = [ID];
+    const sent = server(ASK);
+    const w = mount();
+    w.handle.open();
+    await until(() => sessions(sent).length >= 2);
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    expect(sessions(sent)[0]).toBe(ID);
+    expect(sessions(sent).at(-1)).not.toBe(ID);
+  });
+
+  it("a new conversation under an id the server closed (the question turned off meanwhile): started under a new id", async () => {
+    window.sessionStorage.setItem("m-ai-a:wgt_1:anon", ID);
+    closedIds[ID] = "conv_0";
+    const sent = server(KEEP);
+    const w = mount();
+    await ask(w);
+    const created = sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST");
+    expect(created).toHaveLength(2);
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(ID);
+    expect(w.$(".ga-msg-assistant")!.textContent).toContain(ANSWER);
+  });
+
+  it("No: right after it, nothing of the conversation's id stays in this browser; the language, the acknowledgement and another kept record stay", async () => {
+    const other = rec("o".repeat(24), "conv_0", 2);
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([other]));
+    window.sessionStorage.setItem("m-ai-a:wgt_1:anon", "t".repeat(24)); // this tab's own visitor: the other is not taken up
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    window.sessionStorage.setItem("m-ai-a:wgt_1:lang", "it");
+    window.sessionStorage.setItem("m-ai-a:wgt_1:privacyAck", `v1,${Date.now()}`);
+    closeBtn(w).click();
+    await until(() => card(w));
+    no(w).click();
+    for (const k of ["anon", "session", "who", "conversation", "hidden", "shown", "previous"]) expect(window.sessionStorage.getItem(`m-ai-a:wgt_1:${k}`), k).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:lang")).toBe("it");
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:privacyAck")).toMatch(/^v1,/);
+    expect(JSON.parse(window.localStorage.getItem(KEPT_KEY)!)).toEqual([other]);
+  });
+});
+
+describe("deleted from this device in another tab, or while the page was in the back/forward cache (1.0.55)", () => {
+  const keepFromMenu = async (w: W) => {
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    await until(() => !w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!.hidden);
+    w.$("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!.click();
+    await until(() => kept().length === 1);
+  };
+  const typed = (w: W, text: string) => {
+    const box = w.$<HTMLTextAreaElement>("textarea")!;
+    box.value = text;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    return box;
+  };
+  const storageEvent = (key: string, oldValue: string | null, area: Storage) =>
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: area.getItem(key), storageArea: area }));
+
+  it("the kept conversation deleted in another tab: here it goes too, with the words not sent and this tab's id", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    await keepFromMenu(w);
+    const box = typed(w, "Una domanda non inviata");
+    const before = window.localStorage.getItem(KEPT_KEY);
+    window.localStorage.setItem(KEPT_KEY, "[]"); // what Delete conversation does there
+    storageEvent(KEPT_KEY, before, window.localStorage);
+    await until(() => !w.$(".ga-msg-assistant"));
+    expect(box.value).toBe("");
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:session")).toBeNull();
+  });
+
+  it("another conversation's record changed in another tab: nothing here changes", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
+    const t = Date.now();
+    const other = JSON.stringify([{ c: "conv_9", a: "z".repeat(24), w: "a0", t, u: t + 86_400_000, v: 2 }]);
+    storageEvent(KEPT_KEY, other, window.localStorage);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-msg-assistant")).not.toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBe(anon);
+  });
+
+  it("the conversation on screen deleted from this device in another tab (the browser's storage): it goes here too", async () => {
+    server({ feedback: true, sources: true, history: true });
+    const w = mount();
+    await ask(w);
+    const box = typed(w, "Una domanda non inviata");
+    window.localStorage.setItem("m-ai-a:wgt_1:hidden", JSON.stringify(["conv_1"]));
+    storageEvent("m-ai-a:wgt_1:hidden", null, window.localStorage);
+    await until(() => !w.$(".ga-msg-assistant"));
+    expect(box.value).toBe("");
+  });
+
+  it("back from the back/forward cache after the kept conversation was deleted meanwhile: it goes", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    await keepFromMenu(w);
+    window.dispatchEvent(new Event("pagehide"));
+    window.localStorage.setItem(KEPT_KEY, "[]");
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await until(() => !w.$(".ga-msg-assistant"));
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+  });
+
+  it("Delete conversation on the kept one: the server ends its id, and nothing of it stays here", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    await keepFromMenu(w);
+    menuItem(w, IT.clearChat).click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/revoke-identity"));
+    expect(sent.filter((r) => r.method === "DELETE")).toEqual([]);
+    expect(kept()).toEqual([]);
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+  });
+
+  it("back from the back/forward cache with nothing changed: the conversation stays", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    await keepFromMenu(w);
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-msg-assistant")).not.toBeNull();
+  });
+
+  it("a History row gone from this device meanwhile: pressed, it opens nothing and goes", async () => {
+    const sent = server({ feedback: true, sources: true, history: true });
+    listedIds = ["conv_1", "conv_0"];
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$$(".ga-history-item").length === 2);
+    window.localStorage.setItem("m-ai-a:wgt_1:hidden", JSON.stringify(["conv_1"]));
+    const before = sent.length;
+    w.$$(".ga-history-item")[0]!.querySelector<HTMLButtonElement>("button")!.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$$(".ga-history-item")).toHaveLength(1);
+    expect(sent.slice(before).filter((r) => r.path.startsWith("/v1/conversations/conv_1"))).toEqual([]);
   });
 });

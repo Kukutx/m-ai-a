@@ -34,9 +34,10 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
         h("span", { text: conv.title || t.untitled }),
         h("small", { text: new Date(conv.updatedAt).toLocaleString(env.lang, { dateStyle: "medium", timeStyle: "short" }) }),
       );
-      open.addEventListener("click", () => void chat.load(conv.id));
       const del = h("button", { class: "ga-icon-btn", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
       const row = h("div", { class: "ga-history-item" }, open, del);
+      // Checked again when pressed: gone from this device meanwhile (another tab), it opens nothing.
+      open.addEventListener("click", () => (client.listed(conv.id) ? void chat.load(conv.id) : row.remove()));
       del.addEventListener("click", async () => {
         try {
           await client.deleteConversation(conv.id);
