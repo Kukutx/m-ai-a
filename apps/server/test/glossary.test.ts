@@ -33,6 +33,7 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://shop.example.com";
 const group = (terms: string[], language: string | null = null) => ({ terms, language });
 const expand = (question: string, groups: ReturnType<typeof group>[], language: string | null = null) => glossaryExpansion(question, readyGlossary(groups), language);
 const alternatives = (question: string, groups: ReturnType<typeof group>[], language: string | null = null) =>
@@ -224,16 +225,29 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     const src = await call("POST", "/sources", { name: "Town pages", type: "manual" });
     for (const d of docs) expect((await call("PUT", `/sources/${src.body.id as string}/documents`, d)).status).toBe(200);
     const assistant = await call("POST", "/assistants", { name: "Help", sourceIds: [src.body.id] });
+    /** The admin's test search: titles, a glossary passage marked with «+». */
     const titles = async (q: string, limit = 20) => {
       const r = await call("GET", `/assistants/${assistant.body.id as string}/search?q=${encodeURIComponent(q)}&limit=${limit}`);
       expect(r.status).toBe(200);
-      return (r.body.results as { title: string }[]).map((x) => x.title);
+      return (r.body.results as { title: string; glossary?: boolean }[]).map((x) => (x.glossary ? `+${x.title}` : x.title));
+    };
+    /** The API's search, as a visitor's page calls it: its titles. */
+    const widget = await call("POST", "/widgets", { assistantId: assistant.body.id, name: "Site", allowedOrigins: [ORIGIN] });
+    const visitor = async () => {
+      const r = await app.request("/v1/sessions", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ widgetId: (widget.body.widget as { id: string }).id, anonymousId: "anon-glossary-abcdefghijklmnop" }) });
+      expect(r.status).toBe(201);
+      return ((await r.json()) as { token: string }).token;
+    };
+    const search = async (q: string, limit: number) => {
+      const r = await app.request("/v1/search", { method: "POST", headers: { origin: ORIGIN, authorization: `Bearer ${await visitor()}`, "content-type": "application/json" }, body: JSON.stringify({ query: q, limit }) });
+      expect(r.status).toBe(200);
+      return ((await r.json()) as { results: { title: string }[] }).results.map((x) => x.title);
     };
     const save = async (groups: ReturnType<typeof group>[] | { terms: string[] }[]) => {
       const now = await call("GET", "/search-glossary");
       return call("PUT", "/search-glossary", { groups, revision: now.body.revision });
     };
-    return { tenantId, call, titles, save };
+    return { tenantId, call, titles, search, save };
   };
 
   it("applies a saved glossary to the next search and its removal to the one after, and refuses a stale save", async () => {
@@ -246,13 +260,13 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
 
     const saved = await t.call("PUT", "/search-glossary", { groups: [{ terms: ["rubbish", " Refuse   collection "] }], revision: 0 });
     expect(saved).toEqual({ status: 200, body: { groups: [group(["rubbish", "Refuse collection"])], revision: 1 } });
-    expect(await t.titles("rubbish timetable")).toEqual(["Refuse collection"]);
+    expect(await t.titles("rubbish timetable")).toEqual(["+Refuse collection"]);
 
     // A save from the revision before is refused, names the revision now, and changes nothing.
     const stale = await t.call("PUT", "/search-glossary", { groups: [], revision: 0 });
     expect(stale.status).toBe(409);
     expect(stale.body.error).toMatchObject({ details: { reason: "changed", revision: 1 } });
-    expect(await t.titles("rubbish timetable")).toEqual(["Refuse collection"]);
+    expect(await t.titles("rubbish timetable")).toEqual(["+Refuse collection"]);
 
     const short = await t.call("PUT", "/search-glossary", { groups: [{ terms: ["Same", "same"] }], revision: 1 });
     expect(short.status).toBe(400);
@@ -302,14 +316,39 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect((await t.save([group(["anagrafe", "servizi demografici"])])).status).toBe(200);
     for (const [limit, before] of [[6, before6], [5, before5], [3, before3]] as const) {
       const after = await t.titles("anagrafe", limit);
-      // The same passages in the same order, then the glossary's, each page once.
+      // The same passages in the same order, then the glossary's, marked, each page once.
       expect(after.slice(0, limit)).toEqual(before);
       expect(after.slice(limit)).toHaveLength(GLOSSARY_EXTRA);
-      expect(after.slice(limit).every((x) => !before.includes(x) && (x.startsWith("Servizi demografici") || x === "Both"))).toBe(true);
+      expect(after.slice(limit).every((x) => !before.includes(x.slice(1)) && (x.startsWith("+Servizi demografici") || x === "+Both"))).toBe(true);
       expect(new Set(after).size).toBe(after.length);
     }
-    // With room left, the glossary's fill it.
-    expect(await t.titles("servizi demografici", 20)).toEqual(expect.arrayContaining(["General 1", "Office 7", "Servizi demografici D"]));
+    // The API's search never gives more than its limit: here the query's own, as they were.
+    expect(await t.search("anagrafe", 5)).toEqual(before5);
+    expect(await t.search("anagrafe", 3)).toEqual(before3);
+    // With room left, the glossary's fill it, in the API's search too.
+    expect(await t.titles("servizi demografici", 20)).toEqual(expect.arrayContaining(["+General 1", "+Office 7", "Servizi demografici D"]));
+    // The API's results are citations: unmarked, the query's own first.
+    const room = await t.search("servizi demografici", 10);
+    expect(room).toHaveLength(10);
+    expect(room.slice(0, 5).sort()).toEqual(["Both", "Servizi demografici A", "Servizi demografici B", "Servizi demografici C", "Servizi demografici D"]);
+    expect(room.slice(5).every((x) => /^(General|Office) /.test(x))).toBe(true);
+  });
+
+  it("gives an answer a page the glossary finds before the question's own that hold fewer of its words", async () => {
+    const t = await tenant([
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({ title: `Library ${i}`, content: `Opening hours of reading room ${i}.` })),
+      { title: "Registry notes", content: "The anagrafe keeps the population register." },
+      { title: "Servizi demografici", content: "Servizi demografici: opening hours Monday to Friday, 9 to 12." },
+    ]);
+    const before = await t.titles("anagrafe opening hours", 6);
+    expect(before.filter((x) => x.startsWith("Library"))).toHaveLength(before.length);
+    expect((await t.save([group(["anagrafe", "servizi demografici"])])).status).toBe(200);
+    const after = await t.titles("anagrafe opening hours", 6);
+    // The office's page first, then every one of the question's own, in their order.
+    expect(after[0]).toBe("+Servizi demografici");
+    expect(after.slice(1)).toEqual(before);
+    // The API's search keeps its limit and the query's own first.
+    expect(await t.search("anagrafe opening hours", 6)).toEqual(before);
   });
 
   it("finds pages with and without accents, and pages for an abbreviation, never pages for a common word", async () => {
@@ -320,10 +359,10 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
       { title: "Contatti", content: "Scrivi a info@example.it per tutto." },
     ]);
     expect((await t.save([group(["old town", "Città vecchia"]), group(["upper town", "Città alta"]), group(["IT", "informatica"])])).status).toBe(200);
-    expect(await t.titles("old town")).toEqual(["Città vecchia"]);
+    expect(await t.titles("old town")).toEqual(["+Città vecchia"]);
     // The alternative written with accents also finds the page that has none.
-    expect(await t.titles("upper town")).toEqual(["Citta alta"]);
-    expect(await t.titles("IT")).toEqual(["Ufficio informatica"]);
+    expect(await t.titles("upper town")).toEqual(["+Citta alta"]);
+    expect(await t.titles("IT")).toEqual(["+Ufficio informatica"]);
     expect(await t.titles("informatica")).toEqual(["Ufficio informatica"]);
   });
 });

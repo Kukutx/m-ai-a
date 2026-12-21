@@ -23,6 +23,13 @@ export interface RetrieveParams {
    * so a follow-up search can reach a document's other sections instead of the same two again.
    */
   exclude?: string[];
+  /**
+   * Where passages only the search glossary finds may go (1.0.55): "added" (default, answers and the console's Test
+   * search) in the places the question's own leave free and up to GLOSSARY_EXTRA past `limit`, each before the
+   * question's own passages that hold fewer of its terms; "free" (the API's search) only in free places, after the
+   * question's own, never past `limit`.
+   */
+  glossaryPlaces?: "added" | "free";
 }
 
 interface Candidate {
@@ -57,23 +64,49 @@ export const coversQuestion = (hit: number, words: number) => words > 0 && hit *
  * Whether a passage holds enough of the terms (coversQuestion), matched as the keyword search matches them. `credit`:
  * the terms it holds through the search glossary (glossaryCredit), for the glossary's own search.
  */
-const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => {
-  if (terms.size === 0) return false;
+const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => coversQuestion(termsHeld(c, terms, credit), terms.size);
+/** How many of the terms a passage holds, as coversTerms counts them. */
+const termsHeld = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => {
+  if (terms.size === 0) return 0;
   const list = searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`);
   const words = new Set(list);
   const credited = credit?.(list);
   let hit = 0;
   for (const t of terms) if (termMatches(t, words) || credited?.has(t)) hit++;
-  return coversQuestion(hit, terms.size);
+  return hit;
 };
 
 /**
  * The hits of a question's glossary search (1.0.55) that cover the question through it (`terms` with the words its
- * matched terms stand for, `credit`), in their order. retrieve() gives them after the question's own passages, which
- * they never replace or move: an exact match is never pushed out by pages that only use another term of a group.
+ * matched terms stand for, `credit`), in their order. retrieve() adds them to the question's own passages, which they
+ * never replace: an exact match is never pushed out by pages that only use another term of a group.
  */
 export function glossaryHits<T extends PassageText>(found: T[], terms: Set<string>, credit: (words: string[]) => Set<string>): T[] {
   return found.filter((c) => coversTerms(c, terms, credit));
+}
+
+/**
+ * The question's own passages with those of its glossary (1.0.55): every one of its own, in their order; a glossary
+ * passage goes before the first of them that holds fewer of the question's terms than it does through the glossary
+ * (an office's page for "anagrafe opening hours" before pages that only have "opening hours"), else after them. On a
+ * tie the question's own come first. The glossary's keep their order.
+ */
+export function withGlossaryPassages<T>(
+  own: T[],
+  extra: T[],
+  terms: Set<string>,
+  credit: (words: string[]) => Set<string>,
+  text: (x: T) => PassageText = (x) => x as PassageText,
+): T[] {
+  const out: T[] = [];
+  const held = extra.map((c) => termsHeld(text(c), terms, credit));
+  let next = 0;
+  for (const c of own) {
+    const mine = termsHeld(text(c), terms);
+    while (next < extra.length && held[next]! > mine) out.push(extra[next++]!);
+    out.push(c);
+  }
+  return [...out, ...extra.slice(next)];
 }
 /** Glossary passages a search adds when the question's own filled its places (retrieve), at most as many as its limit. */
 export const GLOSSARY_EXTRA = 2;
@@ -580,20 +613,30 @@ export async function retrieve(
     const seen = new Set(picked.map((x) => x.c.id));
     for (const c of ranked) if (!seen.has(c.id) && picked.length < limit) consider(c);
   }
-  // The glossary's passages (1.0.55) come after the question's own, which stay as they are without a glossary: the same
+  // The glossary's passages (1.0.55) join the question's own, which stay as they are without a glossary: the same
   // passages in the same order, none left out. They fill the places the question's own left free, or add up to
   // GLOSSARY_EXTRA when it filled them; a passage already given, a copy of one or a third of its document is not added.
-  if (extras.length) {
-    const most = Math.max(limit, picked.length + Math.min(GLOSSARY_EXTRA, limit));
+  // Each goes before the first of the question's own that holds fewer of its terms (withGlossaryPassages).
+  const fromGlossary = new Set<string>();
+  if (extras.length && glossary) {
+    const free = p.glossaryPlaces === "free";
+    const most = free ? limit : Math.max(limit, picked.length + Math.min(GLOSSARY_EXTRA, limit));
     const given = new Set(picked.flatMap((x) => [x.c.id, ...x.alike.map((a) => a.id)]));
+    const added: Copy[] = [];
     for (const c of extras) {
-      if (picked.length >= most) break;
+      if (picked.length + added.length >= most) break;
       if (given.has(c.id) || (perDoc.get(c.document_id) ?? 0) >= (c.verified ? 1 : 2)) continue;
       const next: Copy = { c, tokens: shingles(c.content), alike: [] };
-      if (picked.some((x) => x.c.document_id !== c.document_id && sameText(x, next))) continue;
+      if ([...picked, ...added].some((x) => x.c.document_id !== c.document_id && sameText(x, next))) continue;
       count(c.document_id, 1);
       given.add(c.id);
-      picked.push(next);
+      fromGlossary.add(c.id);
+      added.push(next);
+    }
+    if (free) picked.push(...added);
+    else if (added.length) {
+      const merged = withGlossaryPassages(picked, added, glossary.terms, glossary.credit, (x) => x.c);
+      picked.splice(0, picked.length, ...merged);
     }
   }
   // How close each vector hit is to the question (answers that only quote passages use it).
@@ -612,6 +655,7 @@ export async function retrieve(
     ...(c.event_start ? { eventStart: c.event_start, eventEnd: c.event_end } : {}),
     ...(c.verified ? { verified: true } : {}),
     ...(similarity.has(c.id) ? { similarity: similarity.get(c.id)! } : {}),
+    ...(fromGlossary.has(c.id) ? { glossary: true } : {}),
   });
   const pickedIds = new Set(picked.map((x) => x.c.id));
   return picked.map(({ c, alike }, i) => {

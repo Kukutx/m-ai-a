@@ -559,6 +559,8 @@ async function searchTester() {
                     "li",
                     { dir: "auto" },
                     /^https?:\/\//i.test(x.url ?? "") ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", text: x.title }) : h("strong", { text: x.title }),
+                    // Not in what the question's own words find: added by the search glossary (below), as answers get it.
+                    x.glossary ? h("div", { class: "small muted", text: tx("Found through the search glossary") }) : null,
                     h("div", { class: "small muted", text: x.snippet }),
                   ),
                 ),

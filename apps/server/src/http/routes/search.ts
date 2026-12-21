@@ -1,7 +1,7 @@
 /** Knowledge search without an answer: for a help-center search box, or to test what the assistant would find. */
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SearchGlossary, SearchRequest, SearchResponse } from "@m-ai-a/protocol";
+import { AdminSearchResponse, SearchGlossary, SearchRequest, SearchResponse } from "@m-ai-a/protocol";
 import { getAssistant, widgetPausedNow } from "../../db/store.js";
 import { cleanGlossary, loadGlossary, storedGlossary } from "../../knowledge/glossary.js";
 import { retrieve } from "../../knowledge/retrieve.js";
@@ -26,8 +26,8 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/search", tag: "Chat", summary: "Search the knowledge (no AI answer)",
       description:
-        "Returns the passages the assistant would read for this query, best first, from the knowledge this visitor may read: up to `limit`, then up to 2 " +
-        "more that only the organization's search glossary finds, which never take the place of the others. " +
+        "Returns the passages the assistant would read for this query, best first, from the knowledge this visitor may read, at most `limit`: " +
+        "the query's own, then, in the places they leave free, those that only the organization's search glossary finds. " +
         "No model is called (unless embeddings are configured), so it is fast and cheap: use it for a search box or to suggest " +
         "articles before a contact form. Queries are counted in Insights. 403 `widget_paused` while the widget is paused. " +
         "Where the widget asks for its privacy acknowledgement before a search (`theme.privacyAck.alsoBefore` holds `search`), " +
@@ -52,23 +52,24 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
         query: body.query,
         modelQuery: forModel(assistant, body.query),
         limit: body.limit,
+        glossaryPlaces: "free",
       });
       const query = assistant.redact_pii ? redactPii(body.query) : body.query;
       void sql`INSERT INTO searches (tenant_id, widget_id, assistant_id, query, result_count)
                VALUES (${widget.tenant_id}, ${widget.id}, ${assistant.id}, ${query.slice(0, 500)}, ${passages.length})`.catch((err: unknown) =>
         s.log.warn({ err }, "could not record search"),
       );
-      // Up to `limit`, then the passages the search glossary adds after them (retrieve).
-      const res: SearchResponse = { results: passages.map(toCitation) };
+      const res: SearchResponse = { results: passages.slice(0, body.limit ?? 5).map(toCitation) };
       return c.json(res);
     });
 
   route(app, {
       method: "get", path: "/v1/admin/assistants/{id}/search", tag: "Admin", summary: "Test what the assistant finds for a query",
       description:
-        "The passages retrieval returns for `q`, as a visitor with the given access groups would get them (not recorded in Insights). " +
+        "The passages retrieval returns for `q`, as a visitor with the given access groups would get them (not recorded in Insights): up to `limit`, " +
+        "and up to 2 more that only the organization's search glossary finds, as an answer gets them, each with `glossary: true`. " +
         "Each search may call the embeddings model: up to RATE_LIMIT_ADMIN_SEARCHES_PER_MINUTE (60 by default) a minute per tenant, then 429 `rate_limited` with `Retry-After`.",
-      auth: "admin", query: AdminSearchQuery, response: { status: 200, schema: SearchResponse },
+      auth: "admin", query: AdminSearchQuery, response: { status: 200, schema: AdminSearchResponse },
     },
     async (c, { query }) => {
       await s.limiter.hit(`search:tenant:${c.get("tenantId")}`, s.cfg.RATE_LIMIT_ADMIN_SEARCHES_PER_MINUTE, 60);
@@ -83,7 +84,8 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
         modelQuery: forModel(assistant, query.q),
         limit: query.limit,
       });
-      return c.json({ results: passages.map(toCitation) });
+      // Up to `limit`, and the passages the search glossary adds (retrieve), marked: an admin sees why they are there.
+      return c.json({ results: passages.map((x) => ({ ...toCitation(x), ...(x.glossary ? { glossary: true } : {}) })) });
     });
 
   // The organization's search glossary (1.0.55): its revision is read by every search, so a save applies to the next question.

@@ -72,6 +72,8 @@ export interface SourcePassage {
    * Not in the index: read when the question was asked.
    */
   official?: string | undefined;
+  /** Found only through the organization's search glossary (1.0.55), added to the question's own passages. */
+  glossary?: boolean | undefined;
   /**
    * An article of a national law read from the country's database of laws (1.0.54, read_law_article): which act and
    * article, and which commi the passage holds (`whole`: all of them). The answer check compares the answer with it.

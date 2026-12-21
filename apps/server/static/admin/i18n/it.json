@@ -963,6 +963,7 @@
 "Team and sign-in": "Utenti e accesso",
 "Test": "Prova",
 "Test search": "Prova la ricerca",
+"Found through the search glossary": "Trovato con il glossario di ricerca",
 "Group {0}: a phrase can have at most {1} words.": "Gruppo {0}: un'espressione può avere al massimo {1} parole.",
 "Group {0}: write two to {1} different words or phrases, one per line.": "Gruppo {0}: scrivi da due a {1} parole o espressioni diverse, una per riga.",
 "Group {0}: add a word the search looks for: common words and single letters alone are not searched in pages.": "Gruppo {0}: aggiungi una parola che la ricerca cerca: parole comuni e lettere singole da sole non vengono cercate nelle pagine.",

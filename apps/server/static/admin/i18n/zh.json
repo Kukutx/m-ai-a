@@ -963,6 +963,7 @@
 "Team and sign-in": "用户与登录",
 "Test": "测试",
 "Test search": "测试搜索",
+"Found through the search glossary": "通过搜索词表找到",
 "Group {0}: a phrase can have at most {1} words.": "第 {0} 组：一个短语最多 {1} 个词。",
 "Group {0}: write two to {1} different words or phrases, one per line.": "第 {0} 组：请写两到 {1} 个不同的词或短语，每行一个。",
 "Group {0}: add a word the search looks for: common words and single letters alone are not searched in pages.": "第 {0} 组：请加一个搜索会查找的词：只有常用词或单个字母时，不会在页面中查找。",
