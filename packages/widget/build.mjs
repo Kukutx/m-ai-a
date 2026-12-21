@@ -371,7 +371,15 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
 // App 237 KB (2026-12-21, 1.0.55: header icon, quick replies width; measured 242,568 B, 2,460 B more than 240,108; final
 // value set at the cut).
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 237 * 1024, look: 27.5 * 1024 };
+// App 237 KB (2026-12-21, 1.0.55; measured 242,251 / 72,405 B gzip, 2,143 / 523 B more than 235 KB's 240,108 / 71,882):
+// the question at the first close whether to keep the conversation on this device (features.keepAsk), its English texts.
+// App 238 KB (2026-12-21, 1.0.55; measured 243,014 / 72,606 B gzip, 763 / 201 B more than 237 KB's 242,251 / 72,405):
+// that question's review fixes (focus, storage full, paused, inline) and the way back to the previous conversation kept
+// for the tab.
+// App 240 KB (2026-12-21, 1.0.55; measured 245,165 / 73,298 B gzip, 2,151 / 692 B more than 238 KB's 243,014 / 72,606):
+// each kept conversation kept on its own (a new anonymous id per conversation, the server's count before keeping), the
+// card's own-device line, the box emptied with Delete conversation.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 240 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

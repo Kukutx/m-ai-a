@@ -182,4 +182,12 @@ export default {
   kept: "Kjo bisedë mbetet në këtë pajisje edhe pasi të mbyllni shfletuesin (afati i ruajtjes: {date}). Kushdo që përdor këtë shfletues mund ta hapë.",
   unkept: "Kjo bisedë nuk ruhet më në këtë pajisje: do të zhduket kur të mbyllni këtë skedë.",
   keepServer: "Serveri e ruan veçmas, sipas rregullave të kësaj faqeje.",
+  keepAsk: "Dëshironi ta ruani këtë bisedë në këtë pajisje për {n} ditë?",
+  keepAskOne: "Dëshironi ta ruani këtë bisedë në këtë pajisje për 1 ditë?",
+  keepAskWho: "Kushdo që përdor këtë shfletues mund ta hapë.",
+  keepAskYes: "Po, ruaje",
+  keepAskNo: "Jo",
+  keepAskOwn: "Zgjidhni «Po» vetëm në pajisjen tuaj, jo në një kompjuter publik.",
+  keepAskReplaces: "Zëvendëson bisedën e ruajtur këtu më parë.",
+  conversationGone: "Kjo bisedë nuk është më e disponueshme.",
 } satisfies Strings;

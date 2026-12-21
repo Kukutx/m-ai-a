@@ -1,0 +1,240 @@
+// @vitest-environment happy-dom
+// With the close question on (features.keepAsk, 1.0.55), each conversation is kept on its own: the client starts each
+// new conversation under a new anonymous id, keeping the visitor's own choices; never while a request for a person is
+// followed in the tab. The record of conversations asked about holds each one once, and nothing while the question is off.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Client } from "../src/client.js";
+
+const KEY = (name: string) => `m-ai-a:wgt_1:${name}`;
+const ASK = { storage: "session", keep: true, keepDays: 7, keepAsk: true };
+const OLD = "2025-11-20T10:39:00.000Z";
+
+let anonIds: (string | undefined)[] = [];
+let n = 0;
+/** The anonymous ids the server closed to a conversation (close-identity); close-identity waits for closeGate. */
+let closed: Record<string, string> = {};
+let closeGate: Promise<void> | null = null;
+/** The end close-identity gives (the server's days), else 7 days from now. */
+let closeUntil: number | null = null;
+
+function stub(features: object) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const body = init?.body ? (JSON.parse(String(init.body)) as { anonymousId?: string; userToken?: string }) : {};
+      const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+      const anon = String((init?.headers as Record<string, string> | undefined)?.authorization ?? "").replace("Bearer tok_", "");
+      if (path.endsWith("/config")) return json({ widgetId: "wgt_1", theme: {}, features });
+      if (path === "/v1/sessions") {
+        if (body.userToken) return json({ token: "tok_user", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "user:42", kind: "user", name: null } });
+        anonIds.push(body.anonymousId);
+        return json({ token: `tok_${body.anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${body.anonymousId}`, kind: "anonymous", name: null }, closedTo: closed[body.anonymousId!] ?? null });
+      }
+      const close = /^\/v1\/conversations\/([^/]+)\/close-identity$/.exec(path);
+      if (close) {
+        if (closeGate) await closeGate;
+        closed[anon] = close[1]!;
+        return json({ conversationId: close[1], until: new Date(closeUntil ?? Date.now() + 7 * 86_400_000).toISOString() });
+      }
+      if (path === "/v1/conversations" && closed[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
+      if (path === "/v1/conversations") return json({ id: `conv_${++n}`, title: null, createdAt: OLD, updatedAt: OLD });
+      return new Response("{}", { status: 404 });
+    }),
+  );
+}
+
+async function client(features: object = ASK) {
+  stub(features);
+  const c = new Client("https://a.example", "wgt_1", "it");
+  await c.config();
+  return c;
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  anonIds = [];
+  n = 0;
+  closed = {};
+  closeGate = null;
+  closeUntil = null;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("each conversation kept on its own (keepAsk)", () => {
+  it("a new conversation starts under a new anonymous id; the language chosen and the privacy acknowledgement stay, the rest of the earlier id goes", async () => {
+    const c = await client();
+    await c.createConversation();
+    const first = c.get("anon");
+    c.set("lang", "en");
+    c.set("privacyAck", `v1,${Date.now()}`);
+    c.set("hidden", JSON.stringify(["conv_0"]));
+    c.set("shown", JSON.stringify(["conv_1"]));
+    await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+    expect(c.get("anon")).not.toBe(first);
+    expect(c.get("lang")).toBe("en");
+    expect(c.get("privacyAck")).toMatch(/^v1,/);
+    expect(c.get("hidden")).toBeNull();
+    expect(c.get("shown")).toBeNull();
+    // Written under the new id, not refused as another visitor's.
+    c.set("hidden", JSON.stringify(["conv_1"]));
+    expect(c.get("hidden")).toBe(JSON.stringify(["conv_1"]));
+  });
+
+  it("not while a request for a person is followed in this tab: its conversation stays reachable", async () => {
+    const c = await client();
+    await c.createConversation();
+    c.set("handoff", JSON.stringify({ c: "conv_1", t: Date.now() }));
+    await c.createConversation();
+    expect(anonIds).toHaveLength(1);
+    expect(sessionStorage.getItem(KEY("handoff"))).not.toBeNull();
+  });
+
+  it("nor after New conversation stopped following that request (the note gone): the id stays for the next one", async () => {
+    const c = await client();
+    await c.createConversation();
+    c.set("handoff", JSON.stringify({ c: "conv_1", t: Date.now() }));
+    c.set("handoff", null); // New conversation: the request is not followed in this tab any more
+    await c.createConversation();
+    expect(anonIds).toHaveLength(1);
+    // A new id once the visitor is someone else: the next conversation is on its own again.
+    c.set("handoff", JSON.stringify({ c: "conv_2", t: Date.now() }));
+    c.set("handoff", null);
+    expect(c.forget("conv_2")).toBe(true);
+    await c.createConversation();
+    await c.createConversation();
+    expect(anonIds).toHaveLength(3);
+  });
+
+  it("the question off: one id for the tab, as before", async () => {
+    const c = await client({ storage: "session", keep: true, keepDays: 7 });
+    await c.createConversation();
+    await c.createConversation();
+    expect(anonIds).toHaveLength(1);
+  });
+
+  it("the record of conversations asked about holds each one once, the latest last", async () => {
+    const c = await client();
+    for (const id of ["conv_a", "conv_b", "conv_a", "conv_c"]) c.asked(id);
+    expect(JSON.parse(sessionStorage.getItem(KEY("asked"))!)).toEqual(["conv_b", "conv_a", "conv_c"]);
+  });
+
+  it("the question off: nothing is written about it", async () => {
+    const c = await client({ storage: "session", keep: true, keepDays: 7 });
+    c.asked("conv_a");
+    expect(sessionStorage.getItem(KEY("asked"))).toBeNull();
+  });
+});
+
+describe("each conversation on its own whatever the page's sign-in gives (the session decides, 1.0.55)", () => {
+  const kept = () => JSON.parse(localStorage.getItem(KEY("kept")) ?? "[]") as { c: string; a: string; v?: number }[];
+
+  it("a sign-in provider that gives nobody (null), set after a conversation was kept: the next one starts under a new id", async () => {
+    const c = await client();
+    const a = await c.createConversation();
+    expect(await c.keep(a.id)).not.toBeNull();
+    expect(kept()).toMatchObject([{ c: a.id, v: 2 }]);
+    c.setTokenProvider(async () => null);
+    await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+  });
+
+  it("a sign-in provider that fails (the visitor goes on anonymously): the next one starts under a new id", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const c = await client();
+    await c.createConversation();
+    c.setTokenProvider(async () => {
+      throw new Error("down");
+    });
+    await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+    warn.mockRestore();
+  });
+
+  it("a provider from the start that gives nobody: still one id per conversation", async () => {
+    stub(ASK);
+    const c = new Client("https://a.example", "wgt_1", "it");
+    c.setTokenProvider(async () => undefined as unknown as null);
+    await c.config();
+    await c.createConversation();
+    await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+  });
+
+  it("a signed-in user: one session, no id of their own per conversation, nothing closed", async () => {
+    const c = await client();
+    c.setTokenProvider(async () => "user-token");
+    await c.createConversation();
+    await c.createConversation();
+    expect(anonIds).toHaveLength(0);
+    expect(c.isolated).toBe(false);
+    expect(Object.keys(closed)).toEqual([]);
+  });
+
+  it("the server holds the id closed (a page that kept the old way): the new conversation starts under a new id all the same", async () => {
+    const c = await client({ storage: "session", keep: true, keepDays: 7 });
+    await c.createConversation();
+    closed[anonIds[0]!] = "conv_1";
+    const b = await c.createConversation();
+    expect(b.id).toBe("conv_2");
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+  });
+
+  it("keep: written only while the choice stands when the server answers, and for the same visitor", async () => {
+    const c = await client();
+    const a = await c.createConversation();
+    let release!: () => void;
+    closeGate = new Promise<void>((r) => (release = r));
+    let stands = true;
+    const pending = c.keep(a.id, () => stands);
+    stands = false;
+    release();
+    expect(await pending).toBeNull();
+    expect(localStorage.getItem(KEY("kept"))).toBeNull();
+
+    // Another visitor meanwhile (signed in): nothing written either.
+    const b = await c.createConversation();
+    closeGate = new Promise<void>((r) => (release = r));
+    const later = c.keep(b.id);
+    await new Promise((r) => setTimeout(r, 10));
+    c.setTokenProvider(async () => "user-token");
+    release();
+    expect(await later).toBeNull();
+    expect(localStorage.getItem(KEY("kept"))).toBeNull();
+  });
+
+  it("a visitor's own conversations are read past the browser's cache; the public settings are not", async () => {
+    const c = await client();
+    await c.createConversation();
+    await c.listConversations();
+    const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls;
+    const cacheOf = (p: string) => calls.filter(([u]) => new URL(u).pathname === p).map(([, i]) => i?.cache);
+    expect(cacheOf("/v1/conversations")).toEqual(["no-store", "no-store"]);
+    expect(cacheOf("/v1/widgets/wgt_1/config")).not.toContain("no-store");
+  });
+
+  it("keep: until the server's end where it is sooner (the days as the server read them)", async () => {
+    const c = await client();
+    const a = await c.createConversation();
+    closeUntil = Date.now() + 2 * 86_400_000;
+    expect(await c.keep(a.id)).toBe(closeUntil);
+  });
+
+  it("keep: refused by the server, nothing written", async () => {
+    const c = await client();
+    const a = await c.createConversation();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "conflict", message: "others", details: { reason: "other_conversations" } } }), { status: 409, headers: { "content-type": "application/json" } })));
+    expect(await c.keep(a.id)).toBeNull();
+    expect(localStorage.getItem(KEY("kept"))).toBeNull();
+  });
+});

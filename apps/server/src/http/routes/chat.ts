@@ -6,6 +6,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MEDIA_TYPES,
   Attachment,
+  ClosedIdentity,
   Conversation,
   ConversationList,
   CreateConversationRequest,
@@ -24,16 +25,20 @@ import {
   Run,
   ToolResultRequest,
   isTerminalEvent,
+  KEEP_DAYS_DEFAULT,
   type PageContext,
   type RunEvent,
 } from "@m-ai-a/protocol";
 import {
+  closeIdentity,
   createConversation,
   getAssistant,
   getMessage,
   getOwnedConversation,
   listMessages,
   listOwnedConversations,
+  notClosedAway,
+  revokeIdentity,
   setFeedback,
   deleteOwnedConversation,
   toConversation,
@@ -224,7 +229,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     const rows = await sql<RunRow[]>`
       SELECT r.* FROM runs r JOIN conversations cv ON cv.id = r.conversation_id
       WHERE r.id = ${runId} AND r.tenant_id = ${o.tenantId} AND cv.widget_id = ${o.widgetId}
-        AND cv.subject_id = ${o.subjectId}`;
+        AND cv.subject_id = ${o.subjectId} ${notClosedAway(sql, o, sql`cv.id`)}`;
     if (!rows[0]) throw notFound("run");
     return rows[0];
   }
@@ -329,6 +334,54 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         SELECT id FROM runs WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND status IN ('queued', 'running')`;
       for (const r of active) s.executor.cancelLocal(r.id);
       if (!(await deleteOwnedConversation(sql, owner(c), conv.id))) throw notFound("conversation");
+      return c.body(null, 204);
+    },
+  );
+
+  route(
+    app,
+    {
+      method: "post",
+      path: "/v1/conversations/{id}/close-identity",
+      tag: "Chat",
+      summary: "Close this anonymous visitor id to this conversation",
+      description:
+        "For a conversation kept on the visitor's device (1.0.55): from now on the session's anonymous visitor id starts no " +
+        "other conversation (POST /v1/conversations answers 409 `conflict` with `details.reason` `identity_closed`) and " +
+        "reads no other, for the widget's days kept on the device (`features.keepDays`), and is never opened again. Only " +
+        "while the id owns this conversation and no other, whatever its state: otherwise 409 with `details.reason` " +
+        "`other_conversations`, and nothing changes. Again for the same conversation: its end as set then. 403 for a " +
+        "signed-in user, whose conversations follow their account.",
+      auth: "session",
+      response: { status: 200, schema: ClosedIdentity },
+    },
+    async (c) => {
+      if (c.get("session").subjectKind !== "anonymous") throw forbidden("only an anonymous visitor's id is closed to one conversation");
+      const conv = await ownedConversationOr404(c, param(c, "id"));
+      const until = await closeIdentity(sql, owner(c), conv.id, c.get("widget").features.keepDays ?? KEEP_DAYS_DEFAULT);
+      if (!until) throw conflictBecause("this visitor id has other conversations: start this one under a new id", "other_conversations");
+      c.header("Cache-Control", "no-store");
+      return c.json({ conversationId: conv.id, until: until.toISOString() } satisfies ClosedIdentity);
+    },
+  );
+
+  route(
+    app,
+    {
+      method: "post",
+      path: "/v1/conversations/{id}/revoke-identity",
+      tag: "Chat",
+      summary: "End the anonymous visitor id closed to this conversation",
+      description:
+        "The visitor deleted the conversation their id is closed to from their device (1.0.55): the id gets no session " +
+        "any more (POST /v1/sessions answers 409 with `details.reason` `identity_ended`), so a copy of it reads nothing. " +
+        "The conversation stays on the server under the site's rules. Nothing changes for an id not closed to it.",
+      auth: "session",
+      response: { status: 204, description: "Ended" },
+    },
+    async (c) => {
+      const conv = await ownedConversationOr404(c, param(c, "id"));
+      await revokeIdentity(sql, owner(c), conv.id);
       return c.body(null, 204);
     },
   );
@@ -447,7 +500,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
       const a = await getAttachmentData(sql, conv.tenant_id, conv.id, param(c, "attachmentId"));
       if (!a) throw notFound("attachment");
-      return attachmentResponse(a, "private, max-age=3600");
+      // Never kept by the browser: a conversation deleted from the device must not stay in its cache (as the console's).
+      return attachmentResponse(a, "private, no-store");
     },
   );
 

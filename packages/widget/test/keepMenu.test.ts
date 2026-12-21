@@ -157,6 +157,7 @@ describe("keep the conversation on this device (menu)", () => {
     expect(w.$(`#${item.getAttribute("aria-labelledby")}`)!.textContent).toBe("Conserva per 7 giorni");
     expect(item.getAttribute("aria-describedby")).toBe("ga-keep-hint");
     item.click();
+    await until(() => w.$(".ga-banner"));
 
     // Kept: what that means, the server's keeping too, read out politely (a confirmation, not an error).
     const banner = w.$(".ga-banner")!;

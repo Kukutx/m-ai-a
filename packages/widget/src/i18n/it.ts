@@ -182,4 +182,12 @@ export default {
   kept: "La conversazione resta su questo dispositivo fino a {date}, anche dopo la chiusura del browser: chi lo usa potrà riaprirla.",
   unkept: "La conversazione non è più conservata su questo dispositivo: sparirà alla chiusura della scheda.",
   keepServer: "Il server la conserva a parte, secondo le regole del sito.",
+  keepAsk: "Conservare questa conversazione su questo dispositivo per {n} giorni?",
+  keepAskOne: "Conservare questa conversazione su questo dispositivo per 1 giorno?",
+  keepAskWho: "Chi usa questo browser potrà riaprirla.",
+  keepAskYes: "Sì, conserva",
+  keepAskNo: "No",
+  keepAskOwn: "Scegli «Sì» solo se usi un tuo dispositivo, non un computer pubblico.",
+  keepAskReplaces: "Sostituisce la conversazione conservata prima su questo dispositivo.",
+  conversationGone: "Questa conversazione non è più disponibile.",
 } satisfies Strings;

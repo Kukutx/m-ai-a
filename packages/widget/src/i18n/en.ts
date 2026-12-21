@@ -182,4 +182,12 @@ export default {
   kept: "This conversation stays on this device until {date}, even after you close the browser. Anyone using this browser can open it.",
   unkept: "This conversation is no longer kept on this device: it goes when you close this tab.",
   keepServer: "The server keeps it separately, under this site's rules.",
+  keepAsk: "Keep this conversation on this device for {n} days?",
+  keepAskOne: "Keep this conversation on this device for 1 day?",
+  keepAskWho: "Anyone using this browser can open it.",
+  keepAskYes: "Yes, keep it",
+  keepAskNo: "No",
+  keepAskOwn: "Choose “Yes” only on your own device, not on a public computer.",
+  keepAskReplaces: "It replaces the conversation kept here before.",
+  conversationGone: "This conversation is no longer available.",
 } satisfies Strings;

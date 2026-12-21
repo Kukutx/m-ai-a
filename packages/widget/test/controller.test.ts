@@ -118,6 +118,7 @@ function setup(o: Setup = {}) {
     set: (k: string, v: string | null, w?: string) => void (v === null ? at(w).delete(k) : at(w).set(k, v)),
     sweep: vi.fn(),
     unkeep: vi.fn(),
+    gone: vi.fn(),
     newIdempotencyKey: () => "key_1",
     now: () => Date.now(),
     canStart: vi.fn(async () => true),
@@ -957,8 +958,18 @@ describe("loading and leaving a conversation", () => {
     expect(s.store.has("conversation")).toBe(false);
     expect(s.view.cleared).toHaveBeenCalledWith(false);
     expect(s.view.refreshHistory).toHaveBeenCalledOnce();
-    // Kept on this device (1.0.49): forgotten there too.
-    expect(s.client.unkeep).toHaveBeenCalledWith("conv_old");
+    // Kept on this device (1.0.49), or the start screen's way back to it (1.0.55): forgotten there too.
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    // Opened by the visitor: said.
+    expect(s.view.banner).toHaveBeenCalledWith(T.conversationGone);
+  });
+
+  it("a conversation found gone while the chat restores it is not announced", async () => {
+    const s = setup({ stored: "conv_old" });
+    s.client.listMessages.mockRejectedValueOnce(new ApiError(404, "not_found", "gone"));
+    await s.chat.load("conv_old", () => true);
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    expect(s.view.banner).not.toHaveBeenCalled();
   });
 
   it("restores the handoff state: still waiting for a person, followed", async () => {

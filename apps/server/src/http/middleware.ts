@@ -247,6 +247,15 @@ export function sessionAuth(s: Services, widgets: WidgetCache): MiddlewareHandle
     c.set("session", claims);
     c.set("widget", widget);
     await next();
+    // An answer on a visitor's session holds that visitor's conversation: no browser or cache on the way keeps it.
+    if (!/\bno-store\b/i.test(c.res.headers.get("cache-control") ?? "")) {
+      try {
+        c.res.headers.set("Cache-Control", "no-store");
+      } catch {
+        c.res = new Response(c.res.body, c.res);
+        c.res.headers.set("Cache-Control", "no-store");
+      }
+    }
   };
 }
 

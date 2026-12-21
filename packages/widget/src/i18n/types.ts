@@ -264,4 +264,20 @@ export interface Strings {
   kept: string;
   unkept: string;
   keepServer: string;
+  /**
+   * The card that asks, at the first close or New conversation (1.0.55, features.keepAsk), whether to keep the
+   * conversation on this device: the question (`{n}` days, 2 or more; `keepAskOne` for 1), the line under it
+   * (`keepAskWho`, `keepAskOwn` on choosing Yes only on one's own device, `keepAskReplaces` when another conversation is
+   * kept here, then `keepServer`), and its two buttons. One conversation is kept at a time with the question on:
+   * `keepAskReplaces` also follows `kept` from the menu then.
+   */
+  keepAsk: string;
+  keepAskOne: string;
+  keepAskWho: string;
+  keepAskYes: string;
+  keepAskNo: string;
+  keepAskOwn: string;
+  keepAskReplaces: string;
+  /** A conversation opened from History or the start screen is gone on the server (deleted, or past its retention; 1.0.55). */
+  conversationGone: string;
 }
