@@ -452,12 +452,12 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
   if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) return 0;
   const keys = await pushKeys(deps);
   if (!keys) return 0;
-  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at"> & { waiting: boolean; site: string };
+  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev"> & { waiting: boolean; site: string };
   /** The conversation now, while the alert still holds; and the computers that may get it now. */
   const holding = async (): Promise<Row | null> => {
     const [conv] = await sql<Row[]>`
       SELECT c.*, w.name AS site FROM (
-        SELECT id, tenant_id, widget_id, mode, assignee_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at,
+        SELECT id, tenant_id, widget_id, mode, assignee_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
           (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
       ) c JOIN widgets w ON w.id = c.widget_id`;

@@ -115,7 +115,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     const userId = actor.type === "user" ? actor.id : null;
     const keyId = actor.type === "api_key" ? actor.id : null;
     const [row] = await tx<ConversationRow[]>`
-      UPDATE conversations SET mode = 'human', assignee_id = ${userId}, assignee_key_id = ${keyId}, assigned_at = now(),
+      UPDATE conversations SET mode = 'human', assignee_id = ${userId}, assignee_key_id = ${keyId}, assigned_at = now(), assignment_rev = assignment_rev + 1,
         assignee_key_at = CASE WHEN ${keyId}::text IS NULL THEN NULL ELSE now() END, assignee_name = ${name},
         handoff_at = coalesce(handoff_at, now()), handoff_resolved_at = NULL, handoff_released_at = NULL,
         handoff_wait_ended_at = CASE WHEN ${tx.unsafe(VISITOR_WAITING)} THEN now() ELSE handoff_wait_ended_at END

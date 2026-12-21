@@ -19,3 +19,22 @@ CREATE TABLE IF NOT EXISTS operator_push_devices (
   failures      integer NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS operator_push_devices_user ON operator_push_devices (tenant_id, user_id);
+
+-- How many times the handling of a request changed (who handles it, since when, asked for, handed back, closed): raised
+-- under the request's row lock by every such change, whatever writes it, and by every take-over even when it changes
+-- nothing else. The console's «Mark as resolved» compares it (the request's `assignment`), so a take-over is never taken
+-- for an earlier one. Additive: older versions do not read it, and the trigger only raises the number.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS assignment_rev integer NOT NULL DEFAULT 0;
+CREATE OR REPLACE FUNCTION conversations_assignment_rev() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.assignment_rev := OLD.assignment_rev + 1;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS conversations_assignment_rev ON conversations;
+CREATE TRIGGER conversations_assignment_rev
+  BEFORE UPDATE OF mode, assignee_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev
+  ON conversations FOR EACH ROW
+  WHEN ((OLD.mode, OLD.assignee_id, OLD.assignee_key_id, OLD.assigned_at, OLD.handoff_at, OLD.handoff_released_at, OLD.handoff_resolved_at, OLD.assignment_rev)
+    IS DISTINCT FROM (NEW.mode, NEW.assignee_id, NEW.assignee_key_id, NEW.assigned_at, NEW.handoff_at, NEW.handoff_released_at, NEW.handoff_resolved_at, NEW.assignment_rev))
+  EXECUTE FUNCTION conversations_assignment_rev();

@@ -305,6 +305,8 @@ export interface ConversationRow {
   assignee_key_at?: Date | null;
   assignee_name: string | null;
   assigned_at?: Date | null;
+  /** 092: raised by every change of who handles it or of the request's state (see assignmentOf). */
+  assignment_rev?: number;
   /** The visitor's acknowledgement of the privacy notice (1.0.43): when, and which version. */
   privacy_ack_at?: Date | null;
   privacy_ack_version?: string | null;
@@ -1279,11 +1281,12 @@ type ChannelColumns = { channel_provider?: string | null; channel_person?: { nam
 /** `contact`: with the person's name and address on a channel (for those who may reply to visitors). */
 /**
  * How the request is handled now, as an opaque token (1.0.55, AdminConversation `assignment`): who handles it (a person or
- * a key), since when, and when it was last asked for, handed back or closed. Every take-over sets assigned_at anew.
+ * a key), since when, when it was last asked for, handed back or closed, and the count of such changes (assignment_rev,
+ * raised under the row lock by each of them and by every take-over: two take-overs within one millisecond differ too).
  */
-export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at">): string => {
+export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev">): string => {
   const at = (d: Date | null | undefined) => (d ? String(d.getTime()) : "");
-  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at)];
+  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at), String(r.assignment_rev ?? 0)];
   return sha256(parts.join("|")).subarray(0, 12).toString("base64url");
 };
 
