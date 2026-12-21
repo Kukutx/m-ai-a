@@ -1146,7 +1146,9 @@ export class Client {
 
 /** Minimal SSE parser over a fetch body (works where EventSource cannot send headers); `onRead` hears every chunk, keepalives too. */
 export async function* parseSse(body: ReadableStream<Uint8Array>, onRead?: () => void): AsyncGenerator<{ event: string; data: string; id: string | null }> {
-  const reader = body.pipeThrough(new TextDecoderStream() as unknown as TransformStream<Uint8Array, string>).getReader();
+  // TextDecoder over the bytes, not TextDecoderStream: Firefox has that only from 105, and the widget supports 90.
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
   let buf = "";
   let event = "message";
   let data: string[] = [];
@@ -1156,7 +1158,7 @@ export async function* parseSse(body: ReadableStream<Uint8Array>, onRead?: () =>
       const { value, done } = await reader.read();
       if (done) break;
       onRead?.();
-      buf += value;
+      buf += decoder.decode(value, { stream: true });
       let nl: number;
       while ((nl = buf.search(/\r?\n/)) >= 0) {
         const line = buf.slice(0, nl);
