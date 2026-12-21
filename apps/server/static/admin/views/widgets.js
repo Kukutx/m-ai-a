@@ -274,10 +274,16 @@ function pauseDialog(w, canAdd = false) {
         dlg.close();
       },
     });
-    // Paused already: only what visitors see changes, so what pausing does is not said again.
+    // Paused already: only what visitors see changes, so what pausing does is not said again. What it means for the
+    // team and for answers being written is behind «?»: the choice comes first.
     const intro = w.paused
       ? null
-      : h("p", { id, text: tx("While the widget is paused, the assistant answers nobody: new questions are refused at once and reach no AI model (an answer already being written finishes, unless it then needs a tool). Conversations already with a person go on, and the team can still reply in the Inbox, also with Draft with AI. You can resume at any time.") });
+      : helpLine(
+          tx("While the widget is paused, the assistant answers nobody. You can resume at any time."),
+          tx("New questions are refused at once and reach no AI model (an answer already being written finishes, unless it then needs a tool). Conversations already with a person go on, and the team can still reply in the Inbox, also with Draft with AI."),
+          "",
+          id,
+        );
     const dlg = modal(
       w.paused ? tx("Change what visitors see") : tx("Pause {0}", w.name),
       h(
