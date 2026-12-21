@@ -1157,7 +1157,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       ],
       t.font && t.font !== "preset" ? t.font : "",
     ),
-    fontStack: h("input", { value: t.fontStack ?? "", maxlength: 200, placeholder: "\"Titillium Web\", Arial" }),
+    fontStack: h("input", { value: t.fontStack ?? "", maxlength: 200, placeholder: tx("e.g. {0}", "\"Titillium Web\", Arial") }),
     textSize: choice(
       [
         ["small", tx("Small")],

@@ -1307,7 +1307,7 @@ async function documentsDialog(s) {
   const f = {
     title: h("input", { name: "title", required: true, maxlength: 200 }),
     url: h("input", { name: "url", type: "url", maxlength: 2048 }),
-    content: h("textarea", { name: "content", required: true, rows: 8, placeholder: tx("Markdown or plain text") }),
+    content: h("textarea", { name: "content", required: true, rows: 8 }),
   };
   const msg = h("div");
   // Only manual sources accept pushed documents: crawled and API sources are kept in sync by the server.
@@ -1331,7 +1331,7 @@ async function documentsDialog(s) {
               }),
           },
           row(field(tx("Title"), f.title), field(tx("URL (optional)"), f.url)),
-          field(tx("Content"), f.content),
+          field(tx("Content"), f.content, tx("Markdown or plain text.")),
           msg,
           h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
         );
