@@ -51,7 +51,7 @@ test("read-only roles see no stray \"null\" on any page or in the verified answe
     }
     await openPage(page, "knowledge");
     await page.getByRole("row").filter({ has: page.getByText("Answers e2e", { exact: true }) }).getByRole("button", { name: "Answers" }).click();
-    const dialog = page.getByRole("dialog", { name: "Answers e2e · verified answers" });
+    const dialog = page.getByRole("dialog", { name: "Verified answers: Answers e2e" });
     await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeVisible();
     await expect(dialog).not.toContainText(strayNull, { useInnerText: true });
   } finally {

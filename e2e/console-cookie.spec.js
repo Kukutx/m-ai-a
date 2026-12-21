@@ -43,10 +43,13 @@ async function tryNewConsole(page) {
   await page.waitForURL(/\/console\//);
 }
 
-/** A person with a password and no second factor (an editor: not asked to set one up). */
+/**
+ * A person with a password and no second factor (an editor: not asked to set one up), with no name: the console's menu
+ * names them by their address, which tells two of them apart.
+ */
 async function editorWithPassword(request, baseURL) {
   const email = `cookie-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
-  const res = await admin(request, "POST", "/users", { email, name: "Carla Bianchi", role: "editor" });
+  const res = await admin(request, "POST", "/users", { email, role: "editor" });
   expect(res.status(), await res.text()).toBe(201);
   const link = await (await admin(request, "POST", `/users/${(await res.json()).id}/password-link`, { purpose: "invite", send: false })).json();
   const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
@@ -517,6 +520,9 @@ test("on the cookie, Sign in again closed with Esc comes back at the next Create
     await form.getByRole("button", { name: "Create" }).click();
     await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(again).toHaveCount(0);
+    // A check in the background meanwhile (the waiting count) does not ask again: only the next step does.
+    await page.evaluate(() => import("/admin/lib/waiting.js").then((w) => w.checkWaitingNow()));
     await expect(again).toHaveCount(0);
     await expect(form.getByRole("textbox", { name: /^Name\b/ }).first()).toHaveValue(typed);
   }

@@ -12,7 +12,7 @@ import { titleCount } from "./brand.js";
 import { followEvents } from "./follow.js";
 import { plural, tx } from "./i18n.js";
 import { onIdentityChange } from "./session.js";
-import { announce, api, fmtNumber, h, srOnly } from "./ui.js";
+import { announce, api, fmtNumber, h, signedInHere, srOnly } from "./ui.js";
 
 /** How often to check while the tab is in view, and while it is hidden (only with alerts on). */
 const EVERY = 25_000;
@@ -186,7 +186,9 @@ async function runCheck(force) {
   if (hidden() && !s.sound && !alertsOn()) return;
   const before = readShared();
   if (!force && before && Date.now() - before.at < EVERY - 3000) show(before);
-  else {
+  // Signed out of this tab under the page ("Sign in again", open or closed): nothing is asked, so a check in the
+  // background never asks the person to sign in again; their next step does, and the checks go on once signed in.
+  else if (signedInHere()) {
     try {
       const ids = [];
       const items = [];

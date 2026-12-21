@@ -8,7 +8,7 @@
 import { allowed, me } from "./auth.js";
 import { LANG, tx } from "./i18n.js";
 import { identitySignal, onIdentityChange } from "./session.js";
-import { api, fmtDate, h } from "./ui.js";
+import { api, fmtDate, h, signedInHere } from "./ui.js";
 
 const WORKER = "/admin/alerts/sw.js";
 const SCOPE = "/admin/alerts/";
@@ -137,7 +137,8 @@ function connectPush() {
  * computer: it forgets one its push service refused or could not reach many times in a row, and registers it again.
  */
 export function refreshPush() {
-  if (!alertsOn() || Date.now() - checkedAt < 5 * 60_000) return;
+  // Signed out of this tab under the page: asked again once signed in (a check in the background never asks to sign in).
+  if (!alertsOn() || !signedInHere() || Date.now() - checkedAt < 5 * 60_000) return;
   void connectPush();
 }
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
@@ -261,7 +262,7 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => {
     if (e.data?.type === "m-ai-a-push-changed") {
       checkedAt = 0;
-      if (alertsOn()) void connectPush();
+      if (alertsOn() && signedInHere()) void connectPush();
       return;
     }
     const hash = e.data?.type === "m-ai-a-open" ? e.data.hash : null;
