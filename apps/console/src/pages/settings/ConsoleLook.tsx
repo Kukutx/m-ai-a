@@ -85,8 +85,8 @@ export function ConsoleLook({
         onSubmit(s.save)(e);
       }}
     >
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,--spacing(88))]">
-        <div className="flex min-w-0 flex-col gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,--spacing(88))]">
+        <div className="@container/look flex min-w-0 flex-col gap-6">
           <div className="grid gap-6 lg:grid-cols-2">
             <TextField form={FORM} path="brand.name" label={t("Name (optional)")} maxLength={60} placeholder={mark} value={form.name} onChange={(name) => set({ name })} hint={t("Empty: {0}.", mark)} refused={s.refused} />
             <TextField
@@ -101,7 +101,8 @@ export function ConsoleLook({
               refused={s.refused}
             />
           </div>
-          <div className="grid gap-6 lg:grid-cols-2">
+          {/* Side by side only where the logo's button and its hint fit beside the logo. */}
+          <div className="grid gap-6 @xl/look:grid-cols-2">
             <LogoField form={form} set={set} page={page} error={s.refused.get("brand.logo")} maxKb={f.num(BRAND_LOGO_MAX_BYTES / 1024)} />
             <FieldSet>
               <FieldLegend variant="label">{t("Accent color")}</FieldLegend>
@@ -276,7 +277,7 @@ function LookPreview({ form, page, dark, theme }: { form: LookForm; page: Partia
           <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
             <span className="h-2 w-3/4 rounded-full bg-muted" />
             <span className="h-2 w-1/2 rounded-full bg-muted" />
-            <span className="text-sm font-medium text-primary underline underline-offset-4">{t("A link")}</span>
+            <span className="text-sm font-medium break-words text-primary underline underline-offset-4">{t("A link")}</span>
             <span className="inline-flex w-fit items-center rounded-lg bg-primary bg-(image:--button-fill) px-3 py-1.5 text-sm font-semibold text-button-foreground">{t("Save")}</span>
           </div>
         </div>

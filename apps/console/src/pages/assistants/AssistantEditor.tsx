@@ -11,6 +11,7 @@ import type { Action, AdminDefaults, Assistant, AssistantTemplate, KnowledgeSour
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
+import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@m-ai-a/ui/components/sheet";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -493,7 +494,20 @@ function EditorForm({
         >
           {readOnly ? <p className="text-sm text-muted-foreground">{t("Your role can see these settings but not change them.")}</p> : null}
           <Tabs value={category} onValueChange={(v) => isSection(v) && setCategory(v)}>
-            <TabsList aria-label={t("Settings")}>
+            {/* Phones: the categories as one choice, so the fields start near the top of the screen (as on Settings). */}
+            <div className="md:hidden">
+              <label htmlFor="assistant-category" className="mb-1.5 block text-sm font-medium">
+                {t("Category")}
+              </label>
+              <NativeSelect id="assistant-category" className="w-full" value={category} onChange={(e) => isSection(e.target.value) && setCategory(e.target.value)}>
+                {SECTIONS.map((s) => (
+                  <NativeSelectOption key={s.key} value={s.key}>
+                    {refusedSections.has(s.key) ? `${t(s.label)} · ${t("a value to correct")}` : changedSections.has(s.key) ? `${t(s.label)} · ${t("changed")}` : t(s.label)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+            <TabsList aria-label={t("Settings")} className="max-md:hidden">
               {SECTIONS.map((s) => (
                 <TabsTrigger key={s.key} value={s.key}>
                   {t(s.label)}
