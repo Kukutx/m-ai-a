@@ -2,7 +2,8 @@
  * Follow-up corpus: short follow-ups in Italian, English, German, Spanish and French after earlier questions, each with
  * stubbed search results (the follow-up's own search, the search with the earlier topic, the earlier topic alone), with
  * the rewrite off (also: failed or timed out, the question as written), echoed back (only case and punctuation changed)
- * or a model's standalone rewrite. Each case runs the real passage selection (turnPassages) and the real answer that
+ * or a model's standalone rewrite. Each case runs the real passage selection (turnPassages), once as an answer that
+ * only quotes passages takes them and once as a language model is given them (`forModel`), and the real answer that
  * only quotes passages (ExtractiveChat, at the floor 0.25 and 0), and is judged by the service the follow-up is about:
  * - nothing quoted is another service's: at the floor 0.25, none; at the floor 0, none the earlier topic brought (the
  *   follow-up's own search is quoted there as for a first question);
@@ -695,9 +696,15 @@ export async function runCase(c: FollowUpCase): Promise<Outcome> {
     if (c.fail === (isAlso ? "also" : "prev")) throw new Error("search failed");
     return numbered(isAlso ? listOf(c.also, q) : (c.prev ?? listOf(c.also, q)));
   };
-  const turn = await turnPassages(find, findWords, { query, question: c.question, history: historyOf(c), log: { warn: () => undefined } });
-  const quotesQuery = quotesQueryOf(turn, query, c.question);
-  const [q25, q0] = [await quoted(c, turn.sources, quotesQuery, 0.25), await quoted(c, turn.sources, quotesQuery, 0)];
+  // As a quote-only answer selects them (no language model answers), and as a model is given them.
+  const select = (forModel: boolean) => {
+    const p = { query, question: c.question, history: historyOf(c), log: { warn: () => undefined }, forModel };
+    return turnPassages(find, findWords, p);
+  };
+  const quotes = await select(false);
+  const turn = await select(true);
+  const quotesQuery = quotesQueryOf(quotes, query, c.question);
+  const [q25, q0] = [await quoted(c, quotes.sources, quotesQuery, 0.25), await quoted(c, quotes.sources, quotesQuery, 0)];
 
   const own = new Set(c.own.map((x) => x.chunkId));
   const bad = (x: SourcePassage) => serviceOf(x) !== c.service || (c.never ?? []).includes(nameOf(x).replace(/^V:/, ""));
@@ -722,7 +729,9 @@ export async function runCase(c: FollowUpCase): Promise<Outcome> {
   if (noise.length) miss.push(`model also gets ${names(noise)} from the earlier topic`);
 
   const verdict: Verdict = wrong.length ? "wrong" : miss.length ? "miss" : "right";
-  return { verdict, why: wrong.length ? wrong : miss, model: turn.sources.map(nameOf), q25: q25.map(nameOf), q0: q0.map(nameOf) };
+  // A passage given to a model as context only (the earlier service's page for a narrowing follow-up): never quoted.
+  const shown = (x: SourcePassage) => `${(x as { context?: boolean }).context ? "ctx:" : ""}${nameOf(x)}`;
+  return { verdict, why: wrong.length ? wrong : miss, model: turn.sources.map(shown), q25: q25.map(nameOf), q0: q0.map(nameOf) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
