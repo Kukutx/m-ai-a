@@ -611,8 +611,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
 
     const asked = model.requests.filter((r) => r.question === question).at(-1)!;
     // Its priority and its citation stay; the visitor is never told that the answer is a verified one.
-    expect(asked.system).toMatch(/verified="true"[^\n]*follow it over any other source that disagrees/);
-    expect(asked.system).toMatch(/verified="true"[^\n]*cite it as any other source: never tell the user that it is a verified, checked or approved answer/);
+    expect(asked.system).toMatch(/verified="true"[^\n]*follow it over any other source that disagrees, and cite it as any other source\./);
+    expect(asked.system).toMatch(/verified="true"[^\n]*Never tell the user that it is a verified, checked or approved answer/);
     const turn = asked.messages.at(-1)!;
     expect(turn.role === "user" && turn.content).toMatch(/<source index="1"[^>]* verified="true"[^>]*>\n[^<]*one-year warranty/);
     const msgs = await json(req("GET", `/v1/conversations/${conv}/messages`, { token }), 200);

@@ -526,9 +526,12 @@ describe("base answering rules", () => {
   it("follows a verified answer over other sources and cites it, without telling the user it is verified", () => {
     for (const groundedOnly of [true, false]) {
       const system = buildSystemPrompt({ ...base, groundedOnly });
-      expect(system).toMatch(/verified="true"[^\n]*keep its facts, figures and steps unchanged, and follow it over any other source that disagrees/);
-      expect(system).toMatch(/verified="true"[^\n]*cite it as any other source/);
-      expect(system).toMatch(/verified="true"[^\n]*never tell the user that it is a verified, checked or approved answer, and never refer to it as one/);
+      const rule = system.split("\n").find((l) => l.includes('verified="true"'))!;
+      // Only when it answers the question: in the user's language, its facts kept, first over other sources, cited.
+      expect(rule).toMatch(/When it answers the user's question, base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source\./);
+      expect(rule).toMatch(/Never tell the user that it is a verified, checked or approved answer, and never refer to it as one/);
+      // Ignoring it for another question comes last, so nothing after it reads as unconditional.
+      expect(rule).toMatch(/Ignore it when it is about a different question\.$/);
     }
   });
 

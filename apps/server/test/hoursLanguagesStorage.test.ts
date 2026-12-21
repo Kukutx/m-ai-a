@@ -68,8 +68,11 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
-    // 1.0.55: a verified answer is given as the answer itself, never named to the user.
-    const unnamed = " Give its content as the answer itself and cite it as any other source: never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").";
+    // 1.0.55: a verified answer is said in the user's language and cited, and never named to the user.
+    const verified = {
+      now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
+      was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
+    };
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -79,9 +82,9 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(plain);
         expect(prompt, name).toContain(index.now);
         expect(prompt, name).toContain(asGiven);
-        expect(prompt, name).toContain(unnamed);
+        expect(prompt, name).toContain(verified.now);
         // Keep checking every byte outside the three additions for dated events, the two on source numbers and the one on verified answers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unnamed, ""));
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
