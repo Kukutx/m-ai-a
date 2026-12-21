@@ -848,11 +848,12 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 /**
- * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. Tabs still switch,
- * and the preview still opens and closes (its button and its ×, lib/sections.js): they change nothing.
+ * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. What changes nothing
+ * still works: tabs switch, the preview opens and closes (its button and its ×, lib/sections.js), a «?» opens its
+ * details (helpToggle), and a button marked data-reads (Copy) does its part.
  */
 export function readOnly(form) {
-  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close)")) {
+  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])")) {
     if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|url|email|number|search|tel|)$/.test(el.type))) el.readOnly = true;
     else el.disabled = true;
   }
@@ -1417,7 +1418,8 @@ export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
  * instead, with a line saying to press Ctrl+C.
  */
 export function copyButton(text) {
-  const b = h("button", { class: "btn", type: "button", text: tx("Copy") });
+  // It changes nothing: a read-only form keeps it (readOnly).
+  const b = h("button", { class: "btn", type: "button", text: tx("Copy"), "data-reads": "" });
   // A "copied" event says the text really went to the clipboard (not when the person is left to press Ctrl+C).
   const done = () => {
     b.dispatchEvent(new CustomEvent("copied"));

@@ -9,6 +9,7 @@
 - **The Conversations CSV export writes its times with ordinary spaces again.** The no-break spaces that keep a time on one line are for the screen only, so programs that read the file split the date and the time as before 1.0.55.
 - **Operator hours take a time to the minute again.** The lists keep the quarter hours, and «Other time…», last, opens a field for any time (08:55); a saved time between quarters keeps its place. **Add a range** proposes the next free hours (the morning on a closed day, the afternoon after a morning, else the two hours after the last range, up to 24:00) instead of empty times, and says when the day has no room left. A time typed wrong is said under its range on saving, with its field focused.
 - **A conversation in which a person was asked for before any message shows the request.** Its transcript says who asked, the request's state and **Open in the Inbox** first, then that it has no messages.
+- **Roles that may only read the settings can open the «?» details again.** A read-only form keeps what changes nothing: the «?» of a field and **Copy**.
 
 ## Per i clienti
 
@@ -19,3 +20,4 @@
 - **Nell'esportazione CSV delle conversazioni gli orari hanno di nuovo gli spazi normali**, come prima della 1.0.55, così i programmi che leggono il file separano data e ora come prima.
 - **Negli orari degli operatori puoi di nuovo indicare qualsiasi minuto.** Gli elenchi propongono i quarti d'ora e, in fondo, «Altro orario…» apre un campo per un orario qualsiasi (08:55). **Aggiungi una fascia** propone le ore libere successive invece di orari vuoti, e dice quando la giornata non ha più spazio. Un orario scritto male viene segnalato sotto la sua fascia al salvataggio.
 - **Una conversazione in cui è stata chiesta una persona prima di qualsiasi messaggio mostra la richiesta**, con il suo stato e **Apri nelle richieste**, prima della riga che dice che non ha messaggi.
+- **I ruoli che possono solo leggere le impostazioni aprono di nuovo i dettagli del «?»**, e possono usare **Copia**.
