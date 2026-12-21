@@ -111,6 +111,9 @@ for (const [device, viewport] of [
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: "light" });
     const dialog = await bedrockForm(page, { lang: "it", phone: device === "phone" });
+    // Where the new address processes the data is asked of the server a moment after the choice: the note about data
+    // outside the EU, shown for Anthropic's own API before, goes once it answers.
+    await expect(dialog.locator(".fm-note", { hasText: "fuori dall'UE" })).toBeHidden();
     await page.screenshot({ path: test.info().outputPath(`bedrock-form-${device}.png`) });
     await dialog.locator('input[name="apiKey"]').fill(KEY);
     await dialog.locator('input[name="apiKey"]').press("Tab");
