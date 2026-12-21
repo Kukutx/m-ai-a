@@ -1121,15 +1121,17 @@ describe("follow-up knowledge searches", () => {
     expect(excluded).toEqual(["chk_article_1", "chk_home_1"]);
   });
 
-  it("names a short page given whole by its document, so none of its passages comes back", async () => {
+  it("leaves out what search says it gave for a short page: its document when whole, else its two passages", async () => {
     const whole = { ...article, chunkId: "chk_article_1", heading: null, matched: { heading: "Shipping › Islands", content: article.content } };
     let excluded: string[] = [];
     const find = async (_q: string, exclude: string[]) => {
       excluded = exclude;
       return [];
     };
-    await knowledgeSearch([whole], find)("island shipping");
+    await knowledgeSearch([{ ...whole, given: ["chk_article_1", "doc_article"] }], find)("island shipping");
     expect(excluded).toEqual(["chk_article_1", "doc_article"]);
+    await knowledgeSearch([{ ...whole, given: ["chk_article_1", "chk_article_2"] }], find)("island shipping");
+    expect(excluded).toEqual(["chk_article_1", "chk_article_2"]);
     // Given by its passage only: its other passages stay findable.
     await knowledgeSearch([{ ...article, chunkId: "chk_article_1" }], find)("island shipping");
     expect(excluded).toEqual(["chk_article_1"]);

@@ -384,7 +384,8 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     // The card previews the section matched.
     expect(toCitation(found[0]!).snippet).toBe("The canteen costs 4 euro a meal.");
     // Given whole in this answer already (a later search names it by its document): not given again, whole or in part.
-    expect(await ask("school canteen costs", [found[0]!.chunkId!, found[0]!.documentId])).toEqual([]);
+    expect(found[0]!.given).toEqual([found[0]!.chunkId, found[0]!.documentId]);
+    expect(await ask("school canteen costs", found[0]!.given)).toEqual([]);
     // Given by its passage only: the rest of it is still found.
     const rest = await ask("school canteen costs", [found[0]!.chunkId!]);
     expect(rest.map((x) => x.title)).toEqual(["School canteen enrolment"]);
@@ -421,6 +422,11 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     expect(two[1]!.content).toContain("Gym permits fees: 20 euro.");
     expect(two[1]!.content).toContain("Gym permits fees are halved for pupils.");
     expect(two[1]!.content).not.toContain("## Where");
+    // A later search leaves out the two passages given, not the page: its third is still found.
+    expect(two[1]!.given).toHaveLength(2);
+    expect(two[1]!.given).not.toContain(two[1]!.documentId);
+    const later = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "gym rules notice board", exclude: two[1]!.given });
+    expect(later.find((x) => x.title === "Gym permits")?.matched?.heading ?? later.find((x) => x.title === "Gym permits")?.heading).toBe("Gym permits › Where");
     expect(two.reduce((n, x) => n + x.content.length, 0)).toBeLessThanOrEqual(2 * PASSAGE_MAX);
     // Room for one, with no room for its second passage either: the passage matched, as any other.
     const one = await ask("gym fees halved pupils", 1);

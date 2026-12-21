@@ -21,7 +21,7 @@ export interface RetrieveParams {
   /**
    * Chunks this answer already gave the model: left out before ranking and the per-document limit,
    * so a follow-up search can reach a document's other sections instead of the same two again. A short page it gave
-   * whole is named by its document's id: its passages are left out too.
+   * whole is named by its document's id (SourcePassage.given): its passages are left out too.
    */
   exclude?: string[];
 }
@@ -48,8 +48,8 @@ interface Candidate {
   whole?: string;
   /** Of a short page that may be given whole: the next passage matched in it, when the search matched more than one. */
   alsoMatched?: { heading: string | null; content: string };
-  /** Of a short page with `alsoMatched`: the two passages as one text, in the page's order (what the cap of two gave). */
-  pair?: string;
+  /** Of a short page with `alsoMatched`: the two passages as one text, in the page's order (what the cap of two gave), and the other's id. */
+  pair?: { text: string; id: string };
   /** Cosine distance to the question (vector search only). */
   distance?: number;
 }
@@ -560,7 +560,7 @@ export async function retrieve(
   let room = limit * PASSAGE_MAX - picked.reduce((n, x) => n + x.c.content.length, 0);
   const pageText = new Map<string, string>();
   for (const { c } of picked) {
-    const text = [c.whole, c.pair].find((t) => t !== undefined && t.length - c.content.length <= room);
+    const text = [c.whole, c.pair?.text].find((t) => t !== undefined && t.length - c.content.length <= room);
     if (text === undefined) continue;
     room -= text.length - c.content.length;
     pageText.set(c.id, text);
@@ -580,7 +580,13 @@ export async function retrieve(
     modified: c.modified_at,
     ...(c.event_start ? { eventStart: c.event_start, eventEnd: c.event_end } : {}),
     ...(c.verified ? { verified: true } : {}),
-    ...(pageText.has(c.id) ? { matched: { heading: c.heading, content: c.content }, ...(c.alsoMatched ? { alsoMatched: c.alsoMatched } : {}) } : {}),
+    ...(pageText.has(c.id)
+      ? {
+          matched: { heading: c.heading, content: c.content },
+          ...(c.alsoMatched ? { alsoMatched: c.alsoMatched } : {}),
+          given: [c.id, pageText.get(c.id) === c.whole ? c.document_id : c.pair!.id],
+        }
+      : {}),
     ...(similarity.has(c.id) ? { similarity: similarity.get(c.id)! } : {}),
   });
   const pickedIds = new Set(picked.map((x) => x.c.id));
@@ -635,7 +641,7 @@ async function wholeShortPages(sql: Sql, p: RetrieveParams, ranked: Candidate[])
     const next = found.get(c.document_id)!.find((x) => x.id !== c.id);
     if (!next) return [{ ...c, whole: all }];
     const pair = text(c.document_id, pages.get(c.document_id)!.filter((r) => r.id === c.id || r.id === next.id));
-    return [{ ...c, whole: all, alsoMatched: { heading: next.heading, content: next.content }, pair }];
+    return [{ ...c, whole: all, alsoMatched: { heading: next.heading, content: next.content }, pair: { text: pair, id: next.id } }];
   });
 }
 
