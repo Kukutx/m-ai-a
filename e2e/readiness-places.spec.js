@@ -69,7 +69,7 @@ test("confirming an item as intended asks what is confirmed, and can be cancelle
     await page.goto(`/admin/#/widgets?readiness=${widget.id}`);
     const panel = page.locator("dialog[open] section.readiness");
     await panel.locator('[data-check="ai_disclosure"]').getByRole("button", { name: "Confirm as intended…" }).click();
-    const asked = page.getByRole("dialog", { name: "Confirm that your notices say the answers come from AI?" });
+    const asked = page.getByRole("dialog", { name: "Confirm your notice about AI?" });
     await expect(asked).toBeVisible();
     await expect(asked.getByRole("button", { name: "Confirm", exact: true })).toBeVisible();
     await asked.getByRole("button", { name: "Cancel" }).click();

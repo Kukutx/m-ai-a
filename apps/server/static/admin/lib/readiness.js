@@ -158,12 +158,13 @@ const TITLES = () => ({
 
 /**
  * The question asked for an item a person may confirm as intended: its title names what the check wants, the opposite
- * of what is confirmed. Items only a person decides keep «Confirm: <title>».
+ * of what is confirmed. Short, as a dialog's title on a phone; the text under it says what is confirmed. Items only a
+ * person decides keep «Confirm: <title>».
  */
 const CONFIRM_TITLES = () => ({
-  model: tx("Confirm that the assistant answers only with quotes?"),
-  ai_disclosure: tx("Confirm that your notices say the answers come from AI?"),
-  safeguards: tx("Confirm that these safeguards stay off?"),
+  model: tx("Confirm answers with quotes only?"),
+  ai_disclosure: tx("Confirm your notice about AI?"),
+  safeguards: tx("Confirm the safeguards left off?"),
 });
 
 /** Pages where items are fixed, by the name the menu shows. */
