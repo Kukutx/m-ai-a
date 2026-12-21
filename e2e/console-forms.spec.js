@@ -378,9 +378,21 @@ test.describe("the form pattern", () => {
         await closeDialog(page);
 
         // Edit: a source of files, a site, an API; Upload files; Documents; a source's verified answers.
+        // At phone width a row shows its first action only; the others are items of its «⋯» (knowledge.js).
         const rowButton = async (name, button) => {
           await goTo(page, "knowledge");
-          await shownPage(page).locator("tr", { hasText: name }).getByRole("button", { name: button, exact: true }).click();
+          const row = shownPage(page).locator("tr", { hasText: name });
+          await expect(row, `the row of ${name}`).toBeVisible();
+          const direct = row.getByRole("button", { name: button, exact: true });
+          if (await direct.count()) await direct.click();
+          else {
+            const more = row.getByRole("button", { name: `More actions for ${name}`, exact: true });
+            await expect(more, `«${button}» of ${name}: no button, and no «⋯» to find it in`).toBeVisible();
+            await more.click();
+            const item = page.getByRole("menuitem", { name: button, exact: true });
+            await expect(item, `«${button}» of ${name}: neither a button nor an item of its «⋯»`).toBeVisible();
+            await item.click();
+          }
           return page.locator("dialog[open]");
         };
         await holds(await rowButton(files, "Edit"), "Edit a source of files");
