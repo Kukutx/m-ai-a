@@ -549,15 +549,23 @@ function modelForm(x, names, markings, first, taken = []) {
   };
   f.inPrice.addEventListener("input", showPrice);
   f.outPrice.addEventListener("input", showPrice);
-  const modelChanged = () => {
+  // A field the person emptied follows the model again once the person changes the model, never when the server's
+  // list, answering later by itself, does: it stays empty until then.
+  const emptiedByHand = new Set();
+  for (const input of [f.name, f.inPrice, f.outPrice])
+    input.addEventListener("input", () => (input.value.trim() === "" ? emptiedByHand.add(input) : emptiedByHand.delete(input)));
+  /** The name and the list price follow the model: `byList` when the server's list changed it, not the person. */
+  const modelChanged = (byList = false) => {
     const model = modelValue();
     const known = listed(model);
-    nameFollows.set(model ? unique(modelTitle(model)) : "");
+    const fill = (follows, input, value) => (byList && emptiedByHand.has(input) ? undefined : follows.set(value));
+    fill(nameFollows, f.name, model ? unique(modelTitle(model)) : "");
     // Only the filled-in prices follow: a price typed by the person stays, and a model without a list price gets none.
     if (pricesFollow) {
-      inFollows.set(known ? String(known.input) : "");
-      outFollows.set(known ? String(known.output) : "");
+      fill(inFollows, f.inPrice, known ? String(known.input) : "");
+      fill(outFollows, f.outPrice, known ? String(known.output) : "");
     }
+    if (!byList) emptiedByHand.clear();
     showPrice();
     placeSoon();
   };
@@ -890,7 +898,7 @@ function modelForm(x, names, markings, first, taken = []) {
       // The model chosen stays; a listed one the console knows keeps its name in the list.
       offer(r.models, modelValue() || null);
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
-      modelChanged();
+      modelChanged(true);
     } catch (err) {
       if (current()) found.replaceChildren(requestProblem(err, form));
     }

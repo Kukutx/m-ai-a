@@ -980,13 +980,31 @@ test.describe("the form pattern", () => {
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {
+    // The key's list is held until the name and a price were emptied: answering after, it fills neither back.
+    let answer;
+    const held = new Promise((ok) => (answer = ok));
+    let asked = 0;
+    await page.route("**/v1/admin/model-connections/models", async (route) => {
+      asked++;
+      await held;
+      await route.fulfill({ json: { models: ["claude-opus-5-5", "claude-sonnet-5-5"] } });
+    });
     await signIn(page);
     await openPage(page, "models");
     await page.getByRole("button", { name: "Connect a model" }).click();
     const dialog = page.locator("dialog[open]");
     await dialog.getByLabel("API key").fill("sk-ant-e2e-not-a-real-key-0123456789");
+    // Leaving the key asks for the list.
     await unfold(dialog);
-    await dialog.getByLabel("Name", { exact: true }).fill("");
+    const name = dialog.getByLabel("Name", { exact: true });
+    const price = dialog.getByLabel("Input", { exact: true });
+    await name.fill("");
+    await price.fill("");
+    await expect.poll(() => asked).toBe(1);
+    answer();
+    await expect(dialog).toContainText("2 models on the server.");
+    await expect(name).toHaveValue("");
+    await expect(price).toHaveValue("");
     await dialog.locator("details.fm-more summary").click();
     await expect(dialog.locator("details.fm-more")).not.toHaveAttribute("open", "");
     await dialog.getByRole("button", { name: "Connect", exact: true }).click();
