@@ -758,6 +758,12 @@ export const AssistantInput = z.object({
   /** The template the form started from; unknown ids are refused. Not part of the version history. */
   templateId: TemplateId.nullable().optional(),
   changeNote: z.string().trim().max(300).optional(),
+  /**
+   * The name is a suggestion, as Quick setup's (1.0.55): when another assistant of the tenant has it, the next free
+   * « (n)» is added in the same transaction as the insert, and the response carries the name given. Without it, the
+   * name is kept as sent, another assistant's too.
+   */
+  nameIsSuggestion: z.boolean().optional(),
 });
 export type AssistantInput = z.infer<typeof AssistantInput>;
 /** Fields as an update takes them (PATCH, preview drafts). */
