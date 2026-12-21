@@ -363,6 +363,23 @@ describe("tables and code", () => {
     const pre = d.querySelector("pre")!;
     expect([pre.getAttribute("role"), pre.getAttribute("tabindex"), pre.getAttribute("aria-label")]).toEqual(["region", "0", "Codice"]);
   });
+
+  it("each cell carries its column's heading for the cards of a narrow panel, and short cells are marked to stay on one line (1.0.55)", () => {
+    const d = html(
+      "| Ufficio | Lunedì – Venerdì | **Contatti** |\n|---|---|---|\n| Anagrafe e stato civile | 9:00 – 12:30 | anagrafe@comune.example.it |\n| Tributi | | +39 035 123 4567 | extra |",
+    );
+    const rows = [...d.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => [c.dataset.label ?? null, c.classList.contains("ga-short")]));
+    expect(rows).toEqual([
+      [["Ufficio", false], ["Lunedì – Venerdì", true], ["Contatti", false]],
+      // An empty cell is not short (the card hides it); a cell past the last heading has no label.
+      [["Ufficio", true], ["Lunedì – Venerdì", false], ["Contatti", true], [null, true]],
+    ]);
+    expect([...d.querySelectorAll("th")].map((c) => c.classList.contains("ga-short"))).toEqual([true, true, true]);
+    // The heading's words, not its Markdown.
+    expect(d.querySelector("td:nth-child(3)")!.dataset.label).toBe("Contatti");
+    // Nothing in an empty cell, so :empty hides it in a card.
+    expect(d.querySelectorAll("tbody tr")[1]!.querySelectorAll("td")[1]!.childNodes).toHaveLength(0);
+  });
 });
 
 describe("citationNumbers", () => {

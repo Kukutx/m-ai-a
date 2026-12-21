@@ -281,6 +281,13 @@ const splitRow = (l: string) =>
     .map((c) => c.trim());
 const headingMarks = (l: string) => /^\s*(#+)/.exec(l)![1]!.length;
 
+/** A table cell's text; up to 20 characters ("Lunedì – Venerdì", "9:00 – 12:30", "+39 035 123 4567") marks it short. */
+function shortCell(c: HTMLElement): string {
+  const text = (c.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (text && text.length <= 20) c.classList.add("ga-short");
+  return text;
+}
+
 /** A focusable, named region that can scroll sideways (tables, code). */
 function region<T extends HTMLElement>(e: T, label: string): T {
   e.tabIndex = 0;
@@ -351,10 +358,14 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       const table = el("table");
       const head = el("thead");
       const tr = el("tr");
+      // Each cell carries its column's heading (data-label): in a narrow panel a row shows as a card of "heading: value"
+      // lines (styles/messages.ts). A short cell (a time, a day, a number) is kept on one line (ga-short).
+      const labels: string[] = [];
       for (const cell of splitRow(line)) {
         const th = el("th");
         th.scope = "col";
         renderInline(cell, th, opts);
+        labels.push(shortCell(th));
         tr.appendChild(th);
       }
       head.appendChild(tr);
@@ -363,11 +374,13 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       i += 2;
       while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) {
         const row = el("tr");
-        for (const cell of splitRow(lines[i]!)) {
+        splitRow(lines[i]!).forEach((cell, k) => {
           const td = el("td");
           renderInline(cell, td, opts);
+          shortCell(td);
+          if (labels[k]) td.dataset.label = labels[k];
           row.appendChild(td);
-        }
+        });
         tbody.appendChild(row);
         i++;
       }
