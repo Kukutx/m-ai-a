@@ -28,7 +28,7 @@ test("a malformed address of another type does not block Add, and comes back wit
     await type.selectOption("answers");
     await add.getByLabel(/^Name/).fill(name);
     await add.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: `${name} · verified answers` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Verified answers: ${name}` })).toBeVisible();
   } finally {
     const sources = await (await page.request.get("/v1/admin/sources", { headers: headers() })).json();
     for (const s of sources.filter((x) => x.name === name)) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
@@ -68,7 +68,7 @@ test("a page limit left empty or too high for a website does not block a type wi
     await add.getByLabel("Type").selectOption("answers");
     await add.getByLabel(/^Name/).fill(answers);
     await add.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: `${answers} · verified answers` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Verified answers: ${answers}` })).toBeVisible();
   } finally {
     await removeNamed(page, manual);
     await removeNamed(page, answers);
