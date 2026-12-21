@@ -13,8 +13,6 @@ import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
 let shownView = null;
-/** The name the first run gives the installation's first organization (cli/seed.ts). */
-const FIRST_RUN_ORGANIZATION = "Default";
 
 function groupOf(name) {
   return GROUPS().find(([, ids]) => ids.includes(name))?.[0] ?? null;
@@ -200,9 +198,9 @@ function render(error) {
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
-  // The organization open now (1.0.51), in view under the person's name; not the first-run organization's own name
-  // («Default», cli/seed.ts) when it is the only one this person works in: it tells them nothing.
-  const org = me.tenantName === FIRST_RUN_ORGANIZATION && !(me.type === "user" && knownOrganizations(me.email ?? "").some((o) => o.id !== me.tenantId)) ? "" : me.tenantName || "";
+  // The organization open now (1.0.51), always in view under the person's name.
+  const org = me.tenantName || "";
+  const roleLine = org ? `${role} · ${org}` : role;
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
   newConsoleOffered().then((offered) => (tryNew.hidden = !offered), () => {});
@@ -226,9 +224,10 @@ function render(error) {
           { class: "account" },
           h(
             "summary",
-            { class: "who", title: isKey ? `${who} · ${role}` : me.email && me.email !== who ? `${who} · ${me.email}` : who },
+            // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
+            { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: org ? `${role} · ${org}` : role })),
+            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine })),
             icon("chevron"),
           ),
           h(

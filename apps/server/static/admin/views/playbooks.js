@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, modal, notCalledText, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, follow } from "../lib/form.js";
@@ -26,11 +26,15 @@ export function codeName(title, taken = new Set()) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^[^a-z]+/, "")
-    .slice(0, 60)
+    .slice(0, 64)
     .replace(/-+$/, "");
   if (!CODE_NAME.test(base)) return "";
   let name = base;
-  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  // A number after a taken name, the base shortened so the whole stays within 64 characters.
+  for (let i = 2; taken.has(name); i++) {
+    const end = `-${i}`;
+    name = `${base.slice(0, 64 - end.length).replace(/-+$/, "")}${end}`;
+  }
   return name;
 }
 
@@ -115,7 +119,11 @@ function playbookForm(x, taken = new Set()) {
   for (const [k, el] of Object.entries(f)) el.name = k;
   // A new playbook's code name follows its title until it is changed by hand; a saved one keeps its own.
   const auto = follow(f.name, !x);
-  f.title.addEventListener("input", () => auto.set(codeName(f.title.value, taken)));
+  f.title.addEventListener("input", () => {
+    auto.set(codeName(f.title.value, taken));
+    // A code name refused before and now made valid from the title: its mark goes (typing in it clears it, a value set here does not).
+    if (f.name.validity.valid) unmarkField(f.name);
+  });
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
   const form = h(
@@ -134,7 +142,7 @@ function playbookForm(x, taken = new Set()) {
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
             // The code name is folded away: the conflict is shown on it, with the fold open.
-            if (err?.code === "name_taken") {
+            if (err?.code === "conflict" && err.details?.reason === "name_taken") {
               markField(f.name, errorText(err));
               f.name.closest("details").open = true;
               f.name.focus();

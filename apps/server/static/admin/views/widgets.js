@@ -642,9 +642,12 @@ function privacyAckEditor(initial) {
       }
       return null;
     },
-    /** Undefined while never set and left off, so widgets that do not use it stay as they were. */
+    /**
+     * Undefined while never set and left off, so widgets that do not use it stay as they were. A language whose text is
+     * left empty is left out, so it gets the built-in text; a text without its language is sent, and refused there.
+     */
     value: () => {
-      const texts = Object.fromEntries([...rows.children].map((r) => r.ackValue()).filter(([lang, text]) => lang || text));
+      const texts = Object.fromEntries([...rows.children].map((r) => r.ackValue()).filter(([, text]) => text));
       const reaskDays = reask.value ? Number(reask.value) : null;
       const also = Object.entries(before).flatMap(([k, box]) => (box.checked ? [k] : []));
       if (!initial && !enabled.checked && !Object.keys(texts).length && reaskDays === null && !also.length) return undefined;
@@ -759,7 +762,7 @@ const BUILT_IN_ICONS = () => [
 ];
 /** Panel backgrounds of the widget (packages/widget/src/styles.ts), light and dark theme. */
 const WIDGET_BG = { light: "#ffffff", dark: "#17181b" };
-/** A picture frame, for an image at an address: the console loads only its own images (CSP). */
+/** A picture frame, for an image at an address the console may not load: it loads only its own images (CSP img-src 'self'). */
 const IMAGE_GLYPH =
   '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-3 5 5"/></svg>';
 
@@ -767,6 +770,37 @@ const IMAGE_GLYPH =
 const glyph = (cls) => {
   const span = h("span", { class: cls });
   span.innerHTML = IMAGE_GLYPH;
+  return span;
+};
+
+/**
+ * The address of an image on the console's own server (the only images its CSP lets it load), else null. Only a whole
+ * address: the widget would read a partial one against the website it is on, not the console.
+ */
+const ownImage = (raw) => {
+  try {
+    const u = new URL(raw.trim());
+    return u.origin === location.origin ? u.href : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * An image at an address, in a span of class `cls`: the image itself when it is on the console's own server, else the
+ * picture frame, also when it fails to load (`failed` is told then).
+ */
+const addressImage = (raw, cls, failed) => {
+  const src = ownImage(raw);
+  if (!src) return glyph(cls);
+  const span = h("span", { class: `${cls} pic` });
+  const img = h("img", { src, alt: "" });
+  img.onerror = () => {
+    span.classList.remove("pic");
+    span.innerHTML = IMAGE_GLYPH;
+    failed();
+  };
+  span.append(img);
   return span;
 };
 
@@ -875,7 +909,11 @@ function widgetLook(f, t, assistantsList) {
     const hero = f.welcomeStyle.value === "hero";
     welcomeField.hidden = !hero;
     const greeting = hero && !!f.welcomeImageUrl.value.trim();
-    caption.hidden = choice !== "url" && !header && !answers && !greeting;
+    // Said only for an image the preview cannot show: one on another site (the console loads only its own), or one that fails.
+    const framed = () => (caption.hidden = false);
+    caption.hidden = ![choice === "url" && f.iconUrl.value, header && f.headerIconUrl.value, answers && f.messageIconUrl.value, greeting && f.welcomeImageUrl.value].some(
+      (url) => url && !ownImage(url),
+    );
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
     brandNote.textContent = logo
@@ -887,19 +925,28 @@ function widgetLook(f, t, assistantsList) {
     // Preview: the header avatar and the floating button, drawn as the widget draws them.
     const image = (choice === "brand" && logo) || choice === "url";
     const picture = (size) => {
-      if (choice === "brand" && logo) {
+      // The logo, or an image at an address on the console's own server; one elsewhere is a frame (below).
+      const src = choice === "brand" ? logo : choice === "url" ? ownImage(f.iconUrl.value) : null;
+      if (src) {
         // A logo that is not square shows whole inside the ring, its corners on the inner circle, as in the widget.
-        const img = h("img", { src: logo, alt: "", width: size, height: size });
+        const img = h("img", { src, alt: "", width: size, height: size });
         img.onload = () => {
           const m = Math.min(img.naturalWidth, img.naturalHeight) / Math.max(img.naturalWidth, img.naturalHeight);
           img.classList.toggle("fit", m < 0.95);
           img.style.setProperty("--wl-fit", (1 / Math.hypot(1, m)).toFixed(3));
         };
+        // An image at an address that does not load is a frame; the logo is drawn as before.
+        if (choice === "url")
+          img.onerror = () => {
+            img.replaceWith(glyph("wl-icon"));
+            framed();
+          };
         return img;
       }
+      if (choice === "url") return glyph("wl-icon");
       const span = h("span", { class: "wl-icon" });
       // Unknown names (and "brand" without a logo) are the chat bubble in the widget too.
-      span.innerHTML = choice === "url" ? IMAGE_GLYPH : (look?.iconSvg(choice, size) ?? "");
+      span.innerHTML = look?.iconSvg(choice, size) ?? "";
       return span;
     };
     // The texts that language's visitors read: its own, else the main ones.
@@ -938,20 +985,20 @@ function widgetLook(f, t, assistantsList) {
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${preset === "institutional" ? " solid" : ""}` },
         header
-          ? glyph("wl-avatar img own")
+          ? addressImage(f.headerIconUrl.value, "wl-avatar img own", framed)
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
         // The name on up to two lines, as the chat's own header shows it.
         h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
       ),
-      // The start of the conversation: the greeting and the introduction as messages, or the welcome page. Pictures at
-      // an address are frames, as the console shows no image at an address.
+      // The start of the conversation: the greeting and the introduction as messages, or the welcome page. A picture at
+      // an address on another site is a frame, as the console loads only its own images.
       h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
       button,
     ];
     stage.replaceChildren(...parts.filter(Boolean));
 
     function answerIcon() {
-      return f.messageAvatar.value === "hide" ? null : answers ? glyph("wl-answer-icon") : h("span", { class: "wl-answer-icon" }, picture(16));
+      return f.messageAvatar.value === "hide" ? null : answers ? addressImage(f.messageIconUrl.value, "wl-answer-icon", framed) : h("span", { class: "wl-answer-icon" }, picture(16));
     }
     function bubbleStart() {
       const avatar = answerIcon();
@@ -968,7 +1015,7 @@ function widgetLook(f, t, assistantsList) {
         h(
           "div",
           { class: "wl-hero" },
-          greeting ? glyph("wl-welcome") : null,
+          greeting ? addressImage(f.welcomeImageUrl.value, "wl-welcome", framed) : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
         ),

@@ -1,6 +1,6 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
-import { LANG, LANGS, setLang, tx } from "./i18n.js";
+import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
@@ -32,11 +32,15 @@ export const hashParam = (name) => new URLSearchParams(location.hash.split("?")[
 /** The page open now (`#/view/…?…`), as the shell names it. */
 export const currentPage = () => (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
 /**
- * A date and time to the minute (seconds only add noise in lists and messages), on one line: its spaces are no-break
- * spaces, so a narrow column never splits it (a date without spaces, as «17/12/2026», does not break on its own).
+ * A date and time to the minute (seconds only add noise in lists and messages), with ordinary spaces: for files that
+ * other programs read (CSV), as before 1.0.55.
  */
-export const fmtDate = (s) =>
-  s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0") : "—";
+export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+/**
+ * The same on screen, on one line: its spaces are no-break spaces, so a narrow column never splits it (a date without
+ * spaces, as «17/12/2026», does not break on its own).
+ */
+export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
 /** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
 export function fmtShortWhen(s) {
   if (!s) return "—";
@@ -703,8 +707,12 @@ export function validityText(el) {
 // bubble; the first in the page's order gets the focus, with the folds and tabs around it opened (a field under
 // «Advanced settings» seemed to make Save do nothing). The browser sends one "invalid" per control, in that order, in
 // one go; the hidden-tab handlers (languages.js, sections.js) show the first one's tab during it, so the focus moves
-// once they are done.
+// once they are done. Each refused submit is said once, to screen readers, by its first control; when that control
+// cannot be shown (in a part of the form hidden now, such as a schedule while «At any time» is chosen), the same
+// words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
 let refused = null;
+/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
+const browserMarks = new WeakSet();
 document.addEventListener(
   "invalid",
   (e) => {
@@ -713,17 +721,82 @@ document.addEventListener(
     e.preventDefault();
     // One mark for a group of radio buttons, under the group's first.
     if (el.type === "radio" && refused?.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
+    if (!refused) clearValidMarks(el.form ?? el.closest("form"));
     markField(el, validityText(el), el.type === "checkbox" || el.type === "radio" ? (el.closest("label") ?? el) : el);
+    browserMarks.add(el);
     if (refused) return void refused.push(el);
     refused = [el];
     setTimeout(() => {
-      const [first] = refused;
+      const list = refused;
       refused = null;
-      if (first.isConnected) reveal(first);
+      const [first] = list;
+      if (!first.isConnected) return;
+      reveal(first);
+      const form = first.form ?? first.closest("form");
+      const said = refusedText(list);
+      // Shown and focused: its mark is in sight, the summary is only said. Otherwise it stays in sight by Save.
+      if (first.getClientRects().length && document.activeElement === first) {
+        dropRefusedNote(form);
+        announce(said);
+      } else showRefusedNote(form, first, said);
     });
   },
   true,
 );
+// A submit that goes ahead takes the line of the last refused one with it.
+document.addEventListener("submit", (e) => dropRefusedNote(e.target), true);
+
+/** Marks left from an earlier refusal on controls now valid (a value set by the page, which fires no input event). */
+function clearValidMarks(form) {
+  for (const c of form?.querySelectorAll("[data-error-id]") ?? []) if (browserMarks.has(c) && c.validity?.valid) unmarkField(c);
+}
+
+/** What a person calls a control, for words away from it: its label as shown, else the name read to screen readers. */
+function controlName(el) {
+  const named = (el.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .map((id) => (id && document.getElementById(id)?.textContent) || "")
+    .join(" ");
+  const text = el.dataset.label || el.getAttribute("aria-label") || named.trim() || el.labels?.[0]?.textContent || "";
+  return bareLabel(text.replace(/\s+/g, " ")).slice(0, 120);
+}
+
+/** A refused submit in one sentence: the first control by its name with its reason, and how many more there are. */
+function refusedText(list) {
+  const [first] = list;
+  const name = controlName(first);
+  const why = validityText(first);
+  // No «Not saved»: the form may sign in or search.
+  const said = name ? tx("«{0}»: {1}", name, why) : why;
+  const more = list.length - 1;
+  return more ? `${said} ${plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more))}` : said;
+}
+
+const refusedNotes = new WeakMap();
+/** The refused submit's words beside the form's Save (in its sticky footer, when it has one), until it is valid. */
+function showRefusedNote(form, first, said) {
+  const host = form ?? first.parentElement;
+  dropRefusedNote(host);
+  const note = h("div", { class: "notice error", role: "alert", "data-refused-note": "" }, said, " ", tx("It is in a part of the form that is not shown now."));
+  const foot = form?.querySelector(".sf-foot");
+  const actions = form?.querySelector(".form-actions") ?? form?.querySelector("button[type=submit], button:not([type])")?.parentElement;
+  if (foot) foot.prepend(note);
+  else if (actions && actions !== form && form.contains(actions)) actions.before(note);
+  else host.append(note);
+  // Gone as soon as that control is valid, however it got there (corrected, or its part of the form changed).
+  const check = () => first.validity.valid && dropRefusedNote(host);
+  host.addEventListener("input", check, true);
+  host.addEventListener("change", check, true);
+  refusedNotes.set(host, { note, off: () => (host.removeEventListener("input", check, true), host.removeEventListener("change", check, true)) });
+  note.scrollIntoView({ block: "nearest" });
+}
+function dropRefusedNote(form) {
+  const was = form && refusedNotes.get(form);
+  if (!was) return;
+  refusedNotes.delete(form);
+  was.off();
+  was.note.remove();
+}
 
 /** JSON.parse with a plain message that says where the mistake is; `input`, when given, is marked with it. */
 export function parseJson(text, input) {
@@ -1064,11 +1137,12 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 /**
- * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. Tabs still switch,
- * and the preview still opens and closes (its button and its ×, lib/sections.js): they change nothing.
+ * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. What changes nothing
+ * still works: tabs switch, the preview opens and closes (its button and its ×, lib/sections.js), a «?» opens its
+ * details (helpToggle), and a button marked data-reads (Copy) does its part.
  */
 export function readOnly(form) {
-  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close)")) {
+  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])")) {
     if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|url|email|number|search|tel|)$/.test(el.type))) el.readOnly = true;
     else el.disabled = true;
   }
@@ -1675,7 +1749,8 @@ export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
  * instead, with a line saying to press Ctrl+C.
  */
 export function copyButton(text) {
-  const b = h("button", { class: "btn", type: "button", text: tx("Copy") });
+  // It changes nothing: a read-only form keeps it (readOnly).
+  const b = h("button", { class: "btn", type: "button", text: tx("Copy"), "data-reads": "" });
   // A "copied" event says the text really went to the clipboard (not when the person is left to press Ctrl+C).
   const done = () => {
     b.dispatchEvent(new CustomEvent("copied"));

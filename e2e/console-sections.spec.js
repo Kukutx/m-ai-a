@@ -202,6 +202,40 @@ test("a role that may only read opens and closes the preview on a medium screen"
   await expect(peek).toBeFocused();
 });
 
+test("a role that may only read opens the «?» details of the widget's settings and of the operator hours", async ({ page }) => {
+  const { widgetId } = seed();
+  await signInAs(page, "viewer");
+  await page.goto(`/admin/#/widgets?open=${widgetId}`);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("textbox", { name: /^Name\b/ })).not.toBeEditable();
+  // Every «?» on the first category opens its text and closes it again; the fields stay as they are.
+  const helps = dialog.locator(".hint-more:visible");
+  expect(await helps.count()).toBeGreaterThan(0);
+  for (const help of await helps.all()) {
+    await expect(help).toBeEnabled();
+    await help.click();
+    await expect(help).toHaveAttribute("aria-expanded", "true");
+    const text = page.locator(`#${await help.getAttribute("aria-controls")}`);
+    await expect(text).toBeVisible();
+    await help.click();
+    await expect(text).toBeHidden();
+  }
+  await expect(dialog.getByRole("textbox", { name: /^Name\b/ })).not.toBeEditable();
+  await dialog.getByRole("button", { name: "Close" }).first().click();
+  // A page made read-only the same way (Operator hours, a schedule answered here): its choices stay off, the «?» in
+  // its form opens.
+  const week = { mon: [{ from: "09:00", to: "13:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
+  await page.route("**/v1/admin/operator-hours", (route) => route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly: week, exceptions: [], outsideHours: "contact", message: null }, status: null } }));
+  await openPage(page, "hours");
+  const hours = page.locator("section.page:not(.pending) form");
+  await expect(hours.getByRole("radio").first()).toBeDisabled();
+  await expect(hours.getByRole("combobox").first()).toBeDisabled();
+  const help = hours.locator(".hint-more:visible").first();
+  await expect(help).toBeEnabled();
+  await help.click();
+  await expect(help).toHaveAttribute("aria-expanded", "true");
+});
+
 // A tablet or a small laptop: the assistant's test chat opens over the form only on «Try it» and closes with its ×, so a
 // tap on the form reaches its fields (1.0.53: it stayed open over the form, whatever was pressed).
 for (const width of [768, 1024]) {

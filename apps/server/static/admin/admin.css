@@ -623,6 +623,12 @@ background:#fff linear-gradient(to left,color-mix(in srgb,var(--wl-accent) 18%,t
 .wl-launcher>span:last-child:not(.wl-icon){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wl img{display:block;object-fit:contain;border-radius:var(--radius-small)}
 .wl-icon{display:grid;place-items:center}
+/* An image at an address on the console's own server, drawn as the widget draws it: whole in the header, round beside the
+   answers, 48px high (as its frame) on the welcome page. */
+.wl .pic>img{width:100%;height:100%;object-fit:contain}
+.wl .wl-answer-icon.pic{border:0}
+.wl .wl-answer-icon.pic>img{border-radius:50%}
+.wl .wl-welcome.pic>img{height:48px;width:auto;max-width:100%}
 
 /* ---------------------------------------------------------------- preview chat beside the assistant form */
 dialog.xwide{width:min(1240px,calc(100vw - 32px))}
@@ -785,11 +791,10 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 /* Insights on a wide screen: two lists side by side once each can have 48rem (at 100 % text from about 1900 px, later
-   with larger text), the lists of questions at a reading width (a question and its count together, not at the two ends
-   of a 2000 px row). */
+   with larger text). The other lists reach the gutter like every card; only their running text keeps a reading width. */
 .ins-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,48rem),1fr));align-items:start;gap:var(--space-4) var(--space-5);margin-bottom:var(--space-4)}
 .ins-pair>.card{margin:0;min-width:0}
-.card.ins-read{max-width:72rem}
+.card.ins-read p{max-inline-size:72ch}
 /* Confirmation and error dialogs */
 dialog.narrow{width:min(460px,calc(100vw - 32px))}
 dialog.narrow.leave-dialog{width:min(560px,calc(100vw - 32px))}
@@ -874,6 +879,9 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
 .hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .hours-range input[type=time]{width:auto}
+/* A time typed to the minute in place of the list (timeSelect); a range's error on its own line under it. */
+.hours-range .hours-typed{width:6.5ch;min-width:0;box-sizing:content-box}
+.hours-ranges>[data-field-error]{flex-basis:100%;margin-top:-2px}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
 @container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}}
