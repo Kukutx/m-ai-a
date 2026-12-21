@@ -77,13 +77,13 @@ export async function actions(main) {
 function actionForm(x) {
   const write = allowed("config:write");
   const f = {
-    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-zA-Z][a-zA-Z0-9_\\-]{0,63}", maxlength: 64, placeholder: "get_order_status" }),
-    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("Checking your order") }),
+    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-zA-Z][a-zA-Z0-9_\\-]{0,63}", maxlength: 64, placeholder: tx("e.g. {0}", "get_request_status") }),
+    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("e.g. {0}", tx("Checking your request")) }),
     description: h("textarea", { name: "description", value: x?.description ?? "", rows: 3, required: true, maxlength: 2000 }),
     method: h("select", { name: "method" }, ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => h("option", { value: m, text: m }))),
-    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://api.example.com/orders/{orderId}" }),
+    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://api.example.com/requests/{requestId}") }),
     parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
-    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: '{ "Authorization": "Bearer …" }' }),
+    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
     timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
@@ -91,7 +91,7 @@ function actionForm(x) {
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
   f.method.value = x?.method ?? "POST";
-  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_order_status.");
+  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_request_status.");
   explainPattern(f.name, nameRule);
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
