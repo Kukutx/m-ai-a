@@ -753,7 +753,8 @@ function refusedText(list) {
   const [first] = list;
   const name = controlName(first);
   const why = validityText(first);
-  const said = name ? tx("Not saved. «{0}»: {1}", name, why) : tx("Not saved. {0}", why);
+  // No «Not saved»: the form may sign in or search.
+  const said = name ? tx("«{0}»: {1}", name, why) : why;
   const more = list.length - 1;
   return more ? `${said} ${plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more))}` : said;
 }

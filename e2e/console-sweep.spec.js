@@ -324,7 +324,7 @@ test("operator hours: a special day left without a date, then «At any time», i
   await shown.getByRole("button", { name: "Save" }).click();
   const note = await savedOrSaid(page, async () => saved.length > 0);
   if (!note) return expect(saved[0]).toEqual({ hours: null });
-  await expect(note).toContainText("Not saved. «Special day 1: date»: Fill in this field.");
+  await expect(note).toContainText("«Special day 1: date»: Fill in this field.");
   // Back on the schedule with the date given: the line goes, and the save goes through.
   await shown.getByRole("radio", { name: /On a weekly schedule/ }).check();
   await shown.getByLabel("Special day 1: date").fill("2027-01-06");
@@ -353,7 +353,7 @@ test("models: a context window of 1, then an Anthropic model, is said by Connect
     await dlg.getByLabel("API key").fill("sk-e2e-not-a-real-key-0123456789");
     await dlg.getByRole("button", { name: "Connect", exact: true }).click();
     const note = await savedOrSaid(page, async () => (await mine()).length > 0);
-    if (note) await expect(note).toContainText("Not saved. «Context window»: At least");
+    if (note) await expect(note).toContainText("«Context window»: At least");
   } finally {
     for (const c of await mine()) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
   }
@@ -372,7 +372,7 @@ test("knowledge: a malformed address, then Verified answers, is said by Add", as
     await dlg.getByLabel("Type").selectOption("answers");
     await dlg.getByRole("button", { name: "Add", exact: true }).click();
     const note = await savedOrSaid(page, async () => (await mine()).length > 0);
-    if (note) await expect(note).toContainText("Not saved. «URL»: Enter a full address, starting with https://.");
+    if (note) await expect(note).toContainText("«URL»: Enter a full address, starting with https://.");
   } finally {
     for (const s of await mine()) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: auth() });
   }
@@ -386,7 +386,7 @@ test("a refused Save is said once to screen readers, by its first field, with ho
   await dlg.getByRole("button", { name: "Create" }).click();
   await expect(dlg.getByLabel("Title")).toBeFocused();
   // The status line inside the dialog (a modal dialog hides the page behind it from screen readers).
-  await expect(dlg.locator('[role="status"][aria-live="polite"]')).toHaveText("Not saved. «Title»: Fill in this field. 3 more fields to correct.");
+  await expect(dlg.locator('[role="status"][aria-live="polite"]')).toHaveText("«Title»: Fill in this field. 3 more fields to correct.");
   // Its words in sight are the marks by the fields: no line by Create.
   await expect(dlg.locator("[data-refused-note]")).toHaveCount(0);
 });
