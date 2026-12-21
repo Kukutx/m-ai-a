@@ -608,6 +608,21 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(await checkText({ sql, models: quotesOn, log: silent }, assistant, q)).toMatchObject({ answered: true, verifiedAnswerId: null });
   });
 
+  it("never names a verified answer only the glossary found as the answer to a suggested question, even when it comes first", async () => {
+    const t = await tenant([]);
+    const answers = await t.call("POST", "/sources", { name: "Answers", type: "answers" });
+    expect((await t.call("PUT", `/sources/${answers.body.id as string}/answers`, { question: "Municipality office hours?", answer: "Monday to Friday." })).status).toBe(200);
+    const assistant = (await getAssistant(sql, t.tenantId, (await t.call("POST", "/assistants", { name: "Answers", sourceIds: [answers.body.id] })).body.id as string))!;
+    const quotesOn = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] }, quotesMinRelevance: 0.25 });
+    const check = () => checkText({ sql, models: quotesOn, log: silent }, assistant, "registry");
+    expect((await check()).answered).toBe(false);
+    expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "registry"))).toEqual(["+Municipality office hours?"]);
+    expect(await check()).toMatchObject({ answered: true, verifiedAnswerId: null });
+    // Found by the question's own words it is the team's answer.
+    expect((await checkText({ sql, models: quotesOn, log: silent }, assistant, "municipality office hours")).verifiedAnswerId).not.toBeNull();
+  });
+
   it("gives a page only the glossary finds only when it covers the question, and none of a source the caller may not read or of chunks already given", async () => {
     const t = await tenant([
       { title: "Refuse collection", content: "Bins are emptied every Tuesday morning." },
@@ -650,6 +665,31 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(marked(await find(t.tenantId, "registry opening hours"))).toEqual(["Municipality office", "Library"]);
     const asListed = { id: "rerank", model: "same", rerank: async (_q: string, docs: string[], top: number) => docs.map((_, i) => i).slice(0, top) };
     expect(marked(await find(t.tenantId, "registry opening hours", { reranker: asListed }))).toEqual(["Library", "Municipality office"]);
+  });
+
+  it("moves a page up only when its title or heading names a term by another word and it holds every other word, whoever found it", async () => {
+    const t = await tenant([
+      { title: "Library", content: "Opening hours, opening hours: nine to twelve. Opening hours in summer: nine to eleven." },
+      { title: "Municipality office", content: "Opening hours: Monday to Friday." },
+      // The other word in its text only.
+      { title: "Front desk", content: "Municipality office opening hours: Tuesday." },
+      // The question's own word in its title: its place is the search's.
+      { title: "Registry at the municipality office", content: "Opening hours: Thursday." },
+    ]);
+    const before = marked(await find(t.tenantId, "registry opening hours"));
+    expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
+    const after = marked(await find(t.tenantId, "registry opening hours"));
+    expect(after[0]).toBe("Municipality office");
+    // The others keep the order the search gave them.
+    expect(after.slice(1)).toEqual(before.filter((x) => x !== "Municipality office"));
+    // One that lacks a word of the question («summer») stays where the search put it.
+    const u = await tenant([
+      { title: "Opening hours", content: "Opening hours, opening hours: nine to twelve." },
+      { title: "Municipality office", content: "Opening hours: Monday to Friday." },
+    ]);
+    const was = marked(await find(u.tenantId, "registry opening hours summer"));
+    expect((await u.save([group(["registry", "municipality office"])])).status).toBe(200);
+    expect(marked(await find(u.tenantId, "registry opening hours summer"))).toEqual(was);
   });
 
   it("answers with the question's own passages when the glossary's search is ended by the database or waited for too long", async () => {

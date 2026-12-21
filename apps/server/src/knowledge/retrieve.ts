@@ -5,7 +5,7 @@ import type { EmbeddingModel, SourcePassage } from "../models/types.js";
 import { indexedText, questionLines } from "./answerText.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
 import { textLanguage } from "../i18n/messages.js";
-import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary, unitKey, type GlossaryAlternative } from "./glossary.js";
+import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary, unitKey } from "./glossary.js";
 import { foldLanguage, queryParts, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
 
 export interface RetrieveParams {
@@ -91,9 +91,17 @@ const plainHeld = (c: PassageText, plain: readonly string[]): number => {
 /** Whether a passage holds every one of the question's other words (plainHeld); true without any. */
 export const holdsEveryPlainWord = (c: PassageText, plain: readonly string[]): boolean => plainHeld(c, plain) === plain.length;
 
-/** Whether a passage's title or heading (a verified answer's: its question) holds one of the alternatives. */
-const headAlternatives = (alternatives: readonly GlossaryAlternative[], c: PassageText): boolean =>
-  heldAlternatives(alternatives, searchTokens(`${c.title} ${c.heading ?? ""}`)).length > 0;
+/**
+ * Whether a passage's title or heading (a verified answer's: its question) holds an alternative for a term of the
+ * question it does not hold itself: it is about that term under another name ("Ufficio Servizi Demografici" for
+ * "anagrafe"), which its own words could not say. A heading that names the term too ("Anagrafe e stato civile" for
+ * "stato civile") was ranked by it already.
+ */
+const namesTermOtherwise = (credit: (words: string[]) => Set<string>, c: PassageText): boolean => {
+  const head = searchTokens(`${c.title} ${c.heading ?? ""}`);
+  const words = new Set(head);
+  return [...credit(head)].some((t) => !t.split(" ").every((w) => termMatches(w, words)));
+};
 
 /**
  * The hits of a question's glossary search (1.0.55) that cover the question through it (`terms`: the question's other
@@ -679,20 +687,14 @@ export async function retrieve(
   // passage already given, a copy of one or a third of its document is not added, nor one that holds less than half the
   // question's other words (rounded down: a page that says "città" is not about "il patrocinio del comune per una
   // festa"), or none of them when one of the question's own holds all its terms (not five listings of the office for
-  // "telefono servizi demografici"). A passage whose title or heading holds an alternative, that holds a term of the
-  // question only through it and every other word of the question goes before the question's own that hold fewer of
-  // its terms (withGlossaryPassages),
-  // unless the list was ranked by meaning: the best passage of the vector search or the reranker often holds few words.
+  // "telefono servizi demografici"). A passage whose title or heading names a term of the question only by an
+  // alternative, and that holds every other word of the question, goes before the question's own that hold fewer of
+  // its terms (withGlossaryPassages), unless the list was ranked by meaning: the best passage of the vector search or
+  // the reranker often holds few words.
   const fromGlossary = new Set<string>();
+  // The same rule for a passage whichever search found it, so its place does not depend on the limit.
   const moves = (c: Candidate) =>
-    !!glossary &&
-    !byMeaning &&
-    p.glossaryPlaces !== "free" &&
-    headAlternatives(glossary.alternatives, c) &&
-    holdsEveryPlainWord(c, glossary.plain) &&
-    // One of the question's own moves only for a term it holds through the glossary alone: else it stays where its own
-    // words ranked it, as without a glossary.
-    (fromGlossary.has(c.id) || termsHeld(c, glossary.terms, glossary.credit) > termsHeld(c, glossary.terms));
+    !!glossary && !byMeaning && p.glossaryPlaces !== "free" && namesTermOtherwise(glossary.credit, c) && holdsEveryPlainWord(c, glossary.plain);
   if (glossary) {
     const free = p.glossaryPlaces === "free";
     // The places left free, or GLOSSARY_EXTRA more when the question's own filled them all, never both.
