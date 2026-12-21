@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 // A plain module shared with build.mjs.
-import { newerApis, TARGETS } from "../compat.mjs";
+import { CHECKED, newerApis, TARGETS, unsupportedApis } from "../compat.mjs";
 import { hasOwn, last } from "../src/compat.js";
 
 const SRC = join(import.meta.dirname, "..", "src");
@@ -88,5 +88,38 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
     const o = Object.create({ inherited: 1 }) as Record<string, number>;
     o.own = 2;
     expect([hasOwn(o, "own"), hasOwn(o, "inherited"), hasOwn({}, "toString")]).toEqual([true, false, false]);
+  });
+});
+
+describe("eslint-plugin-compat on the same browsers (1.0.55)", () => {
+  type Lacking = { name: string; line: number };
+  it("finds no Web or ES API they lack in the widget's code (build.mjs checks the bundles too)", () => {
+    const found = files(SRC).flatMap((f) =>
+      (unsupportedApis(transformSync(readFileSync(f, "utf8"), { loader: "ts", target: "esnext" }).code) as Lacking[]).map((x) => `${relative(SRC, f)}: ${x.name}`),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("finds the Web APIs Safari 15 and Firefox 90 lack, and new built-ins, as esbuild ships them", () => {
+    const samples = [
+      "new TextDecoderStream()",
+      "new BroadcastChannel('a')",
+      "navigator.locks.request('a', f)",
+      "crypto.randomUUID()",
+      "structuredClone(v)",
+    ];
+    for (const code of samples) expect((unsupportedApis(shipped(code), []) as Lacking[]).length, code).toBeGreaterThan(0);
+    // What the supported browsers all have passes.
+    expect(unsupportedApis(shipped("new TextDecoder().decode(b, { stream: true }); new ResizeObserver(f); Promise.allSettled(ps); fetch(u)"), [])).toEqual([]);
+  });
+
+  it("an API used only after checking for it passes once listed in CHECKED; the others are still found", () => {
+    expect(CHECKED).toEqual(["BroadcastChannel", "navigator.locks"]);
+    const code = shipped("if (typeof BroadcastChannel === 'function') new BroadcastChannel('a'); navigator.locks?.request('a', f); new TextDecoderStream()");
+    expect((unsupportedApis(code) as Lacking[]).map((f) => f.name)).toEqual([expect.stringMatching(/^TextDecoderStream /)]);
+  });
+
+  it("code it cannot read is a finding", () => {
+    expect((unsupportedApis("const = ;") as Lacking[])[0]?.name).toMatch(/^unreadable code/);
   });
 });

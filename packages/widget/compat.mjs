@@ -14,7 +14,12 @@
 // Out of its reach: a name put together at run time (`a[name]`), a method taken off a value first (`const f = a.at`),
 // and anything else newer that is not listed here.
 // ALLOW takes a method of our own that shares a name (`list.with(x)` written out), so the rest stays checked.
+//
+// unsupportedApis adds eslint-plugin-compat on the same browsers (BROWSERS): MDN's and caniuse's data for the Web APIs
+// (TextDecoderStream, BroadcastChannel, navigator.locks…) and the ES ones the lists here do not name. It finds globals
+// and members read off them, not a method on any value; the lists above do that.
 import { Linter } from "eslint";
+import compatPlugin from "eslint-plugin-compat";
 
 export const TARGETS = ["es2020", "chrome90", "firefox90", "safari15"];
 
@@ -142,4 +147,35 @@ export function newerApis(code, allow = ALLOW) {
   let messages = run("module");
   if (messages.some((m) => m.fatal)) messages = run("script");
   return messages.map((m) => (m.fatal ? { name: `unreadable code (${m.message})`, line: m.line, since: "-" } : { ...JSON.parse(m.message), line: m.line, column: m.column }));
+}
+
+/** The same browsers as browserslist queries, for eslint-plugin-compat. */
+export const BROWSERS = ["chrome >= 90", "firefox >= 90", "safari >= 15", "ios_saf >= 15"];
+
+/**
+ * Web APIs the code uses only where the browser has them, each checked first and with a way on without it: they are
+ * eslint-plugin-compat's `polyfills`, so a new use of one is not flagged and must be checked the same way.
+ */
+export const CHECKED = [
+  // tab-probe.ts: `typeof BroadcastChannel === "function"`, else no probe and the question is asked.
+  "BroadcastChannel",
+  // chat/controller.ts: `navigator.locks?.request(…)` and `!navigator.locks`, else the page's tools run at once.
+  "navigator.locks",
+];
+
+/**
+ * Each use in `code` (JavaScript) of a Web or ES API that one of BROWSERS lacks, as eslint-plugin-compat reports it:
+ * its message (the API and the browsers without it), line and column. Code it cannot read is one finding too.
+ */
+export function unsupportedApis(code, checked = CHECKED) {
+  return new Linter()
+    .verify(code, [
+      {
+        languageOptions: { ecmaVersion: "latest", sourceType: "module" },
+        plugins: { compat: compatPlugin },
+        settings: { browsers: BROWSERS, polyfills: checked, lintAllEsApis: true },
+        rules: { "compat/compat": "error" },
+      },
+    ])
+    .map((m) => ({ name: m.fatal ? `unreadable code (${m.message})` : m.message, line: m.line, column: m.column }));
 }

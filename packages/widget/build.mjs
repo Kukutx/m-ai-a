@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
-import { TARGETS, newerApis } from "./compat.mjs";
+import { TARGETS, newerApis, unsupportedApis } from "./compat.mjs";
 
 const pkg = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -202,10 +202,20 @@ if (newerApis('a.at(-1); const { hasOwn: h } = Object; const c = structuredClone
   console.error("widget: the check for newer built-ins (compat.mjs) does not find them in its samples");
   process.exit(1);
 }
+// And eslint-plugin-compat on the same browsers (compat.mjs's unsupportedApis), also tried on samples first.
+if (unsupportedApis("new TextDecoderStream(); new BroadcastChannel('a'); navigator.locks.request('a', f);", []).length !== 3) {
+  console.error("widget: eslint-plugin-compat (compat.mjs) does not find the Web APIs of its samples");
+  process.exit(1);
+}
 for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
   const found = newerApis(out.outputFiles[0].text);
   if (found.length) {
     console.error(`widget: ${name} uses ${[...new Set(found.map((f) => `${f.name} (${f.since})`))].join(", ")}: older than that throws (src/compat.ts)`);
+    process.exit(1);
+  }
+  const lacking = unsupportedApis(out.outputFiles[0].text);
+  if (lacking.length) {
+    console.error(`widget: ${name}: ${[...new Set(lacking.map((f) => f.name))].join("; ")} (eslint-plugin-compat; check for it first and list it in compat.mjs's CHECKED)`);
     process.exit(1);
   }
 }
