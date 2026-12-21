@@ -29,7 +29,7 @@
 
 ### Novità
 
-- **I visitatori possono scaricare la conversazione.** Nel menu della chat c'è **Scarica la conversazione**: un file di testo con l'assistente, il sito, l'ora e l'avviso sull'IA, poi ogni messaggio con chi l'ha scritto e quando, i file allegati, le fonti sotto le risposte con gli stessi numeri e gli avvisi. Anche ogni conversazione della **Cronologia** ha il suo pulsante. Il file viene creato nel browser del visitatore: nulla viene inviato o salvato sul server.
+- **I visitatori possono scaricare la conversazione.** Nel menu della chat c'è **Scarica conversazione**: un file di testo con l'assistente, il sito, l'ora e l'avviso sull'IA, poi ogni messaggio con chi l'ha scritto e quando, i file allegati, le fonti sotto le risposte con gli stessi numeri e gli avvisi. Anche ogni conversazione della **Cronologia** ha il suo pulsante. Il file viene creato nel browser del visitatore: nulla viene inviato o salvato sul server.
 - **Una risposta non ancora vista compare nel titolo della scheda.** Con la chat chiusa o la scheda in secondo piano, la scheda mostra «(1) Nuova risposta · titolo della pagina»; il titolo della pagina torna appena la risposta è vista.
 
 ### Modifiche

@@ -260,9 +260,14 @@ function finishLink(t: Strings, a: HTMLAnchorElement, kind: LinkKind) {
   }
 }
 
+/** The longest last word held with a link's icon (keepIconWithWord); of a longer one only its last letter is. */
+const HELD_MAX = 16;
+
 /**
  * The icon after a link in text never goes onto a line of its own (XC-16): the link's last word, the hidden words and the
- * icon are held together in one span that does not wrap. A last part that is not plain text (a bold word) is held whole.
+ * icon are held together in one span that does not wrap. In an address shown as the link's text the last word is its
+ * last part (after «/», «.» and the like), and of a word longer than HELD_MAX only the last letter is held, so what
+ * cannot fit a narrow line still wraps. A last part that is not plain text (a bold word) is held whole.
  */
 function keepIconWithWord(a: HTMLAnchorElement) {
   const icon = a.lastElementChild;
@@ -272,8 +277,9 @@ function keepIconWithWord(a: HTMLAnchorElement) {
   const end = h("span", { class: "ga-link-end" });
   if (last.nodeType === Node.TEXT_NODE) {
     const text = last.textContent ?? "";
-    const cut = text.search(/\S+\s*$/);
-    if (cut < 0) return;
+    let cut = text.search(/[^\s/.?&=#_-]*[/.?&=#_-]*\s*$/);
+    if (text.length - cut > HELD_MAX) cut = text.search(/\S\p{M}*\s*$/u);
+    if (cut < 0 || !text.slice(cut).trim()) return;
     if (cut > 0) last = (last as Text).splitText(cut);
   }
   a.insertBefore(end, last);

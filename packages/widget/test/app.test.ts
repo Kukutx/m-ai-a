@@ -193,13 +193,13 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
       const w = mount(undefined);
       w.handle.open();
       await until(() => w.$(".ga-suggestion"));
-      expect(menuItem(w, "Scarica la conversazione").hidden).toBe(true);
+      expect(menuItem(w, "Scarica conversazione").hidden).toBe(true);
       w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click(); // closes the menu
       w.$<HTMLButtonElement>(".ga-suggestion")!.click();
       await until(() => w.$(".ga-msg-assistant .ga-actions"));
       const said = liveOf(w);
       const requests = w.sent.length;
-      const item = menuItem(w, "Scarica la conversazione");
+      const item = menuItem(w, "Scarica conversazione");
       expect(item.hidden).toBe(false);
       item.click();
       expect(names).toHaveLength(1);

@@ -157,4 +157,15 @@ describe("a link's new-tab icon (XC-16)", () => {
     const own = link(IT, `${location.origin}/pagina`, "inline", {}, "Pagina interna");
     expect(own.querySelector(".ga-link-end")).toBeNull();
   });
+
+  it("of an address as the link's text, holds its last part; of a very long word, its last letter: the rest can wrap on a narrow line", () => {
+    const held = (text: string) => link(IT, "https://other.example.org/x", "inline", {}, text).querySelector(".ga-link-end")!.firstChild!.textContent;
+    expect(held("https://www.example.org/servizi/anagrafe")).toBe("anagrafe");
+    expect(held("www.example.org/")).toBe("org/");
+    expect(held("modulo_richiesta-2026.pdf")).toBe("pdf");
+    expect(held("Assistentevirtualedelcomunediesempio")).toBe("o");
+    expect(held("l'anagrafe")).toBe("l'anagrafe");
+    expect(held("Cafe\u0301")).toBe("Cafe\u0301"); // short: whole
+    expect(held("Supercalifragilistiche\u0301")).toBe("e\u0301"); // its last letter with its accent
+  });
 });

@@ -23,7 +23,7 @@ export default {
   helpful: "Utile",
   notHelpful: "Non utile",
   thanks: "Grazie per la valutazione.",
-  download: "Scarica la conversazione",
+  download: "Scarica conversazione",
   downloaded: "Conversazione scaricata.",
   transcriptHead: "Conversazione con {name} su {site}, scaricata il {date}",
   transcriptFile: "conversazione",
