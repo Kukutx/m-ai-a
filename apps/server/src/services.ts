@@ -51,7 +51,7 @@ export async function closeDatabase(s: Pick<Services, "bus" | "sql">): Promise<v
 /** Wire every dependency from configuration. Tests pass their own sql/models. */
 export function createServices(
   cfg: Config,
-  overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader } = {},
+  overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader; inputTimeoutMs?: number } = {},
 ): Services {
   const log = overrides.log ?? createLogger(cfg.LOG_LEVEL);
   const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX);
@@ -123,6 +123,7 @@ export function createServices(
       queueMax: cfg.RUN_QUEUE_MAX,
       perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
       ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
+      ...(overrides.inputTimeoutMs !== undefined ? { inputTimeoutMs: overrides.inputTimeoutMs } : {}),
     }),
     limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
     sessions: new SessionSigner(

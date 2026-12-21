@@ -512,7 +512,7 @@ not in `docker-compose.yml`: `install.sh` replaces that file on every run.
 
 The commands below run in the install directory (`/opt/m-ai-a`) with `sudo`,
 since `.env` is readable by root only, and act on the bundled database service and its
-database `m_ai_a`, as `backup.sh` does. A block in parentheses stops at the
+database `m_ai_a`, as `backup.sh` does while `DATABASE_URL` is not set. A block in parentheses stops at the
 first command that fails (`set -e`). If `DATABASE_URL` in `.env` names another Postgres
 server, its OS and pgvector are managed there and none of this applies. If the Deploy
 workflow upgrades this server (`DEPLOY_HOST` set, [deploy/ssh-deploy](../deploy/ssh-deploy/README.md)),
@@ -820,6 +820,7 @@ services and education).
 | `suggestions_answered` | advice | a typed suggested question of a language the widget offers has no answer in the sources (`no_answer`: the [check](knowledge.md#suggested-questions-and-the-sources) finds no passage to quote; it still shows while a model answers and is hidden while answers are only quotes; `params.lines`, one per language with `texts`), or some have not been checked yet (`not_checked`, `params.count`: the check runs in the background after each change). Only for a widget whose languages have typed suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
 | `suggestions_feed` | advice | the assistant's [feed of suggested questions](knowledge.md#a-feed-of-suggested-questions) has failed for more than a day, or for one read less often for longer than its interval (by an hour: the next read has failed too; 25 hours for a daily feed or one synced by hand), counted from its first failed read since the last good one (`failing`; `params.lastReadAt`, and `keepDays`: its last items show for 7 days after that read; a read in progress is not a failure). A shorter outage is not shown: it loses nothing. Whatever its status, also for a feed synced only by hand: its items stop showing within a day (`expiring`) or have stopped (`expired`); `params.until`. Only for an assistant with a feed | Knowledge → the feed |
 | `suggestions_quotes` | advice | a language the widget offers has suggested questions while a model answers, but none while answers are only quotes: none of them is ready for quotes (`none_left`), or some have not been checked yet (`not_checked`); `params.languages`. Only for a widget with suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
+| `security_contact` | advice | the installation has no security contact in its vendor settings (`not_set`): `/.well-known/security.txt` answers 404 and the page `/security` names no one; or `PUBLIC_BASE_URL` is not `https://` (`not_https`), so security.txt cannot name its own address or its policy ([reporting vulnerabilities](security.md#reporting-vulnerabilities)). The same on every widget | Settings → Vendor details (the operator with the platform API) |
 | `privacy_review` | blocking, manual | until a person confirms that the data-protection officer has reviewed the privacy notice and the processing of this chat; open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
 | `minors_safeguards` (tag `minors`) | advice, manual | until a person confirms that the safeguards are on and that the AI model's terms allow these users; open again when the safeguards or the models that may write the answers (as configured) change | Confirm in the readiness list |
 
@@ -879,7 +880,7 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
 - feedback comments on or off (`features.feedback`): visitors' free text kept with the message;
 - the weekly insights digest;
 - the actions and MCP servers the assistant can call (enabled ones, with their addresses, and whether an action
-  sends who the signed-in visitor is: *Signed-in users only; forward their identity*, `requireUser`), and functions
+  sends who the signed-in visitor is: *Signed-in users only*, `requireUser`), and functions
   of the site;
 - attachments, voice input (the browser's speech service), and signed-in visitors only.
 

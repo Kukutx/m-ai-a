@@ -127,7 +127,8 @@ describe("admin.css and the console's scripts", () => {
   });
 
   it("read only variables that are defined", () => {
-    const defined = new Set([...`${themesCss}\n${css}`.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
+    // Defined by the themes, admin.css or another of the console's stylesheets (look.css's row actions, say).
+    const defined = new Set([...`${themesCss}\n${css}\n${otherCss}`.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
     // Set by the scripts on an element (lib/signin.js, views/widgets.js), or read with a fallback.
     const fromScripts = new Set([...scripts.flatMap(([, t]) => [...t.matchAll(/setProperty\("(--[\w-]+)"/g)].map((m) => m[1]!))]);
     const missing = new Set<string>();

@@ -2345,7 +2345,8 @@ export const ModelConnection = z.object({
   enabled: z.boolean(),
   /**
    * An outside service trusted with the data of `private` assistants: a contracted provider your
-   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`.
+   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
+   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55).
    */
   trustedPrivate: z.boolean(),
   /**
@@ -3321,7 +3322,7 @@ export const VendorSettingsPatch = z
     legalName: VisibleLine().min(1).max(200).nullable(),
     address: VisibleLine().min(1).max(500).nullable(),
     privacyContact: VisibleLine().min(1).max(300).refine(isSafeContact, because("a link must be an https:// address or an e-mail address", "contact_scheme")).nullable(),
-    securityContact: OneLine().min(1).max(300).refine(isSecurityContact, because("must be an e-mail address or an https:// address", "contact_scheme")).nullable(),
+    securityContact: VisibleLine().min(1).max(300).refine(isSecurityContact, because("must be an e-mail address or an https:// address", "contact_scheme")).nullable(),
     supportPeriodMonths: z.number().int().min(1).max(600).nullable(),
     hostingProvider: VisibleLine().min(1).max(200).nullable(),
     hostingCountry: z

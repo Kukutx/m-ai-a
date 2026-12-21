@@ -55,7 +55,7 @@ test("a visitor's image shows and its PDF downloads, and the conversations expor
   await page.locator('.nav [data-view="conversations"]').click();
   const served = [];
   page.on("response", (r) => r.url().includes(`/v1/admin/conversations/${conversationId}/attachments/`) && served.push(r));
-  await page.getByRole("button", { name: question }).click();
+  await page.getByRole("button", { name: question }).first().click();
   const transcript = page.getByRole("dialog");
 
   // The image: drawn from the answer, and larger in its own dialog.

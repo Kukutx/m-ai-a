@@ -201,14 +201,12 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     // The built-in icon is the console's own mark in the box, with its name under the buttons.
     await expect(look.locator(".logo-box").getByRole("img", { name: "Built-in icon" })).toBeVisible();
     await expect(look.getByText("Built-in icon", { exact: true })).toBeVisible();
-    await expect(look.getByText("Empty: M-AI-A.", { exact: false })).toBeVisible();
     // A mark saved in the sign-in page's form on the same page: the look's defaults and preview follow it at once.
     await signInForm.locator("input[name=logo]").fill(MARK);
     await signInForm.locator("input[name=logoName]").fill("Marchio E2E");
     await signInForm.getByRole("button", { name: "Save" }).click();
     await expect(signInForm.getByText("Saved.")).toBeVisible();
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "Marchio E2E");
-    await expect(look.getByText("Empty: Marchio E2E.", { exact: false })).toBeVisible();
     await expect(look.locator(".logo-box img")).toHaveAttribute("src", MARK);
     await expect(look.getByText("Built-in icon", { exact: true })).toBeHidden();
     await expect(look.locator(".brand-preview .brand img")).toHaveAttribute("src", MARK);

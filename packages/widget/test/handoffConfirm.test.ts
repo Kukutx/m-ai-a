@@ -3,6 +3,7 @@
 // in the chat UI as the loader mounts it, against a scripted API (no server).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
@@ -265,7 +266,7 @@ describe("asking before passing the visitor to a person (1.0.47)", () => {
     await until(() => w.$(".ga-wait-text")!.textContent === IT.handoffWaitingFor.replace("{n}", "5"));
   });
 
-  it("No sends nothing, and Escape is No: the chat stays open, the focus goes back to the input", async () => {
+  it("No sends nothing, and Escape is No: the chat stays open, the start as it was, the focus back in the input", async () => {
     const s = server();
     const w = tab();
     await until(() => w.person()?.hidden === false);
@@ -273,15 +274,16 @@ describe("asking before passing the visitor to a person (1.0.47)", () => {
     await until(() => w.button(HO.no));
     w.button(HO.no)!.click();
     await until(() => !w.card());
-    // The answer stays as a line; the focus goes back to the input.
-    expect(w.notices()).toEqual([IT.offerNo]);
+    // Nothing said yet: no line above the start (it stayed above every new start up to 1.0.54); the focus goes back to
+    // the input.
+    expect(w.notices()).toEqual([]);
     expect(w.$(".ga-welcome")).not.toBeNull();
     await until(() => w.root.activeElement === w.$(".ga-input"));
     w.person()!.click();
     await until(() => w.root.activeElement === w.card());
     w.card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
     await until(() => !w.card());
-    expect(w.notices()).toEqual([IT.offerNo]);
+    expect(w.notices()).toEqual([]);
     expect(w.$(".ga-welcome")).not.toBeNull();
     expect(w.$(".ga-panel")!.hidden).toBe(false);
     await until(() => w.root.activeElement === w.$(".ga-input"));
@@ -1080,9 +1082,10 @@ describe("the model's offer answered (1.0.47)", () => {
     w.button(HO.yes)!.click();
     await until(() => s.handoffs().length === 1 && !w.card());
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    // Not between the words and their author line: last, after copy and rating.
+    // Not between the words and the row with their author line: last, after them.
     const order = () => [...w.$(".ga-msg-assistant")!.children].map((c) => c.className).slice(-3);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
     // The request's message, then that the visitor waits, in one announcement.
     await until(() => w.said.some((x) => x.includes("Un operatore ti risponderà qui.")));
     await tick(80);
@@ -1093,7 +1096,7 @@ describe("the model's offer answered (1.0.47)", () => {
     w = tab();
     await until(() => w.$(".ga-msg-assistant .ga-system"));
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
   });
 });
 
@@ -1398,6 +1401,18 @@ describe("operator hours (1.0.49)", () => {
     const v = tab();
     await until(() => v.person()?.hidden === false);
     expect([v.person()!.dataset.open, v.person()!.getAttribute("aria-label")]).toEqual([undefined, IT.talkToHuman]);
+  });
+
+  it("the person button is a headset, not a lone figure (a personal area on many sites); an icon with its name read out", async () => {
+    server({ config: closed() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    const p = w.person()!;
+    expect(p.querySelector("svg")!.outerHTML).toBe(new DOMParser().parseFromString(I.headset, "text/html").body.firstElementChild!.outerHTML);
+    expect(p.innerHTML).not.toContain(I.person);
+    // No words beside it: the header's room is the assistant's name's.
+    expect(p.textContent).toBe("");
+    expect(p.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${BACK}`);
   });
 
   it("not passed on outside hours: the message and the office's contacts only; no wait, nothing kept, the button stays free", async () => {

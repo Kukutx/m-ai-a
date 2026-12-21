@@ -295,7 +295,7 @@ test("the assistant form counts the tools in use and those waiting for approval"
       if (go) await openPage(page, "assistants");
       await page.getByRole("button", { name: "Edit" }).first().click();
       const dialog = page.locator("dialog[open]");
-      await openCategory(page, "Advanced settings");
+      await openCategory(page, "Tools");
       return dialog.getByRole("group", { name: "MCP servers", exact: true }).locator("label", { hasText: name });
     };
     // None approved yet: the assistant can use none of them.

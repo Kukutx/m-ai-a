@@ -103,19 +103,23 @@ describe("presets", () => {
     }
   });
 
-  it("institutional: icon feedback (1.0.50), author and time, the modern chat (1.0.54), z-index 1035, 16px title", () => {
+  it("institutional: icon feedback (1.0.50), author and time, section titles in the primary colour, z-index 1035, 16px title", () => {
     expect(PRESETS.institutional).toMatchObject({ meta: "name-time", sections: true, zIndex: 1035 });
     expect(PRESETS.institutional.feedback).toBeUndefined();
-    // 1.0.54: cards and bubbles as every preset (no list rows, no full-width boxes), rounded, quiet section titles.
-    expect(PRESETS.institutional.suggestions).toBeUndefined();
-    expect(PRESETS.institutional.messages).toBeUndefined();
-    expect(PRESET_BASE.institutional.tokens?.["--ga-radius"]).toBe("16px");
+    // The greeting in the text colour (1.0.50); section titles in capitals in the primary colour (the institutional look,
+    // also after 1.0.54's modern look of the other presets: institutionalLook.test.ts).
     expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-heading-color");
-    for (const k of ["--ga-label-color", "--ga-label-weight", "--ga-label-case", "--ga-label-spacing", "--ga-label-size", "--ga-radius-control", "--ga-disclaimer-align"])
-      expect(PRESETS.institutional.tokens, k).not.toHaveProperty(k);
+    expect(PRESETS.institutional.tokens).toMatchObject({
+      "--ga-label-color": "var(--ga-accent-link)",
+      "--ga-label-weight": "700",
+      "--ga-label-case": "uppercase",
+      "--ga-label-spacing": ".04em",
+      "--ga-label-size": "var(--ga-fs-xs)",
+    });
+    // Other presets keep the quiet, sentence-case titles.
+    expect(PRESETS.default.tokens?.["--ga-label-color"]).toBeUndefined();
     expect(PRESETS.institutional.tokens?.["--ga-title-size"]).toBe("16px");
-    expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00" });
-    expect(PRESET_BASE.institutional.tokens).not.toHaveProperty("--ga-launcher-pill-radius");
+    expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
 
   // A source's number is small (11.2 px in the institutional preset), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
@@ -180,7 +184,7 @@ describe("styles", () => {
     expect(STYLES).toContain(`--ga-font:${SYSTEM_FONT};`); // the default font
   });
 
-  it("the AI tag on answers looks like the text around it: no box, same size and colour, a dot before it", () => {
+  it("the AI tag on answers looks like the text around it: no box, same size and colour, a dot between it and the name", () => {
     const rules = [...STYLES.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
     // No box.
     expect(rules.filter((r) => r.sel.includes(".ga-ai") && /border|background|padding/.test(r.body)).map((r) => r.sel)).toEqual([]);
@@ -190,20 +194,22 @@ describe("styles", () => {
     expect(line).toContain("color:var(--ga-muted)");
     // On a header in the brand colour, the header's text colour.
     expect(rules.find((r) => r.sel === ":host([data-ga-header=solid]) .ga-title-sub")?.body).toBe("color:inherit");
-    // A long subtitle or name in a meta line is cut on one line, never wrapped.
-    const cut = rules.find((r) => r.sel.split(",").includes(".ga-meta b") && r.body.includes("text-overflow:ellipsis"));
-    expect(cut?.sel.split(",")).toContain(".ga-subtitle");
+    // A long subtitle is cut on one line, never wrapped; the name in a meta line is never cut: whole or left out (e2e).
+    const cut = rules.find((r) => r.sel.split(",").includes(".ga-subtitle") && r.body.includes("text-overflow:ellipsis"));
     expect(cut?.body).toContain("white-space:nowrap");
     expect(cut?.body).toContain("overflow:hidden");
+    expect(rules.filter((r) => r.sel.includes(".ga-meta b") && r.body.includes("text-overflow"))).toEqual([]);
     expect(rules.find((r) => r.sel === ".ga-meta")?.body).toContain("white-space:nowrap");
     // Names in meta lines in the line's own weight; a person's dot never squeezed by a long name.
     expect(rules.find((r) => r.sel === ".ga-meta b")?.body).toBe("font-weight:400");
     expect(rules.find((r) => r.sel === ".ga-author-dot")?.body).toContain("flex:none");
     const own = rules.filter((r) => /\.ga-(subtitle|ai)\b/.test(r.sel) && /(^|;)\s*(color|font-size|font-weight):/.test(r.body));
     expect(own.map((r) => r.sel)).toEqual([]);
-    // "Assistente · IA · 11:39": the dot is an item of its own, so a right-to-left panel keeps it between the two.
-    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai::before")?.body).toContain('content:"·"');
-    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai")?.body).toContain("display:flex");
+    // "Assistente · IA · 11:39": the name and its dot laid out in the line's direction, so a right-to-left panel keeps the dot
+    // between the name and the tag (the dot itself: app.test.ts).
+    expect(rules.find((r) => r.sel === ".ga-who")?.body).toContain("display:flex");
+    // The line's second row, where what does not fit goes, is clipped: not a scroll box a find-in-page could move.
+    expect(rules.find((r) => r.sel === ".ga-meta")?.body).toContain("overflow:clip");
   });
 });
 
@@ -351,9 +357,10 @@ describe("theme resolution", () => {
     expect(sheets(root).at(-1)![1]).toContain("--ga-accent: #305631");
     const host = root.host;
     expect(host.getAttribute("data-ga-header")).toBe("solid");
-    // Cards and bubbles since 1.0.54 (list rows and full-width boxes before).
-    expect(host.getAttribute("data-ga-suggestions")).toBe("cards");
-    expect(host.getAttribute("data-ga-messages")).toBe("bubble");
+    // List rows and full-width boxes: the institutional look (the other presets' cards and bubbles since 1.0.54).
+    expect(host.getAttribute("data-ga-suggestions")).toBe("list");
+    expect(host.getAttribute("data-ga-messages")).toBe("boxed");
+    expect(host.getAttribute("data-ga-preset")).toBe("institutional");
     expect(host.getAttribute("data-ga-feedback")).toBe("icons");
     expect(host.getAttribute("data-ga-meta")).toBe("name-time");
     expect(host.getAttribute("data-ga-meta-show")).toBe("hover");
@@ -373,7 +380,7 @@ describe("theme resolution", () => {
 
   it("applies the saved radius only with the default preset", () => {
     expect(themeCss(state({ radius: 0 }))).toContain("--ga-radius:0px");
-    expect(themeCss(state({ preset: "institutional", radius: 0 }))).toContain("--ga-radius:16px");
+    expect(themeCss(state({ preset: "institutional", radius: 0 }))).toContain("--ga-radius:4px");
     expect(themeCss(state({ preset: "institutional", radius: 0 }))).not.toContain("--ga-radius:0px");
   });
 

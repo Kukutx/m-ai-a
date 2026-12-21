@@ -26,11 +26,13 @@ import {
   getConnection,
   listConnections,
   listProviderModels,
+  outsidePrivate,
   privateProblem,
   probeTarget,
   targetProblem,
   testConnection,
   toModelConnection,
+  trustAfter,
   updateConnection,
   type ConnectionDeps,
 } from "../../models/connections.js";
@@ -50,11 +52,6 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
   const A = "Admin";
   const deps: ConnectionDeps = { sql, key: s.secretsKey, allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS };
   const conflict = (name: string) => conflictBecause(`a model named "${name}" already exists`, "name_taken");
-  const outsidePrivate = () =>
-    badRequest("a model outside your network can serve the private alias only when it is trusted with private data", [
-      { path: "aliases", message: "remove private, or mark the model as trusted with private data", code: "custom", reason: "private_external" },
-    ]);
-
   route(app, {
       method: "get", path: "/v1/admin/model-connections", tag: A, summary: "List the AI models connected in the console",
       description:
@@ -120,7 +117,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "patch", path: "/v1/admin/model-connections/{id}", tag: A, summary: "Update a connected AI model",
       description:
         "Leave out `apiKey` to keep the stored key; `null` removes it. The stored key is kept only with its provider and origin: a change of `provider`, or of `baseUrl` to another origin, " +
-        "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `aliases` or `trustedPrivate`. " +
+        "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). Such a change also drops `trustedPrivate`, approved for the provider and origin it was given for, unless it sets `trustedPrivate: true` again (1.0.55). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `aliases` or `trustedPrivate`. " +
         "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default.",
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
@@ -137,7 +134,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         provider: body.provider ?? current.provider,
         baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
         aliases: body.aliases ?? current.aliases,
-        trustedPrivate: body.trustedPrivate ?? current.trusted_private,
+        trustedPrivate: trustAfter(current, body),
       };
       // Checked when the change is about where it runs or what it serves; a row saved before this rule
       // can still be renamed or turned off (it never gets private data meanwhile: the registry drops it).

@@ -75,7 +75,7 @@ The Overview alert reads "…% of answers needed a backup". When the first model
 | "its API key was refused" | The key is wrong, revoked or expired | Create a new key with the provider; **AI models → Edit → API key**, **Test the connection**, **Save** |
 | "the account has no credit left" | Prepaid credit or spending limit reached | Top up or raise the limit in the provider's account; then **Test** |
 | "too many requests, or the quota is used up" | The provider's rate limit or quota | Raise it with the provider, or add a second model for the same model type |
-| "the model was not found on the server" | Wrong model name, or a model retired by the provider, or not loaded on a local server | **Load the server's models** and pick a valid one |
+| "the model was not found on the server" | Wrong model name, or a model retired by the provider, or not loaded on a local server | **Edit** the model, paste the key again if asked, and pick one from the **Model** list: it is the server's own |
 | "it did not answer in time" / "the provider's server returned errors" | Slow or failing provider | Usually temporary; if it lasts, add or switch to another model |
 | "it could not be reached" | Wrong address, network, or a local server that is off | Check the address; for local servers, call technical support |
 

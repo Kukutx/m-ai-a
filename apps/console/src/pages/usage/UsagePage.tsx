@@ -27,6 +27,7 @@ import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
+import { TileGrid } from "../../shell/TileGrid";
 import { withZone } from "../../zone";
 
 const KIND: Record<ModelKind, string> = { cloud: msg("Cloud model"), local: msg("Local model"), extractive: msg("Quotes only"), other: msg("No longer configured") };
@@ -123,11 +124,11 @@ export function UsagePage() {
 function Loading() {
   const { t } = useI18n();
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" role="status" aria-label={t("Loading")}>
+    <TileGrid role="status" aria-label={t("Loading")}>
       {[0, 1, 2, 3].map((i) => (
         <Skeleton key={i} className="h-32 w-full" />
       ))}
-    </div>
+    </TileGrid>
   );
 }
 
@@ -174,7 +175,7 @@ function Figure({ title, value, lines, fit = false }: { title: string; value: Re
 function Figures({ usage: u, cost, f }: { usage: UsageSummary; cost: CapacityReport["cost"]; f: Formats }) {
   const { t } = useI18n();
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <TileGrid>
       {/* From the usage ledger: answers of deleted conversations count too. */}
       <Figure title={t("Answers (deleted ones too)")} value={f.num(u.runs)} lines={[u.runs ? t("Failed: {0} ({1})", f.num(u.failedRuns), f.share(u.failedRuns, u.runs)) : null]} />
       <Figure
@@ -202,7 +203,7 @@ function Figures({ usage: u, cost, f }: { usage: UsageSummary; cost: CapacityRep
           ]}
         />
       ) : null}
-    </div>
+    </TileGrid>
   );
 }
 

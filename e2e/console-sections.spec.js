@@ -4,6 +4,8 @@ import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
+/** The open category's «Advanced settings», closed until clicked (lib/form.js advanced). */
+const advanced = (dialog) => dialog.locator("summary:visible", { hasText: "Advanced settings" });
 
 async function api(request, method, path, data) {
   const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
@@ -56,13 +58,15 @@ test("the widget editor saves a change in each category, and says what is not sa
     await expect(unsaved).toBeHidden();
 
     await category(dialog, "Appearance").click();
+    await advanced(dialog).click();
     await dialog.getByRole("spinbutton", { name: "Corner radius" }).fill("6");
     await expect(unsaved).toBeVisible();
     // The category says it has a change, also to screen readers.
     await expect(category(dialog, "Appearance")).toHaveAccessibleName(/changed, not saved yet/);
     await category(dialog, "Button and hint").click();
+    await advanced(dialog).click();
     await dialog.getByLabel("Button size").selectOption("64");
-    await dialog.getByLabel("Distance from the bottom (px)").fill("90");
+    await dialog.getByLabel("From the bottom").fill("90");
     await category(dialog, "Images").click();
     await dialog.getByLabel("Header image (optional)").fill("https://example.com/mark.svg");
     await category(dialog, "Messages").click();
@@ -90,10 +94,10 @@ test("a value refused in another category brings that category and its folded gr
   const dialog = page.getByRole("dialog");
   await category(dialog, "Button and hint").click();
   // In the folded group: opened for it.
-  await dialog.getByText("Stacking order", { exact: true }).click();
+  await advanced(dialog).click();
   const zIndex = dialog.getByLabel("Stacking order (z-index)");
   await zIndex.fill("-5");
-  await dialog.getByText("Stacking order", { exact: true }).click();
+  await advanced(dialog).click();
   await category(dialog, "General").click();
   await expect(zIndex).toBeHidden();
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -104,32 +108,37 @@ test("a value refused in another category brings that category and its folded gr
   await expect(dialog).toBeVisible();
 });
 
-test("a link opens the widget on a category; help under a field shows one line, the rest with «?», except in Privacy", async ({ page }) => {
+test("a link opens the widget on a category; every hint shows whole, its details behind the «?» right after the label", async ({ page }) => {
   const { widgetId } = seed();
   await signIn(page);
   await page.goto(`/admin/#/widgets?open=${widgetId}&section=privacy`);
   const dialog = page.getByRole("dialog");
   await expect(category(dialog, "Privacy and features")).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/#\/widgets$/);
-  // Privacy shows its hints whole: the consequences are what to read before choosing (details stay behind their «?»).
-  await expect(dialog.getByRole("tabpanel").locator(".hint-line")).not.toHaveCount(0);
-  await expect(dialog.getByRole("tabpanel").locator(".one-line")).toHaveCount(0);
-  // A field's own details: «?» opens them under its hint, and the field keeps its label as its name.
+  // Every category shows its hints whole (docs/console-form-pattern.md): a field's «?» sits right after its label,
+  // never at the end of a hint cut to one line.
+  const panel = dialog.getByRole("tabpanel");
+  await expect(panel.locator(".label-line > .hint-more, .fm-check-label > .hint-more")).not.toHaveCount(0);
+  await expect(panel.locator(".hint-line .hint-more")).toHaveCount(0);
+  await expect(panel.locator(".one-line")).toHaveCount(0);
+  // A field's own details: «?» after its label opens them under its hint, and the field keeps its label as its name.
   const storage = dialog.getByRole("combobox", { name: "Where the conversation is kept", exact: true });
-  await expect(storage).toHaveAccessibleDescription("Only in the open tab: for shared computers.");
+  await expect(storage).toHaveAccessibleDescription("In the browser: kept after closing it. Only in the open tab: for shared computers.");
   const details = dialog.getByText("The conversation is forgotten when the visitor closes the tab", { exact: false });
   await expect(details).toBeHidden();
-  await storage.locator("xpath=following-sibling::*[1]").getByRole("button", { name: "Read more" }).click();
+  await storage.locator("xpath=ancestor::label[1]").locator(".label-line").getByRole("button", { name: "Read more" }).click();
   await expect(details).toBeVisible();
-  // Elsewhere a long hint shows one line, the rest with «?».
+  // Elsewhere the same: no hint cut to one line; the «?» after a label opens the details.
   await category(dialog, "Button and hint").click();
-  const more = dialog.getByRole("tabpanel").locator(".hint-line:has(> .one-line) > .hint-more").first();
+  await expect(panel.locator(".one-line")).toHaveCount(0);
+  await expect(panel.locator(".hint-line .hint-more")).toHaveCount(0);
+  const more = panel.locator(".label-line > .hint-more").first();
   await expect(more).toHaveAttribute("aria-expanded", "false");
-  const line = more.locator("xpath=preceding-sibling::*[1]");
-  const short = await line.evaluate((el) => el.getBoundingClientRect().height);
+  const text = dialog.locator(`[id="${await more.getAttribute("aria-controls")}"]`);
+  await expect(text).toBeHidden();
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
-  expect(await line.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(short + 4);
+  await expect(text).toBeVisible();
 });
 
 test("the assistant editor: categories with the test chat beside them, a change in each saved", async ({ page, request }) => {
@@ -140,7 +149,7 @@ test("the assistant editor: categories with the test chat beside them, a change 
     await openPage(page, "assistants");
     await page.locator("tr", { hasText: first.name }).first().getByRole("button", { name: "Edit" }).click();
     const dialog = page.getByRole("dialog", { name: `Edit ${first.name}` });
-    await expect(categories(dialog).getByRole("tab")).toHaveText(["General", "Texts for visitors", "Knowledge", "Answers", "Human handoff", "Guardrails", "Advanced settings"]);
+    await expect(categories(dialog).getByRole("tab")).toHaveText(["General", "Texts for visitors", "Knowledge", "Answers", "Human handoff", "Guardrails", "Tools"]);
     await expect(dialog.locator(".sf-aside .pv")).toBeVisible();
     const loose = await dialog.locator("form [name]").evaluateAll((els) => els.filter((el) => !el.closest(".sf-panel") && !el.closest(".sf-foot") && !el.closest(".pv")).map((el) => el.name));
     expect(loose).toEqual([]);
@@ -149,7 +158,7 @@ test("the assistant editor: categories with the test chat beside them, a change 
     await dialog.getByLabel("Answer length").selectOption(length);
     await category(dialog, "Human handoff").click();
     await dialog.getByLabel("Maximum wait (minutes)").fill("7");
-    await dialog.getByLabel("Change note").fill("categories e2e");
+    await dialog.getByLabel("Note (optional)").fill("categories e2e");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     const after = await api(request, "GET", `/assistants/${first.id}`);
@@ -178,6 +187,40 @@ test("a role that may only read opens and closes the preview on a medium screen"
   await close.click();
   await expect(dialog.locator(".sf-aside")).toBeHidden();
   await expect(peek).toBeFocused();
+});
+
+test("a role that may only read opens the «?» details of the widget's settings and of the operator hours", async ({ page }) => {
+  const { widgetId } = seed();
+  await signInAs(page, "viewer");
+  await page.goto(`/admin/#/widgets?open=${widgetId}`);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("textbox", { name: /^Name\b/ })).not.toBeEditable();
+  // Every «?» on the first category opens its text and closes it again; the fields stay as they are.
+  const helps = dialog.locator(".hint-more:visible");
+  expect(await helps.count()).toBeGreaterThan(0);
+  for (const help of await helps.all()) {
+    await expect(help).toBeEnabled();
+    await help.click();
+    await expect(help).toHaveAttribute("aria-expanded", "true");
+    const text = page.locator(`#${await help.getAttribute("aria-controls")}`);
+    await expect(text).toBeVisible();
+    await help.click();
+    await expect(text).toBeHidden();
+  }
+  await expect(dialog.getByRole("textbox", { name: /^Name\b/ })).not.toBeEditable();
+  await dialog.getByRole("button", { name: "Close" }).first().click();
+  // A page made read-only the same way (Operator hours, a schedule answered here): its choices stay off, the «?» in
+  // its form opens.
+  const week = { mon: [{ from: "09:00", to: "13:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
+  await page.route("**/v1/admin/operator-hours", (route) => route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly: week, exceptions: [], outsideHours: "contact", message: null }, status: null } }));
+  await openPage(page, "hours");
+  const hours = page.locator("section.page:not(.pending) form");
+  await expect(hours.getByRole("radio").first()).toBeDisabled();
+  await expect(hours.getByRole("combobox").first()).toBeDisabled();
+  const help = hours.locator(".hint-more:visible").first();
+  await expect(help).toBeEnabled();
+  await help.click();
+  await expect(help).toHaveAttribute("aria-expanded", "true");
 });
 
 // A tablet or a small laptop: the assistant's test chat opens over the form only on «Try it» and closes with its ×, so a

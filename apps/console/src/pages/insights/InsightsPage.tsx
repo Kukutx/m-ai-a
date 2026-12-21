@@ -37,6 +37,7 @@ import { ShowAll, useFirstRows } from "./firstRows";
 import { withAnswerText } from "../overview/figures";
 import { barShare, insightsQuery, resolutionText } from "./insightsText";
 import { Topics } from "./Topics";
+import { TileGrid } from "../../shell/TileGrid";
 
 export function InsightsPage() {
   const { t, lang } = useI18n();
@@ -115,11 +116,11 @@ function Loading() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-6" role="status" aria-label={t("Loading")}>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <TileGrid least={2}>
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <Skeleton key={i} className="h-28 w-full" />
         ))}
-      </div>
+      </TileGrid>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Skeleton className="h-64 w-full" />
         <Skeleton className="h-64 w-full" />
@@ -130,18 +131,27 @@ function Loading() {
 
 /** One figure of the period: its name, the value, a ring for a share, and a line that explains it. */
 function Figure({ title, value, ring, detail }: { title: string; value: string; ring?: number | null; detail?: string }) {
+  // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
-    <Card size="sm" className="h-full">
-      <CardHeader>
-        {/* Two lines for every name in a row of six, so the values line up. */}
-        <CardDescription className="xl:min-h-10">{title}</CardDescription>
-        <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <div className="@container/figure">
+      <Card size="sm" className="h-full">
+        <CardHeader>
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
+              at the top right by the name at every width (as the classic tiles' icons), one line tall, so the name's
+              next lines take the tile's whole width on a narrow tile. */}
+          <CardDescription>
+            {ring !== undefined ? (
+              <span className="float-end ms-2 flex">
+                <ProgressRing value={ring} className="size-5" />
+              </span>
+            ) : null}
+            {title}
+          </CardDescription>
           <CardTitle variant="figure">{value}</CardTitle>
-          {ring !== undefined ? <ProgressRing value={ring} /> : null}
-        </div>
-        {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
-      </CardHeader>
-    </Card>
+          {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
+        </CardHeader>
+      </Card>
+    </div>
   );
 }
 
@@ -152,14 +162,14 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   const r = ins.resolution;
   return (
     <div className="flex flex-col gap-3">
-      <section aria-label={t("The period's figures")} className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <TileGrid as="section" least={2} aria-label={t("The period's figures")}>
         <Figure title={t("Conversations")} value={f.num(ins.conversations)} />
         {r ? <Figure title={t("Resolved by the assistant")} value={pct(r.rate)} ring={r.rate} detail={withAnswerText({ t, lang }, f, r.resolved, r.engaged)} /> : null}
         <Figure title={t("Questions")} value={f.num(ins.questions)} />
         <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
         <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={t("{0} of conversations", f.share(ins.handoffs, ins.conversations))} />
         <Figure title={t("Satisfaction")} value={pct(ins.satisfaction)} ring={ins.satisfaction} detail={t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown))} />
-      </section>
+      </TileGrid>
       {r?.engaged ? (
         <p className="max-w-prose text-sm text-muted-foreground">{resolutionText(t, lang, f, r)}</p>
       ) : null}
