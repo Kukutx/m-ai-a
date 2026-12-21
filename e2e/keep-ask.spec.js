@@ -358,3 +358,47 @@ test("a request for a person, then New conversation: both in History, and the pe
     await w.remove();
   }
 });
+
+test("No in one tab: a duplicated tab's copy of the conversation's id and session reads nothing more", async ({ page, request }) => {
+  const w = await askWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const panel = await openChat(page, wid);
+    await ask(panel, FIRST);
+    const id = await conversation(page, wid);
+    // What a duplicated tab starts with: a copy of this tab's storage.
+    const copy = await page.evaluate((x) => Object.fromEntries(Object.keys(sessionStorage).filter((k) => k.startsWith(`m-ai-a:${x}:`)).map((k) => [k, sessionStorage.getItem(k)])), wid);
+    const anonymousId = copy[`m-ai-a:${wid}:anon`];
+    const token = JSON.parse(copy[`m-ai-a:${wid}:session`]).token;
+    expect(anonymousId && token && id).toBeTruthy();
+
+    await closeButton(panel).click();
+    await card(panel).getByRole("button", { name: "No", exact: true }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+    // The server ended the id: its session and the id itself read nothing.
+    await expect
+      .poll(async () => (await request.get(`/v1/conversations/${id}/messages`, { headers: { authorization: `Bearer ${token}` } })).status(), { timeout: 10_000 })
+      .toBe(401);
+    const again = await request.post("/v1/sessions", { headers: { origin: `http://localhost:${process.env.E2E_PORT ?? 8788}` }, data: { widgetId: wid, anonymousId } });
+    expect(again.status(), await again.text()).toBe(409);
+    expect((await again.json()).error.details.reason).toBe("identity_ended");
+
+    // The duplicated tab, opened now: nothing of the conversation.
+    const twin = await page.context().newPage();
+    noDialogs(twin);
+    await twin.addInitScript((entries) => {
+      for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v);
+    }, copy);
+    const panel2 = await openChat(twin, wid);
+    await panel2.locator("[aria-haspopup=menu]").click();
+    await panel2.getByRole("menuitem", { name: "Conversazioni" }).click();
+    // The list as the server gave it: under a new id, without the conversation.
+    await expect(panel2.locator(".ga-history")).toBeVisible({ timeout: 15_000 });
+    await expect(panel2.locator(".ga-history-open").filter({ hasText: "carta d'identità" })).toHaveCount(0);
+    expect(await twin.evaluate((x) => sessionStorage.getItem(`m-ai-a:${x}:anon`), wid)).not.toBe(anonymousId);
+    await expect(panel2.locator(".ga-msg-user").filter({ hasText: FIRST })).toHaveCount(0);
+  } finally {
+    await w.remove();
+  }
+});
