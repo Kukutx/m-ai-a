@@ -179,15 +179,20 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
     // Only waits that started once the addresses were there.
     const fresh = rows.filter((r) => m.since && r.since >= m.since);
     if (!fresh.length) return null;
-    const online = await operatorOnline(tx, tenantId);
-    // A group's request (1.0.55): nobody is there when none of its members who may answer it on its site is online; a
-    // group with none who may: anyone who may (eligible.ts, the rule of the alerts and the widget's presence).
+    // Someone is there for a request when someone who may answer it on its site is online (eligible.ts, the rule of the
+    // alerts): for a general request anyone who may (1.0.55); for a group's, its members who may, a group with none who
+    // may: anyone who may.
+    const anyone = new Map<string | null, boolean>();
+    const online = async (widgetId: string | null): Promise<boolean> => {
+      if (!anyone.has(widgetId)) anyone.set(widgetId, await operatorOnline(tx, tenantId, widgetId));
+      return anyone.get(widgetId)!;
+    };
     const sites = new Map<string, Map<string, { members: number; online: number }>>();
     const there = async (r: Candidate): Promise<boolean> => {
-      if (!r.team_id || !r.widget_id) return online;
+      if (!r.team_id || !r.widget_id) return online(r.widget_id ?? null);
       if (!sites.has(r.widget_id)) sites.set(r.widget_id, await presenceByTeam(tx, tenantId, r.widget_id));
       const p = sites.get(r.widget_id)!.get(r.team_id);
-      return p?.members ? p.online > 0 : operatorOnline(tx, tenantId, r.widget_id);
+      return p?.members ? p.online > 0 : online(r.widget_id);
     };
     const items: Claimed["items"] = [];
     for (const r of fresh) {

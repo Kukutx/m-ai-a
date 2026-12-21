@@ -133,6 +133,27 @@ export function hoursStatus(h: OperatorHours, now: Date): HoursState {
  */
 export const withPresence = (s: HoursState, online: boolean): HoursState => (online || !s.open ? s : { open: false, opensAt: null, closesAt: null });
 
+/** A destination of a request (1.0.55: the general queue or a group): as visitors are told, and by its hours alone. */
+export interface DestinationState {
+  status: HoursState;
+  scheduled: HoursState;
+}
+
+/**
+ * The general queue and the groups offered, as one state for visitors (1.0.55), for the start screen and the chat card
+ * alike: the general queue's own while it is open or no group is offered; open while a group is; not open with no time
+ * while one of them is within its hours with nobody online (a request made now is recorded and answered as soon as
+ * someone is there); only when every one is closed by its hours, the earliest reopening.
+ */
+export function anyDestination(general: DestinationState, groups: DestinationState[]): HoursState {
+  if (general.status.open || !groups.length) return general.status;
+  if (groups.some((g) => g.status.open)) return { open: true, opensAt: null, closesAt: null };
+  const all = [general, ...groups];
+  if (all.some((d) => d.scheduled.open)) return { open: false, opensAt: null, closesAt: null };
+  const returns = all.map((d) => d.scheduled.opensAt?.getTime()).filter((t): t is number => t !== undefined);
+  return { open: false, opensAt: returns.length ? new Date(Math.min(...returns)) : null, closesAt: null };
+}
+
 /** The status as the API gives it. */
 export const statusView = (s: HoursState): OperatorHoursStatus => ({
   open: s.open,

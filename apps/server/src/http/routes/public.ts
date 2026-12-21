@@ -12,9 +12,9 @@ import {
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
-import { availabilityText, type HoursState } from "../../runs/hours.js";
+import { anyDestination, availabilityText, hoursStatus, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
-import { listTeams, teamsNow } from "../../inbox/teams.js";
+import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
 import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
@@ -122,19 +122,25 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // Within the hours, someone must also have the Inbox open (signed in to the console and active within minutes):
       // a team that is out shows as not available, while a request is still taken and waits as usual. Only whether.
       const now = new Date();
-      const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now) : null;
+      // Only people who may answer on this site count (eligible.ts), as for the alerts.
+      const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now, null, widget.id) : null;
       const hours = team?.hours ?? null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
       const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
       const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
       // With groups, someone can answer when the general queue or a group offered can: the start screen and the person
-      // button never say the team is away while the card offers a group that is there; when none is, the earliest return.
-      const offered = groupsNow ? [...groupsNow.values()] : [];
-      const groupOpen = offered.some((g) => g.open);
-      const general = team?.status ?? null;
-      const returns = [general?.opensAt?.getTime(), ...offered.map((g) => (g.opensAt ? Date.parse(g.opensAt) : undefined))].filter((t): t is number => t !== undefined);
-      const status: HoursState | null =
-        !general || general.open || !offered.length ? general : groupOpen ? { open: true, opensAt: null, closesAt: null } : { ...general, opensAt: returns.length ? new Date(Math.min(...returns)) : null };
+      // button never say the team is away while the card offers a group that is there. When none is, a return time only
+      // when every one is closed by its hours (anyDestination): within the hours of one, nobody is there now.
+      const groupOpen = groups.some((g) => groupsNow?.get(g.id)?.open);
+      const status: HoursState | null = team
+        ? anyDestination(
+            team,
+            groups.map((g) => {
+              const shown = groupsNow?.get(g.id);
+              return { status: { open: shown?.open ?? true, opensAt: shown?.opensAt ? new Date(shown.opensAt) : null, closesAt: null }, scheduled: hoursStatus(hoursForTeam(g, team.hours)!, now) };
+            }),
+          )
+        : null;
       const recorded = !!team?.recorded || groupOpen;
       const languages = handoff.enabled
         ? Object.fromEntries(

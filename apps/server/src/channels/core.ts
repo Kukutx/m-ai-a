@@ -47,9 +47,9 @@ import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
 /** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
 const teamGone = (err: unknown): boolean =>
   err instanceof ApiError && err.code === ErrorCode.Conflict && (err.details as { reason?: unknown } | undefined)?.reason === "team_not_offered";
-import { listTeams, teamsNow } from "../inbox/teams.js";
+import { contactsOfTeam, getTeam, hoursForTeam, listTeams, teamsNow } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
-import { availabilityText } from "../runs/hours.js";
+import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
@@ -921,7 +921,7 @@ export class ChannelService {
   private async handoffText(
     ctx: Ctx,
     source: string,
-    r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded" | "contacts">,
+    r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded" | "contacts" | "available">,
     before: Part[] = [],
     kind = "handoff",
     teamId?: string | null,
@@ -936,12 +936,13 @@ export class ChannelService {
       if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
       // Left, the request goes to the group of the card (1.0.55).
       if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave", ...(teamId !== undefined ? { teamId } : {}) } }];
-    } else if (r.contacts) {
-      // A group's request while nobody of it can answer (1.0.55): its contacts, as the widget's box.
-      const contacts = await this.contactLines(ctx, t, r);
-      if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
     } else {
-      if (r.url) parts.push({ text: `${await this.pageName(ctx, t)}: ${r.url}`, convert: this.plain(ctx) });
+      if (r.contacts && r.available === false) {
+        // A group's request while nobody of it can answer (1.0.55): its contacts, as the widget's box.
+        const contacts = await this.contactLines(ctx, t, r);
+        if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
+      } else if (r.url) parts.push({ text: `${await this.pageName(ctx, t)}: ${r.url}`, convert: this.plain(ctx) });
+      // Recorded, with or without a group: Cancel while the person waits, and its end is told (handoffState).
       const conv = ctx.conv;
       if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
         choices = [{ id: choiceId(), label: messages(await this.language(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
@@ -1115,7 +1116,8 @@ export class ChannelService {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
     const now = new Date();
-    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now);
+    // Only people who may answer on this chat's site count (eligible.ts), as for the alerts.
+    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now, null, ctx.widget.id);
     // Groups (1.0.55): one option each, the proposed one first and marked, a group nobody of which can answer now said so,
     // then the general queue; the run's list (as the card showed it then), else the groups now.
     const groups = data?.teams ?? (await this.groupsNow(ctx));
@@ -1153,8 +1155,9 @@ export class ChannelService {
   private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string | null, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const m = messages(lang);
     const words = m.teamCard;
-    const open = groups.some((g) => g.open);
-    const back = !open ? (team && !team.status.open ? availabilityText(team.status, team.hours.timeZone, lang, now) : m.handoffUnavailable) : null;
+    // Someone can answer when a group can or the general queue («Not sure») can, as the widget's card and the run's text.
+    const open = groups.some((g) => g.open) || !team || team.status.open;
+    const back = open ? null : await this.backText(ctx, lang, groups, team!, now);
     const ordered = [...groups].sort((a, b) => Number(b.id === proposedId) - Number(a.id === proposedId));
     return {
       parts: [{ text: [...(open ? [c.question, c.line] : [back]), words.pick].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
@@ -1171,6 +1174,17 @@ export class ChannelService {
         { id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" }, numbered: true },
       ],
     };
+  }
+
+  /**
+   * While neither a group of the card nor the general queue can answer: when someone is back, as the start screen says
+   * it (anyDestination): a time only when every one is closed by its hours, else that nobody is there now.
+   */
+  private async backText(ctx: Ctx, lang: string, groups: PublicTeam[], team: TeamNow, now: Date): Promise<string> {
+    const rows = (await listTeams(this.s.sql, ctx.t.tenant_id)).filter((r) => groups.some((g) => g.id === r.id));
+    const closed = { open: false, opensAt: null, closesAt: null };
+    const state = anyDestination(team, rows.map((r) => ({ status: closed, scheduled: hoursStatus(hoursForTeam(r, team.hours)!, now) })));
+    return availabilityText(state, team.hours.timeZone, lang, now);
   }
 
   // ------------------------------------------------------------------ following the conversation
@@ -1369,10 +1383,14 @@ export class ChannelService {
     if (ended === "expired") {
       // Nobody joined within the limit: that they are busy, or that nobody could answer while nobody of the team is online
       // now (1.0.54), and the office's contacts, as the widget (and the option to leave the request to the team, with the
-      // leave-a-contact form on).
+      // leave-a-contact form on). A group's request (1.0.55): the group's own contacts, each one it lacks the office's;
+      // the request left goes to the same group (the server keeps the group of a request that ended at its limit).
       const card = messages(await this.language(ctx)).handoffCard;
-      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date());
-      await this.handoffText(ctx, source, { message: team && !team.status.open ? card.none : card.busy, url: null, recorded: false }, [], "ended");
+      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date(), null, conv.widget_id);
+      const group = conv.team_id ? await getTeam(this.s.sql, conv.tenant_id, conv.team_id) : null;
+      const own = group ? contactsOfTeam(group) : null;
+      const contacts = own ? { url: own.url ?? null, contacts: { phone: own.phone ?? null, email: own.email ?? null } } : { url: null };
+      await this.handoffText(ctx, source, { message: team && !team.status.open ? card.none : card.busy, recorded: false, ...contacts }, [], "ended");
     } else {
       const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;
       await this.queue(ctx, { source, kind: "ended", parts: [{ text, convert: plain }] });
