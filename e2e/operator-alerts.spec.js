@@ -3,6 +3,9 @@
 // handles, with the channel's name and nothing the person wrote: also where push is registered, so an alert never
 // depends on the push service alone, and with the tag the worker's push uses, so the two make one notification. The
 // worker shows a push when no console tab is in front. A test says whether it reached the computer.
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 // The full Chromium in its new headless mode: the headless shell reports notifications as blocked.
@@ -227,6 +230,54 @@ test("1.0.54's «Browser notification» does not turn alerts on for whoever sign
   await turnOn(page);
   await page.reload();
   await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: on for this computer");
+});
+
+/** A console user of another role and their sign-in, without opening a page (as signInAs makes them). */
+async function anotherPerson(page, role) {
+  const res = await page.request.post("/v1/admin/users", {
+    headers: { authorization: `Bearer ${seed().adminKey}` },
+    data: { email: `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`, name: "Second Person", role },
+  });
+  expect(res.status()).toBe(201);
+  const { id } = await res.json();
+  const server = join(import.meta.dirname, "..", "apps", "server");
+  const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
+  const { createLoginCode, redeemLoginCode } = await import(pathToFileURL(join(server, "dist", "auth", "console.js")).href);
+  const sql = postgres(process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e", { max: 1, onnotice: () => {} });
+  try {
+    return { id, token: (await redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" })).token };
+  } finally {
+    await sql.end();
+  }
+}
+
+test("someone else signed in while the browser asked for permission: nothing is turned on for them", async ({ page }) => {
+  await prepare(page, { push: "fake" });
+  // The browser's question stays open until the test answers it.
+  await page.addInitScript(() => {
+    let permission = "default";
+    let answer = null;
+    Object.defineProperty(window.Notification, "permission", { configurable: true, get: () => permission });
+    window.Notification.requestPermission = () => new Promise((ok) => (answer = ok));
+    window.__allow = () => ((permission = "granted"), answer?.("granted"));
+  });
+  await signInAs(page, "agent");
+  await page.goto("/admin/#/inbox?tab=waiting");
+  await page.locator("section.page:not(.pending) .ib-bell").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Turn on notifications on this computer" }).click();
+  // Meanwhile another person signs in in this page.
+  const other = await anotherPerson(page, "agent");
+  await page.evaluate(async (token) => {
+    sessionStorage.setItem("m-ai-a-admin-key", token);
+    await (await import("/admin/lib/auth.js")).signedIn();
+  }, other.token);
+  const registered = [];
+  page.on("request", (r) => r.method() === "PUT" && r.url().includes("/me/alerts/device") && registered.push(r.url()));
+  await page.evaluate(() => window.__allow());
+  await page.waitForTimeout(2000);
+  expect(registered).toEqual([]);
+  const on = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("m-ai-a-admin-alerts:") && localStorage.getItem(k) === "1"));
+  expect(on).toEqual([]);
 });
 
 test("a test that does not reach the computer says so, and shows nothing in its place", async ({ page, context, baseURL }) => {

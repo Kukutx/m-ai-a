@@ -7,7 +7,7 @@
 // Opening the console again on another day registers the computer again with the new sign-in, without asking.
 import { allowed, me } from "./auth.js";
 import { LANG, tx } from "./i18n.js";
-import { onIdentityChange } from "./session.js";
+import { identitySignal, onIdentityChange } from "./session.js";
 import { api, fmtDate, h } from "./ui.js";
 
 const WORKER = "/admin/alerts/sw.js";
@@ -16,6 +16,12 @@ const SCOPE = "/admin/alerts/";
 const OWNER = "m-ai-a-admin-alerts-owner";
 const onKey = () => `m-ai-a-admin-alerts:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 const ownerId = () => `${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+/** Still the person who started it: false once someone else signed in here meanwhile (a browser's answer can take long). */
+const stillWho = () => {
+  const signal = identitySignal();
+  const who = ownerId();
+  return () => !signal.aborted && ownerId() === who;
+};
 
 /** Whether this person may get alerts: a console user who answers requests. */
 export const answers = () => me?.type === "user" && allowed("conversations:reply");
@@ -96,10 +102,12 @@ function connectPush() {
   return (connecting ??= (async () => {
     checkedAt = Date.now();
     if (!workerSupported() || !alertsOn()) return (pushing = false);
+    // Registered for the person who started it only, never for one who signed in while the browser answered.
+    const same = stillWho();
     try {
       const reg = await worker();
       const state = pushSupported() ? await api("GET", "/me/alerts").catch(() => null) : null;
-      if (!state?.push || !state.publicKey || !alertsOn()) return (pushing = false);
+      if (!state?.push || !state.publicKey || !alertsOn() || !same()) return (pushing = false);
       let sub = await reg.pushManager.getSubscription();
       // Made with another key (the server's pair changed): made again.
       if (sub && !sameKey(sub, state.publicKey)) {
@@ -108,8 +116,9 @@ function connectPush() {
       }
       const had = !!sub && state.device;
       sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(state.publicKey) });
-      if (!alertsOn()) return (pushing = false);
+      if (!alertsOn() || !same()) return (pushing = false);
       if (!had) await api("PUT", "/me/alerts/device", { subscription: sub.toJSON(), language: LANG });
+      if (!same()) return (pushing = false);
       localStorage.setItem(OWNER, ownerId());
       pushing = true;
     } catch {
@@ -164,7 +173,10 @@ export async function showAlert(title, { body = "", conversationId = "", view = 
  */
 export async function turnAlertsOn() {
   if (!notificationsSupported()) return { on: false, reason: "unsupported" };
+  // The browser may answer long after the click: by then someone else may be signed in here, who turned nothing on.
+  const same = stillWho();
   const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+  if (!same()) return { on: false, reason: "dismissed" };
   if (permission !== "granted") return { on: false, reason: permission === "denied" ? "blocked" : "dismissed" };
   setOn(true);
   await connectPush();
