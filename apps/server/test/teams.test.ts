@@ -621,6 +621,28 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("the start screen and a request count only people who may answer on their site, without groups too (the alerts' rule)", async () => {
+    await openAllWeek();
+    // Tina may answer only on the other site, and is online; nobody else is.
+    await sql`UPDATE console_users SET widget_scope = ${[sites.direct!]} WHERE id = ${people.tributi.id}`;
+    await online(people.tributi.id, true);
+    try {
+      expect((await config("main")).handoff.availability).toMatchObject({ open: false });
+      expect((await config("direct")).handoff.availability).toMatchObject({ open: true });
+      // The assistant's card here says nobody is there.
+      const token = await session("main");
+      const r = await ask(token, await conversation(token), "Vorrei parlare con una persona");
+      expect(r.of("handoff.proposed")!.data.away).toBeTruthy();
+      // A request here: nobody who may answer it is there.
+      const { result } = await waiting("main");
+      expect(result.available).toBe(false);
+    } finally {
+      await sql`UPDATE console_users SET widget_scope = NULL WHERE id = ${people.tributi.id}`;
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
   it("keeps organizations apart: another organization's group or person is never reached", async () => {
     const mine = await team("Tributi");
     const theirs = await admin("POST", "/teams", { name: "Tributi", memberIds: [otherUserId] }, 201, otherKey);

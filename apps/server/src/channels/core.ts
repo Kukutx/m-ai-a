@@ -1116,7 +1116,8 @@ export class ChannelService {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
     const now = new Date();
-    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now);
+    // Only people who may answer on this chat's site count (eligible.ts), as for the alerts.
+    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now, null, ctx.widget.id);
     // Groups (1.0.55): one option each, the proposed one first and marked, a group nobody of which can answer now said so,
     // then the general queue; the run's list (as the card showed it then), else the groups now.
     const groups = data?.teams ?? (await this.groupsNow(ctx));
@@ -1385,7 +1386,7 @@ export class ChannelService {
       // leave-a-contact form on). A group's request (1.0.55): the group's own contacts, each one it lacks the office's;
       // the request left goes to the same group (the server keeps the group of a request that ended at its limit).
       const card = messages(await this.language(ctx)).handoffCard;
-      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date());
+      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date(), null, conv.widget_id);
       const group = conv.team_id ? await getTeam(this.s.sql, conv.tenant_id, conv.team_id) : null;
       const own = group ? contactsOfTeam(group) : null;
       const contacts = own ? { url: own.url ?? null, contacts: { phone: own.phone ?? null, email: own.email ?? null } } : { url: null };

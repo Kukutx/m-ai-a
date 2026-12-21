@@ -745,6 +745,31 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("counts only people who may answer on the chat's site: someone online for another site only leaves it away (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      { name: "Site away", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, phone: "+1 555 0100", email: null }, followUps: false, queryRewrite: false },
+      201,
+    );
+    const w = await channelWidget("Site away desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }, outsideHours: "contact" } }, 200);
+    // The only person online may answer only on the first chat.
+    const user = await createUser(sql, tenantId, { email: "elsewhere-agent@example.com", name: "Agent", role: "agent" });
+    await sql`UPDATE console_users SET widget_scope = ${[widgetId]} WHERE id = ${user!.id}`;
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    try {
+      await play([msg("+390177", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo("+390177", w.id).length === 1 && sentTo("+390177", w.id), 10_000, "card");
+      expect(card).toContain(`${EN.handoffUnavailable}\n\n${EN.handoffCard.away}\nPhone: +1 555 0100`);
+      expect(optionsOf("+390177", w.id).map((c) => c.label)).toEqual([EN.handoffCard.leave, EN.handoffCard.stay]);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${user!.id}`;
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
   it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.54)", async () => {
     const a = await admin(
       "POST",

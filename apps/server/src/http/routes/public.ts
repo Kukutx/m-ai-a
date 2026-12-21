@@ -122,7 +122,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // Within the hours, someone must also have the Inbox open (signed in to the console and active within minutes):
       // a team that is out shows as not available, while a request is still taken and waits as usual. Only whether.
       const now = new Date();
-      const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now) : null;
+      // Only people who may answer on this site count (eligible.ts), as for the alerts.
+      const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now, null, widget.id) : null;
       const hours = team?.hours ?? null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
       const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
