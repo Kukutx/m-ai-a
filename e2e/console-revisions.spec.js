@@ -23,7 +23,7 @@ test("a widget saved in another tab meanwhile: the server's refusal asks first, 
     await p.goto("/admin/");
     await openPage(p, "widgets");
     await p.locator("tr", { hasText: shown }).getByRole("button", { name: "Edit" }).click();
-    return p.getByRole("dialog", { name: `Edit ${shown}` });
+    return p.getByRole("dialog", { name: `Edit widget: ${shown}` });
   };
   try {
     await signIn(page);
