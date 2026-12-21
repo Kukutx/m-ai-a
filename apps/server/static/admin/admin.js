@@ -8,6 +8,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 
 // ------------------------------------------------------------------ shell + router
@@ -54,7 +55,8 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
-    const old = [...main.children].filter((child) => child !== page);
+    // The pages before (not the line about a newer console above them, lib/update.js).
+    const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
     // Only from a page of the very same route (the same conversation, say), and after the new page
     // is visible, so it can take the focus.
@@ -270,7 +272,7 @@ function render(error) {
         "div",
         { style: "min-width:0" },
         h("div", { class: "mobilebar" }, h("button", { class: "btn ghost", type: "button", "aria-label": tx("Menu"), "aria-expanded": "false", onclick: openNav }, icon("menu")), brand()),
-        h("main", { id: "main", tabindex: "-1" }),
+        h("main", { id: "main", tabindex: "-1" }, updateSlot()),
       ),
     ),
   );
@@ -312,15 +314,10 @@ function organizations() {
   );
 }
 
-let version = null;
-/** The server version, for support requests; read once from the public readiness check. */
+/** The server version the console was opened with, for support requests (lib/update.js reads it once at load). */
 function serverVersion() {
   const line = h("div", { class: "small muted", style: "padding:0 8px" });
-  version ??= fetch("/readyz")
-    .then((r) => r.json())
-    .then((j) => j.version ?? null)
-    .catch(() => null);
-  version.then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
+  consoleVersion().then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
   return line;
 }
 
@@ -344,6 +341,8 @@ document.addEventListener("click", (e) => {
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
 registerShell({ route, render });
+// A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
+watchVersion();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
 window.addEventListener("hashchange", async (e) => {

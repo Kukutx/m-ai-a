@@ -3,10 +3,14 @@
 .page.ib-page{max-width:none}
 .ib-page .page-head{margin-bottom:12px}
 main:has(>.page.ib-page){padding-bottom:16px}
+/* The line about a newer console (admin.css .update) above the Inbox, whose title has no space of its own above it. */
+main:has(>.page.ib-page)>.update-slot{max-width:none;padding-bottom:var(--space-3)}
+main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 /* The Inbox fills the window under the page's title, whatever the text size makes the title's height: the page is a
-   column of the window's height less main's padding (admin.css), the Inbox takes what the title leaves. */
-.page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px);height:calc(100dvh - 44px)}
-@media (max-width:1100px){.page.ib-page{height:calc(100vh - 40px);height:calc(100dvh - 40px)}}
+   column of the window's height less main's padding (admin.css) and the line about a newer console when it shows
+   (--update-h, lib/update.js), the Inbox takes what the title leaves. */
+.page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px - var(--update-h,0px));height:calc(100dvh - 44px - var(--update-h,0px))}
+@media (max-width:1100px){.page.ib-page{height:calc(100vh - 40px - var(--update-h,0px));height:calc(100dvh - 40px - var(--update-h,0px))}}
 .ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* 1.0.54: on a wide screen the views and the list grow a little, up to a width that still reads in one glance; the
    conversation takes the rest, its messages and reply box in a column of readable width (see .ib-pane). */

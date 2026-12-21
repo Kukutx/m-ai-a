@@ -707,6 +707,8 @@
 "Sign in with single sign-on": "Accedi con single sign-on",
 "Sign out": "Esci",
 "Server version {0}": "Versione del server {0}",
+"An updated version of the console is available.": "È disponibile una versione aggiornata della console.",
+"Reload": "Ricarica",
 "Skip to main content": "Vai al contenuto principale",
 "Sign-in failed": "Accesso non riuscito",
 "The server cannot be reached. Check the connection and try again.": "Il server non è raggiungibile. Controlla la connessione e riprova.",
