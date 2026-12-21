@@ -28,7 +28,7 @@ export default {
   searching: "Suche…",
   noConversations: "Noch keine Unterhaltungen.",
   deleteConversation: "Unterhaltung löschen",
-  errorGeneric: "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
+  errorGeneric: "Etwas ist schiefgelaufen.",
   errorRateLimited: "Sie senden zu schnell. Bitte warten Sie kurz.",
   errorBusy: "Der Assistent ist gerade stark ausgelastet. Bitte versuchen Sie es in ein paar Sekunden erneut.",
   maskedData: "ausgeblendet",

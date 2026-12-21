@@ -28,7 +28,7 @@ export default {
   searching: "Pesquisando…",
   noConversations: "Ainda não há conversas.",
   deleteConversation: "Excluir conversa",
-  errorGeneric: "Algo deu errado. Tente novamente.",
+  errorGeneric: "Algo deu errado.",
   errorRateLimited: "Você está enviando mensagens rápido demais. Aguarde um momento.",
   errorBusy: "O assistente está muito ocupado neste momento. Tente novamente daqui a alguns segundos.",
   maskedData: "dado oculto",

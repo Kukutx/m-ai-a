@@ -28,7 +28,7 @@ export default {
   searching: "Searching…",
   noConversations: "No conversations yet.",
   deleteConversation: "Delete conversation",
-  errorGeneric: "Something went wrong. Please try again.",
+  errorGeneric: "Something went wrong.",
   errorRateLimited: "You're sending messages too quickly. Please wait a moment.",
   errorBusy: "The assistant is very busy right now. Please try again in a few seconds.",
   maskedData: "hidden",

@@ -28,7 +28,7 @@ export default {
   searching: "検索しています…",
   noConversations: "まだ会話はありません。",
   deleteConversation: "会話を削除",
-  errorGeneric: "問題が発生しました。もう一度お試しください。",
+  errorGeneric: "問題が発生しました。",
   errorRateLimited: "送信が速すぎます。少し待ってからお試しください。",
   errorBusy: "現在アシスタントが混み合っています。数秒後にもう一度お試しください。",
   maskedData: "非表示",

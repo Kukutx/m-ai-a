@@ -28,7 +28,7 @@ export default {
   searching: "Iščem po virih …",
   noConversations: "Še nimate pogovorov.",
   deleteConversation: "Izbriši pogovor",
-  errorGeneric: "Prišlo je do napake. Poskusite znova.",
+  errorGeneric: "Prišlo je do napake.",
   errorRateLimited: "V kratkem času ste poslali preveč sporočil. Počakajte nekaj sekund in poskusite znova.",
   errorBusy: "Pomočnik je trenutno zelo zaseden. Poskusite znova čez nekaj sekund.",
   maskedData: "prikrit podatek",
