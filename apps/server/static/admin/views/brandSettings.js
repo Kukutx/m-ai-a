@@ -3,9 +3,8 @@ import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, da
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { api, brand, busy, busySubmit, confirmAction, errorNotice, fmtNumber, guardUnsaved, h, helpLine, icon, notice, setBrand, supportLine } from "../lib/ui.js";
-import { saveBar } from "../lib/saving.js";
 import { THEMES } from "../lib/tokens.js";
-import { field, row } from "../lib/form.js";
+import { field, row, saveBar } from "../lib/form.js";
 
 // The theme's own accent, which an organisation's colour replaces (the theme in use now: it can change on this page).
 const defaultAccent = () => THEMES[currentTheme()].accent;

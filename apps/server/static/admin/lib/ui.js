@@ -830,10 +830,62 @@ export function markUnsaved(el) {
  * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
  */
 const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
-/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
+/** The button that saves `form`: its first submit button that can be pressed (none: the form cannot be saved from here). */
+const saveButtonOf = (form) => [...form.querySelectorAll('button[type="submit"], button:not([type])')].find((b) => !b.disabled && b.form === form && b.getClientRects().length > 0) ?? null;
+/**
+ * Saves `form` with its own button (its submit handler, as a press would) and resolves whether that worked: the form
+ * has no unsaved changes left, or it went away with its dialog or a page drawn again. A field the browser finds
+ * invalid, or a save that fails, keeps the form as it is, with the message in it.
+ */
+async function saveBeforeLeaving(form, button) {
+  form.requestSubmit(button);
+  // A save runs while its button is busy (busySubmit): its end is when the button is given back.
+  if (working.has(button)) {
+    await new Promise((resolve) => {
+      const watch = new MutationObserver(() => {
+        if (working.has(button)) return;
+        watch.disconnect();
+        resolve();
+      });
+      watch.observe(button, { attributes: true, attributeFilter: ["aria-busy"] });
+    });
+  }
+  return !form.isConnected || inClosedDialog(form) || !form.dataset.dirty;
+}
+/**
+ * Asks what to do with unsaved changes before leaving: «Save» (when one form has them and can be saved from here),
+ * «Leave without saving» or «Cancel». Resolves "save", "leave" or null (stay).
+ */
+function leaveChoice(canSave) {
+  if (!canSave) return confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")).then((ok) => (ok ? "leave" : null));
+  return new Promise((resolve) => {
+    let choice = null;
+    const pick = (value) => () => {
+      choice = value;
+      dlg.close();
+    };
+    const id = `dlg-msg-${++dialogMessages}`;
+    const save = h("button", { class: "btn primary", type: "button", text: tx("Save"), onclick: pick("save") });
+    const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: pick("leave") });
+    const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
+    const { title, rest } = splitQuestion(tx("Save your changes before leaving? If you leave without saving, they are lost."));
+    const dlg = modal(title, h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, h("div", { class: "row end leave-choice" }, leave, h("span", { class: "leave-gap" }), cancel, save)));
+    if (rest) dlg.setAttribute("aria-describedby", id);
+    dlg.classList.add("narrow");
+    dlg.addEventListener("close", () => resolve(choice));
+    // Saving loses nothing: it has the focus, so Enter saves and Escape stays.
+    save.focus();
+  });
+}
+/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
-  if (dirty.length && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return false;
+  if (dirty.length) {
+    const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
+    const choice = await leaveChoice(!!button);
+    if (!choice) return false;
+    if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
+  }
   const secret = uncopiedSecret(within);
   if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
   for (const f of dirty) settle(f);
@@ -963,6 +1015,20 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
  * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
  */
+/**
+ * On a phone, where a table is a list of cards (table.stacked), a row shows its name, its status and its actions; what
+ * it marks `data-detail` shows once this button opens the row (aria-expanded), as Gmail's and Linear's mobile lists
+ * open an item. Wider screens show every column and no button (admin.css).
+ */
+export function rowDetails(name) {
+  const button = h("button", { class: "btn small row-details", type: "button", "aria-expanded": "false", "aria-label": tx("Details of {0}", name) }, h("span", { text: tx("Details") }));
+  button.onclick = () => {
+    const open = button.closest("tr").classList.toggle("open");
+    button.setAttribute("aria-expanded", String(open));
+  };
+  return button;
+}
+
 export function rowMenu(label, items) {
   return menuButton(label, items);
 }
@@ -1175,12 +1241,17 @@ export async function busy(button, action) {
   working.add(button);
   button.setAttribute("aria-disabled", "true");
   button.setAttribute("aria-busy", "true");
+  // A Save button says it is saving (Stripe, GitHub): a press seen to do nothing is pressed again.
+  const label = button.childElementCount === 0 && button.textContent === tx("Save") ? button.textContent : null;
+  if (label) button.textContent = tx("Saving…");
   try {
     return await action();
   } finally {
     working.delete(button);
     button.removeAttribute("aria-disabled");
     button.removeAttribute("aria-busy");
+    // Unless the save drew the button anew meanwhile (lib/saving.js: «No changes»).
+    if (label && button.textContent === tx("Saving…")) button.textContent = label;
   }
 }
 // Also the clicks its own handler does not pass through busy, such as Import CSV opening the file picker again.
@@ -1405,7 +1476,9 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
  */
 export function formActions(primary) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
-  return h("div", { class: "row end form-actions" }, cancel, primary);
+  // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
+  const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
+  return h("div", { class: "row end form-actions" }, unsaved, cancel, primary);
 }
 export const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);

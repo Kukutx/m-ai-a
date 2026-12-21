@@ -9,8 +9,7 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
-import { check, field, row, setHint } from "../lib/form.js";
-import { saveBar } from "../lib/saving.js";
+import { check, field, row, saveBar, setHint } from "../lib/form.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });

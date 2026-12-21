@@ -19,7 +19,7 @@ import type { ChatChunk, ChatModel } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
-const ORIGIN = "https://comune.example";
+const ORIGIN = "https://site.example";
 
 /** A model that finds nothing to say: every question it gets is a knowledge gap. */
 class Unknowing implements ChatModel {

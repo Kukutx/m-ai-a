@@ -3,8 +3,8 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
-import { field, narrow } from "../lib/form.js";
-import { saveBar, toast } from "../lib/saving.js";
+import { field, narrow, saveBar } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;

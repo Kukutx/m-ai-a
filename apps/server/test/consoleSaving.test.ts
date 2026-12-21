@@ -9,11 +9,13 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 let ui: any;
 let saving: any;
+let formLib: any;
 
 beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
   ui = await import("../static/admin/lib/ui.js");
   saving = await import("../static/admin/lib/saving.js");
+  formLib = await import("../static/admin/lib/form.js");
 });
 beforeEach(() => {
   document.body.replaceChildren();
@@ -28,7 +30,7 @@ function drawForm(options: Record<string, unknown> = {}, guard = true) {
   const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save" });
   const submits: number[] = [];
   const form = ui.h("form", { onsubmit: (e: Event) => (e.preventDefault(), submits.push(1)) }, name);
-  const bar = saving.saveBar(form, button, options);
+  const bar = formLib.saveBar(form, button, options);
   form.append(bar.el);
   document.body.append(form);
   const clean = guard ? ui.guardUnsaved(form) : () => {};
@@ -165,5 +167,41 @@ describe("toast", () => {
   it("a warning is marked as one", () => {
     saving.toast("No assistant reads it yet", { tone: "warn" });
     expect(document.querySelector(".toast")?.getAttribute("data-tone")).toBe("warn");
+  });
+});
+
+describe("while a save runs, and in a dialog's actions", () => {
+  it("a Save button reads «Saving…» until its save ends, and a second press meanwhile runs nothing", async () => {
+    const button = ui.h("button", { type: "submit", text: "Save" });
+    document.body.append(button);
+    let release: () => void = () => {};
+    let runs = 0;
+    const running = ui.busy(button, () => {
+      runs++;
+      return new Promise<void>((r) => (release = r));
+    });
+    expect(button.textContent).toBe("Saving…");
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    await ui.busy(button, async () => runs++);
+    expect(runs).toBe(1);
+    release();
+    await running;
+    expect(button.textContent).toBe("Save");
+    expect(button.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("other buttons keep their text while busy", async () => {
+    const button = ui.h("button", { type: "submit", text: "Create" });
+    let seen = "";
+    await ui.busy(button, async () => (seen = button.textContent));
+    expect(seen).toBe("Create");
+  });
+
+  it("a dialog's actions carry «Unsaved changes», shown by the form's mark (form.css)", () => {
+    const row = ui.formActions(ui.h("button", { class: "btn primary", type: "submit", text: "Save" }));
+    const status = row.querySelector(".save-status");
+    expect(status?.textContent).toBe("Unsaved changes");
+    expect(status?.getAttribute("data-state")).toBe("unsaved");
+    expect([...row.children].map((c: Element) => c.textContent)).toEqual(["Unsaved changes", "Cancel", "Save"]);
   });
 });

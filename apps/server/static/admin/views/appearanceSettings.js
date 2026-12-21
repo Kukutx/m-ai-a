@@ -4,8 +4,7 @@ import { LANGS, tx } from "../lib/i18n.js";
 import { installationLanguage, languageBar, languageName, versionField, versionTexts } from "../lib/languages.js";
 import { THEME_ATTRIBUTE } from "../lib/tokens.js";
 import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
-import { advanced, field, row } from "../lib/form.js";
-import { saveBar } from "../lib/saving.js";
+import { advanced, field, row, saveBar } from "../lib/form.js";
 import { refreshSignInCache } from "./brandSettings.js";
 
 /** What each theme the product ships looks like; a theme this console does not know is shown by its name. */

@@ -3,7 +3,7 @@
 // the bottom of the window («Saved»), read by screen readers; «Saved at 15:32» by the button; «Unsaved changes» while the
 // form differs from what was drawn or saved; a button that says when there is nothing to save instead of doing nothing.
 // A failure stays in the form with what was typed (errorNotice). Long page forms keep their actions in view while the
-// page scrolls (a sticky bar); dialogs have their sticky footer (lib/sections.js sectionFoot, which uses the same state).
+// page scrolls (form.js saveBar); dialogs keep theirs in view too (ui.js formActions, lib/sections.js sectionFoot).
 import { LANG, tx } from "./i18n.js";
 import { announce, h, isGuarded } from "./ui.js";
 
@@ -79,16 +79,19 @@ export function trackSave(form, button, status, { label = button?.textContent ??
     const dirty = !!form.dataset.dirty;
     // A form not watched for changes cannot know it has none: its button stays as it is.
     if (button && !create && isGuarded(form)) {
-      button.textContent = dirty ? label : tx("No changes");
+      const text = dirty ? label : tx("No changes");
+      if (button.textContent !== text && button.getAttribute("aria-busy") !== "true") button.textContent = text;
       button.classList.toggle("primary", dirty);
       button.classList.toggle("save-idle", !dirty);
       if (dirty) button.removeAttribute("aria-disabled");
       else button.setAttribute("aria-disabled", "true");
     }
     if (status) {
+      // Written only when it changes: a status line is read out each time its text is set, not on every key typed.
+      const text = dirty ? tx("Unsaved changes") : savedAt ? tx("Saved at {0}", clock(savedAt)) : "";
       status.dataset.state = dirty ? "unsaved" : savedAt ? "saved" : "";
-      status.textContent = dirty ? tx("Unsaved changes") : savedAt ? tx("Saved at {0}", clock(savedAt)) : "";
-      status.hidden = !status.textContent;
+      if (status.textContent !== text) status.textContent = text;
+      status.hidden = !text;
     }
   };
   new MutationObserver(draw).observe(form, { attributes: true, attributeFilter: ["data-dirty"] });
@@ -117,17 +120,4 @@ export function trackSave(form, button, status, { label = button?.textContent ??
     },
     draw,
   };
-}
-
-/**
- * The actions of a form on a page: the error or notice line (`msg`), the save state and the button, as a bar that stays
- * at the bottom of the window while the form is longer than it (`sticky`, the default). Call `saved()` after a save
- * that worked, with the form's guardUnsaved function called first (the fields are then what is saved).
- */
-export function saveBar(form, button, { msg = null, sticky = true, label, create = false, extra = null, savedAt = null } = {}) {
-  const status = h("span", { class: "save-status", role: "status", hidden: true });
-  const bar = h("div", { class: `save-bar${sticky ? " sticky" : ""}` }, msg, h("div", { class: "save-row" }, extra, h("span", { class: "save-gap" }), status, button));
-  // `savedAt`: a page drawn again after its save still says when.
-  const state = trackSave(form, button, status, { ...(label ? { label } : {}), create, savedAt });
-  return { el: bar, saved: state.saved, draw: state.draw };
 }

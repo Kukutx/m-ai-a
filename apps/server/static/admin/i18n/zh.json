@@ -3052,5 +3052,11 @@
 "Source “{0}” saved at {1}.": "来源“{0}”已于 {1} 保存。",
 "Model connected": "模型已连接",
 "Single sign-on removed.": "单点登录已移除。",
-"Widget “{0}” saved at {1}.": "聊天组件“{0}”已于 {1} 保存。"
+"Widget “{0}” saved at {1}.": "聊天组件“{0}”已于 {1} 保存。",
+"Save your changes before leaving? If you leave without saving, they are lost.": "离开前保存修改吗？不保存就离开，修改会丢失。",
+"Saving…": "正在保存…",
+"Details of {0}": "{0} 的详情",
+"{0} can sign in again.": "{0} 可以重新登录了。",
+"{0} is disabled.": "{0} 已停用。",
+"{0} removed.": "{0} 已移除。"
 }

@@ -1086,24 +1086,9 @@ tbody tr td{transition:background-color .1s}
   .mobilebar{padding-block:2px}
 }
 
-/* Saving (1.0.55, lib/saving.js): the state by the button, the bar that keeps a page form's actions in view, and the
-   short message at the bottom of the window. */
-.save-status{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:.8125rem;line-height:1.3}
-.save-status[hidden]{display:none}
-.save-status[data-state=unsaved]::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn)}
-.save-status[data-state=saved]{color:var(--ok)}
-.save-status[data-state=saved]::before{content:"";flex:none;width:14px;height:14px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
+/* The short message at the bottom of the window after a save (1.0.55, lib/saving.js toast); the save state by the
+   button and the save bar are the form pattern's (form.css). */
 :root{--save-check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
-.btn.save-idle,.btn.save-idle:hover{background:var(--panel);color:var(--muted);border-color:var(--border);box-shadow:none;font-weight:500;cursor:default}
-.save-bar{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
-.save-bar>div:empty{display:none}
-.save-bar>.notice{margin:0}
-.save-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4)}
-.save-gap{flex:1 1 0}
-/* A page form's bar stays at the bottom of the window while the form goes on below it. A card around it scrolls
-   sideways only for tables: a form's card lets the bar stick to the window. */
-.card:has(.save-bar.sticky){overflow:visible}
-.save-bar.sticky{position:sticky;bottom:0;z-index:4;padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--border)}
 .toast-host{position:fixed;inset:auto var(--space-6) var(--space-6) auto;margin:0;padding:0;border:0;background:none;color:inherit;overflow:visible;width:max-content;max-width:min(32rem,calc(100vw - 2 * var(--space-4)))}
 .toast-host:not(:popover-open):not(.toast-inline),.toast-host[hidden]{display:none}
 .toast{display:flex;align-items:center;gap:var(--space-3);padding:10px 8px 10px 14px;border-radius:var(--radius-control);background:var(--fg);color:var(--bg);box-shadow:var(--shadow-lg);font-size:.875rem;line-height:1.4}
@@ -1124,3 +1109,31 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 @media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
 @media (prefers-reduced-motion:no-preference){.toast-host:popover-open .toast{animation:toast-in .16s ease-out}}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
+/* What a verified answer was written for (1.0.55): «Corrected on …» / «Answer written on …» with «See the answer», in
+   the ok colour with a check, in place of the button that wrote it; Knowledge gaps keep the answered ones folded. */
+.written-mark{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:.8125rem;line-height:1.35}
+.written-text{display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-weight:550}
+.written-text::before{content:"";flex:none;width:14px;height:14px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
+.link-btn{font:inherit;color:var(--accent);background:none;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.link-btn:hover{text-decoration-thickness:2px}
+.link-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+@media (pointer:coarse){.link-btn{min-height:44px;padding-inline:4px}}
+.correct-slot{display:inline-flex}
+.gaps-done{margin-top:var(--space-4);border-top:1px solid var(--border);padding-top:var(--space-3)}
+.gaps-done>summary{cursor:pointer;font-weight:600;padding:6px 0;width:max-content;max-width:100%}
+.gaps-done>table{margin-top:var(--space-2)}
+@media (pointer:coarse){.gaps-done>summary{min-height:44px;display:flex;align-items:center}}
+/* Leaving with unsaved changes: Leave without saving on the left, Cancel and Save on the right (VS Code, Google Docs). */
+.leave-choice{flex-wrap:wrap;gap:8px}
+.leave-gap{flex:1 1 0}
+/* A row's details on a phone (1.0.55, ui.js rowDetails): its name, status and actions show; what it marks data-detail
+   shows once «Details» opens it. Wider screens show every column and no button. */
+.row-details{display:none}
+@media (max-width:760px){
+  table.stacked .row-details{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0}
+  table.stacked .row-details::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+  table.stacked tr.open .row-details::after{transform:translateY(1px) rotate(-135deg)}
+  table.stacked>tbody>tr:not(.open) [data-detail]{display:none}
+}
+@media (max-width:760px) and (pointer:coarse){table.stacked .row-details{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.row-details::after{transition:none}}

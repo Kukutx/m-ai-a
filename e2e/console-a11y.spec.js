@@ -393,8 +393,9 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     await openPage(page, "team");
     const person = page.getByRole("row").filter({ hasText: email });
     await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
-    await person.getByRole("button", { name: "Disable" }).focus();
-    await page.keyboard.press("Enter");
+    // Disable is behind the row's «⋯» (Enable, the main action of a disabled person, is a button).
+    await person.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await expect(person).toBeFocused();
@@ -530,11 +531,12 @@ test("a draft kept through a redraw stays unsaved: the next redraw keeps it and 
     await domains.fill("not-saved-yet.example.com");
     // Two actions on a row, each drawing the page again: the single sign-on form keeps what was typed both times.
     const person = shown.getByRole("row").filter({ hasText: email });
-    await person.getByRole("button", { name: "Disable" }).click();
+    await person.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await person.getByRole("button", { name: "Enable" }).click();
-    await expect(person.getByRole("button", { name: "Disable" })).toBeVisible();
+    await expect(person.getByRole("button", { name: "Enable" })).toHaveCount(0);
     await expect(domains).toHaveValue("not-saved-yet.example.com");
     // Still not saved: another page asks first.
     await page.locator('.nav [data-view="overview"]').click();
@@ -565,7 +567,8 @@ test("a read-only field is never taken for a draft:an Admin's single sign-on sho
     // next action draws the page again.
     await withTestDatabase((sql) => sql`UPDATE sso_configs SET allowed_domains = '{}'`);
     const person = shown.getByRole("row").filter({ hasText: email });
-    await person.getByRole("button", { name: "Disable" }).click();
+    await person.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await expect(sso.locator('input[name="allowedDomains"]')).toHaveValue("");

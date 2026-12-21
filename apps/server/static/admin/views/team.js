@@ -1,10 +1,10 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
-import { saveBar, toast } from "../lib/saving.js";
+import { address, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowDetails, rowMenu } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
-import { check, field, row, setHint } from "../lib/form.js";
+import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { onIdentityChange } from "../lib/session.js";
 
 const ROLES = [
@@ -123,6 +123,64 @@ function scopeDialog(u, widgets) {
 }
 
 /** After a row action the page shows again: the focus goes back to that person's row. */
+/**
+ * A person's actions: the one most needed now as a button (Unlock while their sign-in is held, Enable while disabled,
+ * else their set-password link), the others behind «⋯», Remove last after a line (GitHub's and Linear's member lists).
+ */
+function rowActions(u, { who, mail, passwords, signInReset }) {
+  const link = passwords && !u.disabled && signInReset ? { label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
+  const reset = u.secondFactors?.length && signInReset
+    ? {
+        label: tx("Reset verification"),
+        run: async () => {
+          const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
+          if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
+          await api("DELETE", `/users/${u.id}/second-factors`);
+          toast(tx("Two-step verification of {0} reset.", who));
+          await backToRow(u.id);
+        },
+      }
+    : null;
+  const unlock = u.signInHeld
+    ? {
+        label: tx("Unlock"),
+        run: async () => {
+          await api("POST", `/users/${u.id}/unlock`);
+          toast(tx("Sign-in attempts of {0} are let through again.", who));
+          await backToRow(u.id);
+        },
+      }
+    : null;
+  const toggle = {
+    label: u.disabled ? tx("Enable") : tx("Disable"),
+    run: async () => {
+      // Nothing tells the person (no e-mail): the one who disables them does.
+      const question = ask(tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself."), who);
+      if (!u.disabled && !(await confirmAction(question, tx("Disable")))) return;
+      await api("PATCH", `/users/${u.id}`, { disabled: !u.disabled });
+      toast(u.disabled ? tx("{0} can sign in again.", who) : tx("{0} is disabled.", who));
+      await backToRow(u.id);
+    },
+  };
+  const remove = {
+    label: tx("Remove"),
+    danger: true,
+    run: async () => {
+      if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
+      await deleteItem(`/users/${u.id}`);
+      toast(tx("{0} removed.", who));
+      route();
+    },
+  };
+  const main = unlock ?? (u.disabled ? toggle : link);
+  // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
+  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
+  return [
+    main ? h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }) : null,
+    rowMenu(tx("More actions for {0}", who), items),
+  ];
+}
+
 async function backToRow(id) {
   await route();
   document.querySelector(`section.page:not(.pending) tr[data-user="${id}"]`)?.focus();
@@ -176,7 +234,7 @@ export async function team(main) {
       h(
         "tr",
         { "data-user": u.id, tabindex: "-1" },
-        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null),
+        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
         h(
           "td",
           { "data-label": tx("Role") },
@@ -196,72 +254,17 @@ export async function team(main) {
         ),
         h(
           "td",
-          { class: "small", "data-label": tx("Sign-in") },
+          { class: "small", "data-label": tx("Sign-in"), "data-detail": "" },
           signInWay(u),
           // Who sends this person's link, when it is not whoever is looking.
           passwords && !u.password && !u.sso && !u.disabled && !signInReset ? h("div", { class: "muted", text: tx("An Owner sends the set-password link.") }) : null,
         ),
-        h("td", { class: "small", "data-label": tx("Two-step verification"), text: secondFactorCell(u) }),
-        h("td", { class: "small", "data-label": tx("Last sign-in"), text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
+        h("td", { class: "small", "data-label": tx("Two-step verification"), "data-detail": "", text: secondFactorCell(u) }),
+        h("td", { class: "small", "data-label": tx("Last sign-in"), "data-detail": "", text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
         h(
           "td",
-          { class: "row" },
-          locked
-            ? null
-            : [
-                passwords && !u.disabled && signInReset
-                  ? h("button", { class: "btn", type: "button", text: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), onclick: safely(() => passwordLink(u, mail)) })
-                  : null,
-                u.secondFactors?.length && signInReset
-                  ? h("button", {
-                      class: "btn",
-                      type: "button",
-                      text: tx("Reset verification"),
-                      onclick: safely(async () => {
-                        const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
-                        if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
-                        await api("DELETE", `/users/${u.id}/second-factors`);
-                        toast(tx("Two-step verification of {0} reset.", who));
-                        await backToRow(u.id);
-                      }),
-                    })
-                  : null,
-                u.signInHeld
-                  ? h("button", {
-                      class: "btn",
-                      type: "button",
-                      text: tx("Unlock"),
-                      onclick: safely(async () => {
-                        await api("POST", `/users/${u.id}/unlock`);
-                        toast(tx("Sign-in attempts of {0} are let through again.", who));
-                        await backToRow(u.id);
-                      }),
-                    })
-                  : null,
-                h("button", {
-                  class: "btn",
-                  type: "button",
-                  "data-focus-key": "disabled",
-                  text: u.disabled ? tx("Enable") : tx("Disable"),
-                  onclick: safely(async () => {
-                    // Nothing tells the person (no e-mail): the one who disables them does.
-                    const question = ask(tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself."), who);
-                    if (!u.disabled && !(await confirmAction(question, tx("Disable")))) return;
-                    await api("PATCH", `/users/${u.id}`, { disabled: !u.disabled });
-                    await backToRow(u.id);
-                  }),
-                }),
-                h("button", {
-                  class: "btn danger",
-                  type: "button",
-                  text: tx("Remove"),
-                  onclick: safely(async () => {
-                    if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
-                    await deleteItem(`/users/${u.id}`);
-                    route();
-                  }),
-                }),
-              ],
+          { class: "row keep-line" },
+          locked ? null : rowActions(u, { who, mail, passwords, signInReset }),
         ),
       ),
     );

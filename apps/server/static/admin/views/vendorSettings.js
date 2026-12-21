@@ -1,8 +1,7 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
 import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, helpLine } from "../lib/ui.js";
-import { field, narrow, row, setHint } from "../lib/form.js";
-import { saveBar } from "../lib/saving.js";
+import { field, narrow, row, saveBar, setHint } from "../lib/form.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
 function countryName(code) {
