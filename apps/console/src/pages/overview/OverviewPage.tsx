@@ -35,6 +35,7 @@ import { ExportDialog } from "../UsagePage";
 import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard } from "./SetupCard";
+import { TileGrid } from "../../shell/TileGrid";
 
 /** The classic Overview opens on a week. */
 const OVERVIEW_PERIOD: Period = 7;
@@ -133,11 +134,11 @@ function Loading() {
   return (
     <div className="flex flex-col gap-4" role="status" aria-label={t("Loading")}>
       <Skeleton className="h-28 w-full" />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <TileGrid>
         {[0, 1, 2, 3, 4].map((i) => (
           <Skeleton key={i} className="h-36 w-full" />
         ))}
-      </div>
+      </TileGrid>
       <Skeleton className="h-72 w-full" />
     </div>
   );
@@ -165,7 +166,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
       <Welcome overview={ov} lines={lines} days={days} f={f} />
       {can("config:read") ? <SetupCard /> : null}
       <Figures overview={ov} days={days} f={f} />
-      <div className="grid gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <div className="xl:col-span-3">
           <Trend daily={ov.daily} f={f} />
         </div>
@@ -292,7 +293,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
   const unanswered = rate(cur.unanswered, cur.questions);
   const sat = helpful(cur);
   return (
-    <section aria-label={t("The period's figures")} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <TileGrid as="section" aria-label={t("The period's figures")}>
       <Figure
         title={t("Conversations")}
         value={f.num(cur.conversations)}
@@ -333,7 +334,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         link={insights}
         visual={<ProgressRing value={sat} />}
       />
-    </section>
+    </TileGrid>
   );
 }
 

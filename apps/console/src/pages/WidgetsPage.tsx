@@ -59,9 +59,11 @@ export function WidgetsPage() {
           </EmptyContent>
         </Empty>
       ) : (
-        <>
-          {/* Phones and narrow windows (the menu takes room up to lg): one card per widget, the facts stacked. */}
-          <ul className="flex flex-col gap-3 lg:hidden" aria-label={t("Widgets")}>
+        // The page's own width decides between the cards and the table (a container query), not the screen's: the
+        // table needs about 31rem at its narrowest, so from 42rem it has room.
+        <div className="@container/widgets">
+          {/* Where a table has no room (phones, tablets, beside the side menu on a narrow screen): one card per widget, the facts stacked. */}
+          <ul className="flex flex-col gap-3 @2xl/widgets:hidden" aria-label={t("Widgets")}>
             {widgets.data.map((w) => (
               <li key={w.id} className="rounded-lg border bg-card p-4 text-card-foreground">
                 <div className="flex items-start justify-between gap-3">
@@ -94,8 +96,8 @@ export function WidgetsPage() {
               </li>
             ))}
           </ul>
-          {/* Computers: a table. */}
-          <div className="hidden rounded-lg border bg-card lg:block">
+          {/* Where it has room: a table. */}
+          <div className="hidden rounded-lg border bg-card @2xl/widgets:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -131,7 +133,7 @@ export function WidgetsPage() {
             <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
             <ClassicConsoleLink pageId="widgets" />
           </div>
-        </>
+        </div>
       )}
     </>
   );

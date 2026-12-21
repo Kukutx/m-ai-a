@@ -3,7 +3,7 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle, ask } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -43,7 +43,7 @@ export async function widgets(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked fit", "data-wrap": "3" },
             headRow(tx("Name"), tx("Assistant"), tx("Allowed websites"), ""),
             h(
               "tbody",
@@ -70,34 +70,35 @@ export async function widgets(main) {
                     h("a", { class: "btn", href: `/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, target: "_blank", rel: "noopener", text: tx("Try") }),
                     h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
                     canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null,
-                    canWrite
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Rotate secret"),
-                          onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Rotate the identity secret? User tokens signed with the old secret stop working immediately."), tx("Rotate secret")))) return;
-                            const r = await api("POST", `/widgets/${w.id}/rotate-secret`);
-                            if (w.identitySecretUnreadable) route();
-                            const secret = secretBox(r.identitySecret);
-                            modal(tx("New identity secret"), secret);
-                            // Copy is the only thing to do here.
-                            secret.querySelector("button").focus();
-                          }),
-                        })
-                      : null,
-                    canDelete
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
-                          onclick: safely(async () => {
-                            if (!(await confirmAction(ask(tx("Delete widget \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
-                            await deleteItem(`/widgets/${w.id}`);
-                            route();
-                          }),
-                        })
-                      : null,
+                    // Rotate secret and Delete break what a site already uses: behind «⋯», each asking first.
+                    rowMenu(tx("More actions for {0}", w.name), [
+                      canWrite
+                        ? {
+                            label: tx("Rotate secret"),
+                            danger: true,
+                            run: safely(async () => {
+                              if (!(await confirmAction(tx("Rotate the identity secret? User tokens signed with the old secret stop working immediately."), tx("Rotate secret")))) return;
+                              const r = await api("POST", `/widgets/${w.id}/rotate-secret`);
+                              if (w.identitySecretUnreadable) route();
+                              const secret = secretBox(r.identitySecret);
+                              modal(tx("New identity secret"), secret);
+                              // Copy is the only thing to do here.
+                              secret.querySelector("button").focus();
+                            }),
+                          }
+                        : null,
+                      canDelete
+                        ? {
+                            label: tx("Delete"),
+                            danger: true,
+                            run: safely(async () => {
+                              if (!(await confirmAction(ask(tx("Delete widget \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
+                              await deleteItem(`/widgets/${w.id}`);
+                              route();
+                            }),
+                          }
+                        : null,
+                    ]),
                   ),
                 ),
               ),
@@ -1086,14 +1087,16 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
     welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
-    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53).
+    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53). A widget saved with "new" shows it
+    // and keeps it: its own choice, which a later default does not change.
     resumeConversation: choice(
       [
         ["", tx("Start a new conversation (default)")],
+        ...(t.resumeConversation === "new" ? [["new", tx("Start a new conversation")]] : []),
         ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
       ],
-      t.resumeConversation === "continue" || t.resumeConversation === "ask" ? t.resumeConversation : "",
+      ["new", "ask", "continue"].includes(t.resumeConversation) ? t.resumeConversation : "",
     ),
     // Empty: the widget's default, 30 minutes.
     resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),

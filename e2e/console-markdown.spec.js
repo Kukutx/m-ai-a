@@ -66,7 +66,7 @@ test("an answer in a conversation's transcript reads as in the chat, its markup 
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page, { lang: "it" });
   await page.goto(`/admin/#/conversations?assistant=${made.assistant.id}`);
-  await page.getByRole("button", { name: TITLE }).click();
+  await page.getByRole("button", { name: TITLE }).first().click();
   const dialog = page.getByRole("dialog", { name: TITLE });
   const msgs = dialog.locator(".msg");
   await expectRendered(page, msgs.nth(1).locator(".body"), msgs.nth(0).locator(".body"));
