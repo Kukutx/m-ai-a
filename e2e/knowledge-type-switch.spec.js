@@ -1,5 +1,5 @@
-// Add knowledge (1.0.55): the fields of a type not chosen are off. A malformed address typed for a website, then the
-// type changed to one without an address, no longer blocks the save; the address is kept for when the type comes back.
+// Add knowledge (1.0.55): the fields of a type not chosen are off and are not sent. A malformed address, a page limit or
+// a page size typed for one type no longer blocks the save of another; what was typed comes back with its type.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -32,5 +32,45 @@ test("a malformed address of another type does not block Add, and comes back wit
   } finally {
     const sources = await (await page.request.get("/v1/admin/sources", { headers: headers() })).json();
     for (const s of sources.filter((x) => x.name === name)) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
+  }
+});
+
+/** Add knowledge, open, with its «Advanced settings» open. */
+async function addKnowledge(page) {
+  await page.getByRole("button", { name: "Add knowledge" }).click();
+  const add = page.getByRole("dialog", { name: "Add knowledge" });
+  await add.locator("summary", { hasText: "Advanced settings" }).click();
+  return add;
+}
+const removeNamed = async (page, name) => {
+  const sources = await (await page.request.get("/v1/admin/sources", { headers: headers() })).json();
+  for (const s of sources.filter((x) => x.name === name)) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
+};
+
+test("a page limit left empty or too high for a website does not block a type without pages", async ({ page }) => {
+  const manual = `No pages e2e ${Date.now()}`;
+  const answers = `No pages answers e2e ${Date.now()}`;
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    // Empty: no number at all.
+    let add = await addKnowledge(page);
+    await add.getByLabel("Type").selectOption("website");
+    await add.getByLabel("Max pages").fill("");
+    await add.getByLabel("Type").selectOption("manual");
+    await add.getByLabel(/^Name/).fill(manual);
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Over the limit of a website.
+    add = await addKnowledge(page);
+    await add.getByLabel("Type").selectOption("website");
+    await add.getByLabel("Max pages").fill("9999");
+    await add.getByLabel("Type").selectOption("answers");
+    await add.getByLabel(/^Name/).fill(answers);
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: `${answers} · verified answers` })).toBeVisible();
+  } finally {
+    await removeNamed(page, manual);
+    await removeNamed(page, answers);
   }
 });

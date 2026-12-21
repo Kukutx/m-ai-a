@@ -749,7 +749,8 @@ function sourceForm(done) {
               url: pushed ? null : f.url.value.trim(),
               // A feed's items are for everyone (the chooser is hidden).
               access: f.type.value === "suggestions" ? ["public"] : access.tags(),
-              maxPages: Number(f.maxPages.value),
+              // No page limit for documents added by hand or by the API (the field is hidden and off): the server's own.
+              ...(pushed ? {} : { maxPages: Number(f.maxPages.value) }),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
