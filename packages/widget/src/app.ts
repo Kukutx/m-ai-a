@@ -828,7 +828,8 @@ class App {
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
     this.backBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.back, hidden: true, "data-role": "back" });
-    this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.person, hidden: true });
+    // A headset: a lone figure reads as a personal area or a sign-in on many sites.
+    this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.headset, hidden: true });
     // "More" menu: new conversation, history and the language, so the title keeps its room.
     this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
     this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
@@ -924,10 +925,11 @@ class App {
       this.tabBar,
       this.live,
     );
-    // A name cut by CSS (title, subtitle, the name under a message) is shown whole on hover; nothing more is read out.
+    // A name cut by CSS (title, subtitle, a person's name under a reply) is shown whole on hover; nothing more is read
+    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts).
     this.panel.addEventListener("pointerover", (ev) => {
       const e = ev.target as HTMLElement;
-      if (e.matches("h2,.ga-subtitle,.ga-meta b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
+      if (e.matches("h2,.ga-subtitle,.ga-meta-person b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
     });
     // What has the focus in the panel; none once the visitor moves it out (what had it is still there, see showPaused).
     // Checked once the change is over: Chromium tells the removal of what had it as a focusout too.
