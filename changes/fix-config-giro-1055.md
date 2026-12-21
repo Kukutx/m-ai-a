@@ -10,7 +10,9 @@
   - After **Create**, the focus stays on what the dialog now says.
   - **Fine-tune the assistant** opens the assistant just made, not the list behind the dialog.
   - A suggested name that another assistant already has gets a number, as «Customer support (2)».
-- **A new action starts without arguments.** **Parameters** is empty and shows an example; left empty, the model passes no arguments.
+  - The suggested name is checked again before **Create**. When another assistant took it meanwhile, or the list of names could not be read when the dialog opened, the next free name is shown first, and **Create** uses it.
+- **A new action starts without arguments.** **Parameters** is empty and shows an example. Left empty, the action takes no arguments: one the model makes up is refused before the call. A schema that accepts any argument, made through the API, shows as it is and is saved unchanged.
+- **Quality tests: the example under Import questions is in the console's language.** The field names and «answer» stay as the import reads them.
 - **The readiness check sends the person to the field.**
   - The privacy notice item names the widget editor's category, **Texts for visitors**.
   - **Open Widgets** opens that category, with the privacy notice's field in view and focused.
@@ -30,7 +32,8 @@
 
 ### Fixes
 
-- **Add knowledge: an address left in another type's field no longer blocks the save.** The fields of a type not chosen are switched off, and their values come back with their type.
+- **Add knowledge: a value left in another type's field no longer blocks the save.** This holds for an address, a page limit, and the page size of another kind of pagination. The fields of a type not chosen are switched off and not sent, and their values come back with their type.
+- **Add knowledge: a feed of suggested questions is saved without a description typed for another type.** Going through a feed and back no longer changes a website's **Max pages** and **Keep in sync**.
 - **Italian: «proprietario» and «amministratore» are written in lower case in sentences**, as in the rest of the console.
 
 ## Per i clienti
@@ -42,7 +45,9 @@
   - All'apertura non c'è nessun modello di partenza scelto, e c'è **Annulla**.
   - **Personalizza l'assistente** apre l'assistente appena creato.
   - Un nome già usato da un altro assistente riceve un numero, per esempio «Assistenza clienti (2)».
-- **Una nuova azione parte senza argomenti.** Il campo **Parametri** è vuoto e mostra un esempio.
+  - Prima di **Crea** il nome proposto viene controllato di nuovo: se nel frattempo un altro assistente lo usa, viene proposto il nome libero successivo.
+- **Una nuova azione parte senza argomenti.** Il campo **Parametri** è vuoto e mostra un esempio. Se resta vuoto, l'azione non riceve argomenti: quelli inventati dal modello vengono rifiutati prima della chiamata.
+- **Test di qualità:** l'esempio in **Importa le domande** è nella lingua della console.
 - **La verifica prima della pubblicazione porta al campo da completare.**
   - Il punto sull'informativa privacy indica la categoria **Testi per i visitatori**.
   - **Apri Widget** apre quella categoria con il campo già in vista.
@@ -57,4 +62,5 @@
 
 ### Correzioni
 
-- **Aggiungi conoscenza:** un indirizzo lasciato nel campo di un altro tipo non impedisce più il salvataggio.
+- **Aggiungi una fonte:** un valore lasciato nel campo di un altro tipo non impedisce più il salvataggio. Vale per un indirizzo, per il numero massimo di pagine e per gli elementi per pagina di un'altra paginazione.
+- **Aggiungi una fonte:** un elenco di domande suggerite non salva più una descrizione scritta per un altro tipo. Passare a un elenco e tornare indietro non cambia più **Numero massimo di pagine** e **Aggiornamento automatico** di un sito.
