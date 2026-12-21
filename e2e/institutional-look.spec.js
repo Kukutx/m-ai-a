@@ -1,4 +1,5 @@
-import { answeringAssistant, expect, test } from "./helpers.js";
+import { answeringAssistant, expect, seed, test } from "./helpers.js";
+import { menuSeen, openHistory, openWithHeader, titleSeen } from "./header-parts.js";
 
 // The institutional preset's look (styles/institutional.ts), measured in the browser: 4px corners and a square field,
 // the suggested questions as rows with a line and an arrow, answers in full-width boxes, section titles in capitals, the
@@ -118,4 +119,64 @@ test("the default preset keeps its own look beside it: round corners, cards, ans
   await ask(page);
   // A bubble: its corner by the picture smaller than the others.
   expect((await page.evaluate(LOOK)).answer.radius).toBe("6px");
+});
+
+// A laptop with a touch screen beside its mouse: the header's buttons are 44 px boxes side by side there too, each its
+// own, the mouse still its pointer. Chromium cannot emulate that pair (a touch screen beside a fine pointer), so the
+// widget's (any-pointer:coarse) rules are put in force in its style sheets, its (pointer:coarse) ones left as they are.
+test("on a laptop with a touch screen the header's buttons are 44 px boxes of their own", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { widgetId } = seed();
+  await page.goto(`/demo?widget=${widgetId}&locale=it`);
+  await page.getByRole("button", { name: "Assistente virtuale" }).click();
+  await expect(page.locator(".ga-panel")).toBeVisible();
+  const hybrid = await page.locator(".ga-header").evaluate((header) => {
+    const root = header.getRootNode();
+    let rules = 0;
+    for (const sheet of [...root.styleSheets, ...(root.adoptedStyleSheets ?? [])])
+      for (const rule of sheet.cssRules)
+        if (rule instanceof CSSMediaRule && rule.media.mediaText.includes("any-pointer: coarse")) {
+          rule.media.mediaText = rule.media.mediaText.replaceAll("(any-pointer: coarse)", "(min-width: 0px)");
+          rules += 1;
+        }
+    return { rules, fine: matchMedia("(pointer:fine)").matches };
+  });
+  expect(hybrid.rules).toBeGreaterThan(0);
+  expect(hybrid.fine).toBe(true);
+  const boxes = await page.locator(".ga-header").evaluate((header) => {
+    const root = header.getRootNode();
+    return [...header.querySelectorAll("button")]
+      .filter((b) => b.getClientRects().length)
+      .map((b) => {
+        const r = b.getBoundingClientRect();
+        const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+        const own = [];
+        for (let x = r.left + 2; x <= r.right - 2; x += 2) own.push(root.elementFromPoint(x, cy)?.closest("button") === b);
+        for (let y = r.top + 2; y <= r.bottom - 2; y += 2) own.push(root.elementFromPoint(cx, y)?.closest("button") === b);
+        return { label: b.getAttribute("aria-label"), width: Math.round(r.width), height: Math.round(r.height), own: own.every(Boolean) };
+      });
+  });
+  expect(boxes.length).toBeGreaterThanOrEqual(3);
+  for (const b of boxes) expect(b, b.label).toMatchObject({ width: 44, height: 44, own: true });
+});
+
+// The desktop panel (400 px): the buttons close together give the assistant's name 180 px at least (the header's alone,
+// whatever the font), so a name such as "Assistente virtuale del Comune di Valdoria" takes two lines, never cut where two
+// lines hold it. History: no person or expand button, its title on one line. The "More" menu at least 260 px wide, as
+// wide as its longest item: each item on one line.
+test("institutional on a desktop: the assistant's name has two lines of room, History's title one line, the menu's items one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openWithHeader(page, { name: "Assistente virtuale del Comune di Valdoria", theme: { preset: "institutional" } });
+  const name = await titleSeen(page);
+  expect(name.room).toBeGreaterThanOrEqual(180);
+  if (name.needs <= 2) expect(name).toMatchObject({ shown: name.needs, cut: false });
+  await page.locator(".ga-header [aria-haspopup=menu]").click();
+  const menu = await menuSeen(page);
+  expect(menu.width).toBeGreaterThanOrEqual(260);
+  for (const [item, oneLine] of menu.items) expect(oneLine, item).toBe(true);
+  await page.keyboard.press("Escape");
+  const buttons = await openHistory(page);
+  expect(buttons).not.toContain("Parla con un operatore");
+  expect(buttons).not.toContain("Espandi");
+  expect(await titleSeen(page)).toMatchObject({ needs: 1, shown: 1, cut: false });
 });
