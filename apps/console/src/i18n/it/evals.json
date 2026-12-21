@@ -1,4 +1,5 @@
 {
+  "Must include": "Deve contenere",
   "Edit the question": "Modifica la domanda",
   "Add a question": "Aggiungi una domanda",
   "Each run asks the question again and checks the answer against what you write here.": "A ogni esecuzione la domanda viene posta di nuovo e la risposta viene verificata con quello che scrivi qui.",
