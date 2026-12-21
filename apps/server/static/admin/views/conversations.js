@@ -252,7 +252,7 @@ async function transcript(c) {
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
           traceButton(t),
-          correctButton(page.items, i, c.assistantId, t),
+          correctButton(page.items, i, c.assistantId, t, page.corrections),
         ),
         messageBody(m, t),
         attachmentThumbs(c.id, m),

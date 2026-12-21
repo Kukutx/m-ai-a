@@ -4,6 +4,7 @@ import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle, ask } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -1401,6 +1402,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
+          if (w) toast(tx("Saved: {0}", r.name ?? w.name));
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
@@ -1425,7 +1427,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       }),
     },
     cats.el,
-    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null),
+    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null, null, { create: !w }),
   );
   // Tab names, counts and the notes follow the form.
   const sync = () => {

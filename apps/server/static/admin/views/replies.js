@@ -9,6 +9,7 @@ import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
 import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
@@ -304,7 +305,7 @@ function greetingCard(g) {
           const body = { enabled: enabled.checked, texts: Object.fromEntries(langs.map((c) => [c, texts[c].value.trim()]).filter(([, v]) => v)) };
           try {
             await api("PUT", "/saved-replies/greeting", body);
-            announce(tx("Saved."));
+            toast(tx("Saved."));
             route();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));

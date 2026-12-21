@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 
 /** How many non-empty lines the steps have, in words. */
@@ -101,6 +102,7 @@ function playbookForm(x) {
             saved();
             dlg.close();
             route();
+            toast(tx("Saved."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

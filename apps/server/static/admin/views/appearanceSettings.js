@@ -3,7 +3,8 @@ import { currentBrand, useBrand } from "../lib/brand.js";
 import { LANGS, tx } from "../lib/i18n.js";
 import { installationLanguage, languageBar, languageName, versionField, versionTexts } from "../lib/languages.js";
 import { THEME_ATTRIBUTE } from "../lib/tokens.js";
-import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, notice, setBrand } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
+import { saveBar } from "../lib/saving.js";
 import { refreshSignInCache } from "./brandSettings.js";
 
 /** What each theme the product ships looks like; a theme this console does not know is shown by its name. */
@@ -52,7 +53,8 @@ function themeForm(view) {
             else document.documentElement.setAttribute(THEME_ATTRIBUTE, next.name);
             useBrand(currentBrand(), "console");
             refreshSignInCache();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -60,9 +62,9 @@ function themeForm(view) {
     },
     field(tx("Theme"), select, tx("For both consoles and the sign-in page.")),
     saved.p,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   const done = guardUnsaved(form);
   return form;
 }
@@ -155,7 +157,8 @@ function signInPageForm(view) {
             // The menu and the tab show the installation's mark where the organization has none: draw them again.
             setBrand({ ...currentBrand(), page: next.page }, "console");
             refreshSignInCache();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
             bar.reveal(form.querySelector("[aria-invalid=true]"));
@@ -168,9 +171,9 @@ function signInPageForm(view) {
     h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
     h("div", { class: "two" }, field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
     saved.p,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   // Tab names and counts follow the form: the main texts, their language and each version's fields.
   form.addEventListener("input", () => bar.refresh());
   form.addEventListener("change", () => bar.refresh());

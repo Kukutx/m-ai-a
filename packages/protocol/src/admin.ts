@@ -2046,8 +2046,21 @@ export const VerifiedAnswerInput = z.object({
   questionFromVisitor: z.boolean().optional(),
   /** With `id`: the answer's `revision` as it was read (see Revision). Not read for a new answer. */
   ...EditRevision,
+  /**
+   * What the answer is written for (1.0.55), so Insights and the conversation can say it was done: `messageId`, the
+   * assistant reply it corrects (and so the question before it); `gapKey`, the `key` of a knowledge gap of Insights.
+   * Kept as a link to the answer; an id of another organisation or an unknown key links nothing. Not part of the answer.
+   */
+  origin: z.object({ messageId: Id.optional(), gapKey: z.string().regex(/^[0-9a-f]{1,64}$/).optional() }).optional(),
 });
 export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
+
+/**
+ * A verified answer written for a question or a reply (1.0.55): the source and answer to open, and when it took
+ * effect (saved, or linked when saved again unchanged). Verified answers are used from the moment they are saved.
+ */
+export const AnswerWritten = z.object({ sourceId: Id, answerId: Id, at: Timestamp });
+export type AnswerWritten = z.infer<typeof AnswerWritten>;
 
 /**
  * Bulk import (e.g. from a spreadsheet), saved whole or not at all. A row whose first question line
@@ -3349,6 +3362,13 @@ export const VendorSettingsView = z.object({
 export type VendorSettingsView = z.infer<typeof VendorSettingsView>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
+/**
+ * A knowledge gap (1.0.55): `key` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,
+ * the assistants it was asked in; `answer`, a verified answer saved for it after it was last asked, read by all of
+ * them, linked or the only one with the same question. Asked again without an answer after that: open again, without
+ * `answer`.
+ */
+const GapQuestion = CountedQuestion.extend({ key: z.string().optional(), assistantIds: z.array(Id).optional(), answer: AnswerWritten.optional() });
 
 export const Insights = z.object({
   from: Timestamp,
@@ -3364,9 +3384,9 @@ export const Insights = z.object({
   satisfaction: z.number().nullable(),
   topQuestions: z.array(CountedQuestion),
   /** Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. */
-  knowledgeGaps: z.array(CountedQuestion),
-  /** Answers rated down, most recent first. */
-  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp })),
+  knowledgeGaps: z.array(GapQuestion),
+  /** Answers rated down, most recent first; `corrected` (1.0.55): a verified answer saved for it since (see AdminMessageList). */
+  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp, corrected: AnswerWritten.optional() })),
   tools: z.array(z.object({ name: z.string(), calls: z.number().int(), errors: z.number().int() })),
   /** Questions refused or answers replaced by guardrails, by rule. */
   guardrails: z.array(z.object({ kind: GuardrailKind, count: z.number().int() })),

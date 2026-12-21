@@ -3,6 +3,7 @@
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
@@ -616,6 +617,7 @@ function modelForm(x, names, markings, first) {
             if (x?.regionAuto === false && body.region === x.region && saved?.regionAuto) regionReset.add(x.id);
             dlg.close();
             route();
+            toast(x ? tx("Saved.") : tx("Model connected"));
             offerRunsAfter(first).catch(showError);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));

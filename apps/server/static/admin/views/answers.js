@@ -3,6 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { saveBar, toast } from "../lib/saving.js";
 import { saveFile } from "./evals.js";
 
 /** The server's limits for one verified answer. */
@@ -22,7 +23,7 @@ const firstQuestion = (text) => text.split("\n").map(questionText).find(Boolean)
 export const withoutCitations = (text) => text.replace(/ ?\[\d{1,2}\]/g, "").trim();
 
 /** The verified answers of one source: filter, add, edit, delete, import and export as CSV. */
-export async function answersDialog(s) {
+export async function answersDialog(s, { answerId = null } = {}) {
   const body = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
   const dlg = modal(tx("{0} · verified answers", s.name), body, { wide: true });
   // Read-only roles see the answers and can export them, nothing more.
@@ -212,7 +213,8 @@ export async function answersDialog(s) {
               cancel.hidden = false;
             }
             await load();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved(tx("Answer saved · in use from now on"));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, editor));
           }
@@ -220,9 +222,10 @@ export async function answersDialog(s) {
     },
     field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
     field(tx("Answer"), f.answer),
-    msg,
-    h("div", { class: "row" }, save, cancel),
   );
+  // Save and Cancel with the save's state (lib/saving.js); a new answer can always be sent.
+  const bar = editor ? saveBar(editor, save, { msg, sticky: false, create: true, extra: cancel }) : null;
+  editor?.append(bar.el);
   // Closing the dialog with an answer typed but not saved asks first.
   const clean = editor ? guardUnsaved(editor) : () => {};
   // Read-only roles get no import hint, form title or form: "" there, since replaceChildren writes null as "null".
@@ -245,13 +248,45 @@ export async function answersDialog(s) {
     editor ?? "",
   );
   await load().catch((err) => body.replaceChildren(notice(errorText(err), true)));
+  // Opened on one answer («See the answer»): it is in the editor, in view.
+  const shown = answerId && items.find((a) => a.id === answerId);
+  if (shown && write) {
+    edit(shown);
+    formTitle.scrollIntoView({ block: "start" });
+  } else if (answerId) {
+    filter.value = items.find((a) => a.id === answerId)?.question.split("\n")[0] ?? "";
+    draw();
+  }
+}
+
+/** Opens the verified answers of a source on one answer («See the answer»); one deleted meanwhile is said. */
+export async function openAnswer(sourceId, answerId) {
+  const sources = await api("GET", "/sources");
+  const s = sources.find((x) => x.id === sourceId);
+  if (!s) return showError(tx("This answer was deleted meanwhile."));
+  const list = await api("GET", `/sources/${s.id}/answers`);
+  if (!list.some((a) => a.id === answerId)) return showError(tx("This answer was deleted meanwhile."));
+  return answersDialog(s, { answerId });
+}
+
+/**
+ * What became of a question or a reply a verified answer was written for: «Answer written on …» (a gap) or «Corrected on …»
+ * (a reply), and «See the answer» for those who may read the knowledge. `w`: { sourceId, answerId, at }.
+ */
+export function writtenMark(w, { corrected = false } = {}) {
+  return h(
+    "span",
+    { class: "written-mark" },
+    h("span", { class: "written-text", text: corrected ? tx("Corrected on {0}", fmtDate(w.at)) : tx("Answer written on {0}", fmtDate(w.at)) }),
+    allowed("config:read") ? h("button", { class: "link-btn", type: "button", text: tx("See the answer"), onclick: safely(() => openAnswer(w.sourceId, w.answerId)) }) : null,
+  );
 }
 
 /**
  * Save a question and its answer as a verified answer: from an assistant reply ("Correct this
  * answer"), a question the knowledge did not cover, or one rated not helpful.
  */
-export async function verifyAnswerDialog({ question, answer = "", assistantId = null, fromVisitor = false }) {
+export async function verifyAnswerDialog({ question, answer = "", assistantId = null, fromVisitor = false, origin = null, onSaved = null }) {
   const [sources, assistantsList, suites] = await Promise.all([
     api("GET", "/sources"),
     allowed("config:write") ? api("GET", "/assistants") : [],
@@ -333,7 +368,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // Added to an answer the source has: its first line stays, and so does its mark.
             const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: visitorsWords(question) } : {};
             // Saved over the answer as this dialog first read it: one saved since is asked about first (see savedMeanwhile).
-            const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark };
+            // What it is written for (a reply, a gap), so Insights and the conversation say it is done.
+            const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark, ...(origin ? { origin } : {}) };
             if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
             // Where the other answer is: the source this dialog saves in.
             const where = pick.selectedOptions[0]?.textContent ?? "";
@@ -356,6 +392,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             }
             savedForm?.();
             dlg.close();
+            // Saved answers are used at once (the server indexes them with the save): said, with who uses it.
+            const using = useIn.filter(({ a }) => a.sourceIds.includes(sourceId)).map(({ a }) => a.name);
+            const written = { sourceId, answerId: saved.id, at: saved.updatedAt };
+            const see = { label: tx("See the answer"), run: () => openAnswer(sourceId, saved.id).catch(showError) };
+            if (using.length || !useIn.length) toast(useIn.length ? tx("Answer saved · in use from now on") : tx("Answer saved · in use from now on by the assistants that read “{0}”", where), { action: see });
+            else toast(tx("Answer saved, but no assistant reads “{0}” yet: add it to an assistant's knowledge.", where), { tone: "warn", action: see });
+            onSaved?.(written);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dlg.querySelector("form")));
           }
@@ -397,18 +440,33 @@ export const offeredPerson = (m) => m.role === "assistant" && !m.author && !!m.h
  * such as «I passed your request on…», or one stored before 1.0.42), for one that only handed over (its run's trace),
  * nor for an offer of a person: none of them answers the question.
  */
-export function correctButton(msgs, i, assistantId, trace) {
+export function correctButton(msgs, i, assistantId, trace, corrections = []) {
   const m = msgs[i];
+  // A reply a verified answer was saved for since (1.0.55): it says so, for everyone who reads the conversation.
+  const done = corrections.find((x) => x.messageId === m.id);
+  if (done) return writtenMark(done, { corrected: true });
   if (m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
   const question = msgs.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? "";
-  return h("button", {
+  const button = h("button", {
     class: "btn small",
     type: "button",
     text: tx("Correct this answer"),
     title: tx("Save the right answer as a verified answer: assistants will follow it next time."),
-    // A reply that found no knowledge is no starting point for the right answer.
-    onclick: safely(() => verifyAnswerDialog({ question: maskedText(question), answer: m.citations.length ? withoutCitations(m.content) : "", assistantId, fromVisitor: true })),
+    // A reply that found no knowledge is no starting point for the right answer. Once saved, the button gives way to
+    // the mark the conversation shows from then on.
+    onclick: safely(() =>
+      verifyAnswerDialog({
+        question: maskedText(question),
+        answer: m.citations.length ? withoutCitations(m.content) : "",
+        assistantId,
+        fromVisitor: true,
+        origin: { messageId: m.id },
+        onSaved: (w) => slot.replaceChildren(writtenMark(w, { corrected: true })),
+      }),
+    ),
   });
+  const slot = h("span", { class: "correct-slot" }, button);
+  return slot;
 }
 
 // ------------------------------------------------------------------ CSV files

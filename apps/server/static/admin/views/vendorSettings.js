@@ -1,6 +1,7 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, notice, helpLine } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, helpLine } from "../lib/ui.js";
+import { saveBar } from "../lib/saving.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
 function countryName(code) {
@@ -72,7 +73,8 @@ export function vendorCard(view) {
             });
             done();
             showSaved(next);
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -95,9 +97,9 @@ export function vendorCard(view) {
     ),
     h("label", {}, tx("Hosting country"), f.hostingCountry, countryHint),
     saved,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   f.hostingCountry.dataset.label = tx("Hosting country");
   const done = guardUnsaved(form);
   // A named region, so assistive technology (and tests) find it by its title.

@@ -795,6 +795,8 @@ function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
   return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
 }
+/** Whether `form` is watched for unsaved changes (guardUnsaved): only then can its save tell «no changes» (lib/saving.js). */
+export const isGuarded = (form) => touched.has(form);
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
 /** Whether `el` is in a guarded form with nothing unsaved: its fields show what was drawn or saved, not a draft. */

@@ -5,6 +5,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
@@ -119,7 +120,7 @@ export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
             input.placeholder = first();
             help.textContent = hint();
             saved();
-            announce(tx("Saved."));
+            toast(tx("Saved."));
             onSaved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));
@@ -1289,7 +1290,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               h("span", { dir: "auto", text: who(m) }),
               h("time", { datetime: m.createdAt, title: fmtDate(m.createdAt), text: timeOf(m.createdAt) }),
               traceButton(traces.get(m.id)),
-              correctButton(msgs.items, i, state?.assistantId, traces.get(m.id)),
+              correctButton(msgs.items, i, state?.assistantId, traces.get(m.id), msgs.corrections),
             ),
             h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id)), attachmentThumbs(id, m)),
             slot,

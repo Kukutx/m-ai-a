@@ -3,6 +3,7 @@ import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, da
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, helpLine, icon, notice, setBrand, supportLine } from "../lib/ui.js";
+import { saveBar } from "../lib/saving.js";
 import { THEMES } from "../lib/tokens.js";
 
 // The theme's own accent, which an organisation's colour replaces (the theme in use now: it can change on this page).
@@ -170,7 +171,8 @@ export function brandCard(saved) {
             if (!logoChanged) delete body.logo;
             await save(body, () => {
               logoChanged = false;
-              msg.replaceChildren(notice(tx("Saved. The console now uses this look.")));
+              msg.replaceChildren();
+              actions.saved(tx("Saved. The console now uses this look."));
             });
           }),
       },
@@ -215,25 +217,23 @@ export function brandCard(saved) {
       ),
       h("div", {}, field(tx("Support contact"), contact, tx("Shown as \"Need help?\". An e-mail or web address becomes a link."))),
       h("div", { class: "brand-preview-wrap" }, h("p", { class: "small muted", text: tx("Preview") }), preview),
-      msg,
-      h(
-        "div",
-        { class: "row" },
-        h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
-        h("button", {
-          class: "btn",
-          type: "button",
-          text: tx("Restore the default look"),
-          onclick: (e) =>
-            busy(e.currentTarget, async () => {
-              if (!(await confirmAction(tx("Remove the name, logo, color and support contact set here? The console goes back to its default look."), tx("Restore"), { danger: false }))) return;
-              await save({ name: null, subtitle: null, logo: null, accentColor: null, supportContact: null }, () => route());
-            }),
-        }),
-      ),
     ),
   );
+  const form = card.querySelector("form");
+  // Save with its state, in view at the bottom while the form is longer than the window; Restore beside it.
+  const restore = h("button", {
+    class: "btn",
+    type: "button",
+    text: tx("Restore the default look"),
+    onclick: (e) =>
+      busy(e.currentTarget, async () => {
+        if (!(await confirmAction(tx("Remove the name, logo, color and support contact set here? The console goes back to its default look."), tx("Restore"), { danger: false }))) return;
+        await save({ name: null, subtitle: null, logo: null, accentColor: null, supportContact: null }, () => route());
+      }),
+  });
+  const actions = saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, extra: restore });
+  form.append(actions.el);
   // Leaving Settings with changes not saved asks first.
-  const clean = guardUnsaved(card.querySelector("form"));
+  const clean = guardUnsaved(form);
   return card;
 }

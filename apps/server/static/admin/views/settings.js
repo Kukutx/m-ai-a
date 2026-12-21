@@ -9,6 +9,7 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
+import { saveBar } from "../lib/saving.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
@@ -71,7 +72,8 @@ export async function settings(main) {
               weeklyDigest: digest.checked,
             });
             saved();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dataForm));
           }
@@ -100,9 +102,10 @@ export async function settings(main) {
     ),
     retentionWarning,
     h("div", {}, h("label", { class: "check" }, digest, tx("Weekly insights digest")), helpLine(tx("Every week, sends the main questions to your webhooks."), tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")), "muted small check-hint", "digest-hint")),
-    msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).
+  const bar = saveBar(dataForm, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  dataForm.append(bar.el);
   const saved = guardUnsaved(dataForm);
 
   main.append(

@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { secretBox } from "./widgets.js";
 
@@ -171,7 +172,7 @@ function webhookForm(w) {
           const body = { url: url.value.trim(), description: description.value.trim(), enabled: enabled.checked, events: chosen };
           try {
             const r = await api(w ? "PATCH" : "POST", w ? `/webhooks/${w.id}` : "/webhooks", body);
-            if (w) return dlg.close(), route();
+            if (w) return dlg.close(), route(), toast(tx("Saved."));
             // Saved: from here only the secret not copied asks before the dialog closes.
             saved();
             const secret = signingSecretBox(r.secret);

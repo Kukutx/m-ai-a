@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -733,6 +734,7 @@ function sourceEdit(s) {
             if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
             dlg.close();
             route();
+            toast(tx("Saved: {0}", body.name));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -1224,7 +1226,7 @@ async function documentsDialog(s) {
                 try {
                   await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
                   saved();
-                  msg.replaceChildren(notice(tx("Saved.")));
+                  toast(tx("Saved."));
                   await load(true);
                 } catch (err) {
                   msg.replaceChildren(errorNotice(err, pushForm));

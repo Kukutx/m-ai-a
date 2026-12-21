@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
-import { verifyAnswerDialog, withoutCitations } from "./answers.js";
+import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
@@ -98,30 +98,7 @@ function withheldCard(ins) {
 /** Knowledge gaps, searches without results, answers rated not helpful and top questions, as visitors wrote them. */
 function quoteLists(ins, { list, question, act }) {
   return [
-    list(
-      tx("Knowledge gaps"),
-      helpLine(
-        tx("Questions your knowledge does not answer: write or fix these documents."),
-        tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most."),
-      ),
-      ins.knowledgeGaps.map((q) =>
-        h(
-          "tr",
-          {},
-          question(maskedText(q.question)),
-          h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
-          h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }),
-          h(
-            "td",
-            { class: "row" },
-            // Copies of a visitor's words: shown masked as on screen, and masked again by the server when saved.
-            allowed("knowledge:write") ? act(tx("Write the answer"), () => verifyAnswerDialog({ question: maskedText(q.question), fromVisitor: true })) : null,
-            allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
-          ),
-        ),
-      ),
-      tx("No gaps in this period."),
-    ),
+    gapsCard(ins.knowledgeGaps, { question, act }),
     ins.searches?.count
       ? list(
           tx("Searches without results ({0} of {1} searches)", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
@@ -136,7 +113,7 @@ function quoteLists(ins, { list, question, act }) {
       ins.downvoted.map((d) =>
         h(
           "tr",
-          {},
+          { "data-rated": d.messageId },
           h(
             "td",
             {},
@@ -145,9 +122,19 @@ function quoteLists(ins, { list, question, act }) {
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
           ),
           h("td", { class: "small muted", text: fmtDate(d.createdAt) }),
-          d.question && allowed("knowledge:write")
-            ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({ question: maskedText(d.question), answer: withoutCitations(d.answer ?? ""), assistantId: d.assistantId ?? null, fromVisitor: true })))
-            : null,
+          // Corrected since (1.0.55): said, with the answer to open; else the button, which gives way to that mark once saved.
+          d.corrected
+            ? h("td", { class: "row" }, writtenMark(d.corrected, { corrected: true }))
+            : d.question && allowed("knowledge:write")
+              ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({
+                  question: maskedText(d.question),
+                  answer: withoutCitations(d.answer ?? ""),
+                  assistantId: d.assistantId ?? null,
+                  fromVisitor: true,
+                  origin: { messageId: d.messageId },
+                  onSaved: (w) => document.querySelector(`[data-rated="${CSS.escape(d.messageId)}"] td.row`)?.replaceChildren(writtenMark(w, { corrected: true })),
+                })))
+              : null,
         ),
       ),
       tx("No negative ratings in this period."),
@@ -168,6 +155,80 @@ function quoteLists(ins, { list, question, act }) {
       tx("No questions yet."),
     ),
   ];
+}
+
+/**
+ * Knowledge gaps (1.0.55): the open ones, each with Write the answer; those a verified answer was saved for since go to
+ * «Answered», folded under the list, with the date and the answer to open. Writing one moves its row there at once
+ * (the server says the same the next time the page is read). Asked again without an answer after that, a gap is open again.
+ */
+function gapsCard(gaps, { question, act }) {
+  const openBody = h("tbody");
+  const doneBody = h("tbody");
+  const doneCount = h("span");
+  const done = h("details", { class: "gaps-done" }, h("summary", {}, doneCount), h("table", { class: "stacked gap-table" }, doneBody));
+  const empty = h("p", { class: "muted", text: tx("No gaps in this period.") });
+  const allDone = h("p", { class: "muted", text: tx("Every gap of this period has an answer.") });
+  const openTable = h("table", { class: "stacked gap-table" }, openBody);
+  const refresh = () => {
+    const n = doneBody.children.length;
+    doneCount.textContent = tx("Answered ({0})", fmtNumber(n));
+    done.hidden = !n;
+    openTable.hidden = !openBody.children.length;
+    empty.hidden = !!(openBody.children.length || n);
+    allDone.hidden = !!openBody.children.length || !n;
+  };
+  const answeredRow = (q, w) =>
+    h("tr", { "data-gap": q.key ?? "" }, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "row" }, writtenMark(w)));
+  for (const q of gaps) {
+    if (q.answer) {
+      doneBody.append(answeredRow(q, q.answer));
+      continue;
+    }
+    const row = h(
+      "tr",
+      { "data-gap": q.key ?? "" },
+      question(maskedText(q.question)),
+      h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
+      h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }),
+      h(
+        "td",
+        { class: "row" },
+        // Copies of a visitor's words: shown masked as on screen, and masked again by the server when saved.
+        allowed("knowledge:write")
+          ? act(tx("Write the answer"), () =>
+              verifyAnswerDialog({
+                question: maskedText(q.question),
+                fromVisitor: true,
+                ...(q.key ? { origin: { gapKey: q.key } } : {}),
+                onSaved: (w) => {
+                  row.remove();
+                  doneBody.prepend(answeredRow(q, w));
+                  done.open = true;
+                  refresh();
+                },
+              }),
+            )
+          : null,
+        allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+      ),
+    );
+    openBody.append(row);
+  }
+  refresh();
+  return h(
+    "div",
+    { class: "card" },
+    h("h2", { text: tx("Knowledge gaps") }),
+    helpLine(
+      tx("Questions your knowledge does not answer: write or fix these documents."),
+      tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back."),
+    ),
+    empty,
+    allDone,
+    openTable,
+    done,
+  );
 }
 
 /**

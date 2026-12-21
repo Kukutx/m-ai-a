@@ -3,6 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
 import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
@@ -193,6 +194,7 @@ function mcpForm(x) {
             }
             dlg.close();
             route();
+            toast(tx("Saved."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

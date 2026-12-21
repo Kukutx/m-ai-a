@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { saveBar, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
 
@@ -44,7 +45,7 @@ async function passwordLink(u, mail) {
   const purpose = u.password ? "reset" : "invite";
   const r = await api("POST", `/users/${u.id}/password-link`, { purpose, send: mail });
   if (r.sent) {
-    announce(tx("Link sent to {0}.", u.email));
+    toast(tx("Link sent to {0}.", u.email));
     return;
   }
   const copy = copyButton(r.url);
@@ -94,7 +95,7 @@ function scopeDialog(u, widgets) {
           try {
             await api("PATCH", `/users/${u.id}`, { widgetScope: some.checked ? ids : null });
             dlg.close();
-            announce(tx("Sites of {0} saved.", who));
+            toast(tx("Sites of {0} saved.", who));
             await backToRow(u.id);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -153,7 +154,7 @@ export async function team(main) {
       try {
         await api("PATCH", `/users/${u.id}`, { role: role.value });
         u.role = role.value;
-        announce(tx("Role changed."));
+        toast(tx("Role changed."));
       } catch (err) {
         showError(err);
         route();
@@ -210,7 +211,7 @@ export async function team(main) {
                         const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
                         if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
                         await api("DELETE", `/users/${u.id}/second-factors`);
-                        announce(tx("Two-step verification of {0} reset.", who));
+                        toast(tx("Two-step verification of {0} reset.", who));
                         await backToRow(u.id);
                       }),
                     })
@@ -222,7 +223,7 @@ export async function team(main) {
                       text: tx("Unlock"),
                       onclick: safely(async () => {
                         await api("POST", `/users/${u.id}/unlock`);
-                        announce(tx("Sign-in attempts of {0} are let through again.", who));
+                        toast(tx("Sign-in attempts of {0} are let through again.", who));
                         await backToRow(u.id);
                       }),
                     })
@@ -328,7 +329,7 @@ function passwordsCard(sso, { on, users }) {
             if (!allow.checked && !(await confirmAction(tx("Turn passwords off? People signed in with a password are signed out, and set-password links stop working."), tx("Turn off")))) return;
             await api("PATCH", "/settings", allow.checked ? { localPasswords: true, keepPasswords: keep.checked } : { localPasswords: false });
             saved();
-            announce(allow.checked ? tx("Passwords are allowed.") : tx("Passwords are off."));
+            toast(allow.checked ? tx("Passwords are allowed.") : tx("Passwords are off."));
             route();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -337,10 +338,10 @@ function passwordsCard(sso, { on, users }) {
     },
     h("div", {}, h("label", { class: "check" }, allow, tx("Allow passwords in this organization")), state),
     keepPart,
-    msg,
-    // Nothing to save while the switch cannot change: the line above says why.
-    owner ? (why ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }))) : ownerNote(tx("Only an Owner can turn passwords on or off.")),
   );
+  // Nothing to save while the switch cannot change: the line above says why.
+  const actions = owner && !why ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  form.append(actions?.el ?? msg, owner ? "" : ownerNote(tx("Only an Owner can turn passwords on or off.")));
   const saved = owner ? guardUnsaved(form) : () => {};
   if (!owner) readOnly(form);
   return h("div", { class: "card" }, h("h2", { text: tx("Passwords") }), form);
@@ -450,6 +451,7 @@ function ssoCard(sso, { passwords }) {
                   : tx("Saved. Sign out and use “Sign in with single sign-on” to try it; your API key keeps working."),
               ),
             );
+            actions?.saved();
             if (newSecret) unreadable?.closest(".hint")?.remove();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -466,28 +468,26 @@ function ssoCard(sso, { passwords }) {
       h("label", { class: "check" }, enabled, tx("Single sign-on enabled")),
       kept ? h("p", { id: "sso-kept-hint", class: "muted small check-hint", text: tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") }) : null,
     ),
-    msg,
-    owner
-      ? h(
-          "div",
-          { class: "row" },
-          h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
-          sso.updatedAt && !kept
-            ? h("button", {
-                class: "btn danger",
-                type: "button",
-                text: tx("Remove single sign-on"),
-                onclick: safely(async () => {
-                  if (!(await confirmAction(tx("Remove single sign-on? People who signed in with it are signed out; passwords and API keys keep working."), tx("Remove single sign-on")))) return;
-                  await api("DELETE", "/sso");
-                  saved();
-                  route();
-                }),
-              })
-            : null,
-        )
-      : ownerNote(tx("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.")),
   );
+  const remove =
+    owner && sso.updatedAt && !kept
+      ? h("button", {
+          class: "btn danger",
+          type: "button",
+          text: tx("Remove single sign-on"),
+          onclick: safely(async () => {
+            if (!(await confirmAction(tx("Remove single sign-on? People who signed in with it are signed out; passwords and API keys keep working."), tx("Remove single sign-on")))) return;
+            await api("DELETE", "/sso");
+            saved();
+            toast(tx("Single sign-on removed."));
+            route();
+          }),
+        })
+      : null;
+  // Save with its state, in view at the bottom while the form is longer than the window (a phone); a first setup can
+  // always be sent.
+  const actions = owner ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, extra: remove, create: !sso.updatedAt }) : null;
+  form.append(actions?.el ?? msg, owner ? "" : ownerNote(tx("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.")));
   const saved = owner ? guardUnsaved(form) : () => {};
   if (!owner) readOnly(form);
   return h(
