@@ -369,7 +369,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 235 * 1024, look: 27.5 * 1024 };
+// App 237 KB (2026-12-21, 1.0.55: header icon, quick replies width; measured 242,568 B, 2,460 B more than 240,108; final
+// value set at the cut).
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 237 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

@@ -42,7 +42,7 @@ export interface MessageDeps {
 }
 
 export class MessageView {
-  /** The streaming answer is kept in view (until its question reaches the top, or the visitor scrolls). */
+  /** The streaming answer is kept in view (until its question reaches the top, the visitor scrolls, or it is written). */
   following = false;
   private readonly els = new Map<ViewMessage, HTMLElement>();
   private readonly queued = new Set<ViewMessage>();
@@ -76,9 +76,22 @@ export class MessageView {
     );
     for (const type of ["animationend", "transitionend"]) body.addEventListener(type, () => this.atEnd && this.showCard());
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
-    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does.
+    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A pen hovers
+    // as a mouse does; either counts as a tap where the device's main pointer cannot hover (a tablet with a trackpad):
+    // the hover is not used there.
+    // On a screen with both (a touch laptop), the hover a finger leaves behind is not used either: .ga-touch from a finger
+    // until a mouse or a pen moves again (styles.ts).
     let touch = false;
-    body.addEventListener("pointerdown", (e) => (touch = e.pointerType !== "mouse"), { passive: true });
+    const hoverable = () => typeof matchMedia !== "function" || matchMedia("(hover: hover)").matches;
+    body.addEventListener(
+      "pointerdown",
+      (e) => {
+        touch = e.pointerType === "touch" || !hoverable();
+        if (e.pointerType === "touch") body.classList.add("ga-touch");
+      },
+      { passive: true },
+    );
+    body.addEventListener("pointermove", (e) => e.pointerType !== "touch" && body.classList.remove("ga-touch"), { passive: true });
     body.addEventListener("click", (e) => {
       if (!touch || this.d.env.vars?.metaShow !== "hover") return;
       const target = e.target as Element;
@@ -155,17 +168,33 @@ export class MessageView {
     if (this.raf) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
+      const { running } = this.d.chat;
+      const b = this.body;
+      // Measured before what came is drawn.
+      const left = b.scrollHeight - b.scrollTop - b.clientHeight;
       // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
-      const atEnd = this.atEnd || this.nearBottom();
-      const stick = this.d.chat.running ? this.following : atEnd;
+      const atEnd = this.atEnd || left < 80;
+      // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
+      // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
+      // reads, so a long answer does not move when it ends.
+      const written = !!this.written();
+      const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
       for (const m of this.queued) {
         const el = this.els.get(m);
         if (el) fillMessage(this.d, el, m);
       }
       this.queued.clear();
       if (stick) this.followAnswer();
+      // Followed once written: from then on, from the end only.
+      if (written) this.following = false;
       if (stick || atEnd) this.showCard();
     });
+  }
+
+  /** The last message, when it is an answer written in full. */
+  private written(): ViewMessage | undefined {
+    const m = last(this.d.chat.messages);
+    return m?.role === "assistant" && m.status !== "streaming" ? m : undefined;
   }
 
   private messageEl(vm: ViewMessage): HTMLElement {
@@ -178,20 +207,23 @@ export class MessageView {
 
   /**
    * Keeps a streaming answer in view, but only until the question reaches the top of the panel:
-   * a long answer then stays where it starts, to be read from the beginning.
+   * a long answer then stays where it starts, to be read from the beginning. Once it is written, what comes under it
+   * (its icons, rating and quick replies) is brought into view past the question only where the whole answer then
+   * shows, its end too: a long answer does not move when it ends, wherever its end is.
    */
   private followAnswer() {
     const b = this.body;
     let target = b.scrollHeight - b.clientHeight;
+    const top = (m?: ViewMessage) => {
+      const e = m && this.els.get(m);
+      return e ? e.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12 : target;
+    };
+    const written = this.written();
     // The latest question, also when the whole answer arrived before this frame.
-    const last = [...this.d.chat.messages].reverse().find((m) => m.role === "user");
-    const question = last ? this.els.get(last) : undefined;
-    if (question) {
-      const top = question.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12;
-      if (top < target) {
-        target = top;
-        this.following = false;
-      }
+    const question = top([...this.d.chat.messages].reverse().find((m) => m.role === "user"));
+    if (question < target && !(written && target <= top(written))) {
+      target = question;
+      this.following = false;
     }
     if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
   }
@@ -241,16 +273,17 @@ function metaLine(env: Env, vm: ViewMessage): HTMLElement {
   const time = clock(env.lang, vm.createdAt);
   const named = vm.role !== "user" || env.vars!.meta === "name-time";
   const when = vm.unsent ? h("span", { text: env.t.notSent }) : time && h("time", { datetime: vm.createdAt, text: time });
+  const ai = vm.role === "assistant" && !vm.author;
+  // The assistant, not a person: the fixed AI tag (EU AI Act, art. 50), and the time with it, one item never split.
+  const stamp = (ai || when) && h("span", { class: "ga-stamp" }, ai && aiTag(env), ai && when && h("span", { "aria-hidden": "true", text: "·" }), when);
   // A reply by a person on the team, and a question not sent, keep their line in view whatever messageMetaShow says.
   return h(
     "div",
-    { class: vm.author || vm.unsent ? "ga-meta ga-meta-keep" : "ga-meta" },
-    vm.author && h("span", { class: "ga-author-dot" }),
-    named && h("b", { text: speaker(env, vm), "aria-hidden": "true" }),
-    // The assistant, not a person: the fixed AI tag (EU AI Act, art. 50).
-    vm.role === "assistant" && !vm.author && aiTag(env),
-    named && when && h("span", { "aria-hidden": "true", text: "·" }),
-    when,
+    { class: `ga-meta${vm.author || vm.unsent ? " ga-meta-keep" : ""}${vm.author ? " ga-meta-person" : ""}` },
+    // The name with the dot after it (a person's dot before it): one item. The assistant's goes as a whole where the line
+    // is short; a person's stays, cut if long, with its dot (styles/messages.ts).
+    named && h("span", { class: "ga-who", "aria-hidden": "true" }, vm.author && h("span", { class: "ga-author-dot" }), h("b", { text: speaker(env, vm) }), stamp && "·"),
+    stamp,
   );
 }
 
@@ -331,8 +364,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // Never an empty box: a failed answer with no text shows only the error, a step under way (an approval card) only itself.
   if (content.firstChild) wrap.appendChild(content);
   if (offer && !answered) wrap.appendChild(offer);
-  // Under the answer or reply, from its start, so it does not jump in.
-  if (!failedOnly) wrap.appendChild(metaLine(env, vm));
+  // Who wrote the answer and when: beside its copy and rating icons, or, without them, the message's last part (below).
+  const meta = metaLine(env, vm);
 
   const note = (text: string) => wrap.appendChild(h("div", { class: "ga-note", text }));
   // Only under passages: the "nothing found" answer of the same mode quotes none.
@@ -363,7 +396,11 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (vm.handoff && (!repeats || vm.handoff.url || vm.handoff.recorded === false)) wrap.appendChild(handoffBox(env, vm.handoff, repeats));
   if (vm.handoff?.recorded === false && done) appendForm(d, wrap, vm);
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
-  if (done && vm.content && !vm.author && !(said && text === said)) wrap.appendChild(actions(d, vm));
+  if (done && vm.content && !vm.author && !(said && text === said)) {
+    // The line goes into the row with the copy button (actions): under the whole answer, in one place for every answer,
+    // and no room of its own on hover (styles.ts).
+    wrap.appendChild(actions(d, vm, meta));
+  }
   if (done && vm.suggestions.length && !chat.answering && isLast && d.nav.view !== "paused") {
     // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
     const box = h("div", { class: "ga-followups", role: "group", "aria-labelledby": `ga-related-${vm.key}` }, h("div", { class: "ga-followups-label ga-sr", id: `ga-related-${vm.key}`, text: t.related }));
@@ -375,6 +412,11 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     wrap.appendChild(box);
   }
   if (answered) wrap.appendChild(answered);
+  // Without a copy button (failed, stopped, a person's reply, no words): last, where on hover it takes no room either
+  // (styles.ts), and nothing comes after it to collide with. Not while the answer is written: the line comes once,
+  // with the icons and in its place, rather than moving there from under the words when they come. A step waiting for
+  // the visitor's approval (its card) keeps it under the card meanwhile, however long the visitor takes.
+  if (!meta.parentNode && (!streaming || vm.confirm) && !failedOnly) wrap.appendChild(meta);
   // The assistant's picture beside its answers (1.0.49), not beside a person's replies. Last, so it changes no
   // :first-child rule; placed by CSS.
   const pic = vm.author ? null : answerIcon(d, icon);
@@ -603,12 +645,15 @@ function citationChip(d: MessageDeps, n: number, c: Citation | undefined, wrap: 
   return b;
 }
 
-/** Copy, and the feedback: thumbs (icons) or "Was this answer helpful? Yes / No" (text). */
-function actions(d: MessageDeps, vm: ViewMessage): HTMLElement {
+/**
+ * Copy, and the feedback: thumbs (icons) or "Was this answer helpful? Yes / No" (text), with `meta` (the line with the author and the time) in the row that holds the copy button: after the
+ * icons, or, with rating as text, at the start of the copy's own part, the copy button at its end.
+ */
+function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElement {
   const { env } = d;
   const t = env.t;
   const asText = env.vars!.feedback === "text";
-  const row = h("div", { class: asText ? "ga-actions ga-actions-text" : "ga-actions" });
+  const row = h("div", { class: asText ? "ga-actions ga-actions-meta ga-actions-text" : "ga-actions ga-actions-meta" });
   const copy = h("button", { class: "ga-icon-btn ga-copy", type: "button", html: I.copy, "aria-label": t.copy, title: t.copy });
   copy.addEventListener("click", async () => {
     try {
@@ -660,7 +705,10 @@ function actions(d: MessageDeps, vm: ViewMessage): HTMLElement {
     if (label) row.appendChild(h("div", { class: "ga-rate", role: "group", "aria-labelledby": label.id }, label, ...buttons));
     else row.append(...buttons);
   }
-  if (asText) row.appendChild(copy);
+  // Rating as text: the copy button in a part of its own, the line before it; the part goes under the rating when it
+  // does not fit beside it (styles.ts).
+  if (asText) row.appendChild(h("div", { class: "ga-copy-row" }, meta, copy));
+  else row.appendChild(meta);
   return row;
 }
 

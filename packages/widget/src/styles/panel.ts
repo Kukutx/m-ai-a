@@ -60,13 +60,15 @@ export const PANEL = /* css */ `
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
-/* "Name · IA · 11:39" under answers: plain text, no box. */
-/* The dot is an item of its own, so it stays between the name and the tag in a right-to-left panel too. */
-.ga-meta b+.ga-ai{display:flex;gap:6px}
-.ga-meta b+.ga-ai::before{content:"·"}
+/* "Name · IA · 11:39" under answers: plain text, no box. The name and its dots are one item (the dot stays between the
+   name and the tag in a right-to-left panel too), whole or not at all: where it does not fit beside the tag and the
+   time (a narrow phone with large text, a long name) it goes, with its dots, and "IA · 11:39" stays rather than a stub
+   such as "Assistente d…" (the line is laid out from its end and wraps onto a second line it hides). Decided by the
+   room alone, at any width, language and text size; the name is read out before the answer anyway. */
+.ga-who{display:flex;align-items:baseline;gap:6px;flex:none;align-self:flex-start;margin-bottom:-1.3em}
 .ga-ai>[title]{cursor:help}
-/* A long subtitle or name in a meta line is cut, never wrapped. */
-.ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A long subtitle is cut, never wrapped. */
+.ga-subtitle{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-avatar{width:32px;height:32px;border-radius:var(--ga-avatar-radius);background:var(--ga-accent);color:var(--ga-accent-text);display:grid;place-items:center;flex:none;overflow:hidden}
 /* A picture (the button's or the header's own, headerIconUrl) on a round disc in the panel's colour (1.0.54): whole,
    and visible whatever its colours and the header's. */
@@ -84,6 +86,11 @@ export const PANEL = /* css */ `
 .ga-icon-btn[hidden]{display:none}
 /* On touch screens every round button answers a 44px touch around it, whatever its drawn size (1.0.54). */
 @media (pointer:coarse){.ga-icon-btn,.ga-send{position:relative}.ga-icon-btn::before,.ga-send::before{content:"";position:absolute;inset:calc((100% - 44px) / 2)}}
+/* The header's buttons stand side by side: on any touch screen (a laptop's too, beside its mouse) each is its own 44px
+   box, none reaching over its neighbour (a touch at the edge of one never opens the next); 36px wide on a narrow screen
+   (390px with text at 125%), so the name keeps its room for two lines. */
+@media (any-pointer:coarse){.ga-header{gap:0}.ga-header .ga-icon-btn{width:44px;height:44px}.ga-header .ga-icon-btn::before{content:none}}
+@media (any-pointer:coarse) and (max-width:340px){.ga-header .ga-icon-btn{width:36px}}
 button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ga-focus);outline-offset:2px}
 /* "More" menu in the header (new conversation, history) */
 .ga-menu-wrap{position:relative;flex:none;display:flex}
@@ -104,11 +111,14 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-menu-hint{font-size:var(--ga-fs-xs);line-height:1.4;color:var(--ga-muted)}
 
 /* body */
-.ga-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:16px 16px 8px}
+/* position: what is placed absolutely inside it (the labels read out, .ga-sr) stays inside the scrolled body; else it
+   hangs off the panel, which then holds hidden scroll height, and a screen reader or find-in-page moving there shifts the
+   whole panel up out of reach. */
+.ga-body{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:16px 16px 8px}
 @media (prefers-reduced-motion:reduce){.ga-body{scroll-behavior:auto}}
 
 .ga-icon-btn[data-open]{position:relative}
-.ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
+.ga-icon-btn[data-open]::after{content:"";position:absolute;top:calc(50% - 11px);inset-inline-end:calc(50% - 11px);width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
 .ga-icon-btn[data-open=true]::after{background:#16a34a}
 
 .ga-link-btn{font:inherit;font-size:var(--ga-fs-sm);background:none;border:1px solid var(--ga-border);color:var(--ga-fg);border-radius:var(--ga-radius-sm);padding:3px 10px;cursor:pointer}

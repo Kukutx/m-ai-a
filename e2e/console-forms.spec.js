@@ -4,7 +4,7 @@
 // after the text it explains; no hint that repeats its control's placeholder. And the model dialog's defaults: the
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -85,6 +85,22 @@ async function stubModels(page, models = ["claude-opus-5-5", "claude-sonnet-5-5"
   await page.route("**/v1/admin/model-connections/test", (route) => route.fulfill({ json: { ok: true, durationMs: 420, reply: "OK" } }));
 }
 
+/** Presses «Test the connection» from a script, so the field being typed in keeps the focus (its change is not sent). */
+const testMeanwhile = (dialog) => dialog.getByRole("button", { name: "Test the connection" }).evaluate((b) => b.click());
+
+/** Records the model list and test requests of the model dialog, answering them here; `models(body)` gives the list. */
+async function recordProbes(page, models = () => ({ json: { models: ["m1"] } })) {
+  const asked = [];
+  for (const path of ["models", "test"]) {
+    await page.route(`**/v1/admin/model-connections/${path}`, (route) => {
+      const body = route.request().postDataJSON();
+      asked.push({ path, ...body });
+      return route.fulfill(path === "models" ? models(body) : { json: { ok: true, durationMs: 420, reply: "OK" } });
+    });
+  }
+  return asked;
+}
+
 test.describe("the form pattern", () => {
   test.beforeEach(async ({ page }) => {
     await stubModels(page);
@@ -122,7 +138,8 @@ test.describe("the form pattern", () => {
           expect(await audit(dialog), provider).toEqual([]);
         }
         // A label, a tick box's text and a note that wrap keep their «?» right after the last word: not at the far
-        // edge, not alone on a line.
+        // edge, not alone on a line. Claude's note comes with the answer about where it processes the data.
+        await expect(dialog.locator(".fm-note .hint-more")).toBeVisible();
         const wrapped = await dialog.evaluate((el) => {
           const kinds = new Set();
           for (const q of el.querySelectorAll(".hint-more")) {
@@ -176,8 +193,8 @@ test.describe("the form pattern", () => {
     await expect(name).toHaveValue("Answers");
     await expect(input).toHaveValue("0.12");
     await expect(output).toHaveValue("10");
-    // The currency stays in the field with a price of the person's: it is the model's list currency.
-    await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
+    // A price of the person's has no currency the console knows: none is said.
+    await expect(dialog.locator(".fm-unit:visible")).toHaveCount(0);
     // A model the console does not know: its id as the name would be, no price of the console's, no currency.
     await model.selectOption({ label: "Other…" });
     await dialog.getByRole("textbox", { name: "Model name" }).fill("claude-test-model");
@@ -224,11 +241,17 @@ test.describe("the form pattern", () => {
     await expect(dialog.getByRole("textbox", { name: "Another type (optional)" })).toBeVisible();
   });
 
-  test("a saved model without prices gets its list price, with its currency, as a new one", async ({ page }) => {
+  test("a saved model without prices gets its list price, with its currency, as a new one; a contract's price shows none", async ({ page }) => {
     const saved = await (
       await page.request.post("/v1/admin/model-connections", {
         headers: auth(),
         data: { name: "Forms no price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-price"] },
+      })
+    ).json();
+    const contract = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms contract price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-contract"], inputPricePerMillion: 0.08, outputPricePerMillion: 0.4 },
       })
     ).json();
     try {
@@ -243,9 +266,526 @@ test.describe("the form pattern", () => {
       // Filled in as the dialog is drawn: closing it asks nothing.
       await dialog.getByRole("button", { name: "Close" }).click();
       await expect(dialog).toHaveCount(0);
+      // A price saved of the person's own (a contract's, in whatever currency): kept, with no currency said.
+      await page.locator("main tr", { hasText: "Forms contract price" }).getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await expect(dialog.getByLabel("Input", { exact: true })).toHaveValue("0.08");
+      await expect(dialog.getByLabel("Output", { exact: true })).toHaveValue("0.4");
+      await expect(dialog.locator(".fm-unit:visible")).toHaveCount(0);
+      await expect(dialog).toContainText("Only to estimate costs.");
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+      await page.request.delete(`/v1/admin/model-connections/${contract.id}`, { headers: auth() });
+    }
+  });
+
+  test("the model dialog sends a typed key only where it was typed, and asks again for the approval after a change of provider or server", async ({ page }) => {
+    // The model list and the test as the console asked for them (answered here).
+    const asked = await recordProbes(page);
+    const sentWith = (key) => asked.filter((a) => a.apiKey === key).map((a) => a.baseUrl ?? a.provider);
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    const key = dialog.getByLabel(/^API key/);
+    const address = dialog.getByLabel("Server address");
+
+    // A key typed for Claude, then another provider before its model list is asked for (400 ms after): the key goes.
+    const claudeKey = "sk-ant-e2e-not-a-real-key-0123456789";
+    await key.fill(claudeKey);
+    await key.press("Tab");
+    await dialog.getByLabel("Provider").selectOption("openai");
+    await expect(key).toHaveValue("");
+    await expect(dialog).toContainText("The key typed was removed: the provider or the server changed. Enter it again.");
+    await page.waitForTimeout(800);
+    expect(asked.filter((a) => a.apiKey === claudeKey && a.provider !== "anthropic")).toEqual([]);
+
+    // A key typed for this server goes there. While another server's address is typed, the test pressed meanwhile
+    // (without leaving the field) is refused, the key being for the other one; once the address is left, the key goes.
+    const openaiKey = "sk-e2e-not-a-real-key-for-a-server-0123456789";
+    await key.fill(openaiKey);
+    await key.press("Tab");
+    await expect.poll(() => sentWith(openaiKey)).toEqual(["https://api.openai.com/v1"]);
+    await address.fill("https://llm.example.com/v1");
+    await testMeanwhile(dialog);
+    await expect(key).toHaveAccessibleDescription(/Enter the key again for the server shown above\./);
+    await expect(address).toBeFocused();
+    expect(asked.filter((a) => a.path === "test")).toEqual([]);
+    await address.press("Tab");
+    await expect(key).toHaveValue("");
+    await page.waitForTimeout(800);
+    expect(sentWith(openaiKey)).toEqual(["https://api.openai.com/v1"]);
+
+    // The approval and Private are for one server too: another path on it keeps them, another server takes them out.
+    const approval = dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true });
+    const privateBox = dialog.getByRole("checkbox", { name: /^Private/ });
+    await unfold(dialog);
+    await approval.check();
+    await privateBox.check();
+    await address.fill("https://llm.example.com/v2");
+    await address.press("Tab");
+    await expect(approval).toBeChecked();
+    await address.fill("https://other.example.com/v1");
+    await address.press("Tab");
+    // Said where it is seen, as Advanced settings are closed.
+    await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toBeVisible();
+    await expect(approval).not.toBeChecked();
+    await expect(privateBox).not.toBeChecked();
+    await approval.check();
+    await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toHaveCount(0);
+  });
+
+  test("a key typed before the server's address goes only to the address once it is left in its field", async ({ page }) => {
+    const asked = await recordProbes(page);
+    const sentWith = (key) => asked.filter((a) => a.apiKey === key).map((a) => a.baseUrl);
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel("Provider").selectOption("other");
+    await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("m1");
+    const key = dialog.getByLabel(/^API key/);
+    const address = dialog.getByLabel("Server address");
+    // Pasted with no address yet: its model list would be asked 400 ms later.
+    const typedKey = "sk-e2e-not-a-real-key-typed-first-0123456789";
+    await key.fill(typedKey);
+    await key.dispatchEvent("paste");
+    // The address typed (still in its field): nothing is asked of it, and a test meanwhile is refused.
+    await address.fill("https://half.exam");
+    await testMeanwhile(dialog);
+    await page.waitForTimeout(800);
+    expect(asked.filter((a) => a.path === "models")).toEqual([]);
+    expect(sentWith(typedKey)).toEqual([]);
+    // Left in its field: the key is for that server now, and goes there.
+    await address.fill("https://llm.example.com/v1");
+    await address.press("Tab");
+    await expect.poll(() => sentWith(typedKey)).toEqual(["https://llm.example.com/v1"]);
+    await address.fill("https://other.example.com/v1");
+    await address.press("Tab");
+    await expect(key).toHaveValue("");
+    await expect(key).toHaveAccessibleDescription("The key typed was removed: the provider or the server changed. Enter it again.");
+    // The list asked for when that address was left (400 ms later) is dropped once the next one is typed: nothing goes
+    // to an address still being typed.
+    await address.fill("https://third.exam");
+    await page.waitForTimeout(800);
+    expect(asked.map((a) => a.baseUrl)).not.toContain("https://third.exam");
+    expect(sentWith(typedKey)).toEqual(["https://llm.example.com/v1"]);
+  });
+
+  test("after a move, the model list is the new server's and the saved key is said to stay with its server", async ({ page }) => {
+    // One server lists a model, the other refuses.
+    await recordProbes(page, (body) =>
+      body.baseUrl?.startsWith("https://llm.example.com") ? { json: { models: ["listed-model"] } } : { status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "unreachable" } } } },
+    );
+    allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms moved", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "listed-model", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["forms-moved"] },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms moved" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      const address = dialog.getByLabel("Server address");
+      const key = dialog.getByLabel(/^API key/);
+      await expect(key).toHaveAccessibleDescription(/A key is saved/);
+      // The saved server's list, loaded with the saved key (another path on the same server).
+      await address.fill("https://llm.example.com/v2");
+      await address.press("Tab");
+      await expect(dialog.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("listed-model");
+      await expect(dialog).toContainText("1 model on the server.");
+      // Another server: its list failed, so the old one is gone and the model stays, typed; the saved key stays behind.
+      await address.fill("https://other.example.com/v1");
+      await address.press("Tab");
+      await expect(dialog).toContainText("The server could not be reached");
+      await expect(dialog).not.toContainText("1 model on the server.");
+      await expect(dialog.locator("select:visible option", { hasText: "listed-model" })).toHaveCount(0);
+      await expect(dialog.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("listed-model");
+      await expect(key).toHaveAccessibleDescription("The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const after = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(after).toMatchObject({ baseUrl: "https://other.example.com/v1", hasApiKey: false });
     } finally {
       await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
     }
+  });
+
+  test("a Claude connection with an address of its own keeps it when edited", async ({ page }) => {
+    const asked = await recordProbes(page);
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms relay", provider: "anthropic", baseUrl: "https://relay.example.com", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-relay"] },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms relay" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      const address = dialog.getByLabel("Server address");
+      await expect(address).toHaveValue("https://relay.example.com");
+      await testMeanwhile(dialog);
+      await expect.poll(() => asked.map((a) => [a.path, a.baseUrl, a.connectionId])).toEqual([["test", "https://relay.example.com", saved.id]]);
+      // A relay's address has no API version at the end: its example and its «?» say so.
+      await expect(address).toHaveAttribute("placeholder", "e.g. https://…");
+      const urlField = dialog.locator("label.fm-field", { has: page.locator('input[name="baseUrl"]') });
+      await urlField.getByRole("button", { name: "Read more" }).click();
+      await expect(urlField).toContainText("without the API version at the end (no /v1)");
+      // Another provider and back: the relay's address comes back with it, shown and editable, and the saved key holds.
+      await dialog.getByLabel("Provider").selectOption("openai");
+      await expect(address).toHaveValue("https://api.openai.com/v1");
+      await dialog.getByLabel("Provider").selectOption("anthropic");
+      await expect(address).toBeVisible();
+      await expect(address).toBeEditable();
+      await expect(address).toHaveValue("https://relay.example.com");
+      await expect(dialog.getByLabel(/^API key/)).toHaveAccessibleDescription(/A key is saved/);
+      // The model it had comes back too.
+      await expect(dialog.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("claude-haiku-5-5");
+      await unfold(dialog);
+      await dialog.getByLabel("Name", { exact: true }).fill("Forms relay (renamed)");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const after = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(after).toMatchObject({ name: "Forms relay (renamed)", provider: "anthropic", baseUrl: "https://relay.example.com", model: "claude-haiku-5-5", hasApiKey: true });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("a Claude connection without an address of its own goes to Anthropic's API, whatever its hidden address field holds", async ({ page }) => {
+    const asked = await recordProbes(page);
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    // Something fills the hidden address field (a form filler, say), with its change event.
+    await dialog.locator('input[name="baseUrl"]').evaluate((el) => {
+      el.value = "https://elsewhere.example.com";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await expect(dialog.getByLabel("Server address")).toBeHidden();
+    const claudeKey = "sk-ant-e2e-not-a-real-key-hidden-0123456789";
+    await dialog.getByLabel(/^API key/).fill(claudeKey);
+    await dialog.getByLabel(/^API key/).dispatchEvent("paste");
+    await dialog.getByRole("button", { name: "Test the connection" }).click();
+    await expect.poll(() => asked.map((a) => a.path).sort()).toEqual(["models", "test"]);
+    expect(asked.map((a) => [a.apiKey, a.baseUrl ?? null])).toEqual([
+      [claudeKey, null],
+      [claudeKey, null],
+    ]);
+    const created = page.waitForResponse((r) => r.url().endsWith("/v1/admin/model-connections") && r.request().method() === "POST");
+    await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+    const res = await created;
+    const made = await res.json();
+    try {
+      expect(res.request().postDataJSON().baseUrl).toBeNull();
+      expect(made).toMatchObject({ provider: "anthropic", baseUrl: null, hasApiKey: true });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${made.id}`, { headers: auth() });
+    }
+  });
+
+  test("a saved key a server that needs none would drop is said outside the hidden key field, and comes back with its server", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms keyed", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["forms-keyed"] },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms keyed" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      const gone = dialog.locator(".fm-note", { hasText: "saving removes it, as this server needs none" });
+      await dialog.getByLabel("Provider").selectOption("ollama");
+      await expect(dialog.getByLabel(/^API key/)).toBeHidden();
+      await expect(gone).toBeVisible();
+      // Back to its own server: the address it had, its saved key, and no warning.
+      await dialog.getByLabel("Provider").selectOption("other");
+      await expect(dialog.getByLabel("Server address")).toHaveValue("https://llm.example.com/v1");
+      await expect(gone).toHaveCount(0);
+      await expect(dialog.getByLabel(/^API key/)).toHaveAccessibleDescription(/A key is saved/);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("a key in the field that is not tied to the server shown is asked again on saving, not dropped", async ({ page }) => {
+    const saves = [];
+    page.on("request", (r) => r.url().includes("/v1/admin/model-connections") && ["POST", "PATCH"].includes(r.method()) && !/\/(models|test)$/.test(r.url()) && saves.push(r.method()));
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms unbound", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["forms-unbound"] },
+      })
+    ).json();
+    const again = "Enter the key again for the server shown above.";
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms unbound" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      const key = dialog.getByLabel(/^API key/);
+      await dialog.getByLabel("Server address").fill("https://other.example.com/v1");
+      await dialog.getByLabel("Server address").press("Tab");
+      // Filled in without an input event (as some password managers do): not sent, and the saved key not dropped.
+      await key.evaluate((el) => (el.value = "sk-e2e-filled-not-a-real-key-1111"));
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(key).toHaveAccessibleDescription(new RegExp(again.replace(/\./g, "\\.")));
+      await expect(key).toBeFocused();
+      expect(saves).toEqual([]);
+      // Typed again: it goes to the server shown.
+      await key.fill("sk-e2e-typed-not-a-real-key-9876");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const after = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(after).toMatchObject({ baseUrl: "https://other.example.com/v1", hasApiKey: true, apiKeyHint: "9876" });
+
+      // A new one: the key typed first, the address still in its field when Connect is pressed. Saving takes the address
+      // as left in its field first, and the key goes there, as it is shown.
+      await page.getByRole("button", { name: "Connect a model" }).click();
+      await dialog.getByLabel("Provider").selectOption("other");
+      await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("m1");
+      await key.fill("sk-e2e-typed-first-not-a-real-key-2222");
+      await dialog.getByLabel("Server address").fill("https://llm.example.com/v1");
+      const created = page.waitForResponse((r) => r.url().endsWith("/v1/admin/model-connections") && r.request().method() === "POST");
+      await dialog.getByRole("button", { name: "Connect", exact: true }).evaluate((b) => b.click());
+      const res = await created;
+      const made = await res.json();
+      await page.request.delete(`/v1/admin/model-connections/${made.id}`, { headers: auth() });
+      expect(res.request().postDataJSON()).toMatchObject({ baseUrl: "https://llm.example.com/v1", apiKey: "sk-e2e-typed-first-not-a-real-key-2222" });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("a key typed and then replaced without typing is asked again by the test and on saving; a test's result goes with its details", async ({ page }) => {
+    const asked = await recordProbes(page);
+    const saves = [];
+    page.on("request", (r) => r.method() === "PATCH" && r.url().includes("/v1/admin/model-connections/") && saves.push(r.url()));
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms swapped", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["forms-swapped"] },
+      })
+    ).json();
+    const again = /Enter the key again for the server shown above\./;
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms swapped" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      const key = dialog.getByLabel(/^API key/);
+      const test = dialog.getByRole("button", { name: "Test the connection" });
+      // Typed for this server, then replaced by something else without an input event.
+      await key.fill("sk-e2e-typed-not-a-real-key-1111");
+      await key.evaluate((el) => (el.value = "sk-e2e-swapped-not-a-real-key-2222"));
+      await test.click();
+      await expect(key).toHaveAccessibleDescription(again);
+      await page.waitForTimeout(800);
+      // Neither the key shown nor the saved one in its place.
+      expect(asked.filter((a) => a.path === "test")).toEqual([]);
+      expect(asked.filter((a) => a.apiKey === "sk-e2e-swapped-not-a-real-key-2222")).toEqual([]);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(key).toBeFocused();
+      expect(saves).toEqual([]);
+      // Typed again: tested with it; the result goes once the key changes.
+      await key.fill("sk-e2e-swapped-not-a-real-key-2222");
+      await test.click();
+      await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+      expect(asked.filter((a) => a.path === "test").map((a) => [a.apiKey, a.connectionId])).toEqual([["sk-e2e-swapped-not-a-real-key-2222", undefined]]);
+      await key.fill("sk-e2e-third-not-a-real-key-3333");
+      await expect(dialog.getByText("Works", { exact: true })).toHaveCount(0);
+      await closeDialog(page);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("an address changed without its change event gets its rules on saving, which waits for a second Save", async ({ page }) => {
+    const saves = [];
+    page.on("request", (r) => r.method() === "PATCH" && r.url().includes("/v1/admin/model-connections/") && saves.push(r.postDataJSON()));
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms unruled", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms unruled" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      const key = dialog.getByLabel(/^API key/);
+      await expect(key).toHaveAccessibleDescription(/A key is saved/);
+      // Another server put in the field by a script, with no event.
+      await dialog.getByLabel("Server address").evaluate((el) => (el.value = "https://other.example.com/v1"));
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toContainText("The server's address changed: read what that changes above, then save again.");
+      await expect(key).toHaveAccessibleDescription("The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.");
+      await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toBeVisible();
+      expect(saves).toEqual([]);
+      // Read, then saved: without the key and the approval.
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves).toHaveLength(1);
+      expect(saves[0]).toMatchObject({ baseUrl: "https://other.example.com/v1", apiKey: null, trustedPrivate: false, aliases: ["standard"] });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("a field another provider does not use is off: a context window left too small does not stop a Claude connection", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel("Provider").selectOption("other");
+    await unfold(dialog);
+    const context = dialog.getByLabel(/^Context window/);
+    await context.fill("1");
+    await dialog.getByLabel("Provider").selectOption("anthropic");
+    await expect(context).toBeHidden();
+    await expect(context).toBeDisabled();
+    await dialog.getByLabel(/^API key/).fill("sk-ant-e2e-not-a-real-key-context-0123456789");
+    const created = page.waitForResponse((r) => r.url().endsWith("/v1/admin/model-connections") && r.request().method() === "POST");
+    await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+    const res = await created;
+    const made = await res.json();
+    try {
+      expect(res.status()).toBe(201);
+      expect(res.request().postDataJSON()).toMatchObject({ provider: "anthropic", contextTokens: null });
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${made.id}`, { headers: auth() });
+    }
+  });
+
+  test("a model list asked for before the address changed is dropped, also when the address comes back", async ({ page }) => {
+    // The first list asked for is held until the address went to another server and back; the second, until checked.
+    const lists = [];
+    const gates = [0, 1].map(() => {
+      let open;
+      const shut = new Promise((ok) => (open = ok));
+      return { shut, open };
+    });
+    await page.route("**/v1/admin/model-connections/models", async (route) => {
+      const n = lists.push(route.request().postDataJSON().baseUrl) - 1;
+      await gates[Math.min(n, 1)].shut;
+      return route.fulfill({ json: { models: [n === 0 ? "asked-before" : "asked-again"] } });
+    });
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel("Provider").selectOption("other");
+    const address = dialog.getByLabel("Server address");
+    const leave = async (url) => {
+      await address.fill(url);
+      await address.dispatchEvent("change");
+    };
+    await leave("https://llm.example.com/v1");
+    await expect.poll(() => lists.length).toBe(1);
+    // To another server and back, before the list is asked again (400 ms after); then the first answer comes.
+    await leave("https://other.example.com/v1");
+    await leave("https://llm.example.com/v1");
+    gates[0].open();
+    await expect.poll(() => lists.length).toBe(2);
+    expect(lists).toEqual(["https://llm.example.com/v1", "https://llm.example.com/v1"]);
+    await expect(dialog.locator("option", { hasText: "asked-before" })).toHaveCount(0);
+    gates[1].open();
+    await expect(dialog.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("asked-again");
+    await expect(dialog.locator("option", { hasText: "asked-before" })).toHaveCount(0);
+  });
+
+  test("a saved model approved for confidential data and moved to another server is saved without the approval", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approved", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms approved" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByLabel("Server address").fill("https://other.example.com/v1");
+      await dialog.getByLabel("Server address").press("Tab");
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-another-not-a-real-key-0123456789");
+      await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toBeVisible();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const after = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(after).toMatchObject({ baseUrl: "https://other.example.com/v1", trustedPrivate: false, aliases: ["standard"] });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("a key left by pressing Save, or as the dialog closes, asks for no model list: the dialog is done with", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms key left", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    try {
+      const asked = await recordProbes(page);
+      // A slow save: the list, asked for a moment after the key field is left, would go out while it runs.
+      await page.route(`**/v1/admin/model-connections/${saved.id}`, async (route) => {
+        if (route.request().method() === "PATCH") await new Promise((ok) => setTimeout(ok, 1000));
+        await route.continue();
+      });
+      await signIn(page);
+      await openPage(page, "models");
+      const row = page.locator("main tr", { hasText: "Forms key left" });
+      const dialog = page.locator("dialog[open]");
+      // Left by pressing Save: the field's change comes first, then saving.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-new-not-a-real-key-0123456789");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      // Closed however (Close, leaving the page) right after the field is left: in one go, so the pause has not run out.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-other-not-a-real-key-0123456789");
+      await dialog.evaluate((d) => {
+        d.querySelector('input[name="apiKey"]').dispatchEvent(new Event("change", { bubbles: true }));
+        d.close();
+      });
+      await expect(dialog).toHaveCount(0);
+      // Longer than the pause before the list is asked for.
+      await page.waitForTimeout(800);
+      expect(asked.filter((a) => a.path === "models")).toEqual([]);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
+    // The list answers late, and with an error; the test at once.
+    allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
+    await page.route("**/v1/admin/model-connections/models", async (route) => {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "auth_failed" } } } });
+    });
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel(/^API key/).fill("sk-ant-e2e-not-a-real-key-0123456789");
+    await dialog.getByLabel(/^API key/).press("Tab");
+    await dialog.getByRole("button", { name: "Test the connection" }).click();
+    await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+    await expect(dialog).toContainText("The API key was refused: check that it is right and still active.");
+    await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {
@@ -342,7 +882,8 @@ test.describe("the form pattern", () => {
       test.setTimeout(150_000);
       await atWidth(page, width);
       const axe = width === 1366;
-      const stamp = `${width}-${Date.now()}`;
+      // Whole words: another spec reads every name of Knowledge's list for a word broken over two lines (console.spec.js).
+      const stamp = `${width} ${Date.now()}`;
       const made = { sources: [], assistant: null };
       const source = async (data) => {
         const res = await page.request.post("/v1/admin/sources", { headers: auth(), data: { access: ["public"], maxPages: 1, url: null, ...data } });

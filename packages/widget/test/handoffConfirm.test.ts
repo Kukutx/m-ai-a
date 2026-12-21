@@ -3,6 +3,7 @@
 // in the chat UI as the loader mounts it, against a scripted API (no server).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
@@ -1081,9 +1082,10 @@ describe("the model's offer answered (1.0.47)", () => {
     w.button(HO.yes)!.click();
     await until(() => s.handoffs().length === 1 && !w.card());
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    // Not between the words and their author line: last, after copy and rating.
+    // Not between the words and the row with their author line: last, after them.
     const order = () => [...w.$(".ga-msg-assistant")!.children].map((c) => c.className).slice(-3);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
     // The request's message, then that the visitor waits, in one announcement.
     await until(() => w.said.some((x) => x.includes("Un operatore ti risponderà qui.")));
     await tick(80);
@@ -1094,7 +1096,7 @@ describe("the model's offer answered (1.0.47)", () => {
     w = tab();
     await until(() => w.$(".ga-msg-assistant .ga-system"));
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
   });
 });
 
@@ -1399,6 +1401,18 @@ describe("operator hours (1.0.49)", () => {
     const v = tab();
     await until(() => v.person()?.hidden === false);
     expect([v.person()!.dataset.open, v.person()!.getAttribute("aria-label")]).toEqual([undefined, IT.talkToHuman]);
+  });
+
+  it("the person button is a headset, not a lone figure (a personal area on many sites); an icon with its name read out", async () => {
+    server({ config: closed() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    const p = w.person()!;
+    expect(p.querySelector("svg")!.outerHTML).toBe(new DOMParser().parseFromString(I.headset, "text/html").body.firstElementChild!.outerHTML);
+    expect(p.innerHTML).not.toContain(I.person);
+    // No words beside it: the header's room is the assistant's name's.
+    expect(p.textContent).toBe("");
+    expect(p.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${BACK}`);
   });
 
   it("not passed on outside hours: the message and the office's contacts only; no wait, nothing kept, the button stays free", async () => {

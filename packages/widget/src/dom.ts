@@ -46,6 +46,8 @@ export const I = {
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 18),
   pause: svg('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>', 20),
   person: svg(P.person),
+  /** A headset: a person on the team (the header's button to ask for one); a lone figure reads as a personal area. */
+  headset: svg('<path d="M4 13a8 8 0 0 1 16 0"/><path d="M4 13h2.5A1.5 1.5 0 0 1 8 14.5v3A1.5 1.5 0 0 1 6.5 19h-1A1.5 1.5 0 0 1 4 17.5zM20 13h-2.5a1.5 1.5 0 0 0-1.5 1.5v3a1.5 1.5 0 0 0 1.5 1.5h1a1.5 1.5 0 0 0 1.5-1.5z"/><path d="M20 17.5v.5a3 3 0 0 1-3 3h-4"/>'),
   tool: svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>', 13),
   ok: svg(P.check, 13),
   x: svg(P.cross, 13),
