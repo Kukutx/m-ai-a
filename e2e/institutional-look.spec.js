@@ -1,4 +1,5 @@
 import { answeringAssistant, expect, seed, test } from "./helpers.js";
+import { menuSeen, openHistory, openWithHeader, titleSeen } from "./header-parts.js";
 
 // The institutional preset's look (styles/institutional.ts), measured in the browser: 4px corners and a square field,
 // the suggested questions as rows with a line and an arrow, answers in full-width boxes, section titles in capitals, the
@@ -157,4 +158,25 @@ test("on a laptop with a touch screen the header's buttons are 44 px boxes of th
   });
   expect(boxes.length).toBeGreaterThanOrEqual(3);
   for (const b of boxes) expect(b, b.label).toMatchObject({ width: 44, height: 44, own: true });
+});
+
+// The desktop panel (400 px): the buttons close together give the assistant's name 180 px at least (the header's alone,
+// whatever the font), so a name such as "Assistente virtuale del Comune di Valdoria" takes two lines, never cut where two
+// lines hold it. History: no person or expand button, its title on one line. The "More" menu at least 260 px wide, as
+// wide as its longest item: each item on one line.
+test("institutional on a desktop: the assistant's name has two lines of room, History's title one line, the menu's items one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openWithHeader(page, { name: "Assistente virtuale del Comune di Valdoria", theme: { preset: "institutional" } });
+  const name = await titleSeen(page);
+  expect(name.room).toBeGreaterThanOrEqual(180);
+  if (name.needs <= 2) expect(name).toMatchObject({ shown: name.needs, cut: false });
+  await page.locator(".ga-header [aria-haspopup=menu]").click();
+  const menu = await menuSeen(page);
+  expect(menu.width).toBeGreaterThanOrEqual(260);
+  for (const [item, oneLine] of menu.items) expect(oneLine, item).toBe(true);
+  await page.keyboard.press("Escape");
+  const buttons = await openHistory(page);
+  expect(buttons).not.toContain("Parla con un operatore");
+  expect(buttons).not.toContain("Espandi");
+  expect(await titleSeen(page)).toMatchObject({ needs: 1, shown: 1, cut: false });
 });
