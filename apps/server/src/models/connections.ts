@@ -11,7 +11,7 @@ import type { DataLocation, ModelConnection, ModelConnectionInput, ModelConnecti
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { guardedFetch, refusedBeforeLookup } from "../knowledge/safeFetch.js";
-import { encrypt } from "../lib/crypto.js";
+import { decrypt, encrypt, safeEqual, sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { AnthropicChat } from "./anthropic.js";
@@ -92,6 +92,7 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
   hasApiKey: r.api_key_enc !== null,
   apiKeyHint: r.api_key_hint,
   apiKeyUnreadable: isUnreadable(key, r.api_key_enc),
+  apiKeyVersion: keyVersion(r.api_key_enc),
   aliases: r.aliases,
   vision: r.vision,
   contextTokens: r.context_tokens,
@@ -109,6 +110,27 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
 });
 
 const hint = (key: string) => (key.length >= 12 ? key.slice(-4) : null);
+
+/**
+ * The stored key's version, for a change to say which key it was made with: a short hash of its encrypted form, never
+ * of the key (encrypted with a random IV, it changes whenever a key is saved and tells nothing of it); null for none.
+ */
+export const keyVersion = (enc: string | null): string | null => (enc === null ? null : createHash("sha256").update(enc).digest("base64url").slice(0, 22));
+
+/**
+ * Whether a change's `apiKey` is the key stored already (or `null` with none stored): then the key does not change.
+ * Compared in constant time; a stored key that cannot be read counts as another.
+ */
+export function sameKey(key: Buffer, enc: string | null, apiKey: string | null): boolean {
+  if (apiKey === null || enc === null) return apiKey === null && enc === null;
+  let stored: string;
+  try {
+    stored = decrypt(key, enc);
+  } catch {
+    return false;
+  }
+  return safeEqual(sha256(stored), sha256(apiKey));
+}
 
 export async function listConnections(sql: Sql, tenantId: string): Promise<ModelConnectionRow[]> {
   return sql<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE tenant_id = ${tenantId} ORDER BY created_at, id`;
@@ -156,7 +178,7 @@ function assertKeyStays(saved: Pick<ModelConnectionRow, "provider" | "base_url">
  * The approval for confidential data a change leaves: it was given for one provider and origin, and for the key saved
  * then (another key can be another account, with other terms). A change that moves the connection to another provider
  * or origin, or that sends a key (a new one, or `null` to remove it), drops it, unless the same change approves again
- * (`trustedPrivate: true`).
+ * (`trustedPrivate: true`). `patch.apiKey` is a key change only: the key stored sent again is left out (sameKey).
  */
 export function trustAfter(
   saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">,
@@ -182,16 +204,28 @@ export function assertDestinationAsRead(saved: Pick<ModelConnectionRow, "provide
     });
 }
 
+/**
+ * A change sent with the key it was read with (`expectedApiKeyVersion`) is for that key: 409 `key_changed` once another
+ * one, or none, is stored. One that approves (`trustedPrivate: true`) sent with the approval it was read with
+ * (`expectedTrustedPrivate`): 409 `approval_changed` once that differs, so an approval taken back meanwhile is not given
+ * again by someone who did not see it go. Nothing to check for what was not sent.
+ */
+export function assertKeyAsRead(
+  saved: Pick<ModelConnectionRow, "api_key_enc" | "trusted_private">,
+  patch: Pick<ModelConnectionPatch, "expectedApiKeyVersion" | "expectedTrustedPrivate" | "trustedPrivate">,
+): void {
+  if (patch.expectedApiKeyVersion !== undefined && patch.expectedApiKeyVersion !== keyVersion(saved.api_key_enc))
+    throw conflictBecause("the model connection's API key was changed or removed since it was read: read it again", "key_changed");
+  if (patch.trustedPrivate === true && patch.expectedTrustedPrivate !== undefined && patch.expectedTrustedPrivate !== saved.trusted_private)
+    throw conflictBecause("the model connection's approval for confidential data was changed since it was read: read it again", "approval_changed");
+}
+
 export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined) set.name = patch.name;
   if (patch.provider !== undefined) set.provider = patch.provider;
   if (patch.baseUrl !== undefined) set.base_url = patch.baseUrl;
   if (patch.model !== undefined) set.model = patch.model;
-  if (patch.apiKey !== undefined) {
-    set.api_key_enc = patch.apiKey === null ? null : encrypt(d.key, patch.apiKey);
-    set.api_key_hint = patch.apiKey === null ? null : hint(patch.apiKey);
-  }
   if (patch.aliases !== undefined) set.aliases = [...new Set(patch.aliases)];
   if (patch.vision !== undefined) set.vision = patch.vision;
   if (patch.contextTokens !== undefined) set.context_tokens = patch.contextTokens;
@@ -207,11 +241,19 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     if (!c) return null;
     // Checked first, on the row under the lock: a move saved meanwhile is seen, and nothing of this change is saved.
     assertDestinationAsRead(c, patch);
+    assertKeyAsRead(c, patch);
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
     }
+    // The key stored, sent again (a client that sends the whole connection): no change of key, nothing written for it
+    // (its version stays), and the approval is kept.
+    const apiKey = patch.apiKey !== undefined && !sameKey(d.key, c.api_key_enc, patch.apiKey) ? patch.apiKey : undefined;
+    if (apiKey !== undefined) {
+      set.api_key_enc = apiKey === null ? null : encrypt(d.key, apiKey);
+      set.api_key_hint = apiKey === null ? null : hint(apiKey);
+    }
     // Read from the row under the lock, as the key: a move saved meanwhile counts too.
-    const trusted = trustAfter(c, patch);
+    const trusted = trustAfter(c, { ...patch, apiKey });
     if (trusted !== c.trusted_private) set.trusted_private = trusted;
     // The rules of a whole connection, on the row as it stands under the lock (the route checked the one it read
     // before): what it needs to make calls, and private only inside this network or with the approval. A row saved
@@ -219,7 +261,7 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     const next = { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url };
     const problem = targetProblem({ ...next, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
     if (problem) throw badRequest(problem);
-    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
+    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || apiKey !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
     if (placement && privateProblem({ ...next, aliases: patch.aliases ?? c.aliases, trustedPrivate: trusted }, d.allowPrivate)) throw outsidePrivate();
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).
