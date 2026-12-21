@@ -1,0 +1,9 @@
+### New
+
+- **Administrators are alerted when nobody takes a group's request.** A request that waits in a group's queue for **Operator hours → E-mail to the office → Reminder if nobody takes the request** (15 minutes by default, 5 minutes to 4 hours; **No reminder**: none) without anyone taking it sends the request alert («New request» and the site's name, never what the person wrote) to the computers of the administrators (owners and admins, who change the settings and answer visitors) that the group's alert did not reach. It goes once per request and group: a request moved to another group gets its own after the same time there, and nothing is sent for a request taken, closed, handed back, cancelled, ended at its wait limit or moved before then, nor outside the group's hours (its own, or the general ones). Requests in the general queue have none: their alert already reaches every administrator. With groups, the reminder field says so. It uses the alerts each person turns on in the Inbox; nothing new to set up. Each escalation is an `operator_escalation` job of the queue, due at the reminder time and sent at most once. API and webhooks are unchanged.
+
+## Per i clienti
+
+### Novità
+
+- **Avviso agli amministratori per le richieste che nessuno prende in carico.** Se la richiesta di un ufficio resta in attesa senza che nessuno la prenda in carico per il tempo di **Promemoria se nessuno prende in carico la richiesta** (15 minuti se non lo si cambia; **Nessun promemoria** lo disattiva), gli amministratori che non fanno parte dell'ufficio ricevono l'avviso «Nuova richiesta» sul computer, con il nome del sito e mai il testo scritto da chi chiede. Arriva una sola volta, e non arriva se la richiesta è già stata presa in carico, chiusa o trasferita, né fuori dall'orario dell'ufficio.

@@ -2297,6 +2297,8 @@
 "Addresses (optional)": "Indirizzi (facoltativi)",
 "One per line. Empty: no e-mail.": "Uno per riga. Vuoto: nessuna e-mail.",
 "Reminder if nobody takes the request": "Promemoria se nessuno prende in carico la richiesta",
+"If nobody takes an office's request, administrators outside the office also get an alert on their computer.": "Se nessuno prende in carico la richiesta di un ufficio, ricevono un avviso sul computer anche gli amministratori che non ne fanno parte.",
+"If nobody takes a group's request, administrators outside the group also get an alert on their computer.": "Se nessuno prende in carico la richiesta di un gruppo, ricevono un avviso sul computer anche gli amministratori che non ne fanno parte.",
 "E-mail to the office": "E-mail all'ufficio",
 "When someone waits for a person and nobody has the console open.": "Quando qualcuno attende un operatore e nessuno ha la console aperta.",
 "One e-mail when someone starts waiting and nobody who answers has the console open, or when someone leaves a contact; one reminder if nobody takes the request. Requests close together come in one e-mail. It names the channel, the time and a link to the request, never what the person wrote.": "Un'e-mail quando qualcuno si mette in attesa e nessuno che risponde ha la console aperta, o quando qualcuno lascia un contatto; un promemoria se nessuno prende in carico la richiesta. Le richieste ravvicinate arrivano in un'unica e-mail. Indica il canale, l'ora e il link alla richiesta, mai quello che la persona ha scritto.",

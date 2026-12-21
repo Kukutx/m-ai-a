@@ -619,6 +619,14 @@ export const addressesOf = (text) => [...new Set(text.split(/[\s,;]+/).map((a) =
 /** "After 15 minutes", "After 1 hour", "After 4 hours" (the API takes 5 to 240 minutes). */
 const reminderLabel = (m) => (m === 60 ? tx("After 1 hour") : m % 60 === 0 ? tx("After {0} hours", m / 60) : tx("After {0} minutes", m));
 
+/** With groups (1.0.55): the reminder also alerts the administrators a group's request did not reach. */
+const escalationHint = () =>
+  me?.teams?.count
+    ? me.teams.label === "offices"
+      ? tx("If nobody takes an office's request, administrators outside the office also get an alert on their computer.")
+      : tx("If nobody takes a group's request, administrators outside the group also get an alert on their computer.")
+    : null;
+
 export function mailCard(saved) {
   const write = allowed("config:write");
   const card = h("div", { class: "card", id: "handoff-mail" });
@@ -676,7 +684,7 @@ export function mailCard(saved) {
       },
       // Two short fields, one under the other: each one column wide, as the time zone above.
       narrow(field(tx("Addresses (optional)"), list, tx("One per line. Empty: no e-mail."))),
-      narrow(field(tx("Reminder if nobody takes the request"), reminder)),
+      narrow(field(tx("Reminder if nobody takes the request"), reminder, escalationHint())),
       msg,
       write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), view.mailConfigured ? test : null) : null,
     );

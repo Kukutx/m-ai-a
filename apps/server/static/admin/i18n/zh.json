@@ -2297,6 +2297,8 @@
 "Addresses (optional)": "地址（可选）",
 "One per line. Empty: no e-mail.": "每行一个。留空：不发邮件。",
 "Reminder if nobody takes the request": "无人接手时提醒",
+"If nobody takes an office's request, administrators outside the office also get an alert on their computer.": "若某部门的请求无人接手，不属于该部门的管理员也会在电脑上收到提醒。",
+"If nobody takes a group's request, administrators outside the group also get an alert on their computer.": "若某小组的请求无人接手，不属于该小组的管理员也会在电脑上收到提醒。",
 "E-mail to the office": "发给办公室的邮件",
 "When someone waits for a person and nobody has the console open.": "有人等待人工而无人打开控制台时。",
 "One e-mail when someone starts waiting and nobody who answers has the console open, or when someone leaves a contact; one reminder if nobody takes the request. Requests close together come in one e-mail. It names the channel, the time and a link to the request, never what the person wrote.": "有人开始等待且没有能回复的人打开控制台时，或有人留下联系方式时，发送一封邮件；若无人接手请求，再提醒一次。时间相近的请求合并为一封邮件。邮件只包含渠道、时间和请求链接，绝不包含对方写的内容。",
