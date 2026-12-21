@@ -24,6 +24,8 @@
 
 - **The demo page of one widget speaks its language.** The page the console's Try link opens (`/demo?widget=…`) shows the page, the chat and its suggested questions in one language: the one in the address (`?locale=`), else the visitor's first language the widget offers that has questions (page texts in Italian or English, others in English). When the visitor picks another language in the chat's menu, the page and its questions follow; the page takes the chat's colour. It no longer shows fixed English questions about embedding.
 
+- **The console's widget dialogs keep their title short.** Edit, Embed, Pause and the readiness check (also the one shown after a save) say what they do in the title and name the widget on a line under it. A long widget name no longer runs the title to three lines on a phone.
+
 ## Per i clienti
 
 ### Correzioni
@@ -51,3 +53,5 @@
 - **Il modello Servizi pubblici si rivolge ai visitatori dando del Lei.** Un nuovo assistente creato da questo modello dà del Lei: lo dicono le sue istruzioni in italiano, e la sua forma di rivolgersi al visitatore (`style.address`) è quella formale, così anche i testi del prodotto in ogni lingua (ad esempio il saluto di un operatore che prende in carico la conversazione) usano la forma di cortesia. Gli altri modelli e gli assistenti creati senza modello mantengono la forma abituale di ogni lingua. Gli assistenti già creati da questo modello mantengono istruzioni e impostazioni.
 
 - **La pagina di prova di un widget parla la sua lingua.** La pagina che si apre con il collegamento Prova della console (`/demo?widget=…`) mostra pagina, chat e domande suggerite in una sola lingua: quella indicata nell'indirizzo (`?locale=`), altrimenti la prima lingua del visitatore offerta dal widget che ha domande suggerite (testi della pagina in italiano o inglese, le altre in inglese). Se il visitatore sceglie un'altra lingua nel menu della chat, la pagina e le domande la seguono, e la pagina prende il colore della chat. Non mostra più domande fisse in inglese su come inserire l'assistente.
+
+- **Nella console i titoli delle finestre dei widget restano brevi.** Modifica, Incorpora, Sospendi e la verifica prima della pubblicazione (anche quella mostrata dopo un salvataggio) dicono nel titolo che cosa fanno e riportano il nome del widget su una riga sotto. Un nome lungo non porta più il titolo su tre righe sul telefono.
