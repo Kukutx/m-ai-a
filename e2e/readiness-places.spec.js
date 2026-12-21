@@ -25,7 +25,8 @@ test("the privacy notice item names «Texts for visitors» and opens the widget 
     await expect(item).toContainText("The chat links no privacy notice. Enter its address in the widget, under “Texts for visitors”.");
     await item.getByRole("link", { name: "Open Widgets" }).click();
     const editor = page.locator("dialog[open]");
-    await expect(editor.locator("h2")).toContainText(`Edit ${name}`);
+    await expect(editor.locator(".top h2")).toHaveText("Edit widget");
+    await expect(editor.locator(".top .dlg-sub")).toHaveText(name);
     await expect(editor.getByRole("tablist", { name: "Settings categories" }).getByRole("tab", { name: /^Texts for visitors/ })).toHaveAttribute("aria-selected", "true");
     // The field itself in view, with the focus: not only its category.
     const privacy = editor.getByRole("textbox", { name: /^Privacy notice/ }).first();
@@ -49,8 +50,8 @@ test("after an assistant's save, the readiness dialog says which widget is not r
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${assistant.id}`));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
-    const shown = page.getByRole("dialog", { name: `Readiness of ${name} widget` });
-    await expect(shown.locator("p").first()).toHaveText(`Saved. The widget “${name} widget”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.`);
+    const shown = page.getByRole("dialog", { name: `Readiness check: ${name} widget` });
+    await expect(shown.locator("p.muted").first()).toHaveText(`Saved. The widget “${name} widget”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.`);
   } finally {
     await page.request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
     await page.request.delete(`/v1/admin/assistants/${assistant.id}`, { headers: auth() });
@@ -97,7 +98,8 @@ test("a link naming another field, or none the editor has, opens the editor and 
     for (const field of ["notice", "links", "privacyAck", "constructor", "nothing"]) {
       await page.goto(`/admin/#/widgets?open=${widget.id}&section=general&field=${field}`);
       const editor = page.locator("dialog[open]");
-      await expect(editor.locator("h2")).toContainText(`Edit ${name}`);
+      await expect(editor.locator(".top h2")).toHaveText("Edit widget");
+      await expect(editor.locator(".top .dlg-sub")).toHaveText(name);
       // The editor alone: no «Something went wrong» over it.
       await expect(editor, field).toHaveCount(1);
       // The category the link names stays open: the field name moves nothing.

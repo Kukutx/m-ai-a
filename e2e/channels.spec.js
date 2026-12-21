@@ -236,7 +236,8 @@ test("the overview's lines for a channel open the channel, one channel not ready
     await expect(paused).toContainText("Visitors see that the chat is paused");
     await paused.getByRole("link").click();
     await expect(page).toHaveURL(/#\/widgets$/);
-    await expect(form.locator(".top h2")).toHaveText(`Edit ${site}`);
+    await expect(form.locator(".top h2")).toHaveText("Edit widget");
+    await expect(form.locator(".top .dlg-sub")).toHaveText(site);
     await close();
     // Its line counts the websites only, never a channel, and opens Widgets: at the readiness check when it is the only one.
     const sites = (await notReady()).filter((w) => w.widgetKind !== "channel");
@@ -249,7 +250,8 @@ test("the overview's lines for a channel open the channel, one channel not ready
     await website.getByRole("link").click();
     await expect(page).toHaveURL(/#\/widgets$/);
     if (sites.length === 1) {
-      await expect(form.locator(".top h2")).toHaveText(`Readiness of ${site}`);
+      await expect(form.locator(".top h2")).toHaveText("Readiness check");
+      await expect(form.locator(".top .dlg-sub")).toHaveText(site);
       await close();
     }
   } finally {

@@ -261,7 +261,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     other = createSql(DB!, 4);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0" });
+    // Every request for a person here comes from one address: the limit per address (visitorRotation.test.ts) stays out of the way.
+    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0", HANDOFFS_PER_HOUR_IP: "10000" });
     const models = new ModelRegistry(
       { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } },
       { onHelperUsage: (d, i, o) => noteHelperUsage(d, i, o), onFailover: (from, err, h) => noteFailover(from, err, h ? "helper" : "answer") },

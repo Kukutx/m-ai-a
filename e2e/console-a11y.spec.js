@@ -153,7 +153,7 @@ test("Edit and New open one form at a time: clicks while a form is being read ar
     await page.waitForTimeout(1000);
     await expect(page.getByRole("dialog"), view).toHaveCount(0);
     release();
-    await expect(page.getByRole("dialog", { name: `Edit ${first.name}` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: view === "widgets" ? `Edit widget: ${first.name}` : `Edit ${first.name}` })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.getByRole("dialog"), view).toHaveCount(1);
     await page.keyboard.press("Escape");
@@ -246,7 +246,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
       await page.waitForTimeout(1000);
       await expect(dialogs, view).toHaveCount(0);
       release();
-      await expect(page.getByRole("dialog", { name: `Edit ${first.name}` })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: view === "widgets" ? `Edit widget: ${first.name}` : `Edit ${first.name}` })).toBeVisible();
       await page.waitForTimeout(500);
       await expect(dialogs, view).toHaveCount(1);
       await closeAll();

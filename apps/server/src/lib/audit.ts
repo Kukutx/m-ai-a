@@ -10,6 +10,7 @@
  * webhook event. There is no API to edit or delete them; the retention job
  * removes entries older than AUDIT_RETENTION_DAYS.
  */
+import { createHmac } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 import type { AuditEvent } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
@@ -17,6 +18,7 @@ import type { AppEnv, Services } from "../http/env.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { newId } from "./ids.js";
 import { activeTraceIds } from "./telemetry.js";
+import { deriveKey } from "./crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -92,6 +94,20 @@ const BODY_NOT_RECORDED = new Set([
 
 /** Sensitive reads that are audited like changes. */
 const AUDITED_READS = new Set(["GET /conversations/export"]);
+
+/** Path parameters naming a visitor or user (a subject): an entry records them as subjectRef gives them, never as sent. */
+const SUBJECT_PARAMS = new Set(["subjectId"]);
+
+/** The key subjectRef hashes with, from SECRET_KEY. */
+export const auditSubjectKey = (secret: string): Buffer => deriveKey(secret, "audit-subject");
+
+/**
+ * How the audit log names a visitor or user (1.0.55): a keyed hash per organization, the same for the same subject,
+ * from which the subject's id cannot be had back. `GET /v1/admin/audit-log?targetId=<the id>` still finds its entries.
+ */
+export function subjectRef(key: Buffer, tenantId: string, subjectId: string): string {
+  return `subject:${createHmac("sha256", key).update(`${tenantId}\n${subjectId}`).digest("base64url").slice(0, 22)}`;
+}
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
@@ -349,14 +365,14 @@ export interface AuditQuery {
 }
 
 /** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`). */
-export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKey?: Buffer): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
   const action = q.action ? (q.action.endsWith(".") ? q.action : q.action.includes(".") ? q.action : `${q.action}.`) : null;
   const rows = await sql<AuditRow[]>`
     SELECT * FROM audit_log
     WHERE tenant_id = ${tenantId}
       ${q.cursor ? sql`AND id < ${q.cursor}` : sql``}
       ${action ? (action.endsWith(".") ? sql`AND action LIKE ${`${action.replace(/[%_\\]/g, "\\$&")}%`}` : sql`AND action = ${action}`) : sql``}
-      ${q.targetId ? sql`AND target_id = ${q.targetId}` : sql``}
+      ${q.targetId ? sql`AND target_id IN (${q.targetId}, ${subjectKey ? subjectRef(subjectKey, tenantId, q.targetId) : q.targetId})` : sql``}
       ${q.actorId ? sql`AND actor_id = ${q.actorId}` : sql``}
       ${q.from ? sql`AND at >= ${q.from}::timestamptz` : sql``}
       ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}
@@ -390,6 +406,7 @@ async function createdId(res: Response): Promise<string | null> {
 
 /** Records successful admin changes. Mount after admin authentication. */
 export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
+  const subjectKey = auditSubjectKey(s.cfg.SECRET_KEY);
   return async (c, next) => {
     await next();
     const status = c.res.status;
@@ -405,7 +422,8 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         changes = redactForAudit(await c.req.json().catch(() => null));
         if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
       }
-      const targetId = (a.targetParam ? c.req.param(a.targetParam) : null) ?? (await createdId(c.res));
+      const named = a.targetParam ? (c.req.param(a.targetParam) ?? null) : null;
+      const targetId = (named !== null && SUBJECT_PARAMS.has(a.targetParam!) ? subjectRef(subjectKey, actor.tenantId, named) : named) ?? (await createdId(c.res));
       const ids = activeTraceIds();
       const entry: AuditInput = {
         tenant_id: actor.tenantId,

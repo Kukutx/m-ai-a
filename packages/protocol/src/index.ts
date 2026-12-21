@@ -387,8 +387,24 @@ export const CreateSessionRequest = z.object({
     .regex(/^[A-Za-z0-9_-]{22,64}$/)
     .optional(),
   locale: z.string().max(35).optional(),
+  /**
+   * 1.0.55: the session token of the anonymous id this tab used before `anonymousId` (each conversation under a new id,
+   * `features.keepAsk`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
+   */
+  previousSession: z.string().max(4096).optional(),
 });
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
+
+/**
+ * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
+ * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`).
+ */
+export const EndIdentityRequest = z.object({
+  widgetId: Id,
+  anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
+  conversationId: Id,
+});
+export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 
 export const Subject = z.object({
   id: z.string(),

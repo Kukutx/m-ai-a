@@ -21,11 +21,14 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
   }
   s.body.replaceChildren(loading());
   try {
-    const page = await client.listConversations();
+    // With the close question on, also those this tab reaches under another id (the one kept on this device, the one
+    // left for it here), each read under its own id (Client.held).
+    const [page, held] = await Promise.all([client.listConversations(), client.heldConversations()]);
     if (nav.moves !== moves) return;
     const t = env.t;
     // A tab that took up a conversation kept on this device lists only the visitor's kept ones and its own (see Client.listed).
-    const items = page.items.filter((c) => client.listed(c.id));
+    const own = page.items.filter((c) => client.listed(c.id));
+    const items = [...own, ...held.filter((c) => !own.some((o) => o.id === c.id))].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     if (!items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));
     for (const conv of items) {
       const open = h(
@@ -36,8 +39,15 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       );
       const del = h("button", { class: "ga-icon-btn", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
       const row = h("div", { class: "ga-history-item" }, open, del);
-      // Checked again when pressed: gone from this device meanwhile (another tab), it opens nothing.
-      open.addEventListener("click", () => (client.listed(conv.id) ? void chat.load(conv.id) : row.remove()));
+      // Checked again when pressed: gone from this device meanwhile (another tab), it opens nothing. One under another id
+      // becomes the tab's (not while an answer is written in the one on screen).
+      open.addEventListener("click", () => {
+        if (client.isHeld(conv.id)) {
+          if (!chat.answering && client.takeUp(conv.id)) void chat.load(conv.id);
+          else if (!chat.answering) row.remove();
+        } else if (client.listed(conv.id)) void chat.load(conv.id);
+        else row.remove();
+      });
       del.addEventListener("click", async () => {
         try {
           await client.deleteConversation(conv.id);

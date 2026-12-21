@@ -35,6 +35,20 @@ export async function purgeExpired(sql: Sql, defaultDays: number, opts: Retentio
     DELETE FROM memories m USING tenants t
     WHERE t.id = m.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0
       AND greatest(m.updated_at, m.last_used_at) < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))`;
+  // An anonymous id closed to a conversation or ended (1.0.55) is kept while it owns one, or while its days run
+  // (a closure whose conversation the visitor deleted): then nothing of it is left to protect.
+  await sql`
+    DELETE FROM closed_identities ci
+    WHERE (ci.revoked_at IS NOT NULL OR ci.until <= now())
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = ci.tenant_id AND c.widget_id = ci.widget_id AND c.subject_id = ci.subject_id)`;
+  // A link between anonymous ids of one tab (1.0.55) only counts visitors: it goes once its id owns no conversation (a
+  // day after it was made, as the conversation may follow the session).
+  await sql`
+    DELETE FROM visitor_links vl
+    WHERE vl.created_at < now() - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = vl.tenant_id AND c.widget_id = vl.widget_id AND c.subject_id = vl.subject_id)`;
   // Recorded searches follow the conversation retention.
   await sql`
     DELETE FROM searches x USING tenants t

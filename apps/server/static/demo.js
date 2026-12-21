@@ -2,9 +2,9 @@
 // content, and the assistant arrives from one script tag. Without parameters it shows the example
 // sites the server has installed, in the browser's language when the gallery has it (?lang=it or
 // ?lang=en chooses, ?site=<template> picks a site); ?gallery=template:wgt_...,... names the sites and
-// widgets itself; ?widget=wgt_... shows a single generic page in the widget's language, with the
-// questions the widget suggests in it (none when it has none). A file of its own, as the page's
-// Content-Security-Policy runs no inline script.
+// widgets itself; ?widget=wgt_... shows a single generic page for one widget. Page, chat and the
+// questions offered are always in one language: the one the chat shows (single). A file of its own,
+// as the page's Content-Security-Policy runs no inline script.
 const params = new URLSearchParams(location.search);
 // The single page's own words, per language (English for another).
 const PRODUCTS = {
@@ -49,10 +49,11 @@ const LABELS = {
 const el = (tag, props, text) => Object.assign(document.createElement(tag), props, text === undefined ? {} : { textContent: text });
 const baseLanguage = (l) => (l || "").trim().toLowerCase().split(/[-_]/)[0];
 
+/** Draws the page (again, in another language, for the single page); `site.asks`: the questions' language, else the page's. */
 function render(site, others, current) {
   const lang = site.lang || "en";
   const t = LABELS[lang] ?? LABELS.en;
-  // Before the widget loads: a widget without a language of its own takes the page's, so page and chat match.
+  // The language of the page's words; the chat's is given on its script tag (data-locale).
   document.documentElement.lang = lang;
   document.querySelector("#tabs strong").textContent = t.bar;
   document.title = `${site.brand} · M-AI-A demo`;
@@ -60,18 +61,21 @@ function render(site, others, current) {
   const nav = document.getElementById("nav");
   const logo = el("div", { className: "logo" });
   logo.append(el("i"), el("span", { style: "color:inherit;font-weight:600;font-size:inherit" }, site.brand));
-  nav.append(logo, ...site.nav.map((n) => el("span", {}, n)));
+  nav.replaceChildren(logo, ...site.nav.map((n) => el("span", {}, n)));
   document.getElementById("kind").textContent = site.kind;
   document.getElementById("headline").textContent = site.headline;
   document.getElementById("lead").textContent = site.lead;
   const ask = document.getElementById("ask");
-  for (const q of site.suggestions) {
-    const b = el("button", { type: "button" }, t.ask(q));
+  // Questions in a language the page has no words for stand alone (no «Ask» of another language around them).
+  const asks = site.asks ?? lang;
+  ask.lang = asks;
+  ask.replaceChildren(...site.suggestions.map((q) => {
+    const b = el("button", { type: "button" }, asks === lang ? t.ask(q) : q);
     b.onclick = () => window.MAiA?.ask(q);
-    ask.append(b);
-  }
+    return b;
+  }));
   document.getElementById("topicsTitle").textContent = others ? t.knows : "";
-  document.getElementById("topics").append(...site.topics.map((c) => {
+  document.getElementById("topics").replaceChildren(...site.topics.map((c) => {
     const card = el("div", { className: "card" });
     card.append(el("h3", {}, c.title), el("p", {}, c.summary));
     return card;
@@ -111,7 +115,8 @@ async function start() {
     const installed = all.filter((s) => (gallery.length ? explicit.has(s.template) : s.widgetId));
     const offered = [...new Set(installed.map((s) => s.lang))];
     // ?lang, else the browser's languages in order; an address naming its widgets is English (the links seed printed).
-    const asked = params.get("lang") ? [params.get("lang")] : gallery.length ? ["en"] : [...(navigator.languages ?? []), navigator.language];
+    const chosen = params.get("lang") || params.get("locale");
+    const asked = chosen ? [chosen] : gallery.length ? ["en"] : [...(navigator.languages ?? []), navigator.language];
     const lang = asked.map(baseLanguage).find((l) => offered.includes(l)) ?? (offered.includes("en") ? "en" : offered[0]);
     // A site asked for that this language lacks is shown in a language that has it, with that language's sites only.
     const selected = params.get("site");
@@ -122,13 +127,20 @@ async function start() {
     const current = sites.find((s) => s.template === selected) ?? sites[0];
     if (current) {
       render(current, sites, current.template);
+      // The chat in the site's language, as its texts and questions are.
+      params.set("locale", current.lang);
       embed(explicit.get(current.template) || current.widgetId);
       return;
     }
   }
   if (widget) {
-    render(await single(widget), null, null);
+    const { lang, own, questions, accent } = await single(widget);
+    const draw = (l) => render({ ...(PRODUCTS[l] ?? PRODUCTS.en), ...(accent ? { accent } : {}), suggestions: questions(l), asks: l }, null, null);
+    draw(lang);
+    // The chat in the same language, unless its own setting decides it (as on any site).
+    if (!own) params.set("locale", lang);
     embed(widget);
+    follow(widget, lang, draw);
   } else {
     render({ ...PRODUCTS.en, suggestions: [] }, null, null);
     document.getElementById("warn").hidden = false;
@@ -136,13 +148,42 @@ async function start() {
 }
 
 /**
- * The single page for one widget: in the widget's language (?locale, else its own, else the browser's, as the widget
- * chooses), with the questions it suggests in that language, none when it has none (or its settings cannot be read).
+ * The language of the single page for one widget, the one its chat shows, and the questions the widget suggests in each
+ * language (none in a language without its own list). `own`: the chat's own setting decides it, ?locale (the language
+ * asked for) or, for a widget with texts in one language, its default language: page and questions take it, with no
+ * questions when it has none (never questions in another language). Otherwise the page chooses, for page, chat and
+ * questions alike (as a widget with several takes a site's language): of the languages the widget has texts in (its main
+ * texts' and each version's), in the order of the browser's, its default language, its main texts' language and the
+ * others, the first that has questions, else the first.
+ * `accent`: the chat's colour, for the page's.
  */
 async function single(widget) {
   const cfg = await fetch(`/v1/widgets/${encodeURIComponent(widget)}/config`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const lang = [params.get("locale"), cfg?.defaultLocale, ...(navigator.languages ?? []), navigator.language].map(baseLanguage).find(Boolean) ?? "en";
-  const own = lang === baseLanguage(cfg?.mainLocale) ? cfg?.assistant?.suggestions : Object.entries(cfg?.texts ?? {}).find(([l]) => baseLanguage(l) === lang)?.[1]?.suggestions;
-  return { ...(PRODUCTS[lang] ?? PRODUCTS.en), suggestions: (own ?? []).filter((q) => typeof q === "string" && q.trim()) };
+  const main = baseLanguage(cfg?.mainLocale);
+  const versions = Object.entries(cfg?.texts ?? {}).map(([l, t]) => [baseLanguage(l), t]);
+  const offered = [...new Set([main, ...versions.map(([l]) => l)])].filter(Boolean);
+  const questions = (l) =>
+    ((l === main ? cfg?.assistant?.suggestions : versions.find(([v]) => v === l)?.[1]?.suggestions) ?? []).filter((q) => typeof q === "string" && q.trim());
+  const browser = [...(navigator.languages ?? []), navigator.language];
+  const locale = baseLanguage(params.get("locale"));
+  const many = offered.length > 1;
+  const own = (many ? offered.includes(locale) && locale : locale || baseLanguage(cfg?.defaultLocale)) || "";
+  const asked = [...browser, cfg?.defaultLocale, main, ...offered].map(baseLanguage).filter((l) => offered.includes(l));
+  const lang = own || (asked.find((l) => questions(l).length) ?? asked[0] ?? (browser.map(baseLanguage).find(Boolean) || "en"));
+  // The page in the chat's colour (?accentColor, else its saved one), as a site in its brand colour.
+  const accent = [params.get("accentColor"), cfg?.theme?.accentColor].find((c) => /^#[0-9a-f]{6}$/i.test(c ?? ""));
+  return { lang, own: !!own || !!locale, questions, accent };
+}
+
+/**
+ * Page and questions follow the language the chat shows (its host element, [data-m-ai-a], carries it as lang): a
+ * visitor who picks another language in its menu, now or on an earlier visit, sees them in it too (no questions when it
+ * has none of its own).
+ */
+function follow(widget, shown, draw) {
+  new MutationObserver(() => {
+    const l = baseLanguage(document.querySelector(`[data-m-ai-a="${CSS.escape(widget)}"]`)?.lang);
+    if (l && l !== shown) draw((shown = l));
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["lang"] });
 }
 start();

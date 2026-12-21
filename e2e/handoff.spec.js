@@ -265,7 +265,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await dialog.getByLabel("Office e-mail (optional)").fill("Anagrafe@Comune.Example.it");
     await dialog.getByRole("button", { name: "Save" }).click();
     // Saved: what its widget still needs opens (this test widget links no privacy notice).
-    const readiness = page.locator("dialog[open]", { hasText: "Readiness of Handoff test" });
+    const readiness = page.getByRole("dialog", { name: "Readiness check: Handoff test" });
     await expect(readiness).toBeVisible();
     const saved = (await w.admin("GET", `/assistants/${w.assistant.id}`)).handoff;
     expect([saved.confirm, saved.waitMinutes, saved.afterWait, saved.phone, saved.email]).toEqual([false, 5, "contacts", "+39 06 9876 5432", "anagrafe@comune.example.it"]);

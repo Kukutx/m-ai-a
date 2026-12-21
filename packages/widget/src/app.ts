@@ -175,6 +175,8 @@ class App {
   private keepCard: HTMLElement | null = null;
   /** This tab's id was the one of a conversation kept on this device when the page was hidden (onPageShow). */
   private heldKept = false;
+  /** This tab's anonymous id and identity tag when the page was hidden (onPageShow): "-" before it ever was. */
+  private heldId = "-";
   /** A close or New conversation waiting for the server's count before it asks (leave); a newer one ends it. */
   private leaving = 0;
   private leaveWaits = false;
@@ -715,9 +717,10 @@ class App {
     this.keepCard = null;
   }
 
-  /** A person is asked for or answers in the conversation on screen. */
+  /** A person is asked for (also a request still on its way) or answers in the conversation on screen. */
   private helped(): boolean {
-    return this.chat.human.mode === "human" || this.chat.human.pending;
+    const { human } = this.chat;
+    return human.mode === "human" || human.pending || human.requesting;
   }
 
   /** The question removed with the banners of a view the visitor left: a Yes still waiting writes nothing. */
@@ -779,15 +782,30 @@ class App {
     this.newChat();
   }
 
-  /** Back from the browser's back/forward cache: what another tab deleted from this device meanwhile goes here too. */
+  /**
+   * Back from the browser's back/forward cache: what another tab deleted from this device meanwhile goes here too. So
+   * does what this page holds when the tab's id or identity changed while it was away (No, Delete conversation, a new
+   * conversation or a sign-in on another page of the site in this tab): its conversation, words not sent and session in
+   * memory go; the tab's own stay as they are.
+   */
   private readonly onPageShow = (e: PageTransitionEvent) => {
     if (!e.persisted) return;
     const id = this.chat.conversationId;
-    if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
+    if (this.heldId !== "-" && this.heldId !== this.idNow()) {
+      this.client.reread();
+      this.dropHere(false);
+    } else if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
     else if (id && !this.client.listed(id)) this.dropHere(false);
     this.syncPrevious();
   };
-  private readonly onPageHide = () => (this.heldKept = this.client.holdsKept());
+  private readonly onPageHide = () => {
+    this.heldKept = this.client.holdsKept();
+    this.heldId = this.idNow();
+  };
+  /** This tab's anonymous id and identity tag, as stored now. */
+  private idNow(): string {
+    return `${this.client.get("anon") ?? ""} ${this.client.get("who") ?? ""}`;
+  }
 
   /** The start screen's way back (views/home.ts), gone once it leads nowhere it may. */
   private syncPrevious() {
@@ -1216,9 +1234,11 @@ class App {
       // With the close question on, the server closes this tab's id to it first (Client.keep); one kept on this device.
       const replaces = client.replacesKept(id);
       client.asked(id); // chosen: not asked at the close, also while the server answers
-      // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile.
+      // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile
+      // (also one still on its way, or one that failed or ended since).
       const was = this.helped();
-      const current = () => this.chat.conversationId === id && this.helped() === was;
+      const began = this.chat.human.began;
+      const current = () => this.chat.conversationId === id && this.helped() === was && this.chat.human.began === began;
       const until = await client.keep(id, current);
       if (!current()) return;
       if (until === null) return void (this.syncKeep(), this.showBanner(t.errorTryAgain)); // or storage full or blocked meanwhile
@@ -1786,6 +1806,7 @@ class App {
       !chat.isHeld &&
       chat.human.mode !== "human" &&
       !chat.human.pending &&
+      !chat.human.requesting &&
       // An answer (the assistant's or a person's) means a question before it.
       chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && !!v.content) &&
       this.client.mayAskKeep(id)
@@ -1817,12 +1838,14 @@ class App {
       h("div", { class: "ga-confirm-row" }, yes, no),
     ));
     let saving = false;
+    // Requests for a person begun so far: one begun while the card asks (also one on its way, failed or ended) decides.
+    const began = chat.human.began;
     yes.addEventListener("click", () => {
       if (saving) return;
       saving = true;
       // Written only while this choice stands when the server answers: the card still asks (not after No, a close, New
       // conversation, a request for a person or another view), about this conversation.
-      const current = () => this.keepCard === card && chat.conversationId === id && !this.helped();
+      const current = () => this.keepCard === card && chat.conversationId === id && !this.helped() && chat.human.began === began;
       void client.keep(id, current).then((until) => {
         saving = false;
         if (!current()) return;
@@ -1838,8 +1861,8 @@ class App {
       });
     });
     no.addEventListener("click", () => {
-      // A person took it up meanwhile: it stays.
-      const human = chat.human.mode === "human" || chat.human.pending;
+      // A person took it up meanwhile, or was asked for: it stays.
+      const human = this.helped() || chat.human.began !== began;
       if (!human && chat.conversationId === id) this.clearChat();
       if (close) this.close();
       // A Yes still waiting for the server writes nothing now.
@@ -1870,12 +1893,14 @@ class App {
    */
   private clearChat() {
     const id = this.chat.conversationId;
-    const gone = id ? this.client.forget(id) : true;
+    const { gone, ended } = id ? this.client.forget(id) : { gone: true, ended: null };
     // Nothing written for it stays in the box either (the next person at this computer would see it).
     this.composer.discard();
     this.newChat();
-    if (gone) this.announce(this.env.t.chatCleared);
-    else this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
+    if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
+    this.announce(this.env.t.chatCleared);
+    // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
+    void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));
   }
 
   /**

@@ -76,7 +76,7 @@ import { iso } from "../../lib/time.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { isOriginAllowed } from "../../auth/origin.js";
-import type { WidgetCache } from "../middleware.js";
+import { anonymousIdEnded, type WidgetCache } from "../middleware.js";
 
 const Page = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -95,6 +95,8 @@ const SSE_POLL_MS = 2_000;
 const SSE_MAX_MS = 5 * 60_000;
 /** How often an open stream re-checks that the visitor may still use the widget (also before sending events). */
 export const SSE_ACCESS_CHECK_MS = 30_000;
+/** How long an open stream trusts an anonymous id it read not ended, before events go out (accessCheck). */
+export const SSE_IDENTITY_CHECK_MS = 1_000;
 /** A run that ended this long ago without a final event lost its executor: the stream ends it itself. */
 const RUN_ENDED_MS = 10_000;
 
@@ -123,20 +125,28 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
 
   /**
    * For an open event stream: whether the visitor may still use the widget, checked as sessionAuth does
-   * (widget still there, origin still allowed, anonymous visitors still welcome). Before events go out it
-   * asks the widget cache (a few seconds old at most); otherwise every SSE_ACCESS_CHECK_MS. When it says
-   * no, the stream ends: reconnecting gets the reason (403 sign_in_required, origin_not_allowed...).
+   * (widget still there, origin still allowed, anonymous visitors still welcome, an anonymous id not ended) and
+   * the session not past its end. Before events go out it asks the widget cache (a few seconds old at most) and,
+   * for an anonymous id, the database at most every SSE_IDENTITY_CHECK_MS; otherwise every SSE_ACCESS_CHECK_MS.
+   * When it says no, the stream ends: reconnecting gets the reason (401 identity_ended, 403 sign_in_required...).
    */
   function accessCheck(c: Context<AppEnv>): (events: boolean) => Promise<boolean> {
     const sess = c.get("session");
     const origin = c.req.header("origin");
     let checked = Date.now();
+    // sessionAuth has just read the id.
+    let identityChecked = Date.now();
     return async (events) => {
-      if (!events && Date.now() - checked < SSE_ACCESS_CHECK_MS) return true;
+      if (sess.exp !== undefined && sess.exp * 1000 <= Date.now()) return false;
+      const due = Date.now() - checked >= SSE_ACCESS_CHECK_MS;
+      if (!events && !due) return true;
       checked = Date.now();
       const w = await widgets.get(sess.widgetId);
       if (!w || w.tenant_id !== sess.tenantId || !isOriginAllowed(origin, w.allowed_origins)) return false;
-      return !(w.access === "signed-in" && sess.subjectKind === "anonymous");
+      if (w.access === "signed-in" && sess.subjectKind === "anonymous") return false;
+      if (sess.subjectKind !== "anonymous" || (!due && Date.now() - identityChecked < SSE_IDENTITY_CHECK_MS)) return true;
+      identityChecked = Date.now();
+      return !(await anonymousIdEnded(sql, sess));
     };
   }
 
@@ -202,6 +212,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
   async function dailyUploadBytes(c: Context<AppEnv>, bytes: number): Promise<void> {
     const sess = c.get("session");
     await s.limiter.consume(`attbytes:sub:${sess.widgetId}:${sess.subjectId}`, bytes, s.cfg.UPLOAD_BYTES_PER_DAY_SUBJECT, 86_400, "daily upload limit reached");
+    // A new anonymous id starts the visitor's bytes afresh: the address's stay.
+    await s.limiter.consume(`attbytes:ip:${sess.widgetId}:${c.get("clientIp")}`, bytes, s.cfg.UPLOAD_BYTES_PER_DAY_IP, 86_400, "daily upload limit reached");
   }
 
   async function ownedConversationOr404(c: Context<AppEnv>, id: string) {
@@ -371,15 +383,18 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       method: "post",
       path: "/v1/conversations/{id}/revoke-identity",
       tag: "Chat",
-      summary: "End the anonymous visitor id closed to this conversation",
+      summary: "End this conversation's anonymous visitor id",
       description:
-        "The visitor deleted the conversation their id is closed to from their device (1.0.55): the id gets no session " +
-        "any more (POST /v1/sessions answers 409 with `details.reason` `identity_ended`), so a copy of it reads nothing. " +
-        "The conversation stays on the server under the site's rules. Nothing changes for an id not closed to it.",
+        "The visitor deleted the conversation from their device, or chose not to keep it there (1.0.55): the session's " +
+        "anonymous id ends, closed to the conversation or not, and is never opened again. It gets no session any more " +
+        "(POST /v1/sessions answers 409 with `details.reason` `identity_ended`) and its sessions are refused on every " +
+        "route (401 `unauthorized`, `details.reason` `identity_ended`; open event streams end), so a copy of it reads " +
+        "nothing. The conversation stays on the server under the site's rules. 403 for a signed-in user.",
       auth: "session",
       response: { status: 204, description: "Ended" },
     },
     async (c) => {
+      if (c.get("session").subjectKind !== "anonymous") throw forbidden("only an anonymous visitor's id is ended");
       const conv = await ownedConversationOr404(c, param(c, "id"));
       await revokeIdentity(sql, owner(c), conv.id);
       return c.body(null, 204);
@@ -864,6 +879,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
       requireAck(c, conv);
       await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
+      await s.limiter.hit(`handoff:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP, 3600);
       // An offer of the assistant the visitor accepts: asked during an answer, as without a confirmation, with its reason.
       let proposal: { reason: string | null } | null = null;
       if (body.proposalId) {
@@ -939,6 +955,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       // Shares the limit of requests for a person (a contact is one); each one notifies the team, so also per
       // conversation and per client IP (new anonymous visitors are cheap).
       await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
+      await s.limiter.hit(`handoff:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP, 3600);
       await s.limiter.hit(`contact:conv:${conv.id}`, 3, 3600);
       await s.limiter.hit(`contact:ip:${c.get("clientIp")}`, s.cfg.CONTACTS_PER_HOUR_IP, 3600);
       const result = await requestHandoff(
@@ -987,6 +1004,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
       }
       await s.limiter.hit(`msg:sub:${sess.widgetId}:${sess.subjectId}`, 30, 60);
+      await s.limiter.hit(`msg:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.MESSAGES_PER_MINUTE_IP, 60);
       const msg = await postVisitorMessage(s, {
         conv,
         content: body.content,

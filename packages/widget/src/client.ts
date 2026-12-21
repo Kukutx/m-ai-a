@@ -130,7 +130,7 @@ function randomId(): string {
  * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed); "asked": the
  * conversations asked about keeping at a close (see Client.keepAsk); "previous": in this tab only (see Client.previous).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked", "previous"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked", "previous", "aside"];
 /** Kept in this tab only, whatever the storage setting. */
 const TAB_ONLY = ["previous"];
 
@@ -163,6 +163,15 @@ interface Kept {
   v?: number;
 }
 
+/** A conversation this tab reaches under another anonymous id than its own (Client.held): the id, its identity tag, the conversation. */
+interface Held {
+  a: string;
+  w: string;
+  c: string;
+}
+
+const isHeld = (h: Partial<Held> | null): h is Held => !!h && typeof h.a === "string" && typeof h.w === "string" && typeof h.c === "string";
+
 /** Why the server refused, where it says (`details.reason`). */
 const reasonOf = (err: unknown): string | null =>
   err instanceof ApiError && typeof (err.details as { reason?: unknown } | null)?.reason === "string" ? (err.details as { reason: string }).reason : null;
@@ -178,6 +187,9 @@ const subOf = (t: string): string => {
     return t;
   }
 };
+
+/** The waits before telling the server again that an id deleted from the device is ended (endIdentity), in ms. */
+export const END_RETRY_MS = [500, 2000];
 
 /** How long a page that kept a signed-in user's state waits for identify() before it goes on without it. */
 export const IDENTIFY_GRACE_MS = 3000;
@@ -250,6 +262,10 @@ export class Client {
   private readonly sole = new Set<string>();
   /** Gone from this device in this page (forget), also where the browser did not take the record of it. */
   private readonly hiddenHere = new Set<string>();
+  /** The session of the id this tab last moved on from (newVisitor): the next id's start names it (previousSession). */
+  private prior?: Session;
+  /** Sessions of the other ids this tab reaches conversations under (held), apart from its own, by id. */
+  private readonly heldSessions = new Map<string, Session>();
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -374,10 +390,12 @@ export class Client {
 
   /**
    * Each conversation is kept on its own (1.0.55): the close question is on where the settings keep conversations, and
-   * this tab's visitor is anonymous, whatever a page's sign-in provider gave (none, null, or an error).
+   * this tab's visitor is anonymous, whatever a page's sign-in provider gave (none, null, an error, or a token the server
+   * refused).
    */
   get isolated(): boolean {
-    return this.askKeep && this.keepFor > 0 && !this.signedInOnly && (this.get("who") ?? "a")[0] === "a";
+    // A refused token's visitor ("r…") is anonymous too: only a signed-in user's state ("u…") is not.
+    return this.askKeep && this.keepFor > 0 && !this.signedInOnly && this.get("who")?.[0] !== "u";
   }
 
   /**
@@ -507,20 +525,156 @@ export class Client {
    * Conversation `id` goes from this device (Delete conversation, No at the close question): kept no more and not listed
    * in History here, from now on in this page. When the browser does not take those records (storage full or blocked),
    * no record keeps it and the visitor id that reaches it goes (the next conversation starts under a new one), so no
-   * later page lists it either. False only when even that could not be checked.
+   * later page lists it either. `gone` false only when even that could not be checked.
+   * With the close question on, the conversation's id goes from this tab at once, and the server ends it (`ended`: true
+   * once it says so, false when it could not be told): a copy of the id or its session, another tab's too, reads
+   * nothing more. An id that also reaches a conversation a person was asked for in stays for that one: this one is
+   * hidden here.
    */
-  forget(id: string): boolean {
+  forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
     this.hiddenHere.add(id);
-    const kept = this.keptIds().includes(id);
-    // Kept with an id closed to it: that id gets no session any more (sent with this tab's session, before it goes).
-    if (kept && this.isolated) void this.request("POST", `/v1/conversations/${encodeURIComponent(id)}/revoke-identity`).catch(() => {});
+    const a = this.get("anon");
+    const ending = this.isolated && !!a && this.ownsOne();
     this.unkeep(id);
-    // With the close question on, the conversation's id goes at once, with its session: nothing here reaches it.
-    if (!this.isolated) this.hide(id);
-    if (!this.isolated && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return true;
+    if (!ending) this.hide(id);
+    if (!ending && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return { gone: true, ended: null };
     if (this.keptIds().includes(id)) this.set("kept", null, "local");
     this.newVisitor();
-    return !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
+    const gone = !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
+    return { gone, ended: ending ? this.endIdentity(id, a!) : null };
+  }
+
+  /**
+   * This tab's id reaches its one conversation only: not an id a request for a person was followed under in this tab,
+   * also one New conversation stopped following (its conversation stays reachable, and the next one shares the id),
+   * unless the id is closed to the conversation kept with it, which it alone reaches.
+   */
+  private ownsOne(): boolean {
+    return !(this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"))) || this.holdsKept();
+  }
+
+  /**
+   * The server ends anonymous id `a`, the one of conversation `id` (POST /v1/sessions/end, 1.0.55): its sessions, copies
+   * too, read nothing more and it gets no new one. A plain-text body without a session, kept alive: no preflight, so a
+   * page being left still sends it. Told again after a failure (END_RETRY_MS). True once the server says it is ended
+   * (now or before) or that the id has nothing to end there; false when it could not be told.
+   */
+  private async endIdentity(id: string, a: string): Promise<boolean> {
+    for (const wait of [0, ...END_RETRY_MS]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      let status = 0;
+      try {
+        const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id });
+        status = (await fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" })).status;
+      } catch {
+        /* no network: told again */
+      }
+      if (status === 204 || status === 404) return true;
+      if (status && status !== 429 && status < 500) return false;
+    }
+    return false;
+  }
+
+  /** A session for another anonymous id than this tab's own (to end it, or to read a conversation held under it). */
+  private startAs(anonymousId: string) {
+    return this.sendWith<Session>("POST", "/v1/sessions", null, { widgetId: this.widgetId, anonymousId, locale: this.locale || undefined });
+  }
+
+  /** A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes (see request). */
+  private async sendWith<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(this.base + path, {
+        method,
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: "omit",
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError(0, "network", "network error");
+    }
+    if (!res.ok) throw await this.failure(res);
+    return (res.status === 204 ? undefined : await res.json()) as T;
+  }
+
+  /**
+   * The conversations this tab reaches under another anonymous id than its own, with the close question on (1.0.55): the
+   * one kept on this device (also after New conversation, or a request for a person in it, started the next under a new
+   * id), and the one this tab left for it in History (aside, until New conversation). History lists them besides the
+   * tab's own; each is read with a session of its own id, so the tab's id never reaches it, nor its id the tab's.
+   */
+  private held(): Held[] {
+    if (!this.isolated) return [];
+    const a = this.get("anon");
+    const all: Held[] = [...this.kept(), ...this.aside()];
+    return all.filter((h, i) => h.a !== a && !this.hiddenHere.has(h.c) && all.findIndex((x) => x.c === h.c) === i);
+  }
+
+  private aside(): Held[] {
+    try {
+      const v: unknown = JSON.parse(this.get("aside") ?? "[]");
+      return Array.isArray(v) ? v.filter(isHeld) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Conversation `id` is reached under another id than this tab's (held). */
+  isHeld(id: string): boolean {
+    return this.held().some((h) => h.c === id);
+  }
+
+  /** The conversations reached under another id than this tab's (held), as the server has them now; one it no longer gives is left out, its id gone if ended. */
+  async heldConversations(): Promise<Conversation[]> {
+    const out: Conversation[] = [];
+    for (const h of this.held())
+      try {
+        out.push(await this.asHeld<Conversation>(h, "GET", `/v1/conversations/${encodeURIComponent(h.c)}`));
+      } catch {
+        /* gone, ended or unknown now: not listed */
+      }
+    return out;
+  }
+
+  /** A request about conversation `h.c` with a session of its own id `h.a`; an id the server ended goes from this device. */
+  private async asHeld<T>(h: Held, method: string, path: string): Promise<T> {
+    try {
+      let s = this.heldSessions.get(h.a);
+      if (!this.fresh(s)) {
+        s = await this.startAs(h.a);
+        this.heldSessions.set(h.a, s);
+      }
+      return await this.sendWith<T>(method, path, s!.token);
+    } catch (err) {
+      if (reasonOf(err) === "identity_ended") {
+        this.heldSessions.delete(h.a);
+        this.dropKeptOf(h.a);
+        this.set("aside", JSON.stringify(this.aside().filter((x) => x.a !== h.a)));
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Conversation `id`, reached under another id (held), becomes this tab's (opened from History): its id and identity tag,
+   * a session started for it; the tab's own id and conversation are put aside, so History still lists them. False when
+   * it is not one of them.
+   */
+  takeUp(id: string): boolean {
+    const h = this.held().find((x) => x.c === id);
+    if (!h) return false;
+    const [a, w, c] = [this.get("anon"), this.get("who"), this.get("conversation")];
+    const aside = this.aside().filter((x) => x.c !== id && x.c !== c);
+    if (a && w && c && !this.hiddenHere.has(c)) aside.unshift({ a, w, c });
+    this.prior = undefined;
+    this.reread();
+    this.set("anon", h.a);
+    this.set("session", null);
+    this.set("who", h.w);
+    this.set("aside", aside.length ? JSON.stringify(aside.slice(0, 3)) : null);
+    this.set("conversation", id);
+    return true;
   }
 
   /** This tab's anonymous id is the one of a conversation kept on this device. */
@@ -532,6 +686,17 @@ export class Client {
   /** Another tab took this tab's identity away (its kept conversation deleted there): this tab starts afresh. */
   dropIdentity() {
     this.newVisitor();
+  }
+
+  /**
+   * The tab's identity changed in its storage while this page was away (the back/forward cache, 1.0.55): the session and
+   * identity this page holds in memory go, nothing stored changes; the next request reads them again.
+   */
+  reread() {
+    this.gen++;
+    this.session = null;
+    this.sessionPromise = null;
+    this.me = null;
   }
 
   /** The kept records of anonymous id `a` go. */
@@ -637,11 +802,9 @@ export class Client {
    * records stay (the id is new, the visitor is not).
    */
   private ownPerConversation() {
-    // A request for a person followed in this tab under this id, also one the new conversation stopped following: its
-    // conversation stays reachable, so the id stays (it then owns two conversations, and neither is kept: see
-    // soleConversation).
-    const helped = this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"));
-    if (this.isolated && !helped) this.newVisitor();
+    // Not under an id that reaches another conversation still (ownsOne): it then owns two, and neither is kept (see
+    // soleConversation). The conversation kept under an id closed to it stays in History (see held).
+    if (this.isolated && this.ownsOne()) this.newVisitor();
   }
 
   /**
@@ -649,10 +812,8 @@ export class Client {
    * choices (language, privacy acknowledgement) stay; what belonged to the earlier id's conversations goes.
    */
   private newVisitor() {
-    this.gen++;
-    this.session = null;
-    this.sessionPromise = null;
-    this.me = null;
+    if (this.fresh(this.session)) this.prior = this.session;
+    this.reread();
     for (const k of [...OWN.filter((k) => k !== "lang" && k !== "privacyAck"), "anon", "session", "who"]) this.set(k, null);
   }
 
@@ -677,6 +838,7 @@ export class Client {
     const changed = p ? !this.tokenProvider && !!this.session : !!this.tokenProvider || this.signedOrRefused();
     if (changed) for (const k of p ? ["session"] : [...OWN, "anon", "session"]) this.set(k, null);
     if (changed && !p) this.set("who", "x");
+    if (changed) this.prior = undefined;
     this.gen++;
     this.identified();
     this.tokenProvider = p;
@@ -750,7 +912,7 @@ export class Client {
     }
   }
 
-  private fresh(s: Session | null): s is Session {
+  private fresh(s?: Session | null): s is Session {
     return !!s && Date.parse(s.expiresAt) - Date.now() > 60_000;
   }
 
@@ -793,8 +955,9 @@ export class Client {
     if (this.tokenProvider) {
       try {
         userToken = (await this.tokenProvider()) ?? undefined;
-      } catch (err) {
-        console.warn("[m-ai-a] identify() provider failed; continuing anonymously", err);
+      } catch {
+        // A fixed text only: the error may carry the visitor's data.
+        console.warn("[m-ai-a] identify_failed: continuing anonymously");
       }
       if (stale()) return this.ensureSession();
     }
@@ -804,7 +967,8 @@ export class Client {
       this.request<Session>(
         "POST",
         "/v1/sessions",
-        { widgetId: this.widgetId, ...(token ? { userToken: token } : { anonymousId: this.anonymousId() }), ...(locale ? { locale } : {}) },
+        // A new id of the same tab names the one before it, so the server counts the visitor once (while that one holds).
+        { widgetId: this.widgetId, ...(token ? { userToken: token } : { anonymousId: this.anonymousId(), previousSession: this.fresh(this.prior) ? this.prior.token : undefined }), ...(locale ? { locale } : {}) },
         false,
       );
     let s: Session;
@@ -844,6 +1008,7 @@ export class Client {
       return this.ensureSession();
     }
     this.own(s, refused);
+    this.prior = undefined;
     this.session = s;
     this.set("session", s.subject.kind === "anonymous" ? JSON.stringify({ ...s, locale: locale ?? null }) : null);
     return s;
@@ -932,6 +1097,9 @@ export class Client {
     return this.request("GET", `/v1/conversations?limit=30${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
   }
   deleteConversation(id: string): Promise<void> {
+    // One reached under another id (held): with that id's own session.
+    const h = this.held().find((x) => x.c === id);
+    if (h) return this.asHeld<void>(h, "DELETE", `/v1/conversations/${encodeURIComponent(id)}`);
     return this.request("DELETE", `/v1/conversations/${encodeURIComponent(id)}`);
   }
   listMessages(conversationId: string, cursor?: string): Promise<MessageList> {

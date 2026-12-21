@@ -11,6 +11,7 @@ export default {
   resumeFirst: "Per allegare un file occorre prima scegliere «{continue}» o «{new}».",
   clearChat: "Cancella conversazione",
   chatCleared: "Conversazione cancellata da questo dispositivo.",
+  chatClearedHere: "Conversazione cancellata da questo dispositivo, ma il server non è raggiungibile: un'altra scheda aperta su di essa può ancora mostrarla.",
   history: "Conversazioni",
   back: "Indietro",
   placeholder: "Scrivi una domanda…",
@@ -188,7 +189,7 @@ export default {
   keepAskWho: "Chi usa questo browser potrà riaprirla.",
   keepAskYes: "Sì, conserva",
   keepAskNo: "No",
-  keepAskOwn: "Scegli «Sì» solo se usi un tuo dispositivo, non un computer pubblico.",
+  keepAskOwn: "Scegliere «Sì» solo su un dispositivo personale, non su un computer pubblico.",
   keepAskReplaces: "Sostituisce la conversazione conservata prima su questo dispositivo.",
   conversationGone: "Questa conversazione non è più disponibile.",
 } satisfies Strings;

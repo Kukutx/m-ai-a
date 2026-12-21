@@ -1,0 +1,291 @@
+/**
+ * A new anonymous id for each conversation (features.keepAsk, 1.0.55) neither hands one address fresh allowances on a
+ * widget nor counts one person as several visitors; and a visitor's ids reach no audit entry, trace or log line in
+ * clear. Needs TEST_DATABASE_URL (the schema is dropped and recreated) for all but the first; skipped otherwise.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { auditSubjectKey, subjectRef } from "../src/lib/audit.js";
+import { newId } from "../src/lib/ids.js";
+import { createLogger } from "../src/lib/log.js";
+import { purgeExpired } from "../src/lib/retention.js";
+import { registerTracing } from "../src/lib/telemetry.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel } from "../src/models/types.js";
+import { createServices } from "../src/services.js";
+import { ANSWERS_MIN_VISITORS, mostUsedAnswers } from "../src/suggestions/answersUsed.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://www.example.org";
+const SECRET = "test-secret-key-0123456789abcdefghijkl";
+const SRC = fileURLToPath(new URL("../src", import.meta.url));
+const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
+
+/** A model that sees images (an upload needs one); never asked here. */
+class Eye implements ChatModel {
+  readonly provider = "test";
+  readonly model = "eye";
+  readonly id = "eye";
+  readonly vision = true;
+  available() {
+    return true;
+  }
+  async *stream(): AsyncIterable<ChatChunk> {
+    yield { type: "text", text: "ok" };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+const files = (dir: string): string[] =>
+  readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") ? [p] : [];
+  });
+
+describe("log lines name routes, not paths", () => {
+  it("no log line of the server carries a request's path (it holds visitor, conversation and other ids)", () => {
+    const found = files(SRC).flatMap((f) =>
+      (readFileSync(f, "utf8").match(/\blog\??\.(?:trace|debug|info|warn|error|fatal)\([^;]*?\bc\.req\.path\b/g) ?? []).map((m) => `${f.slice(SRC.length + 1)}: ${m.slice(0, 80)}`),
+    );
+    expect(found).toEqual([]);
+  });
+});
+
+describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  let tenantId: string;
+  let assistantId: string;
+  let widgetId: string;
+  let otherWidgetId: string;
+  let ipN = 0;
+  /** An address of its own, so that one test's limits per address never reach another's. */
+  const address = () => `198.51.100.${++ipN}`;
+
+  const req = (method: string, path: string, opts: { token?: string; body?: unknown; ip?: string; raw?: Uint8Array; type?: string } = {}) =>
+    app.request(path, {
+      method,
+      headers: {
+        origin: ORIGIN,
+        "x-forwarded-for": opts.ip ?? "203.0.113.1",
+        ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
+        ...(opts.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(opts.raw ? { "content-type": opts.type ?? "application/octet-stream" } : {}),
+      },
+      body: opts.raw ? opts.raw : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  const json = async (res: Response | Promise<Response>, status?: number) => {
+    const r = await res;
+    const text = await r.text();
+    if (status !== undefined) expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const admin = (method: string, path: string, body?: unknown, status?: number) => json(req(method, `/v1/admin${path}`, { token: adminKey, body }), status);
+  let n = 0;
+  const anonymousId = () => `rotationtest${String(++n).padStart(12, "0")}`;
+  /** A new anonymous id with a session, from `ip`; `previousSession`: the session of the id its tab held before. */
+  const visitor = async (ip: string, o: { widget?: string; previousSession?: string } = {}) => {
+    const id = anonymousId();
+    const body = { widgetId: o.widget ?? widgetId, anonymousId: id, ...(o.previousSession ? { previousSession: o.previousSession } : {}) };
+    const sess = await json(req("POST", "/v1/sessions", { ip, body }), 201);
+    return { anonymousId: id, subjectId: `anon:${id}`, token: sess.token as string };
+  };
+  const conversation = async (token: string, ip: string) => (await json(req("POST", "/v1/conversations", { token, ip, body: {} }), 201)).id as string;
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 8);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({
+      SECRET_KEY: SECRET,
+      DATABASE_URL: DB,
+      LOG_LEVEL: process.env.TEST_LOG ?? "silent",
+      SERVE_WIDGET: "false",
+      SERVE_CONSOLE: "false",
+      TRUST_PROXY: "true",
+      RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: "4",
+      HANDOFFS_PER_HOUR_IP: "2",
+      MESSAGES_PER_MINUTE_IP: "2",
+      UPLOAD_BYTES_PER_DAY_IP: String(PNG.length * 2),
+    });
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    models.register(new Eye(), ["standard"]);
+    s = createServices(cfg, { sql, log: createLogger((process.env.TEST_LOG ?? "silent") as "silent"), models });
+    app = createApp(s);
+    tenantId = await createTenant(sql, "Rotation");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "ci", k.hash, k.prefix);
+    adminKey = k.key;
+    assistantId = (await admin("POST", "/assistants", { name: "Assistant", followUps: false, queryRewrite: false, handoff: { enabled: true, message: "Una persona ti scriverà qui.", url: null, label: null } }, 201)).id;
+    const BASE = { feedback: true, sources: true, history: true, voice: false, attachments: true, attachmentsToPerson: false, helpCenter: false, contactForm: true };
+    const features = { ...BASE, storage: "session", keep: true, keepDays: 7, keepAsk: true };
+    widgetId = (await admin("POST", "/widgets", { assistantId, name: "Site", allowedOrigins: [ORIGIN] }, 201)).widget.id;
+    otherWidgetId = (await admin("POST", "/widgets", { assistantId, name: "Other site", allowedOrigins: [ORIGIN] }, 201)).widget.id;
+    for (const w of [widgetId, otherWidgetId]) await admin("PATCH", `/widgets/${w}`, { features }, 200);
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  it("new anonymous ids per widget and address are limited, kept by no cache; another address or widget has its own", async () => {
+    const ip = address();
+    for (let i = 0; i < 4; i++) await visitor(ip);
+    const res = await req("POST", "/v1/sessions", { ip, body: { widgetId, anonymousId: anonymousId() } });
+    expect(res.status, await res.clone().text()).toBe(429);
+    expect(res.headers.get("cache-control") ?? "").toMatch(/\bno-store\b/);
+    await visitor(address());
+    await visitor(ip, { widget: otherWidgetId });
+  });
+
+  it("requests for a person per widget and address: a new id does not start them afresh", async () => {
+    const ip = address();
+    const ask = async (from = ip) => {
+      const v = await visitor(from);
+      return req("POST", `/v1/conversations/${await conversation(v.token, from)}/handoff`, { token: v.token, ip: from, body: {} });
+    };
+    await json(ask(), 200);
+    await json(ask(), 200);
+    expect((await json(ask(), 429)).error.code).toBe("rate_limited");
+    // A contact left for the team is a request for a person too.
+    const v = await visitor(ip);
+    const c = await conversation(v.token, ip);
+    expect((await json(req("POST", `/v1/conversations/${c}/handoff/contact`, { token: v.token, ip, body: { email: "nome@example.org" } }), 429)).error.code).toBe("rate_limited");
+    await json(ask(address()), 200);
+  });
+
+  it("messages to a person per widget and address: a new id does not start them afresh", async () => {
+    const ip = address();
+    const write = async () => {
+      const v = await visitor(ip);
+      const c = await conversation(v.token, ip);
+      await admin("POST", `/conversations/${c}/assign`, { displayName: "Maria" }, 200);
+      return req("POST", `/v1/conversations/${c}/messages`, { token: v.token, ip, body: { content: "Buongiorno" } });
+    };
+    await json(write(), 201);
+    await json(write(), 201);
+    expect((await json(write(), 429)).error.code).toBe("rate_limited");
+  });
+
+  it("upload bytes per widget and address per day: a new id does not start them afresh", async () => {
+    const ip = address();
+    const upload = async () => {
+      const v = await visitor(ip);
+      const c = await conversation(v.token, ip);
+      return req("POST", `/v1/conversations/${c}/attachments?name=shot.png`, { token: v.token, ip, raw: PNG, type: "image/png" });
+    };
+    await json(upload(), 201);
+    await json(upload(), 201);
+    expect((await json(upload(), 429)).error.code).toBe("rate_limited");
+  });
+
+  it("one visitor's ids, linked by the session each came after, count once among the visitors of a most used answer", async () => {
+    const src = (await admin("POST", "/sources", { name: "Answers", type: "answers" }, 201)).id as string;
+    const saved = await admin("PUT", `/sources/${src}/answers`, { question: "Quando apre l'anagrafe?", answer: "Dal lunedì al venerdì, dalle 9 alle 12." });
+    await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [src] }, 200);
+    const [doc] = await sql<{ document_id: string }[]>`SELECT document_id FROM verified_answers WHERE id = ${saved.id}`;
+    const assistant = { id: assistantId, tenant_id: tenantId, source_ids: [src], main_language: null };
+    /** An answer citing the verified one, in a new conversation of `v`. */
+    const cited = async (v: { token: string }) => {
+      const c = await conversation(v.token, address());
+      const citations = [{ index: 1, documentId: doc!.document_id, title: "Q", url: null, snippet: "A", verified: true }];
+      await sql`
+        INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, citations)
+        VALUES (${newId("msg")}, ${tenantId}, ${c}, 'assistant', 'A', 'complete', ${sql.json(citations)})`;
+    };
+    const visitorsOf = async () => (await mostUsedAnswers(sql, assistant)).find((x) => x.id === saved.id)?.visitors ?? 0;
+    const rootOf = async (subjectId: string) =>
+      (await sql<{ root_subject_id: string }[]>`SELECT root_subject_id FROM visitor_links WHERE subject_id = ${subjectId}`)[0]?.root_subject_id ?? null;
+
+    // One person, three conversations, each under a new id whose session names the one before: one visitor.
+    const one = await visitor(address());
+    await cited(one);
+    const two = await visitor(address(), { previousSession: one.token });
+    await cited(two);
+    const three = await visitor(address(), { previousSession: two.token });
+    await cited(three);
+    expect(await rootOf(two.subjectId)).toBe(one.subjectId);
+    expect(await rootOf(three.subjectId)).toBe(one.subjectId);
+    expect(await visitorsOf()).toBe(0);
+    // Two more people: three visitors, the threshold.
+    for (let i = 1; i < ANSWERS_MIN_VISITORS; i++) await cited(await visitor(address()));
+    expect(await visitorsOf()).toBe(ANSWERS_MIN_VISITORS);
+
+    // Not linked: another widget's session, a forged one, the id's own.
+    const other = await visitor(address(), { widget: otherWidgetId });
+    const four = await visitor(address(), { previousSession: other.token });
+    const five = await visitor(address(), { previousSession: `${one.token.slice(0, -4)}${one.token.endsWith("AAAA") ? "BBBB" : "AAAA"}` });
+    await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: one.anonymousId, previousSession: one.token } }), 201);
+    for (const v of [four, five, one]) expect(await rootOf(v.subjectId), v.subjectId).toBeNull();
+    // A link holds once made: a later session of the id naming another before it changes nothing.
+    await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: two.anonymousId, previousSession: four.token } }), 201);
+    expect(await rootOf(two.subjectId)).toBe(one.subjectId);
+
+    // Erasing the first id takes the links to it; retention takes a link whose id owns no conversation, after a day.
+    await admin("DELETE", `/subjects/${encodeURIComponent(one.subjectId)}`, undefined, 200);
+    expect(await sql`SELECT 1 FROM visitor_links WHERE root_subject_id = ${one.subjectId} OR subject_id = ${one.subjectId}`).toEqual([]);
+    const six = await visitor(address(), { previousSession: five.token });
+    const seven = await visitor(address(), { previousSession: five.token });
+    await cited(seven);
+    expect(await rootOf(six.subjectId)).toBe(five.subjectId);
+    await purgeExpired(sql, 0);
+    expect(await rootOf(six.subjectId)).toBe(five.subjectId);
+    await sql`UPDATE visitor_links SET created_at = now() - interval '2 days' WHERE subject_id IN (${six.subjectId}, ${seven.subjectId})`;
+    await purgeExpired(sql, 0);
+    expect(await rootOf(six.subjectId)).toBeNull();
+    expect(await rootOf(seven.subjectId)).toBe(five.subjectId);
+
+    // Migration 100 runs again safely: the links stay.
+    const links = await sql`SELECT * FROM visitor_links ORDER BY subject_id`;
+    await sql.begin((tx) => tx.unsafe(readFileSync(join(MIGRATIONS_DIR, "100_visitor_links.sql"), "utf8")));
+    expect(await sql`SELECT * FROM visitor_links ORDER BY subject_id`).toEqual(links);
+  });
+
+  it("the audit log names an erased visitor by a keyed hash, found by the id; traces carry routes, not paths", async () => {
+    const ip = address();
+    const v = await visitor(ip);
+    const c = await conversation(v.token, ip);
+    const exporter = new InMemorySpanExporter();
+    const tracing = await registerTracing({ spanProcessors: [new SimpleSpanProcessor({ exporter })], env: {} });
+    try {
+      await json(req("GET", `/v1/conversations/${c}/messages`, { token: v.token, ip }), 200);
+      await admin("DELETE", `/subjects/${encodeURIComponent(v.subjectId)}`, undefined, 200);
+      await admin("DELETE", `/subjects/${encodeURIComponent(v.subjectId)}/memories`, undefined, 200);
+      const all = JSON.stringify(exporter.getFinishedSpans().map((x) => ({ name: x.name, attributes: x.attributes, events: x.events })));
+      expect(all).toContain("/v1/admin/subjects/:subjectId");
+      expect(all).not.toContain(v.anonymousId);
+      expect(all).not.toContain(c);
+    } finally {
+      await tracing.shutdown();
+    }
+    const key = auditSubjectKey(SECRET);
+    const ref = subjectRef(key, tenantId, v.subjectId);
+    expect(ref).toMatch(/^subject:[A-Za-z0-9_-]{22}$/);
+    const entries = await sql<{ action: string }[]>`SELECT action FROM audit_log WHERE target_id = ${ref} ORDER BY id`;
+    expect(entries.map((e) => e.action)).toEqual(["subjects.erase", "memories.erase"]);
+    // No entry names a visitor in clear.
+    expect(JSON.stringify(await sql`SELECT * FROM audit_log`)).not.toMatch(/rotationtest/);
+    // Found by the visitor's id, as an erasure request names it.
+    const found = await admin("GET", `/audit-log?targetId=${encodeURIComponent(v.subjectId)}`, undefined, 200);
+    expect(found.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
+    // The same id in another organisation has another name.
+    expect(subjectRef(key, "tnt_other", v.subjectId)).not.toBe(ref);
+  });
+});
