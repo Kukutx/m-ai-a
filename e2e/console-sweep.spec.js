@@ -169,9 +169,10 @@ test("the verified answers dialog: one title with the source under it, plain wor
       const res = await page.request.put(`/v1/admin/sources/${source.id}/answers`, { headers: auth(), data: { question: `How do I book appointment number ${i}?`, answer: `Book it online or call the office (${i}).` } });
       expect(res.ok(), await res.text()).toBe(true);
     }
-    await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
     await openPage(page, "knowledge");
+    // A phone, from here: the menu is folded away there, the page is already open.
+    await page.setViewportSize({ width: 390, height: 844 });
     const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers checked by the registry office ${t}` });
     await expect(row.first()).toBeVisible();
     // On a phone Answers is in the row, or behind its «⋯».
