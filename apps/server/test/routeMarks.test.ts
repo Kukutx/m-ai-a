@@ -48,6 +48,8 @@ const EXEMPT: Record<string, string> = {
   "POST /v1/admin/session/keep-alive": "keeps this tab's session in use and gives nothing new",
   "POST /v1/admin/webhooks": "a webhook's signing secret signs what we send out and opens nothing of ours",
   "POST /v1/admin/webhooks/{id}/rotate-secret": "a webhook's signing secret signs what we send out and opens nothing of ours",
+  "POST /v1/platform/support-grants/{id}/cancel": "withdraws a support request still waiting: takes a way in away",
+  "POST /v1/platform/support-grants/{id}/end": "ends a support grant and its sessions: takes a way in away",
   "PATCH /v1/platform/tenants/{id}": "an organisation's name, reference or status: no credential",
   "DELETE /v1/platform/tenants/{id}": "deletes an organisation: takes ways in away",
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
@@ -60,7 +62,6 @@ const EXEMPT: Record<string, string> = {
 /** Actions whose routes come with another part of the same release, with which; each fails here once a route uses it. */
 const PENDING_ACTIONS: Record<string, string> = {
   "platform.tenant-delete": "the scheduled deletion of an organisation (tenant lifecycle)",
-  "platform.support": "support access to an organisation",
 };
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */

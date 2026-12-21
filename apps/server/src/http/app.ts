@@ -33,6 +33,8 @@ import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
 import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
+import { supportRoutes } from "./routes/support.js";
+import { supportGuard } from "../support/guard.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { securityRoutes } from "./routes/security.js";
@@ -71,6 +73,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   evalRoutes(app, s);
   readinessRoutes(app, s);
   playbookRoutes(app, s);
+  supportRoutes(app, s);
   platformRoutes(app, s);
   mcpRoutes(app, s);
 }
@@ -240,6 +243,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
   app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).afterSignIn(c, next));
+  // Support sessions: their scope's allow-list before anything else, their reads recorded (support/guard.ts).
+  app.use("/v1/admin/*", supportGuard(s));
   app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
 

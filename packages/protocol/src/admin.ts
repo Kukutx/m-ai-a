@@ -4168,6 +4168,8 @@ export const ConfirmAction = z.enum([
   "platform.tenant-delete",
   "platform.recovery",
   "platform.support",
+  "support.approve",
+  "support.policy",
 ]);
 export type ConfirmAction = z.infer<typeof ConfirmAction>;
 

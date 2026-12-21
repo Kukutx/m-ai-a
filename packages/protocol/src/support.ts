@@ -15,10 +15,12 @@
  *     or an owner-only action.
  * - A support session never sees a whole address (`url`, `baseUrl`): only where it points.
  * - Every request of a support session is in the customer's audit log under the actor `support` with the grant's id,
- *   reads included; each step of a grant too (`support.requested`, `.approved`, `.denied`, `.cancelled`, `.started`,
- *   `.left`, `.extension-requested`, `.extended`, `.ended`, `.revoked`), and the owners get an e-mail.
+ *   reads included (`support.read`, `support.read-conversation`); each step of a grant too (`support.request`,
+ *   `.approve`, `.deny`, `.cancel`, `.enter`, `.leave`, `.extension-request`, `.end`, `.revoke`, and `.update` for the
+ *   organization's rule), and the owners get an e-mail when a request comes and when a session starts.
  */
 import { z } from "zod";
+import { PlatformRole } from "./platform.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -119,23 +121,24 @@ export const SupportRequestInput = z
   .refine((v) => v.scope !== "write" || !v.sites, { message: "a write grant covers the whole organization: leave sites out", path: ["sites"], params: { reason: "write_whole_organization" } });
 export type SupportRequestInput = z.infer<typeof SupportRequestInput>;
 
-/** POST /v1/platform/support-grants/{id}/extension. */
+/** POST /v1/platform/support-grants/{id}/extension. Confirmed with the operator's code. */
 export const SupportExtensionInput = z.object({ hours: Hours, reason: Reason });
 export type SupportExtensionInput = z.infer<typeof SupportExtensionInput>;
 
 /**
- * POST /v1/admin/support/grants/{id}/decision: an owner decides what waits on the grant: the request, or an extension.
- * Approving may narrow the request: a smaller scope, fewer sites, fewer hours; never more than asked.
+ * POST /v1/admin/support/{id}/approve (owners, in person): approves what waits on the grant: the request, or an
+ * extension. Approving may narrow the request: a smaller scope, fewer sites, fewer hours; never more than asked. A
+ * request for `conversations` or `write` is approved only with `scope` named (400 `scope_confirm` otherwise). An
+ * extension takes `hours` only. POST /v1/admin/support/{id}/deny refuses it, with no body.
  */
-export const SupportDecisionInput = z.object({
-  decision: z.enum(["approve", "deny"]),
+export const SupportApprovalInput = z.object({
   scope: SupportScope.optional(),
   sites: Sites.nullable().optional(),
   hours: Hours.optional(),
 });
-export type SupportDecisionInput = z.infer<typeof SupportDecisionInput>;
+export type SupportApprovalInput = z.infer<typeof SupportApprovalInput>;
 
-/** PUT /v1/admin/support/policy (owners). `standingMonths` with `standing_configuration` only. */
+/** PATCH /v1/admin/support (owners, in person): the customer's rule. `standingMonths` with `standing_configuration` only. */
 export const SupportPolicyInput = z
   .object({
     mode: SupportPolicyMode,
@@ -173,7 +176,7 @@ export const SupportOverview = z.object({
   pending: z.array(SupportGrant),
   active: z.array(SupportGrant),
   /** The provider's operators who may ask for support access: names and platform roles. */
-  operators: z.array(z.object({ name: z.string(), role: z.string() })),
+  operators: z.array(z.object({ name: z.string(), role: PlatformRole })),
   /** Who supplies the service, from the vendor settings (null fields: not set). */
   provider: z.object({
     legalName: z.string().nullable(),
@@ -189,7 +192,7 @@ export type SupportOverview = z.infer<typeof SupportOverview>;
 export const SupportSessionStarted = z.object({ token: z.string(), expiresAt: Timestamp, grant: SupportGrant });
 export type SupportSessionStarted = z.infer<typeof SupportSessionStarted>;
 
-/** GET /v1/admin/support/session, inside a support session: what the console's banner says. */
+/** GET /v1/admin/me/support-session, inside a support session: what the console's banner says (leaving: POST /v1/admin/logout). */
 export const SupportSessionInfo = z.object({
   grantId: Id,
   scope: SupportScope,
