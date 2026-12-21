@@ -112,10 +112,14 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
 const hint = (key: string) => (key.length >= 12 ? key.slice(-4) : null);
 
 /**
- * The stored key's version, for a change to say which key it was made with: a short hash of its encrypted form, never
- * of the key (encrypted with a random IV, it changes whenever a key is saved and tells nothing of it); null for none.
+ * The stored key's version, for a change to say which key it was made with: the random IV its encryption drew (public
+ * by design in AES-GCM, drawn anew whenever a key is saved, and nothing of the key); null for none.
  */
-export const keyVersion = (enc: string | null): string | null => (enc === null ? null : createHash("sha256").update(enc).digest("base64url").slice(0, 22));
+export function keyVersion(enc: string | null): string | null {
+  if (enc === null) return null;
+  const [format, iv] = enc.split(".");
+  return format === "v1" && iv ? iv : "unknown";
+}
 
 /**
  * Whether a change's `apiKey` is the key stored already (or `null` with none stored): then the key does not change.
@@ -208,17 +212,29 @@ export function assertDestinationAsRead(saved: Pick<ModelConnectionRow, "provide
  * A change sent with the key it was read with (`expectedApiKeyVersion`) is for that key: 409 `key_changed` once another
  * one, or none, is stored. One that approves (`trustedPrivate: true`) sent with the approval it was read with
  * (`expectedTrustedPrivate`): 409 `approval_changed` once that differs, so an approval taken back meanwhile is not given
- * again by someone who did not see it go. Nothing to check for what was not sent.
+ * again by someone who did not see it go. Nothing to check for what was not sent, but for a change that `gives` the
+ * approval (one the connection would not keep without it): it says which key it gives it for, or it is a 400.
  */
 export function assertKeyAsRead(
   saved: Pick<ModelConnectionRow, "api_key_enc" | "trusted_private">,
   patch: Pick<ModelConnectionPatch, "expectedApiKeyVersion" | "expectedTrustedPrivate" | "trustedPrivate">,
+  gives: boolean,
 ): void {
+  if (gives && patch.expectedApiKeyVersion === undefined)
+    throw badRequest("an approval for confidential data is given for the key read: send its apiKeyVersion as expectedApiKeyVersion", [
+      { path: "expectedApiKeyVersion", message: "send the apiKeyVersion read with GET", code: "custom", reason: "key_version_required" },
+    ]);
   if (patch.expectedApiKeyVersion !== undefined && patch.expectedApiKeyVersion !== keyVersion(saved.api_key_enc))
     throw conflictBecause("the model connection's API key was changed or removed since it was read: read it again", "key_changed");
   if (patch.trustedPrivate === true && patch.expectedTrustedPrivate !== undefined && patch.expectedTrustedPrivate !== saved.trusted_private)
     throw conflictBecause("the model connection's approval for confidential data was changed since it was read: read it again", "approval_changed");
 }
+
+/** Whether a change gives the approval for confidential data: `trustedPrivate: true` where the connection would not keep it. */
+export const givesApproval = (
+  saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">,
+  patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "apiKey" | "trustedPrivate">,
+): boolean => patch.trustedPrivate === true && !trustAfter(saved, { ...patch, trustedPrivate: undefined });
 
 export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
   const set: Record<string, unknown> = {};
@@ -241,13 +257,13 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     if (!c) return null;
     // Checked first, on the row under the lock: a move saved meanwhile is seen, and nothing of this change is saved.
     assertDestinationAsRead(c, patch);
-    assertKeyAsRead(c, patch);
-    if (patch.apiKey === undefined && c.api_key_enc) {
-      assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
-    }
     // The key stored, sent again (a client that sends the whole connection): no change of key, nothing written for it
     // (its version stays), and the approval is kept.
     const apiKey = patch.apiKey !== undefined && !sameKey(d.key, c.api_key_enc, patch.apiKey) ? patch.apiKey : undefined;
+    assertKeyAsRead(c, patch, givesApproval(c, { ...patch, apiKey }));
+    if (patch.apiKey === undefined && c.api_key_enc) {
+      assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
+    }
     if (apiKey !== undefined) {
       set.api_key_enc = apiKey === null ? null : encrypt(d.key, apiKey);
       set.api_key_hint = apiKey === null ? null : hint(apiKey);

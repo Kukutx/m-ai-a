@@ -391,6 +391,7 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     );
     const stored = async () => (await sql<{ trusted_private: boolean; aliases: string[] }[]>`SELECT trusted_private, aliases FROM model_connections WHERE id = ${c.id}`)[0];
     const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+    const version = async () => ((await admin(keyB, "GET", "/model-connections", undefined, 200)) as { id: string; apiKeyVersion: string | null }[]).find((x) => x.id === c.id)!.apiKeyVersion;
 
     // Another path on the same origin, or another model: still the same service.
     expect(await patch({ baseUrl: "https://llm.example.com/v2", model: "bigger" }, 200)).toMatchObject({ trustedPrivate: true });
@@ -404,7 +405,9 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     expect(await patch({ baseUrl: "https://other.example.com/v1", apiKey: KEY, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false });
 
     // Approved again in the same change: kept for the new service.
-    expect(await patch({ baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard", "private"], trustedPrivate: true }, 200)).toMatchObject({ trustedPrivate: true });
+    expect(
+      await patch({ baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard", "private"], trustedPrivate: true, expectedApiKeyVersion: await version() }, 200),
+    ).toMatchObject({ trustedPrivate: true });
 
     // Another provider at the same address is another service too.
     expect(await patch({ provider: "anthropic", baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false });
@@ -421,17 +424,26 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     );
     const stored = async () => (await sql<{ trusted_private: boolean; api_key_hint: string | null }[]>`SELECT trusted_private, api_key_hint FROM model_connections WHERE id = ${c.id}`)[0];
     const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+    const version = async () => ((await admin(keyB, "GET", "/model-connections", undefined, 200)) as { id: string; apiKeyVersion: string | null }[]).find((x) => x.id === c.id)!.apiKeyVersion;
 
     // A new key while it serves private: refused, and nothing changes.
     const refused = await patch({ apiKey: "sk-another-account-0001" }, 400);
     expect(refused.error.details[0]).toMatchObject({ path: "aliases", reason: "private_external" });
     expect(await stored()).toEqual({ trusted_private: true, api_key_hint: "abcd" });
-    // Approved again with it: kept.
-    expect(await patch({ apiKey: "sk-another-account-0002", trustedPrivate: true }, 200)).toMatchObject({ trustedPrivate: true, apiKeyHint: "0002" });
+    // Approved again with it, saying which key was read: kept. Without that, refused (checked under the lock, where the
+    // key sent is told from the stored one).
+    const unsaid = await patch({ apiKey: "sk-another-account-0002", trustedPrivate: true }, 400);
+    expect(unsaid.error.details[0]).toMatchObject({ path: "expectedApiKeyVersion", reason: "key_version_required" });
+    expect(await stored()).toEqual({ trusted_private: true, api_key_hint: "abcd" });
+    expect(await patch({ apiKey: "sk-another-account-0002", trustedPrivate: true, expectedApiKeyVersion: await version() }, 200)).toMatchObject({ trustedPrivate: true, apiKeyHint: "0002" });
+    // Kept anyway (the whole connection sent back as read): nothing to say.
+    expect(await patch({ name: "Approved key", trustedPrivate: true }, 200)).toMatchObject({ trustedPrivate: true });
     // The key removed, leaving private: saved without the approval.
     expect(await patch({ apiKey: null, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false, hasApiKey: false });
+    // Given again: for the key read (none here), checked by the route as well.
+    expect((await patch({ trustedPrivate: true }, 400)).error.details[0]).toMatchObject({ reason: "key_version_required" });
+    await patch({ trustedPrivate: true, expectedApiKeyVersion: null }, 200);
     // Other changes keep it.
-    await patch({ trustedPrivate: true }, 200);
     expect(await patch({ name: "Approved key (renamed)", model: "bigger" }, 200)).toMatchObject({ trustedPrivate: true });
   });
 
@@ -448,7 +460,8 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
     const before = await stored();
     // A version of the stored key, never the key: another one for each key saved.
-    expect(c.apiKeyVersion).toMatch(/^[\w-]{22}$/);
+    expect(c.apiKeyVersion).toMatch(/^[\w-]{16}$/);
+    expect((await stored())!.api_key_enc).toContain(`.${c.apiKeyVersion}.`);
     expect(JSON.stringify(c)).not.toContain(KEY);
 
     // The whole connection sent back, its key included, while it serves private: saved, the approval and the key kept.
@@ -499,9 +512,9 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     // Another key, without the approval: the stale change would give it back for a key nobody approved.
     await patch({ apiKey: "sk-another-account-0002", trustedPrivate: false, aliases: ["standard"] }, 200);
     expect((await patch({ ...giveBack, ...asRead(stale) }, 409)).error).toMatchObject({ code: "conflict", details: { reason: "key_changed" } });
-    // Without the key's version, the approval it was read with says the same.
+    // Without the key's version, giving the approval is refused.
     const { expectedApiKeyVersion: _, ...noVersion } = asRead(stale);
-    expect((await patch({ ...giveBack, ...noVersion }, 409)).error).toMatchObject({ details: { reason: "approval_changed" } });
+    expect((await patch({ ...giveBack, ...noVersion }, 400)).error.details[0]).toMatchObject({ reason: "key_version_required" });
     expect(await stored()).toEqual({ trusted_private: false, aliases: ["standard"], api_key_hint: "0002" });
 
     // The key removed: the same.
@@ -510,7 +523,7 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     expect((await patch({ name: "Two admins", ...asRead(second) }, 409)).error).toMatchObject({ details: { reason: "key_changed" } });
 
     // The approval taken back by hand, with the same key.
-    await patch({ apiKey: KEY, trustedPrivate: true, aliases: ["standard", "private"] }, 200);
+    await patch({ apiKey: KEY, trustedPrivate: true, aliases: ["standard", "private"], expectedApiKeyVersion: null }, 200);
     const third = await read();
     await patch({ trustedPrivate: false, aliases: ["standard"] }, 200);
     expect((await patch({ ...giveBack, ...asRead(third) }, 409)).error).toMatchObject({ details: { reason: "approval_changed" } });
@@ -521,8 +534,9 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     expect(await patch({ name: "Two admins (renamed)", trustedPrivate: false, aliases: ["standard"], ...asRead({ ...(await read()), trustedPrivate: false }) }, 200)).toMatchObject({
       trustedPrivate: false,
     });
-    // Without them, as before.
-    expect(await patch(giveBack, 200)).toMatchObject({ trustedPrivate: true });
+    // Without them: a change that gives no approval saves as before; one that gives it says which key it is for.
+    expect(await patch({ name: "Two admins" }, 200)).toMatchObject({ trustedPrivate: false });
+    expect((await patch(giveBack, 400)).error.details[0]).toMatchObject({ reason: "key_version_required" });
 
     // Under the lock: a key saved after the route read the row is seen, and nothing of the change is saved.
     const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM model_connections WHERE id = ${c.id}`;

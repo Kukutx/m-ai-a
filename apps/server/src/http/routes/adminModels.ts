@@ -21,6 +21,7 @@ import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/error
 import {
   assertDestinationAsRead,
   assertKeyAsRead,
+  givesApproval,
   createConnection,
   deleteConnection,
   connectionError,
@@ -124,7 +125,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "`expectedProvider` and `expectedBaseUrl`, as read, make the change hold only while the connection still calls them, checked under the lock the save takes: " +
         "otherwise a 409 with `details.reason: \"destination_changed\"` and the current `provider` and `baseUrl`, and nothing is saved (1.0.55). Send them with a new `apiKey`: it then goes only where it was given for. " +
         "`expectedApiKeyVersion` (`apiKeyVersion` as read) holds it to the key it was read with: 409 `key_changed` once another key, or none, is stored. " +
-        "`expectedTrustedPrivate` (`trustedPrivate` as read), with `trustedPrivate: true`: 409 `approval_changed` when the approval stored is another (1.0.55).",
+        "`expectedTrustedPrivate` (`trustedPrivate` as read), with `trustedPrivate: true`: 409 `approval_changed` when the approval stored is another (1.0.55). " +
+        "A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send `expectedApiKeyVersion`: without it, a 400 with `details[].reason: \"key_version_required\"` (1.0.55).",
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
     async (c, { body }) => {
@@ -132,7 +134,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!current) throw notFound("model connection");
       // Before the checks of the change itself, which are for the destination it was made for (and again under the lock).
       assertDestinationAsRead(current, body);
-      assertKeyAsRead(current, body);
+      // A key sent is compared with the stored one under the lock (the same key sent again changes nothing): checked there.
+      assertKeyAsRead(current, body, givesApproval(current, { ...body, apiKey: undefined }));
       const problem = targetProblem({
         provider: body.provider ?? current.provider,
         baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
