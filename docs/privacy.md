@@ -265,14 +265,20 @@ A conversation stays on the device as the widget's storage says (above). What a 
   that conversation and no other. The closure is never lifted. Past its days, once the visitor deletes the kept
   conversation from the device (**Delete conversation**), or at **No**, the id ends on the server, kept or not: it gets
   no session any more, the sessions it has are refused at once, and a chat open with it elsewhere (a copy of the tab)
-  receives nothing more. The server keeps that record (the anonymous id, the conversation's id and its dates) while
-  the id owns a conversation, or for its days; retention then deletes it, and so does erasing the visitor's data. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing,
-  a new conversation, a sign-in or a request for a person) keeps nothing. A record kept on the device without that
+  receives nothing more. When the server cannot be told (no connection, after two more tries), the chat says the
+  conversation went from this device only, and that another tab open on it may still show it. An id that also reaches
+  a conversation a person was asked for in stays for that one: the conversation deleted is only hidden on the device.
+  The server keeps that record (the anonymous id, the conversation's id and its dates) while the id owns a
+  conversation, or for its days; retention then deletes it, and so does erasing the visitor's data. A choice the server
+  answers after the visitor moved on (**No**, **Delete conversation**, closing, a new conversation, a sign-in or a
+  request for a person, from the moment it is sent) keeps nothing. A record kept on the device without that
   closure (before 1.0.55, or one the server does not hold) is dropped and not taken up, and the visitor starts under a
   new id. **No** and **Delete conversation** drop the conversation's id and session from the tab at once; the language
   chosen, the privacy acknowledgement and another conversation kept on the device stay. One conversation is kept at a
   time on the device: keeping another replaces it, and the card and the menu say so. As a result:
-  - History shows the conversation kept last; earlier ones stay on the server until they expire.
+  - History shows the conversation kept last, also after **New conversation** started the next one under a new id,
+    and the one the tab left for it; each is read and deleted with its own id, and opening one makes its id the tab's.
+    Earlier ones stay on the server until they expire.
   - In the console, each conversation comes from a visitor of its own, and **Answers used** counts each as one visitor.
   - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
     The limits per address still hold, sessions included (one per conversation instead of one per tab).
