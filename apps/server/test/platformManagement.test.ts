@@ -202,6 +202,10 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     const [g] = await t.sql<{ status: string; end_reason: string }[]>`SELECT status, end_reason FROM support_grants WHERE id = ${entered.body.grant.id}`;
     expect(g).toEqual({ status: "ended", end_reason: "management_ended" });
     expect(reasonOf(await enter(ops, customer.id))).toBe("not_managed");
+    // Without SUPPORT_ACCESS, the steps of a grant of a customer we no longer manage do not exist for it.
+    const grantId = entered.body.grant.id as string;
+    expect((await platform(ops.token, "POST", `/support-grants/${grantId}/enter`, undefined, await code(ops))).status).toBe(404);
+    expect((await platform(ops.token, "POST", `/support-grants/${grantId}/extension`, { hours: 1, reason: REASON }, await code(ops))).status).toBe(404);
     const [entry] = await t.sql<{ changes: { ended: string[]; before: string } }[]>`
       SELECT changes FROM audit_log WHERE tenant_id = ${customer.id} AND action = 'tenant.management' ORDER BY id DESC LIMIT 1`;
     expect(entry!.changes).toMatchObject({ before: "managed", ended: [entered.body.grant.id] });
