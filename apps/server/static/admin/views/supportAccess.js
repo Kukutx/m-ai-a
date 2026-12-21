@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings: what the provider can see and when
 import { plural, tx } from "../lib/i18n.js";
-import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice } from "../lib/ui.js";
+import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice, present } from "../lib/ui.js";
 import { me } from "../lib/auth.js";
 
 /** What each scope lets the provider's operator do, as the approval names it. */
@@ -41,33 +41,36 @@ const ownerInPerson = () => me?.type === "user" && me?.role === "owner";
  */
 export function supportCard() {
   const card = h("div", { class: "card", id: "support-access", hidden: true });
+  // Never rejects: a failure, an answer this card cannot read included, shows on the card.
   const load = async () => {
-    let view;
-    let history;
     try {
-      [view, history] = await Promise.all([api("GET", "/support"), api("GET", "/support/grants?limit=20")]);
+      const [view, history] = await Promise.all([api("GET", "/support"), api("GET", "/support/grants?limit=20")]);
+      if (!view.available && !history.items.length && !view.management.setAt) return card.remove();
+      // replaceChildren() would print a left-out part (null) as text.
+      const parts = present(draw(view, history.items, load));
+      card.hidden = false;
+      card.replaceChildren(...parts);
     } catch (err) {
       card.hidden = false;
-      return card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
+      card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
     }
-    if (!view.available && !history.items.length && !view.management.setAt) return card.remove();
-    card.hidden = false;
-    card.replaceChildren(...draw(view, history.items, load));
   };
   void load();
   return card;
 }
 
 function draw(v, history, reload) {
-  const provider = v.provider.legalName || tx("The provider");
+  // The provider's legal name, or null: without it each sentence has its own wording, since «the provider» does not fit
+  // every place a name does (it. «da {0}» against «dal fornitore»).
+  const legal = v.provider.legalName || null;
   const live = v.available;
   return [
     h("h2", { text: tx("What the provider can see and when") }),
     helpLine(
-      tx("Without asking, {0} sees only this organization's name, status, sites and figures.", provider),
+      legal ? tx("Without asking, {0} sees only this organization's name, status, sites and figures.", legal) : tx("Without asking, the provider sees only this organization's name, status, sites and figures."),
       tx("Sites: their names, kinds and readiness. Figures: usage in tokens, sources that fail, people waiting for an answer, when the assistant and the console were last used, how many users there are and how many owners have not set up two-step verification. Never conversations, visitors' data, knowledge or e-mail addresses: for those, the provider asks for support access and an owner decides."),
     ),
-    managementBlock(v.management, provider, reload),
+    managementBlock(v.management, legal, reload),
     live ? policyForm(v, reload) : h("p", { class: "muted small", text: tx("Support access does not reach this organization now: the history stays here.") }),
     live && v.pending.length ? h("h3", { text: tx("Requests waiting") }) : null,
     ...(live ? v.pending.map((g) => pendingBlock(g, reload)) : []),
@@ -95,7 +98,7 @@ function setLine(m) {
  * an e-mail at each entry, a revoke stops new entries until an owner allows them again (the button), the rule «Off»
  * stops them all. Its state only, after being managed: since when.
  */
-function managementBlock(m, provider, reload) {
+function managementBlock(m, legal, reload) {
   if (m.mode !== "managed") {
     return m.setAt ? h("p", { class: "muted small", text: `${tx("Not managed by the provider: it asks an owner for any access.")} ${setLine(m)}` }) : null;
   }
@@ -105,7 +108,8 @@ function managementBlock(m, provider, reload) {
     type: "button",
     text: tx("Allow entries again"),
     onclick: async () => {
-      if (!(await confirmAction(ask(tx("Let the operators of {0} enter again without asking each time?"), provider), tx("Allow")))) return;
+      const question = legal ? ask(tx("Let the operators of {0} enter again without asking each time?"), legal) : tx("Let the provider's operators enter again without asking each time?");
+      if (!(await confirmAction(question, tx("Allow")))) return;
       try {
         await api("POST", "/support/management/allow");
         await reload();
@@ -126,9 +130,11 @@ function managementBlock(m, provider, reload) {
   return h(
     "section",
     { "aria-label": tx("Managed by the provider") },
-    h("h3", { text: tx("Managed by {0}", provider) }),
+    h("h3", { dir: "auto", text: legal ? tx("Managed by {0}", legal) : tx("Managed by the provider") }),
     helpLine(
-      tx("{0} manages this organization: its operators enter this console without asking each time. You get an e-mail at each entry.", provider),
+      legal
+        ? tx("{0} manages this organization: its operators enter this console without asking each time. You get an e-mail at each entry.", legal)
+        : tx("The provider manages this organization: its operators enter this console without asking each time. You get an e-mail at each entry."),
       tx("They read the configuration and the figures and change assistants, knowledge, playbooks and quality tests. Conversations and quality-test cases always wait for an owner. Every page they open is in the audit log. Revoking an entry stops new entries without asking until an owner allows them again; turning support access off stops them all."),
     ),
     setLine(m) ? h("p", { class: "muted small", dir: "auto", text: setLine(m) }) : null,
@@ -324,19 +330,19 @@ function activeTable(list, reload) {
     return h(
       "tr",
       {},
-      h("td", {}, grantFacts(g), extension, msg),
-      h("td", { class: "small", text: fmtDate(g.expiresAt) }),
-      h("td", { class: "small", text: g.openSessions ? tx("Yes") : tx("No") }),
-      h("td", {}, revoke),
+      h("td", { "data-label": tx("Who and why") }, grantFacts(g), extension, msg),
+      h("td", { class: "small", "data-label": tx("Until"), text: fmtDate(g.expiresAt) }),
+      h("td", { class: "small", "data-label": tx("In the console now"), text: g.openSessions ? tx("Yes") : tx("No") }),
+      h("td", { class: "row" }, revoke),
     );
   };
-  return h("table", {}, headRow(tx("Who and why"), tx("Until"), tx("In the console now"), ""), h("tbody", {}, list.map(row)));
+  return h("table", { class: "stacked" }, headRow(tx("Who and why"), tx("Until"), tx("In the console now"), ""), h("tbody", {}, list.map(row)));
 }
 
 function historyTable(list) {
   return h(
     "table",
-    {},
+    { class: "stacked" },
     headRow(tx("Who and why"), tx("Status"), tx("Asked"), tx("Decided by")),
     h(
       "tbody",
@@ -345,10 +351,10 @@ function historyTable(list) {
         h(
           "tr",
           {},
-          h("td", {}, grantFacts(g)),
-          h("td", { class: "small", text: STATUS_NAME()[g.status] ?? g.status }),
-          h("td", { class: "small", text: fmtDate(g.requestedAt) }),
-          h("td", { class: "small", dir: "auto", text: approvalText(g) }),
+          h("td", { "data-label": tx("Who and why") }, grantFacts(g)),
+          h("td", { class: "small", "data-label": tx("Status"), text: STATUS_NAME()[g.status] ?? g.status }),
+          h("td", { class: "small", "data-label": tx("Asked"), text: fmtDate(g.requestedAt) }),
+          h("td", { class: "small", "data-label": tx("Decided by"), dir: "auto", text: approvalText(g) }),
         ),
       ),
     ),
