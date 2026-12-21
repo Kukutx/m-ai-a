@@ -1631,8 +1631,9 @@ const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [co
 /**
  * Holds off changes to a dialog's `form` while its save `run` runs: its text fields are read-only (the focus and the
  * cursor stay, and text can be selected and copied) and its other controls ignore clicks and keys. A dialog closes once
- * saved, so what would be changed meanwhile would be lost without a word. A page form stays open to changes: what is
- * typed while it saves stays unsaved (guardUnsaved).
+ * saved, so what would be changed meanwhile would be lost without a word. A page form, and a dialog's form with a save
+ * bar (it stays open after its save, data-stays-open), stay open to changes: what is typed while it saves stays unsaved
+ * (guardUnsaved).
  */
 const holding = new WeakSet();
 function holdWhileSaving(form, run) {
@@ -1666,7 +1667,7 @@ export function busySubmit(event, action) {
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
   if (typeof HTMLFormElement !== "function" || !(form instanceof HTMLFormElement)) return run;
   // A dialog closes once its form is saved: what would be typed meanwhile is held off instead of lost.
-  if (form.closest("dialog[data-modal]")) holdWhileSaving(form, run);
+  if (form.closest("dialog[data-modal]") && !form.hasAttribute("data-stays-open")) holdWhileSaving(form, run);
   // The form's save while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
   if (savesWith(form, event.submitter) && !running.has(form)) {
     const at = sent.get(form);
