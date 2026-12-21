@@ -2,14 +2,15 @@
 //
 //   node scripts/widget-style-diff.mjs --before v1.0.53 [--after <ref>|.] [--preset institutional] [--only <regex>]
 //
-// Each state (start, answer, a person's reply, the wait, the offer of a person, resume, the menu, history, right to
-// left, dark, forced colours, reduced motion, a short window, the privacy acknowledgement, the list and boxed variants,
-// at a phone with text at 125 %, 1366 x 768 and 2553 x 1382 at 1.5) is driven the same way with the widget files of
-// each version, on one server (this checkout's) with the same settings and data. Then every element of the widget's
-// shadow root (with ::before, ::after, ::placeholder and ::marker) is read with getComputedStyle, with its box, and the
-// two versions are compared value by value. Elements are paired by their path of tags and classes, so an element
-// added or removed in between is listed as such and the rest still pair up. The chat's CSS rules, as the browser
-// parsed them, are compared too, and screens are taken of the main states, with a picture of the pixels that differ.
+// Each state (the button with the chat closed, start, answer, a person's reply, the wait, the offer of a person,
+// resume, the menu, history, right to left, dark, forced colours, reduced motion, a short window, the privacy
+// acknowledgement, the list and boxed variants, at a phone with text at 125 %, 1366 x 768 and 2553 x 1382 at 1.5) is
+// driven the same way with the widget files of each version, on one server (this checkout's) with the same settings and
+// data. Then every element of the widget's shadow root (with ::before, ::after, ::placeholder and ::marker) is read
+// with getComputedStyle, with its box, and the two versions are compared value by value. Elements are paired by their
+// path of tags and classes, so an element added or removed in between is listed as such and the rest still pair up. The
+// chat's CSS rules, as the browser parsed them, are compared too, and screens are taken of the main states, with a
+// picture of the pixels that differ.
 //
 // --before, --after  a tag, branch or commit; "." is this checkout as built (`pnpm -r build`). Default --after: ".".
 //                    A ref's widget is built once in a copy of the repository at that commit (git archive, pnpm
@@ -218,6 +219,7 @@ const SIZES = {
 };
 // [variant, size, colour scheme, state, media, main screen]
 const STATES = [
+  ...["phone", "1366"].map((size) => ["bubble", size, "light", "closed", null, true]),
   ...["phone", "1366", "2553"].flatMap((size) => ["start", "answer", "operator"].map((state) => ["bubble", size, "light", state, null, true])),
   ["bubble", "1366", "dark", "answer", null, true],
   ["bubble", "1366", "dark", "start", null, false],
@@ -288,14 +290,15 @@ async function drive(side, r) {
   await page.waitForSelector(W, { state: "attached" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(800);
-  await open();
+  // "closed": the button and its teaser as a page shows them before anyone opens the chat.
+  if (r.state !== "closed") await open();
   if (r.variant === "list")
     await page.evaluate(() => {
       const host = document.querySelector("[data-m-ai-a]");
       host.setAttribute("data-ga-suggestions", "list");
       host.setAttribute("data-ga-messages", "boxed");
     });
-  if (r.state !== "start") {
+  if (r.state !== "start" && r.state !== "closed") {
     const input = page.locator(`${W} .ga-input`);
     await input.fill(r.state === "offer" ? "Vorrei parlare con un operatore" : "Quali sono gli orari dell'anagrafe?");
     await input.press("Enter");
@@ -334,7 +337,7 @@ async function drive(side, r) {
       if (at < 0 || !(await shadow(".ga-history, .ga-history-new"))) notes.push("no history");
     }
   }
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(r.state === "closed" ? 4500 : 1500);
   if (r.state !== "menu") await page.mouse.move(5, 5);
   await page.waitForTimeout(300);
   const dump = await page.evaluate(() => {
@@ -452,7 +455,7 @@ for (const r of RUNS) {
     // The same part of the window on both: the panel and what is beside it, or the whole phone screen.
     const left = [b.panel, a.panel].filter((x) => x !== null);
     const vp = res.after.size.viewport;
-    const x0 = res.after.size.mobile || !left.length ? 0 : Math.max(0, Math.min(...left) - 24);
+    const x0 = res.after.size.mobile || !left.length || r.state === "closed" ? 0 : Math.max(0, Math.min(...left) - 24);
     const clip = x0 ? { x: x0, y: 0, width: vp.width - x0, height: vp.height } : undefined;
     for (const side of ["before", "after"]) {
       shots[side] = await res[side].page.screenshot({ clip });
