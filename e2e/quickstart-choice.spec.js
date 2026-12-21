@@ -1,5 +1,6 @@
 // Quick setup (1.0.55): no template is chosen for the person, the dialog has «Cancel» as every other one, and after
-// «Create» the focus is on what the dialog says now, not lost on the page behind it.
+// «Create» the focus is on what the dialog says now, not lost on the page behind it. A second assistant of one template
+// gets a number in its name, and «Fine-tune the assistant» opens the assistant just made.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -38,5 +39,43 @@ test("Quick setup chooses no template, can be cancelled, and keeps the focus aft
     for (const w of widgets.filter((x) => x.name?.includes(name))) await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers });
     const assistants = await (await page.request.get("/v1/admin/assistants", { headers })).json();
     for (const a of assistants.filter((x) => x.name === name)) await page.request.delete(`/v1/admin/assistants/${a.id}`, { headers });
+  }
+});
+
+test("Quick setup names a second assistant of one template apart, and «Fine-tune» opens the one it made", async ({ page }) => {
+  const headers = auth();
+  await signIn(page);
+  await openPage(page, "assistants");
+  await page.getByRole("button", { name: "Quick setup" }).click();
+  const dialog = page.getByRole("dialog", { name: "Quick setup" });
+  const template = dialog.getByRole("radio").first();
+  await template.check();
+  const first = await dialog.getByLabel(/^Name/).inputValue();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  // An assistant with that name exists (made here if none): the next one of the same template gets a number.
+  const listed = async () => (await (await page.request.get("/v1/admin/assistants", { headers })).json()).map((a) => a.name);
+  const made = [];
+  if (!(await listed()).includes(first)) made.push((await (await page.request.post("/v1/admin/assistants", { headers, data: { name: first } })).json()).id);
+  const taken = new Set(await listed());
+  let n = 2;
+  while (taken.has(`${first} (${n})`)) n++;
+  const second = `${first} (${n})`;
+  try {
+    await page.getByRole("button", { name: "Quick setup" }).click();
+    await template.check();
+    await expect(dialog.getByLabel(/^Name/)).toHaveValue(second);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+    // «Fine-tune the assistant» opens the assistant just made, not the list behind the dialog.
+    await dialog.getByRole("link", { name: "Fine-tune the assistant" }).click();
+    await expect(page.getByRole("dialog", { name: `Edit ${second}` })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    const widgets = await (await page.request.get("/v1/admin/widgets", { headers })).json();
+    const assistants = await (await page.request.get("/v1/admin/assistants", { headers })).json();
+    const ours = assistants.filter((a) => a.name === second).map((a) => a.id).concat(made);
+    for (const w of widgets.filter((x) => ours.includes(x.assistantId))) await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers });
+    for (const id of ours) await page.request.delete(`/v1/admin/assistants/${id}`, { headers });
   }
 });

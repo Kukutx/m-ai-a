@@ -69,9 +69,10 @@ export async function quickStart(signal) {
   // Listed in the console's language; what is created speaks the installation's (English when a template has none in it).
   await installation();
   const locale = templateLocale(installationLanguage() ?? LANG);
-  const [templates, own] = await Promise.all([
+  const [templates, own, existing] = await Promise.all([
     api("GET", `/assistant-templates?locale=${LANG}`).catch(() => []),
     locale === LANG ? null : api("GET", `/assistant-templates?locale=${locale}`).catch(() => null),
+    api("GET", "/assistants").catch(() => []),
   ]);
   const ownOf = (t) => (t.id && own?.find((o) => o.id === t.id)) || t;
   // The language the template texts used are in (the console's when the other list could not be read).
@@ -98,7 +99,15 @@ export async function quickStart(signal) {
       h("span", {}, h("strong", { text: t.name }), h("span", { class: "small muted", text: t.description })),
     ),
   );
-  const defaultName = (t) => (t?.id ? ownOf(t).name : tx("Assistant"));
+  // A name another assistant has gets a number, so two quick setups of one template can be told apart in the list.
+  const taken = new Set(existing.map((a) => a.name));
+  const unique = (name) => {
+    if (!taken.has(name)) return name;
+    let n = 2;
+    while (taken.has(`${name} (${n})`)) n++;
+    return `${name} (${n})`;
+  };
+  const defaultName = (t) => unique(t?.id ? ownOf(t).name : tx("Assistant"));
   const f = {
     website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: tx("e.g. {0}", "https://www.example.com") }),
     name: h("input", { required: true, maxlength: 100, value: defaultName(picked) }),
@@ -242,7 +251,8 @@ function done(r, s) {
       { class: "row" },
       copyButton(r.snippet),
       h("a", { class: "btn", href: demo, target: "_blank", rel: "noopener", text: tx("Try it on a sample page") }),
-      h("a", { class: "btn", href: "#/assistants", onclick: () => document.querySelector("dialog[open]")?.close(), text: tx("Fine-tune the assistant") }),
+      // Opens the assistant just made; leaving the page closes this dialog (lib/ui.js, modal).
+      h("a", { class: "btn", href: `#/assistants?open=${encodeURIComponent(r.assistant.id)}`, text: tx("Fine-tune the assistant") }),
     ),
     h("h3", { text: tx("Readiness check") }),
     readinessBox(r.widget.id),
