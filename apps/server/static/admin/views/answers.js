@@ -492,7 +492,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               // Saved, but not marked as written for the reply or the gap: the dialog stays, and Save sends the same
               // answer again (savedAnswer), which marks it.
               msg.replaceChildren(h("div", { class: "notice warn", role: "alert", text: tx("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", at) }));
-              msg.scrollIntoView({ block: "nearest" });
+              // Whole, above the buttons that stay at the dialog's bottom edge (a phone).
+              msg.scrollIntoView({ block: "center" });
               return;
             }
             dlg.close();

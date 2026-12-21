@@ -1,6 +1,6 @@
 // A verified answer saved for a reply or a gap (1.0.55): a save whose mark could not be written keeps the dialog open
 // with the reason, and Save sends the same answer again, which marks it. A question already answered opens on that
-// answer, never on the assistant's reply. A visitor's message of several lines is one question, so two gaps that start
+// answer, never on the assistant's reply, and one found only when saving is replaced once agreed. A visitor's message of several lines is one question, so two gaps that start
 // with the same greeting are answered apart.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
@@ -96,6 +96,40 @@ test("«Correct this answer» on a question that already has a verified answer o
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await expect(dialog.getByLabel("Save in")).toHaveValue(source.id);
     await expect(dialog.locator('textarea[name="answer"]')).toHaveValue("All'ufficio relazioni con il pubblico.");
+  } finally {
+    await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("an answer the dialog did not show is replaced only after a question that shows its text; Cancel keeps it", async ({ page, baseURL }) => {
+  const word = unique();
+  const question = `Dove si ritira il badge ${word}?`;
+  const other = `Quando apre lo sportello ${word}?`;
+  const source = await adminApi(page, "POST", "/sources", { name: `Rewritten answers ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await askAsVisitor(page, baseURL, question);
+    await adminApi(page, "PUT", `/sources/${source.id}/answers`, { question: other, answer: "Dal lunedì al venerdì." });
+    await signIn(page);
+    await openPage(page, "conversations");
+    const reply = await openReply(page, question);
+    await reply.getByRole("button", { name: "Correct this answer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    // The question rewritten to one the source already answers, after its text was shown for another.
+    await dialog.locator('textarea[name="question"]').fill(other);
+    await dialog.locator('textarea[name="answer"]').fill("Tutti i giorni.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    const confirm = page.getByRole("dialog", { name: "Replace the answer this question already has?" });
+    await expect(confirm).toContainText("Dal lunedì al venerdì.");
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.locator(".notice.warn")).toHaveText("Not saved: the answer the question already has stays as it is.");
+    expect((await adminApi(page, "GET", `/sources/${source.id}/answers`)).map((a) => a.answer)).toEqual(["Dal lunedì al venerdì."]);
+
+    // Replaced once agreed: the same answer, with the new text.
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await confirm.getByRole("button", { name: "Replace" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await adminApi(page, "GET", `/sources/${source.id}/answers`)).map((a) => [a.question, a.answer])).toEqual([[other, "Tutti i giorni."]]);
   } finally {
     await adminApi(page, "DELETE", `/sources/${source.id}`);
   }
