@@ -99,10 +99,11 @@ test("says what to fix on AWS when Bedrock refuses the test", async ({ page }) =
   await expectAccessible(page, { include: "dialog[open]" });
 });
 
-// Pictures for the review, in Italian with the light theme: a laptop (1366 × 768), a wide screen (1920 × 1080) and a
-// phone of 390 px with its text at 125 % (312 CSS px). Saved in the test's output folder.
+// Pictures for the review, in Italian with the light theme: a laptop (1366 × 768), a desktop (1440 × 900), a wide screen
+// (1920 × 1080) and a phone of 390 px with its text at 125 % (312 CSS px). Saved in the test's output folder.
 for (const [device, viewport] of [
   ["laptop", { width: 1366, height: 768 }],
+  ["desktop", { width: 1440, height: 900 }],
   ["wide", { width: 1920, height: 1080 }],
   ["phone", { width: 312, height: 675 }],
 ]) {
