@@ -1,6 +1,7 @@
 /**
  * Writes generated/console.css: every theme as CSS variables and the Tailwind 4 theme that maps them to utility
- * names (bg-primary, text-sm, p-4, rounded-md, shadow-sm, font-heading…). The default theme is on :root (light on
+ * names (bg-primary, text-sm, p-4, rounded-md, shadow-sm, font-heading…), and the side menu's breakpoint as the
+ * `side-menu:` variant. The default theme is on :root (light on
  * :root and .light, dark on .dark); every other theme is the same variables under [data-console-theme="<name>"],
  * light and dark, so the attribute on <html> switches the whole look. Tailwind's own text sizes, radii, shadows and
  * fonts are cleared first, so a component can only use what the tokens define. `node src/generate.ts` writes it;
@@ -80,6 +81,8 @@ export function consoleCss(): string {
     "  --radius-*: initial;",
     "  --font-*: initial;",
     `  --tracking-code: ${consoleShape.trackingCode};`,
+    `  --container-page: ${consoleShape.page.width};`,
+    `  --container-page-wide: ${consoleShape.page.wideWidth};`,
 
     "}",
     "",
@@ -101,6 +104,11 @@ export function consoleCss(): string {
     "  --radius-2xl: calc(var(--radius) * 2.4);",
     "  --radius-pill: var(--pill-radius);",
     "}",
+    "",
+    "/* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */",
+    `@custom-variant side-menu (@media (width >= ${consoleShape.sidebar.breakpoint}));`,
+    "/* wide-page: a screen wide enough for the page's wider content (consoleShape.page.wideFrom). */",
+    `@custom-variant wide-page (@media (width >= ${consoleShape.page.wideFrom}));`,
     "",
   ].join("\n");
 }

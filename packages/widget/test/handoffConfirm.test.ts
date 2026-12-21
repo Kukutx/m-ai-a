@@ -265,7 +265,7 @@ describe("asking before passing the visitor to a person (1.0.47)", () => {
     await until(() => w.$(".ga-wait-text")!.textContent === IT.handoffWaitingFor.replace("{n}", "5"));
   });
 
-  it("No sends nothing, and Escape is No: the chat stays open, the focus goes back to the input", async () => {
+  it("No sends nothing, and Escape is No: the chat stays open, the start as it was, the focus back in the input", async () => {
     const s = server();
     const w = tab();
     await until(() => w.person()?.hidden === false);
@@ -273,15 +273,16 @@ describe("asking before passing the visitor to a person (1.0.47)", () => {
     await until(() => w.button(HO.no));
     w.button(HO.no)!.click();
     await until(() => !w.card());
-    // The answer stays as a line; the focus goes back to the input.
-    expect(w.notices()).toEqual([IT.offerNo]);
+    // Nothing said yet: no line above the start (it stayed above every new start up to 1.0.54); the focus goes back to
+    // the input.
+    expect(w.notices()).toEqual([]);
     expect(w.$(".ga-welcome")).not.toBeNull();
     await until(() => w.root.activeElement === w.$(".ga-input"));
     w.person()!.click();
     await until(() => w.root.activeElement === w.card());
     w.card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
     await until(() => !w.card());
-    expect(w.notices()).toEqual([IT.offerNo]);
+    expect(w.notices()).toEqual([]);
     expect(w.$(".ga-welcome")).not.toBeNull();
     expect(w.$(".ga-panel")!.hidden).toBe(false);
     await until(() => w.root.activeElement === w.$(".ga-input"));

@@ -429,16 +429,14 @@ The page has two tables:
 ### Connect a model with an API key
 
 1. Create the key in your provider's account. Check with your DPO the provider's terms and the region where data is processed.
-2. **Connect a model** → **Kind of server**: **Anthropic (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
-3. **Name**: only shown in this list.
-4. **Server address (base URL)**: filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
+2. **Connect a model** → **Provider**: **Anthropic (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
+3. **Model**: the recommended one is already chosen (for Claude, **Claude Opus 5.5**). Pick another from the list, or **Other…** to type the name your provider gives. Once the key is pasted, the list is the server's own.
+4. **Server address** (not for Claude): filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
 5. **API key**: paste it. It is stored encrypted and never shown again; later you see only its last characters.
-6. **Load the server's models** and pick one in **Model**, or type the model name your provider gives.
-7. **Test the connection**: the model is asked for a one-word reply. You should read **Works** and "Replied in …" (milliseconds or seconds) with the reply. Otherwise "It did not work:" with the reason.
-8. **Answers for these types**: **Standard** is ticked. If this is your only model, that is enough.
-9. Optional **Price per million input tokens** and **output tokens**, from the provider's price list, in any currency. They are used only for **Estimated cost** on the Overview.
-10. Tick **The model can see images** if it can (needed when visitors attach screenshots). For a small local model, fill in **Context window (tokens)**; otherwise leave it empty.
-11. Leave **Use this model (when off, the next model in the list answers)** ticked and press **Connect**.
+6. **Test the connection**: the model is asked for a one-word reply. You should read **Works** and "Replied in …" (milliseconds or seconds) with the reply. Otherwise "It did not work:" with the reason.
+7. Press **Connect**. The rest is under **Advanced settings**, closed, and usually needs no change: **Name** (the model's name until you change it; only shown in this list); **Used for** (**Standard** is ticked: if this is your only model, that is enough; **Another type** for an alias of your own); **Approved for confidential data**; **Where it processes the data**; **Price per million tokens**, **Input** and **Output** (for a model the console knows, the provider's list price in USD, which you can change to your contract's; used only for **Estimated cost** on the Overview); **AI marking**; **Available until**; for a server other than Claude, **Context window (tokens)** (only for a small local model) and **The model can see images** (needed when visitors attach screenshots); and **Use this model**, ticked.
+
+A model that processes the data outside the EU (Claude, for example) shows a note under **Provider**: check with your DPO that the provider's contract allows it.
 
 For a **local model**, the address must be reachable from the assistant server, not from your computer: `localhost` means the assistant server itself. Servers on your internal network must also be allowed in the server's configuration: ask technical support. Until then the model is marked "cannot be called".
 
@@ -451,11 +449,11 @@ When sources are synced, your knowledge (pages, documents) goes to the search mo
 ### Replace a key, test a model
 
 - **New key** (expired, revoked, moved to another account): **Edit**, paste it in **API key** (empty keeps the old one), **Test the connection**, **Save**.
-- **Another server address or kind of server**: a saved key is sent only to the address it was saved for. When the address moves to another site, or you change **Kind of server**, paste the key again: otherwise **Save**, **Load the server's models** and **Test the connection** say so under **API key**. A new path on the same site keeps the key. The same holds for the headers of actions and MCP servers, and for the client secret of single sign-on.
+- **Another server address or kind of server**: a saved key is sent only to the address it was saved for. When the address moves to another site, or you change **Provider**, paste the key again: otherwise **Save** and **Test the connection** say so under **API key**, and the model list does not load. A new path on the same site keeps the key. The same holds for the headers of actions and MCP servers, and for the client secret of single sign-on.
 - **Test** in the list checks a saved model in one click. Use it after every alert on the Overview.
-- **Available until** (optional): the last day the model or its key can be used, when the provider has announced the model's retirement or the key has an expiry date. From 60 days before, the list shows **ending soon** and the Overview and the readiness check warn you. The model keeps answering: connect the next one in time.
-- **Where it processes the data**: **Automatic** reads it from the address: **In the EU** for AWS or Google regions in the EU, **Outside the EU** for Claude, OpenAI's standard address and regions outside the EU (London and Zurich included), **Not known** for other providers and for OpenAI's European address, whose region is Europe with Switzerland, not only the EU. A model on your network counts where your server runs (**Settings → Vendor details → Hosting country**). A relay on your network that passes the questions to another provider (LiteLLM, for example) counts there too, though it may send them elsewhere: set its region by hand. When the provider's contract says otherwise, choose **In the EU**, **Outside the EU** or **Not known**. An Azure "EU Data Zone" follows the EU Data Boundary, which may include Norway and Switzerland: check before choosing **In the EU**. Your choice holds for that address and model: when you change either, it goes back to **Automatic**, and the list says so after saving. The list shows it next to each model (**EU**, **outside the EU**, **region not known**).
-- **How answers are marked as AI-generated**: as the provider or whoever runs your model server states it: **By the model's provider (upstream)**, **vLLM watermark (vllm-gumbel)** or **Not marked (none)**. With **Not stated**, or a model that does not mark them, the readiness check gives advice. It is your statement: the console does not check it. For the models of the server's configuration, whoever runs the server states it there.
+- **Available until** (under **Advanced settings**, optional): the last day the model or its key can be used, when the provider has announced the model's retirement or the key has an expiry date. From 60 days before, the list shows **ending soon** and the Overview and the readiness check warn you. The model keeps answering: connect the next one in time.
+- **Where it processes the data** (under **Advanced settings**): **Automatic** reads it from the address: **In the EU** for AWS or Google regions in the EU, **Outside the EU** for Claude, OpenAI's standard address and regions outside the EU (London and Zurich included), **Not known** for other providers and for OpenAI's European address, whose region is Europe with Switzerland, not only the EU. A model on your network counts where your server runs (**Settings → Vendor details → Hosting country**). A relay on your network that passes the questions to another provider (LiteLLM, for example) counts there too, though it may send them elsewhere: set its region by hand. When the provider's contract says otherwise, choose **In the EU**, **Outside the EU** or **Not known**. An Azure "EU Data Zone" follows the EU Data Boundary, which may include Norway and Switzerland: check before choosing **In the EU**. Your choice holds for that address and model: when you change either, it goes back to **Automatic**, and the list says so after saving. The list shows it next to each model (**EU**, **outside the EU**, **region not known**).
+- **AI marking** (under **Advanced settings**): how answers are marked as AI-generated, as the provider or whoever runs your model server states it: **By the model's provider (upstream)**, **vLLM watermark (vllm-gumbel)** or **Not marked (none)**. With **Not stated**, or a model that does not mark them, the readiness check gives advice. It is your statement: the console does not check it. For the models of the server's configuration, whoever runs the server states it there.
 - **After a change of model** (a new model; another address or model; a model turned on again or given other types), and after you change an assistant's **Model type**, the console offers to run again the quality tests of the assistants concerned: press **Run** or **Run all** (each run uses model tokens, so nothing starts on its own), then compare with the last results.
 
 ### Automatic fallback
@@ -468,7 +466,7 @@ If the first model of an alias fails before it starts writing (key refused, no c
 
 **Common mistakes.**
 
-- A key of one provider under another **Kind of server**, or copied with a missing character.
+- A key of one provider under another **Provider**, or copied with a missing character.
 - A model name with a typo: "the model was not found on the server".
 - An account with no credit left: answers silently move to the backup.
 - `localhost` as the address of a local model running on another machine.

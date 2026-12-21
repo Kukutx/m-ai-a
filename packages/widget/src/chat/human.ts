@@ -484,6 +484,8 @@ export class Human {
    * card (a card gone by shows its heading), in the card's language (1.0.54). The person button's card goes, unless it
    * offered the office's contacts while nobody could answer (1.0.54): it stays with them, without its buttons, unless the
    * request was left (its notice has them then).
+   * Answered No before anything was said, no line: the start screen is back as it was (a line there would stay above every
+   * new start).
    */
   closeOffer(vm: ViewMessage, said?: "y" | "n" | "l") {
     const p = vm.proposal;
@@ -500,6 +502,7 @@ export class Human {
       const t = env.in?.(x?.lang)[0] ?? env.t;
       const last = this.chat.messages.at(-1);
       if (said === "n" && last?.role === "notice" && last.content === t.offerNo) return;
+      if (said === "n" && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", saidText(t, said)));
       return;
     }

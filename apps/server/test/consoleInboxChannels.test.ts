@@ -137,7 +137,14 @@ describe("console: the Inbox's channels", () => {
 describe("console: the Inbox's words fit every channel", () => {
   const dir = join(import.meta.dirname, "..", "static", "admin");
   const catalog = (lang: string) => JSON.parse(readFileSync(join(dir, "i18n", `${lang}.json`), "utf8")) as Record<string, string>;
-  const texts = (file: string) => [...readFileSync(join(dir, file), "utf8").matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
+  // Conversations' CSV export keeps the columns and values of 1.0.53 («Visitor»): a file other programs read, not words
+  // the Inbox shows (consoleChannelWords.test.ts pins it).
+  const withoutCsv = (source: string) => {
+    const from = source.indexOf("async function exportCsv(");
+    const to = from < 0 ? -1 : source.indexOf("\n}\n", from);
+    return to < 0 ? source : source.slice(0, from) + source.slice(to + 3);
+  };
+  const texts = (file: string) => [...withoutCsv(readFileSync(join(dir, file), "utf8")).matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
 
   it("says channel and person, in English, Italian and Chinese", () => {
     const it = catalog("it");

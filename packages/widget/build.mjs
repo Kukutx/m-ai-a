@@ -366,7 +366,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // (right to left in such a language). The loader is unchanged.
 // App 236.5 KB (2026-12-17, 1.0.54, #212 with #223's 8a831801; measured 241,923 B, rounded up to the next 256 B): both
 // of the above together.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.5 * 1024, look: 27.5 * 1024 };
+// App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
+// the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
+// App 240.25 KB (2026-12-21, 1.0.55; measured 245,801 B, rounded up to the next 256 B): the two above together.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 240.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
