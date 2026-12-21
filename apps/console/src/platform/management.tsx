@@ -46,7 +46,7 @@ export function boardColumns<T extends { management: TenantManagement }>(rows: r
 }
 
 /** The header the platform API reads a current code of the operator's authenticator app from. */
-const CODE_HEADER = "x-m-ai-a-code";
+export const CODE_HEADER = "x-m-ai-a-code";
 
 /** The page that receives a support session's token (router: /assistenza). */
 export const SUPPORT_ENTRY_PATH = "/console/assistenza";
@@ -73,7 +73,7 @@ export function ManagementBadge({ value }: { value: TenantManagement }) {
 /** A six-digit code of the authenticator app: digits only, as typed or pasted. */
 const codeOf = (s: string) => s.replace(/\D/g, "").slice(0, 6);
 
-function CodeInput({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+export function CodeInput({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
   const { t } = useI18n();
   return (
     <Field>
