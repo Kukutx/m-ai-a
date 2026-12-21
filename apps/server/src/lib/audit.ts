@@ -45,6 +45,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /model-connections/models": "model-connections.list-models",
   "POST /sources/test-api": "sources.test",
   "POST /sources/test-feed": "sources.test",
+  // A test e-mail to the office's saved addresses (1.0.55).
+  "POST /handoff-mail/test": "handoff-mail.test",
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
@@ -88,6 +90,8 @@ const BODY_NOT_RECORDED = new Set([
   "POST /me/passkeys/options",
   "POST /me/passkeys",
   "DELETE /me/passkeys/:id",
+  // A browser's push address lets anyone send to it (1.0.55).
+  "PUT /me/alerts/device",
 ]);
 
 /** Sensitive reads that are audited like changes. */

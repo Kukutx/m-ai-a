@@ -150,7 +150,7 @@ const SOON = 60 * MINUTE;
  */
 export function availabilityText(s: HoursState, timeZone: string, language: string | null | undefined, now: Date): string {
   const m = messages(language);
-  if (!s.open) return s.opensAt ? m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, timeZone, "at")) : m.handoffUnavailable;
+  if (!s.open) return s.opensAt ? m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, timeZone)) : m.handoffUnavailable;
   if (s.closesAt && (whenKind(s.closesAt, now, timeZone) === "today" || s.closesAt.getTime() - now.getTime() <= SOON))
     return availableUntilText(language, s.closesAt, timeZone);
   return m.availableNow;
@@ -164,11 +164,11 @@ export function closedText(h: OperatorHours, s: HoursState, language: string | n
   const own = textInLanguage(h.messages, found) ?? h.message?.trim();
   if (own) return { message: own };
   const m = messages(language);
-  const back = s.opensAt ? ` ${m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, h.timeZone, "at"))}` : "";
+  const back = s.opensAt ? ` ${m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, h.timeZone))}` : "";
   return { message: `${m.handoffUnavailable}${back}`, ...(language ? { lang: language } : {}) };
 }
 
-/** What a visitor reads when a request is recorded outside hours (message mode): passed on, and when replies start; null without an opening ahead. */
+/** What a visitor reads when a request is recorded outside hours (message mode): passed on, and when the team is back; null without an opening ahead. */
 export function recordedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date): string | null {
-  return s.opensAt ? messages(language).handoffRecorded.replace("{when}", whenText(language, s.opensAt, now, h.timeZone, "from")) : null;
+  return s.opensAt ? messages(language).handoffRecorded.replace("{when}", whenText(language, s.opensAt, now, h.timeZone)) : null;
 }

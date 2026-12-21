@@ -1,0 +1,453 @@
+/**
+ * Alerts to the people who answer requests (1.0.55): who gets them, the computers registered for a sign-in, what a push
+ * carries (checked by decrypting it as a browser would, against a push service of the test), the inbox's stream, and a
+ * bulk close that leaves out a request a colleague took meanwhile.
+ */
+import { createECDH, createPublicKey, createDecipheriv, hkdfSync, randomBytes, verify } from "node:crypto";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Writable } from "node:stream";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, createUser, endSession, redeemLoginCode } from "../src/auth/console.js";
+import { loadConfig, type Config } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { alertPayload, alertRecipients, deliverOperatorAlert, forgetPushKeys, pushEndpointAllowed, pushKeys, pushSubject, type AlertDeps } from "../src/inbox/alerts.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { createServices } from "../src/services.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://shop.example";
+const SECRET_KEY = "test-secret-key-0123456789abcdefghijkl";
+
+describe("operator alerts: where they may go and what they say", () => {
+  const prod = { NODE_ENV: "production", WEB_PUSH_HOSTS: ["push.example.org", "relay.example.org:8443"] } as Pick<Config, "NODE_ENV" | "WEB_PUSH_HOSTS">;
+
+  it("sends in production only by https to a browser's push service or a listed host", () => {
+    for (const ok of [
+      "https://fcm.googleapis.com/fcm/send/abc:def",
+      "https://wns2-par02p.notify.windows.com/w/?token=abc",
+      "https://updates.push.services.mozilla.com/wpush/v2/abc",
+      "https://web.push.apple.com/QAbc",
+      "https://push.example.org/x",
+      "https://relay.example.org:8443/x",
+    ])
+      expect(pushEndpointAllowed(ok, prod), ok).toBe(true);
+    for (const no of [
+      "http://fcm.googleapis.com/fcm/send/abc",
+      "https://fcm.googleapis.com:8443/fcm/send/abc",
+      "https://user:pw@fcm.googleapis.com/fcm/send/abc",
+      "https://notify.windows.com.evil.example/w/",
+      "https://evilnotify.windows.com/w/",
+      "https://push.apple.com.example.net/",
+      "https://169.254.169.254/latest/meta-data",
+      "https://relay.example.org/x",
+      "not an address",
+    ])
+      expect(pushEndpointAllowed(no, prod), no).toBe(false);
+    // Outside production any http(s) address (a local push service in tests).
+    expect(pushEndpointAllowed("http://127.0.0.1:9/x", { NODE_ENV: "test", WEB_PUSH_HOSTS: [] })).toBe(true);
+    expect(pushEndpointAllowed("file:///etc/passwd", { NODE_ENV: "test", WEB_PUSH_HOSTS: [] })).toBe(false);
+  });
+
+  it("says what came and where, never what the visitor wrote", () => {
+    expect(alertPayload("request", "it", "Sportello online", "conv_1")).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sportello online", conversationId: "conv_1", view: "waiting" });
+    expect(alertPayload("message", "en", "Shop", "conv_2")).toEqual({ v: 1, kind: "message", title: "New message in a request", body: "Shop", conversationId: "conv_2", view: "mine" });
+    expect(alertPayload("request", "zh", "Shop", "c").title).toBe("新的请求");
+    expect(alertPayload("test", "it", "ignored").conversationId).toBe("");
+  });
+
+  it("names who runs the server: the setting, else its https address, else the mail sender", () => {
+    const base = { WEB_PUSH: true, WEB_PUSH_PUBLIC_KEY: undefined, WEB_PUSH_PRIVATE_KEY: undefined, WEB_PUSH_SUBJECT: undefined, MAIL_FROM: undefined } as const;
+    expect(pushSubject({ ...base, PUBLIC_BASE_URL: "https://assist.example.org/base" })).toBe("https://assist.example.org");
+    expect(pushSubject({ ...base, PUBLIC_BASE_URL: "http://localhost:8787", MAIL_FROM: "Console <no-reply@example.org>" })).toBe("mailto:no-reply@example.org");
+    expect(pushSubject({ ...base, PUBLIC_BASE_URL: "http://localhost:8787", WEB_PUSH_SUBJECT: "mailto:ops@example.org" })).toBe("mailto:ops@example.org");
+  });
+
+  it("refuses half a key pair", async () => {
+    expect(() => loadConfig({ SECRET_KEY, DATABASE_URL: "postgres://x/y", WEB_PUSH_PUBLIC_KEY: "B".repeat(87) })).toThrow(/WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY together/);
+  });
+});
+
+class QuietModel implements ChatModel {
+  readonly id = "q";
+  readonly provider = "test";
+  readonly model = "q";
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    yield { type: "text", text: `AI: ${req.question}` };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+/** A browser's side of a subscription: its key pair and auth secret, and how it decrypts a push (RFC 8291, aes128gcm). */
+function browser(endpoint: string) {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const auth = randomBytes(16);
+  const subscription = { endpoint, keys: { p256dh: ecdh.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } };
+  const open = (body: Buffer): unknown => {
+    const salt = body.subarray(0, 16);
+    const idlen = body[20]!;
+    const serverKey = body.subarray(21, 21 + idlen);
+    const record = body.subarray(21 + idlen);
+    const shared = ecdh.computeSecret(serverKey);
+    const info = Buffer.concat([Buffer.from("WebPush: info\0"), ecdh.getPublicKey(), serverKey]);
+    const ikm = Buffer.from(hkdfSync("sha256", shared, auth, info, 32));
+    const cek = Buffer.from(hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16));
+    const nonce = Buffer.from(hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: nonce\0"), 12));
+    const d = createDecipheriv("aes-128-gcm", cek, nonce);
+    d.setAuthTag(record.subarray(record.length - 16));
+    const plain = Buffer.concat([d.update(record.subarray(0, record.length - 16)), d.final()]);
+    let end = plain.length - 1;
+    while (end >= 0 && plain[end] === 0) end--;
+    expect(plain[end], "the last record's delimiter").toBe(2);
+    return JSON.parse(plain.subarray(0, end).toString("utf8"));
+  };
+  return { subscription, open };
+}
+
+/** Checks the VAPID header (RFC 8292): a JWT signed by the server's key, for the push service's origin. */
+function checkVapid(header: string | undefined, publicKey: string, audience: string, subject: string) {
+  const m = /^vapid t=([^,]+),\s*k=(.+)$/.exec(header ?? "");
+  expect(m, header).not.toBeNull();
+  expect(m![2]).toBe(publicKey);
+  const [h, p, sig] = m![1]!.split(".");
+  const point = Buffer.from(publicKey, "base64url");
+  const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x: point.subarray(1, 33).toString("base64url"), y: point.subarray(33).toString("base64url") }, format: "jwk" });
+  expect(verify("sha256", Buffer.from(`${h}.${p}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(sig!, "base64url"))).toBe(true);
+  const claims = JSON.parse(Buffer.from(p!, "base64url").toString("utf8"));
+  expect(claims).toMatchObject({ aud: audience, sub: subject });
+}
+
+describe.skipIf(!DB)("operator alerts (postgres)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let deps: AlertDeps;
+  let adminKey: string;
+  let tenantId: string;
+  let widgetId: string;
+  let otherWidget: string;
+  let pushService: Server;
+  let pushUrl: string;
+  const logged: string[] = [];
+  /** What the push service of the test received, and the status it answers next. */
+  const received: { path: string; headers: IncomingHttpHeaders; body: Buffer }[] = [];
+  let answer = 201;
+
+  const req = (method: string, path: string, opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}) =>
+    app.request(path, {
+      method,
+      headers: {
+        origin: ORIGIN,
+        ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
+        ...(opts.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...opts.headers,
+      },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  const json = async (res: Response | Promise<Response>, status?: number) => {
+    const r = await res;
+    const text = await r.text();
+    if (status !== undefined) expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const admin = (method: string, path: string, body?: unknown) => json(req(method, `/v1/admin${path}`, { token: adminKey, body }));
+  const person = async (email: string, role: "agent" | "editor" | "owner", widgetScope: string[] | null = null, tenant = tenantId) => {
+    const user = await createUser(sql, tenant, { email, name: email.split("@")[0]!, role, widgetScope });
+    const session = await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    return { id: user!.id, token: session!.token };
+  };
+  /** A visitor's conversation on `widget` that asks for a person. */
+  const request = async (widget = widgetId, text = "Il mio codice fiscale è RSSMRA80A01H501U, chi mi aiuta?") => {
+    const t = (await json(req("POST", "/v1/sessions", { body: { widgetId: widget, anonymousId: `alerts-${Math.random().toString(36).slice(2)}-abcdefghij` } }), 201)).token;
+    const c = (await json(req("POST", "/v1/conversations", { token: t, body: {} }), 201)).id as string;
+    await json(req("POST", `/v1/conversations/${c}/handoff`, { token: t, body: { reason: text } }), 200);
+    return { token: t, id: c };
+  };
+  /** Runs the alert jobs queued so far, as the worker would. */
+  const runAlerts = async () => {
+    const jobs = await sql<{ id: string; tenant_id: string; payload: Record<string, unknown> }[]>`
+      DELETE FROM jobs WHERE type = 'operator_alert' RETURNING id, tenant_id, payload`;
+    let sent = 0;
+    for (const j of jobs) sent += await deliverOperatorAlert(deps, j);
+    return sent;
+  };
+  const register = (token: string, subscription: unknown, language = "it") => json(req("PUT", "/v1/admin/me/alerts/device", { token, body: { subscription, language } }), 200);
+
+  beforeAll(async () => {
+    pushService = createServer((r, res) => {
+      const chunks: Buffer[] = [];
+      r.on("data", (c: Buffer) => chunks.push(c));
+      r.on("end", () => {
+        received.push({ path: r.url ?? "", headers: r.headers, body: Buffer.concat(chunks) });
+        res.writeHead(answer).end();
+      });
+    });
+    await new Promise<void>((ok) => pushService.listen(0, "127.0.0.1", ok));
+    pushUrl = `http://127.0.0.1:${(pushService.address() as AddressInfo).port}`;
+
+    sql = createSql(DB!, 5);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({ SECRET_KEY, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org" });
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    models.register(new QuietModel(), ["standard"]);
+    const log = createLogger("warn", new Writable({ write: (chunk, _e, done) => (logged.push(String(chunk)), done()) }));
+    s = createServices(cfg, { sql, log, models });
+    await s.bus.listen();
+    app = createApp(s);
+    deps = { sql, log, cfg, key: s.secretsKey };
+    forgetPushKeys();
+    tenantId = await createTenant(sql, "Alerts");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "bridge", k.hash, k.prefix);
+    adminKey = k.key;
+    const a = await admin("POST", "/assistants", { name: "Help", handoff: { enabled: true, message: "A person will join.", url: null, label: null }, followUps: false, queryRewrite: false });
+    widgetId = (await admin("POST", "/widgets", { assistantId: a.id, name: "Shop", allowedOrigins: [ORIGIN] })).widget.id;
+    otherWidget = (await admin("POST", "/widgets", { assistantId: a.id, name: "Other site", allowedOrigins: [ORIGIN] })).widget.id;
+    await admin("PUT", "/saved-replies/greeting", { enabled: false });
+  });
+
+  // Each test registers its own computers.
+  beforeEach(async () => {
+    if (sql) await sql`DELETE FROM operator_push_devices`;
+  });
+
+  afterAll(async () => {
+    pushService?.close();
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  it("goes to everyone who may answer a request nobody handles, and to the one person handling it", async () => {
+    const anna = await person("anna@shop.example", "agent");
+    const bruno = await person("bruno@shop.example", "agent", [otherWidget]);
+    const carla = await person("carla@shop.example", "agent", [widgetId]);
+    const edo = await person("edo@shop.example", "editor");
+    const owner = await person("olga@shop.example", "owner", [otherWidget]);
+    const gone = await person("gino@shop.example", "agent");
+    await sql`UPDATE console_users SET disabled = true WHERE id = ${gone.id}`;
+    const elsewhere = await createTenant(sql, "Elsewhere");
+    await person("anna@elsewhere.example", "agent", null, elsewhere);
+    const conv = { id: "c", tenant_id: tenantId, widget_id: widgetId, mode: "assistant", assignee_id: null };
+    // Bruno works on another site; Edo cannot answer; Gino is disabled; an owner's site limit does not apply (scopable).
+    expect((await alertRecipients(sql, conv)).sort()).toEqual([anna.id, carla.id, owner.id].sort());
+    expect(await alertRecipients(sql, { ...conv, widget_id: otherWidget })).toEqual(expect.arrayContaining([anna.id, bruno.id, owner.id]));
+    expect(await alertRecipients(sql, { ...conv, mode: "human", assignee_id: carla.id })).toEqual([carla.id]);
+    expect(await alertRecipients(sql, { ...conv, mode: "human", assignee_id: edo.id })).toEqual([]);
+    // Handled by an API key (a helpdesk bridge): nobody here.
+    expect(await alertRecipients(sql, { ...conv, mode: "human", assignee_id: null })).toEqual([]);
+    await sql`DELETE FROM console_users WHERE tenant_id = ${tenantId}`;
+  });
+
+  it("registers a computer for a person who answers, with this sign-in only, and keeps its address encrypted", async () => {
+    const anna = await person("anna2@shop.example", "agent");
+    const edo = await person("edo2@shop.example", "editor");
+    const state = await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200);
+    expect(state).toMatchObject({ push: true, device: false, answers: true });
+    expect(state.publicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect(await json(req("GET", "/v1/admin/me/alerts", { token: edo.token }), 200)).toMatchObject({ answers: false, publicKey: null });
+    // Not for those who do not answer, nor for API keys.
+    const b = browser(`${pushUrl}/send/anna`);
+    expect((await json(req("PUT", "/v1/admin/me/alerts/device", { token: edo.token, body: { subscription: b.subscription } }), 403)).error.details.reason).toBe("cannot_answer");
+    expect((await json(req("PUT", "/v1/admin/me/alerts/device", { token: adminKey, body: { subscription: b.subscription } }), 403)).error.details.reason).toBe("console_user_only");
+    expect(await register(anna.token, b.subscription)).toMatchObject({ device: true });
+    const [row] = await sql<{ subscription: string; language: string }[]>`SELECT subscription, language FROM operator_push_devices WHERE user_id = ${anna.id}`;
+    expect(row!.language).toBe("it");
+    expect(row!.subscription).not.toContain("127.0.0.1");
+    expect(row!.subscription).not.toContain(b.subscription.keys.auth);
+    // The pair's private half is kept encrypted, and never written to the log.
+    const [kept] = await sql<{ value: { publicKey: string; privateKey: string } }[]>`SELECT value FROM instance_settings WHERE key = 'web-push'`;
+    expect(kept!.value.publicKey).toBe(state.publicKey);
+    expect(kept!.value.privateKey).toMatch(/^v1\./);
+    const keys = await pushKeys(deps);
+    expect(kept!.value.privateKey).not.toContain(keys!.privateKey);
+    expect(logged.join("")).not.toContain(keys!.privateKey);
+    // A second sign-in of the same browser takes it over; signing out forgets it.
+    const again = await redeemLoginCode(sql, await createLoginCode(sql, anna.id), 1, { ip: null, userAgent: null });
+    await register(again!.token, b.subscription);
+    expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ device: false });
+    expect((await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id}`).length).toBe(1);
+    await endSession(sql, again!.token);
+    expect((await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id}`).length).toBe(0);
+    // Turned off by the person.
+    await register(anna.token, b.subscription);
+    expect(await json(req("DELETE", "/v1/admin/me/alerts/device", { token: anna.token }), 200)).toMatchObject({ device: false });
+  });
+
+  it("refuses an address that is not a browser's push service, in production", async () => {
+    const anna = await person("anna3@shop.example", "agent");
+    const prodApp = createApp({ ...s, cfg: { ...s.cfg, NODE_ENV: "production" } });
+    const res = await prodApp.request("/v1/admin/me/alerts/device", {
+      method: "PUT",
+      headers: { origin: ORIGIN, authorization: `Bearer ${anna.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ subscription: browser("https://169.254.169.254/latest/meta-data").subscription }),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details.reason).toBe("push_service");
+  });
+
+  it("pushes a new request to the computers of those who may answer it, encrypted, signed and without the visitor's words", async () => {
+    const anna = await person("anna4@shop.example", "agent");
+    const bruno = await person("bruno4@shop.example", "agent", [otherWidget]);
+    const a = browser(`${pushUrl}/send/anna4`);
+    const b = browser(`${pushUrl}/send/bruno4`);
+    await register(anna.token, a.subscription, "it");
+    await register(bruno.token, b.subscription, "en");
+    received.length = 0;
+    const r = await request();
+    expect(await runAlerts()).toBe(1);
+    expect(received.map((x) => x.path)).toEqual(["/send/anna4"]);
+    const push = received[0]!;
+    expect(push.headers["content-encoding"]).toBe("aes128gcm");
+    expect(Number(push.headers.ttl)).toBeLessThanOrEqual(300);
+    expect(push.headers.urgency).toBe("high");
+    const keys = (await pushKeys(deps))!;
+    checkVapid(push.headers.authorization, keys.publicKey, pushUrl, "https://assist.example.org");
+    // The push service sees no text: the body is ciphertext.
+    expect(push.body.toString("latin1")).not.toContain("Nuova");
+    expect(push.body.toString("latin1")).not.toContain(r.id);
+    const payload = a.open(push.body);
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting" });
+    expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
+
+    // Taken before the alert went: nobody is told.
+    received.length = 0;
+    const taken = await request();
+    await json(req("POST", `/v1/admin/conversations/${taken.id}/assign`, { token: anna.token, body: {} }), 200);
+    expect(await runAlerts()).toBe(0);
+    expect(received).toEqual([]);
+
+    // A visitor's message in a request Anna handles: to Anna only, as «New message in a request».
+    await json(req("POST", `/v1/conversations/${taken.id}/messages`, { token: taken.token, body: { content: "Sono ancora qui, il mio IBAN è IT60X0542811101000000123456" } }), 201);
+    expect(await runAlerts()).toBe(1);
+    const message = a.open(received[0]!.body) as { kind: string; title: string; body: string; view: string };
+    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine" });
+    expect(JSON.stringify(message)).not.toContain("IBAN");
+    // Several messages in a row: one alert per request for a while.
+    await json(req("POST", `/v1/conversations/${taken.id}/messages`, { token: taken.token, body: { content: "Pronto?" } }), 201);
+    expect(await runAlerts()).toBe(0);
+
+    // An alert left in the queue longer than a few minutes is dropped.
+    received.length = 0;
+    const late = await request();
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 10 * 60_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    expect(await runAlerts()).toBe(0);
+    await json(req("POST", `/v1/admin/conversations/${late.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${taken.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("forgets a computer the push service no longer knows, and one whose sign-in ended", async () => {
+    const anna = await person("anna5@shop.example", "agent");
+    const carla = await person("carla5@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna5`).subscription);
+    await register(carla.token, browser(`${pushUrl}/send/carla5`).subscription);
+    // Carla's sign-in ended: her computer gets nothing (and goes with the session).
+    await sql`UPDATE console_sessions SET expires_at = now() - interval '1 minute' WHERE user_id = ${carla.id}`;
+    received.length = 0;
+    answer = 410;
+    const r = await request();
+    expect(await runAlerts()).toBe(0);
+    answer = 201;
+    expect(received.map((x) => x.path)).toEqual(["/send/anna5"]);
+    expect((await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id}`).length).toBe(0);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    // Nobody with a computer: nothing is queued.
+    await sql`DELETE FROM operator_push_devices WHERE tenant_id = ${tenantId}`;
+    await request();
+    expect((await sql`SELECT 1 FROM jobs WHERE type = 'operator_alert'`).length).toBe(0);
+  });
+
+  it("sends a test to this computer only", async () => {
+    const anna = await person("anna6@shop.example", "agent");
+    const a = browser(`${pushUrl}/send/anna6`);
+    expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: anna.token }), 200)).toEqual({ sent: false });
+    await register(anna.token, a.subscription, "it");
+    received.length = 0;
+    expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: anna.token }), 200)).toEqual({ sent: true });
+    expect(a.open(received[0]!.body)).toMatchObject({ kind: "test", title: "Notifica di prova", conversationId: "" });
+  });
+
+  it("tells an open inbox at once what changed, only for the conversations its person may see", async () => {
+    const anna = await person("anna7@shop.example", "agent");
+    const bruno = await person("bruno7@shop.example", "agent", [otherWidget]);
+    const elsewhere = await createTenant(sql, "Elsewhere 7");
+    const stranger = await person("x@elsewhere7.example", "agent", null, elsewhere);
+    const follow = (token: string) => req("GET", "/v1/admin/conversations/events", { token });
+    const [sa, sb, sx] = await Promise.all([follow(anna.token), follow(bruno.token), follow(stranger.token)]);
+    expect(sa.status).toBe(200);
+    expect(sa.headers.get("content-type")).toMatch(/text\/event-stream/);
+    const r = await request();
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
+    const read = (res: Response, until: (e: { event: string; data: { kind?: string } | null }[]) => boolean, ms = 6000) => readEvents(res, until, ms);
+    const ea = await read(sa, (e) => e.some((x) => x.data?.kind === "message"));
+    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string });
+    expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
+    expect(changes.at(-1)!.kind).toBe("message");
+    expect(JSON.stringify(ea)).not.toContain("Grazie");
+    // Bruno works on another site, the stranger in another organization: nothing.
+    expect((await read(sb, () => false, 1500)).filter((x) => x.event)).toEqual([]);
+    expect((await read(sx, () => false, 500)).filter((x) => x.event)).toEqual([]);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("closes in bulk only what is still as its person saw it", async () => {
+    const anna = await person("anna8@shop.example", "agent");
+    const carla = await person("carla8@shop.example", "agent");
+    const r = await request();
+    // Anna saw it waiting (nobody); Carla took it while Anna's question was open.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: carla.token, body: {} }), 200);
+    const refused = await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true, ifHandledBy: null } }), 409);
+    expect(refused.error.details).toMatchObject({ reason: "already_handled" });
+    expect(await admin("GET", `/conversations/${r.id}`)).toMatchObject({ mode: "human", assignee: { id: carla.id } });
+    // As seen (handled by Carla): closed.
+    expect(await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true, ifHandledBy: carla.id } }), 200)).toMatchObject({ mode: "assistant", handoffEnded: "resolved" });
+    // Seen handled by Anna, handed back meanwhile: closed as asked.
+    const back = await request();
+    await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
+    await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: anna.token, body: { resolve: true, ifHandledBy: anna.id } }), 200);
+  });
+});
+
+/** Read SSE frames from a streaming response until `until` matches or the time runs out. */
+async function readEvents<T>(res: Response, until: (events: { id: string | null; event: string; data: T | null }[]) => boolean, ms: number) {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  const events: { id: string | null; event: string; data: T | null }[] = [];
+  let buf = "";
+  const deadline = Date.now() + ms;
+  try {
+    while (Date.now() < deadline && !until(events)) {
+      const r = await Promise.race([reader.read(), new Promise<null>((ok) => setTimeout(() => ok(null), Math.max(0, deadline - Date.now())))]);
+      if (!r || r.done) break;
+      buf += r.value;
+      let i: number;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const get = (f: string) => block.split("\n").find((l) => l.startsWith(`${f}:`))?.slice(f.length + 1).trim() ?? null;
+        const data = get("data");
+        events.push({ id: get("id"), event: get("event") ?? "", data: data ? (JSON.parse(data) as T) : null });
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return events;
+}

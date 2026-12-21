@@ -1,0 +1,208 @@
+/**
+ * Alerts to the people who answer requests (1.0.55), the console's side: turning them on for this computer, and the
+ * inbox's own stream, which tells an open console at once that a request came or changed.
+ *
+ * A computer is registered for the signed-in person and their current sign-in only (see inbox/alerts.ts): signing
+ * out, or the sign-in ending, ends its alerts; opening the console there again registers it again.
+ */
+import type { Context, Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { z } from "zod";
+import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
+import { can } from "../../auth/permissions.js";
+import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, type AlertDeps } from "../../inbox/alerts.js";
+import { encrypt, sha256 } from "../../lib/crypto.js";
+import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
+import { newId } from "../../lib/ids.js";
+import { route } from "../define.js";
+import type { AppEnv, Services } from "../env.js";
+
+/** The inbox stream ends after a minute and the console opens it again, so a sign-out or a changed role or sites stop it soon. */
+const STREAM_MAX_MS = 60_000;
+const STREAM_KEEPALIVE_MS = 15_000;
+const STREAM_CHECK_MS = 5_000;
+/** Open inbox streams per console user or API key at once (tabs left open add up); more answer 429. */
+const STREAMS_PER_ACTOR = 12;
+
+export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
+  const { sql, cfg } = s;
+  const ME = "Admin: my account";
+  const deps: AlertDeps = { sql, log: s.log, cfg, key: s.secretsKey };
+
+  /** The signed-in person who may answer, and their sign-in; alerts are not for API keys or other roles. */
+  const person = (c: Context<AppEnv>) => {
+    const actor = c.get("actor");
+    const token = c.get("consoleToken");
+    if (actor.type !== "user" || !token) throw forbidden("alerts on a computer are for people signed in to the console", { reason: "console_user_only" });
+    if (!can(actor.role, "conversations:reply")) throw forbidden("alerts are for people who answer requests", { reason: "cannot_answer" });
+    return { actor, hash: sha256(token) };
+  };
+
+  const state = async (c: Context<AppEnv>): Promise<MyAlerts> => {
+    const actor = c.get("actor");
+    const token = c.get("consoleToken");
+    const answers = actor.type === "user" && !!token && can(actor.role, "conversations:reply");
+    const keys = answers ? await pushKeys(deps) : null;
+    const [d] = answers ? await sql`SELECT 1 FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}` : [];
+    return { push: !!keys, publicKey: keys?.publicKey ?? null, device: !!d, answers };
+  };
+
+  route(app, {
+      method: "get", path: "/v1/admin/me/alerts", tag: ME, summary: "Alerts on this computer",
+      description:
+        "1.0.55. Whether the server sends alerts while the console is closed (`push`, with its `publicKey` for the browser's PushManager), whether this " +
+        "sign-in has a computer registered (`device`), and whether the caller answers requests (`answers`: alerts are only for console users who may).",
+      auth: "admin", response: { status: 200, schema: MyAlerts },
+    },
+    async (c) => c.json(await state(c)));
+
+  route(app, {
+      method: "put", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts on for this computer",
+      description:
+        "1.0.55. Registers this browser's push subscription for the caller and their current sign-in, replacing the one this sign-in had and taking the " +
+        "subscription over from any other sign-in. Alerts say «New request» or «New message in a request» and the site's name, never a visitor's words. " +
+        "They end when this sign-in ends (signing out included). 409 `push_off` when the server sends no alerts while the console is closed; " +
+        "400 `push_service` for an address that is not a browser's push service.",
+      auth: "admin", body: MyAlertsDevice, response: { status: 200, schema: MyAlerts },
+    },
+    async (c, { body }) => {
+      const { actor, hash } = person(c);
+      await s.limiter.hit(`alerts-device:${actor.id}`, 20, 60);
+      if (!(await pushKeys(deps))) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
+      const sub = body.subscription;
+      if (!pushEndpointAllowed(sub.endpoint, cfg)) throw badRequest("the address is not one of a browser's push service", { reason: "push_service" });
+      const endpointHash = sha256(sub.endpoint);
+      const stored = encrypt(s.secretsKey, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }));
+      await sql.begin(async (tx) => {
+        // One computer per sign-in, one sign-in per computer: the newest registration wins both.
+        await tx`DELETE FROM operator_push_devices WHERE session_hash = ${hash} OR endpoint_hash = ${endpointHash}`;
+        await tx`
+          INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription, language)
+          VALUES (${newId("opd")}, ${actor.tenantId}, ${actor.id}, ${hash}, ${endpointHash}, ${stored}, ${alertLanguage(body.language)})`;
+      });
+      return c.json(await state(c));
+    });
+
+  route(app, {
+      method: "delete", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts off for this computer",
+      description: "1.0.55. Forgets the computer registered with the caller's current sign-in. Signing out does the same.",
+      auth: "admin", response: { status: 200, schema: MyAlerts },
+    },
+    async (c) => {
+      const { actor, hash } = person(c);
+      await sql`DELETE FROM operator_push_devices WHERE session_hash = ${hash} AND user_id = ${actor.id}`;
+      return c.json(await state(c));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/me/alerts/test", tag: ME, summary: "Send a test alert to this computer",
+      description: "1.0.55. A notification «Test notification» to the computer registered with this sign-in; `sent` false when none is, or the push service refused it.",
+      auth: "admin", response: { status: 200, schema: z.object({ sent: z.boolean() }) },
+    },
+    async (c) => {
+      const { actor, hash } = person(c);
+      await s.limiter.hit(`alerts-test:${actor.id}`, 5, 60);
+      const keys = await pushKeys(deps);
+      if (!keys) return c.json({ sent: false });
+      const [mine] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE session_hash = ${hash} AND user_id = ${actor.id}`;
+      const device = (await liveDevices(sql, actor.tenantId, [actor.id], cfg.CONSOLE_IDLE_MINUTES)).find((d) => d.id === mine?.id);
+      if (!device) return c.json({ sent: false });
+      return c.json({ sent: (await pushToDevices(deps, keys, [device], (language) => alertPayload("test", language, ""))) > 0 });
+    });
+
+  // ------------------------------------------------------------------ the inbox's stream
+  const streams = new Map<string, number>();
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/events", tag: "Admin: inbox", summary: "Follow the inbox (Server-Sent Events)",
+      description:
+        "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
+        "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
+        "handles and `update` otherwise. No text of the conversation. The first line, `: ready`, carries the id it starts after; reconnect with " +
+        "Last-Event-ID to go on after the last event read. The server closes the stream after a minute; reconnect to continue. 429 with more than " +
+        `${STREAMS_PER_ACTOR} open at once for one person or key.`,
+      auth: "admin", response: { status: 200, description: "text/event-stream of changes", contentType: "text/event-stream" },
+    },
+    async (c) => {
+      const actor = c.get("actor");
+      const tenantId = c.get("tenantId");
+      const scope = actor.widgetScope ?? null;
+      const who = `${actor.type}:${actor.id}`;
+      if ((streams.get(who) ?? 0) >= STREAMS_PER_ACTOR) throw new ApiError(ErrorCode.RateLimited, "too many open inbox streams; close another tab or try again shortly", undefined, 5);
+      streams.set(who, (streams.get(who) ?? 0) + 1);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        const n = (streams.get(who) ?? 1) - 1;
+        if (n > 0) streams.set(who, n);
+        else streams.delete(who);
+      };
+      try {
+        const top = async () => Number((await sql<{ id: string | null }[]>`SELECT max(id) AS id FROM conversation_events`)[0]?.id ?? 0);
+        const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
+        // Resumed from an id read before, never further back than the last 500 events (a stale or made-up id).
+        const newest = await top();
+        let last = Number.isFinite(header) && header >= 0 ? Math.max(header, newest - 500) : newest;
+        c.header("Cache-Control", "no-store");
+        c.header("X-Accel-Buffering", "no");
+        return streamSSE(c, async (stream) => {
+          let wake: (() => void) | null = null;
+          let dirty = false;
+          const unsubscribe = s.bus.onAnyConversation(() => {
+            dirty = true;
+            wake?.();
+          });
+          let closed = false;
+          stream.onAbort(() => {
+            closed = true;
+            wake?.();
+          });
+          const started = Date.now();
+          let lastWrite = Date.now();
+          try {
+            await stream.write(`: ready\nid: ${last}\n\n`);
+            while (!closed && Date.now() - started < STREAM_MAX_MS) {
+              dirty = false;
+              const upTo = await top();
+              if (upTo > last) {
+                const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean }[]>`
+                  SELECT e.id, e.conversation_id, c.widget_id,
+                    (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
+                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message
+                  FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
+                  WHERE e.id > ${last} AND e.id <= ${upTo} AND c.tenant_id = ${tenantId}
+                    ${scope ? sql`AND c.widget_id = ANY(${scope})` : sql``}
+                  ORDER BY e.id LIMIT 200`;
+                for (const r of rows) {
+                  const data = { id: Number(r.id), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  await stream.writeSSE({ id: r.id, event: "changed", data: JSON.stringify(data) });
+                  lastWrite = Date.now();
+                }
+                last = rows.length === 200 ? Number(rows.at(-1)!.id) : upTo;
+                if (rows.length === 200) continue;
+              }
+              if (Date.now() - lastWrite >= STREAM_KEEPALIVE_MS) {
+                await stream.write(": keepalive\n\n");
+                lastWrite = Date.now();
+              }
+              if (dirty || closed) continue;
+              await new Promise<void>((resolve) => {
+                const t = setTimeout(resolve, Math.min(STREAM_CHECK_MS, Math.max(0, STREAM_MAX_MS - (Date.now() - started))));
+                wake = () => {
+                  clearTimeout(t);
+                  resolve();
+                };
+              });
+              wake = null;
+            }
+          } finally {
+            unsubscribe();
+            release();
+          }
+        });
+      } catch (err) {
+        release();
+        throw err;
+      }
+    });
+}

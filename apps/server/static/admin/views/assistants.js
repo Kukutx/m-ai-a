@@ -170,6 +170,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // Built-in texts show in the console's language; left as they are, each visitor reads them in their own.
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
     handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: tx("e.g. {0}", "https://www.example.com/contacts") }),
+    // The link's own name (1.0.54), e.g. the name of the office's form; empty: "Contact page" in the visitor's language.
+    handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), "data-placeholder": "default", dir: "auto" }),
     handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
     handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
@@ -201,7 +203,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // Named by their place in the API's body, so a refused save marks the field at fault.
   const PATHS = {
     name: "name", instructions: "instructions", modelAlias: "modelAlias", greeting: "greeting", suggestions: "suggestions", placeholder: "placeholder", disclaimer: "disclaimer", mainLanguage: "mainLanguage",
-    handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
+    handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffUrlLabel: "handoff.urlLabel", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
     handoffWaitMinutes: "handoff.waitMinutes", handoffPhone: "handoff.phone", handoffEmail: "handoff.email",
     blockedTerms: "guardrails.blockedTerms", blockedTopics: "guardrails.blockedTopics", refusalMessage: "guardrails.refusalMessage",
     tone: "style.tone", length: "style.length", timeZone: "style.timeZone", quotesMinRelevance: "style.quotesMinRelevance", changeNote: "changeNote",
@@ -368,7 +370,11 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       }),
       placeholder: line("placeholder", tx("Input placeholder"), 120, typed(f.placeholder), { builtIn: BUILT_IN() }),
       disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer)),
-      handoffLabel: line("handoffLabel", tx("Button label"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
+      handoffLabel: line("handoffLabel", tx("“Talk to a person” button text"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
+      handoffUrlLabel: line("handoffUrlLabel", tx("Contact link text"), 60, typed(f.handoffUrlLabel), {
+        builtIn: BUILT_IN(),
+        counts: () => handoffOn() && !!f.handoffUrl.value.trim() && !!f.handoffUrlLabel.value.trim(),
+      }),
       teamName: line("teamName", tx("Team name people see"), 80, typed(f.handoffAgentName), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffAgentName.value.trim() }),
       refusalMessage: line("refusalMessage", tx("Refusal message"), 1000, () => ownText("refusal", f.refusalMessage), { builtIn: BUILT_IN() }),
     };
@@ -398,7 +404,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         fields.greeting.el,
         fields.suggestions.el,
         row(fields.placeholder.el, fields.disclaimer.el),
-        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el)),
+        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el), row(fields.handoffUrlLabel.el)),
         fields.refusalMessage.el,
       ],
       missing: () => all.filter((x) => x.missing()).length,
@@ -481,6 +487,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       enabled: f.handoffEnabled.checked,
       message: visitorText("handoff", f.handoffMessage, a?.handoff?.message),
       url: f.handoffUrl.value.trim() || null,
+      urlLabel: f.handoffUrlLabel.value.trim() || null,
       label: f.handoffLabel.value.trim() || null,
       agentName: f.handoffAgentName.value.trim() || null,
       messages: versionMessages(),
@@ -617,18 +624,21 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
           field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
           // Empty: «Support team» in the person's language, as the placeholder shows.
-          row(field(tx("Button label (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
+          row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
         ),
         group(
           tx("When nobody answers"),
           null,
           row(
-            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person reads that the team is busy.")),
+            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person gets the office's contacts.")),
             field(tx("After the wait"), h("span", { class: "static-value", text: tx("Show the office's contacts") }), tx("The contact link, phone and e-mail below, as buttons.")),
           ),
-          // The office's contacts together: the link also goes with the message after a request.
-          field(tx("Contact link (optional)"), f.handoffUrl),
+          // The office's contacts together: the link also goes with the message after a request, named by its text.
+          row(
+            field(tx("Contact link address (optional)"), f.handoffUrl),
+            field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: the text shown here, in the person's language.")),
+          ),
           row(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
         ),
       ],
@@ -953,7 +963,7 @@ const visitorValue = (kind) => (v) => (isStandardText(kind, v) ? builtIn(standar
 function versionShown(v) {
   const labels = {
     name: tx("Name"), greeting: tx("Greeting"), suggestions: tx("Suggested questions"), placeholder: tx("Input placeholder"), disclaimer: tx("Disclaimer"),
-    handoffLabel: tx("Button label"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
+    handoffLabel: tx("“Talk to a person” button text"), handoffUrlLabel: tx("Contact link text"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
   };
   const order = Object.keys(labels);
   const at = (k) => (order.includes(k) ? order.indexOf(k) : order.length);
@@ -968,8 +978,9 @@ const CONFIG_PARTS = () => ({
   handoff: {
     enabled: [tx("Offer “Talk to a person”"), yesNo],
     message: [tx("Message shown to the person"), visitorValue("handoff")],
-    url: [tx("Contact link"), shownValue],
-    label: [tx("Button label"), shownValue],
+    url: [tx("Contact link address"), shownValue],
+    urlLabel: [tx("Contact link text"), (v) => (v ? String(v) : builtIn(tx("Contact page")))],
+    label: [tx("“Talk to a person” button text"), shownValue],
     agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
     confirm: [tx("Ask for confirmation before handing over to a person"), yesNo],
     waitMinutes: [tx("Maximum wait (minutes)"), shownValue],

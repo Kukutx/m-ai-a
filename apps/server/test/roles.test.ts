@@ -65,6 +65,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/evals/{id}",
   "GET /v1/admin/evals/{id}/cases",
   "GET /v1/admin/evals/{id}/runs",
+  // The office's own addresses for requests for a person, and the reminder (1.0.55), as operator hours: no visitor text.
+  "GET /v1/admin/handoff-mail",
   "GET /v1/admin/insights",
   "GET /v1/admin/insights/topics",
   "GET /v1/admin/insights/topics/{id}",
@@ -104,6 +106,9 @@ const VIEWER_ROUTES = [
   // The same answers as a CSV file (1.0.52).
   "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
+  // Groups (1.0.55): names, what each handles, hours, contacts and how many are online; no visitor text, members' names
+  // only with config:write.
+  "GET /v1/admin/teams",
   "GET /v1/admin/usage",
   // Figures per bucket and group, with assistant, widget and model names: no visitor text.
   "GET /v1/admin/usage/export",

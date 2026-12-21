@@ -1,0 +1,365 @@
+/**
+ * Alerts to the people who answer requests (1.0.55): a new request for a person, and a visitor's new message in a
+ * request a person handles, on each computer where that person turned alerts on, also while the console is closed
+ * (Web Push through the browser's own push service). Off until a person turns them on, per computer.
+ *
+ * What an alert says: «New request» or «New message in a request» and the site's or channel's name, never a visitor's
+ * words (a notification can show on a locked or shared screen), and which request it opens. The words travel encrypted
+ * to the browser (RFC 8291): the push service sees neither them nor the request.
+ *
+ * Who gets one: alertRecipients. Which computers: those whose console sign-in still lasts (a row of
+ * operator_push_devices goes with its sign-in: signing out, the sign-in ending, the person removed). Each alert is a
+ * job of the queue, sent by one instance; a computer the push service no longer knows (404, 410) is forgotten, and an
+ * alert older than a few minutes is dropped.
+ */
+import { generateRequestDetails, generateVAPIDKeys } from "web-push";
+import type { Logger } from "pino";
+import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
+import { scopable } from "../auth/permissions.js";
+import type { Config } from "../config.js";
+import type { Sql } from "../db/pool.js";
+import { VISITOR_WAITING } from "../db/store.js";
+import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
+import { decrypt, encrypt } from "../lib/crypto.js";
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+export type AlertKind = "request" | "message";
+
+/** The roles that may answer visitors (conversations:reply). */
+const REPLY_ROLES = (Object.keys(ROLE_PERMISSIONS) as Role[]).filter((r) => ROLE_PERMISSIONS[r].includes("conversations:reply"));
+/** Of those, the ones a limit to some sites applies to (see scopable). */
+const SCOPED_ROLES = REPLY_ROLES.filter(scopable);
+
+export interface AlertConversation {
+  id: string;
+  tenant_id: string;
+  widget_id: string;
+  mode: string;
+  assignee_id: string | null;
+  /** The group the request is in (1.0.55); null or absent: the general queue. */
+  team_id?: string | null;
+}
+
+/**
+ * The console users an alert about `conv` goes to: those who may answer it today. A request nobody handles yet: every
+ * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it); in a group
+ * (1.0.55), only the group's members among them, or all of them when none of its members may answer it (a group with
+ * no members, or none left who may). A request a person handles: that person alone, while they still may. One an API
+ * key handles (a helpdesk bridge): nobody here. The one place that decides it.
+ */
+export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise<string[]> {
+  if (conv.mode === "human" && !conv.assignee_id) return [];
+  const who = (team: string | null) => sql<{ id: string }[]>`
+    SELECT id FROM console_users
+    WHERE tenant_id = ${conv.tenant_id} AND NOT disabled AND role = ANY(${REPLY_ROLES})
+      AND (NOT (role = ANY(${SCOPED_ROLES})) OR widget_scope IS NULL OR ${conv.widget_id} = ANY(widget_scope))
+      ${conv.mode === "human" ? sql`AND id = ${conv.assignee_id}` : sql``}
+      ${team ? sql`AND id IN (SELECT user_id FROM team_members WHERE tenant_id = ${conv.tenant_id} AND team_id = ${team})` : sql``}
+    ORDER BY id`;
+  const team = conv.mode === "human" ? null : (conv.team_id ?? null);
+  let rows = await who(team);
+  if (team && !rows.length) rows = await who(null);
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Queues the alert about a conversation: a new request (or one back in the queue), or a visitor's message to the person
+ * handling it. Nothing is queued for an organization where nobody turned alerts on. Never throws: an alert that cannot
+ * be queued must not fail the visitor's request.
+ */
+export async function queueOperatorAlert(sql: Tx, conv: Pick<AlertConversation, "id" | "tenant_id">, kind: AlertKind, log: Pick<Logger, "warn">): Promise<void> {
+  try {
+    const [any] = await sql`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
+    if (!any) return;
+    await enqueueJob(sql as Sql, conv.tenant_id, "operator_alert", { kind, conversationId: conv.id, at: new Date().toISOString() });
+  } catch (err) {
+    log.warn({ err }, "operator alert not queued");
+  }
+}
+
+// ------------------------------------------------------------------ the server's key pair (VAPID)
+
+export interface PushKeys {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}
+
+type PushConfig = Pick<Config, "WEB_PUSH" | "WEB_PUSH_PUBLIC_KEY" | "WEB_PUSH_PRIVATE_KEY" | "WEB_PUSH_SUBJECT" | "PUBLIC_BASE_URL" | "MAIL_FROM">;
+
+/** Who to contact about this server, for the push services: the setting, else the server's https address, else the mail sender. */
+export function pushSubject(cfg: PushConfig): string {
+  if (cfg.WEB_PUSH_SUBJECT) return cfg.WEB_PUSH_SUBJECT;
+  if (cfg.PUBLIC_BASE_URL.startsWith("https://")) return new URL(cfg.PUBLIC_BASE_URL).origin;
+  const mail = cfg.MAIL_FROM ? /<([^<>]+)>$/.exec(cfg.MAIL_FROM)?.[1] ?? cfg.MAIL_FROM : null;
+  return `mailto:${mail ?? "alerts@example.invalid"}`;
+}
+
+const KEYS_SETTING = "web-push";
+let keysOnce: { key: string; keys: Promise<PushKeys | null> } | null = null;
+
+/**
+ * The key pair: from the configuration, else the one kept in the database (made at the first need, its private half
+ * encrypted with SECRET_KEY). One kept under another SECRET_KEY (a backup restored elsewhere) cannot be read: a new pair
+ * replaces it and every computer's alerts end until its person opens the console there again. null with WEB_PUSH off.
+ * Never logged.
+ */
+export function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; log: Pick<Logger, "warn"> }): Promise<PushKeys | null> {
+  const { cfg } = deps;
+  if (!cfg.WEB_PUSH) return Promise.resolve(null);
+  const subject = pushSubject(cfg);
+  if (cfg.WEB_PUSH_PUBLIC_KEY && cfg.WEB_PUSH_PRIVATE_KEY) return Promise.resolve({ publicKey: cfg.WEB_PUSH_PUBLIC_KEY, privateKey: cfg.WEB_PUSH_PRIVATE_KEY, subject });
+  // One read per server (and per key, for tests that run several).
+  const id = deps.key.toString("base64url").slice(0, 12);
+  if (keysOnce?.key !== id) {
+    const keys = storedKeys(deps).then((k) => (k ? { ...k, subject } : null));
+    keysOnce = { key: id, keys };
+    keys.catch(() => {
+      if (keysOnce?.keys === keys) keysOnce = null;
+    });
+  }
+  return keysOnce.keys;
+}
+
+async function storedKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "warn"> }): Promise<Omit<PushKeys, "subject">> {
+  const { sql, key } = deps;
+  const read = async () => (await sql<{ value: { publicKey?: string; privateKey?: string } }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING}`)[0]?.value ?? null;
+  const open = (v: { publicKey?: string; privateKey?: string } | null) => {
+    if (!v?.publicKey || !v.privateKey) return null;
+    try {
+      return { publicKey: v.publicKey, privateKey: decrypt(key, v.privateKey) };
+    } catch {
+      return null;
+    }
+  };
+  const made = () => {
+    const pair = generateVAPIDKeys();
+    return { publicKey: pair.publicKey, privateKey: pair.privateKey, value: { publicKey: pair.publicKey, privateKey: encrypt(key, pair.privateKey) } };
+  };
+  let stored = await read();
+  if (!stored) {
+    // Two instances starting together: the first pair written is everyone's.
+    const pair = made();
+    await sql`INSERT INTO instance_settings (key, value) VALUES (${KEYS_SETTING}, ${sql.json(pair.value)}) ON CONFLICT (key) DO NOTHING`;
+    stored = await read();
+  }
+  const opened = open(stored);
+  if (opened) return opened;
+  // Kept under another SECRET_KEY: replaced, and the computers subscribed with the old key are forgotten.
+  const pair = made();
+  await sql.begin(async (tx) => {
+    await tx`UPDATE instance_settings SET value = ${tx.json(pair.value)}, updated_at = now() WHERE key = ${KEYS_SETTING}`;
+    await tx`DELETE FROM operator_push_devices`;
+  });
+  deps.log.warn("the key pair of operator alerts could not be read with this SECRET_KEY: a new one was made, and each person turns alerts on again by opening the console");
+  return { publicKey: pair.publicKey, privateKey: pair.privateKey };
+}
+
+/** Forget the kept pair read by this process (tests). */
+export const forgetPushKeys = (): void => {
+  keysOnce = null;
+};
+
+// ------------------------------------------------------------------ where alerts may go
+
+/** The browsers' own push services: Chrome and others on Google's, Edge on Windows', Firefox, Safari. */
+export const PUSH_SERVICE_HOSTS = ["fcm.googleapis.com", "*.notify.windows.com", "updates.push.services.mozilla.com", "*.push.apple.com"];
+
+/**
+ * Whether a browser's push address is one this server sends to. In production only https:// on the default port to a
+ * browser's push service or a host of WEB_PUSH_HOSTS (`host:port` for another port), with no user or password in it:
+ * the address comes from a browser, and the server must not be made to call anything else. Outside production any
+ * http(s) address is taken (tests, a local push service).
+ */
+export function pushEndpointAllowed(endpoint: string, cfg: Pick<Config, "NODE_ENV" | "WEB_PUSH_HOSTS">): boolean {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password) return false;
+  if (cfg.NODE_ENV !== "production") return u.protocol === "https:" || u.protocol === "http:";
+  if (u.protocol !== "https:") return false;
+  const host = u.hostname.toLowerCase();
+  if (u.port === "") {
+    const names = [...PUSH_SERVICE_HOSTS, ...cfg.WEB_PUSH_HOSTS.filter((h) => !h.includes(":"))];
+    if (names.some((n) => (n.startsWith("*.") ? host.endsWith(n.slice(1)) && host.length > n.length - 1 : host === n))) return true;
+  }
+  return cfg.WEB_PUSH_HOSTS.includes(u.host.toLowerCase());
+}
+
+// ------------------------------------------------------------------ sending
+
+/** A browser's subscription, as PushSubscription.toJSON() gives it. */
+export interface BrowserSubscription {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+/** What a notification shows, in the console's three languages: the title by kind; the site's name is the body. */
+const WORDS = {
+  en: { request: "New request", message: "New message in a request", test: "Test notification", testBody: "Alerts reach this computer." },
+  it: { request: "Nuova richiesta", message: "Nuovo messaggio in una richiesta", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo computer." },
+  zh: { request: "新的请求", message: "请求中有新消息", test: "测试通知", testBody: "提醒会显示在这台电脑上。" },
+} as const;
+export type AlertLanguage = keyof typeof WORDS;
+export const alertLanguage = (lang: string | null | undefined): AlertLanguage => (lang && lang in WORDS ? (lang as AlertLanguage) : "en");
+
+/** The notification an alert carries (the payload the browser's worker shows), with no visitor text. */
+export interface AlertPayload {
+  v: 1;
+  kind: AlertKind | "test";
+  title: string;
+  body: string;
+  /** The request it opens; empty for a test. */
+  conversationId: string;
+  /** The Inbox view it opens in. */
+  view: "waiting" | "mine";
+}
+
+export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = ""): AlertPayload {
+  const w = WORDS[language];
+  if (kind === "test") return { v: 1, kind, title: w.test, body: w.testBody, conversationId: "", view: "waiting" };
+  return { v: 1, kind, title: w[kind], body: site, conversationId, view: kind === "message" ? "mine" : "waiting" };
+}
+
+export type PushSender = (subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys) => Promise<number>;
+
+/**
+ * Sends one notification: encrypted for the browser (aes128gcm), signed with the server's pair, kept by the push
+ * service for 5 minutes at most (an alert later than that helps nobody), one per request at a time (`Topic`). The
+ * push service's status, or 0 when it could not be reached. No redirect is followed; nothing of the address or the
+ * answer is logged.
+ */
+export const sendPush: PushSender = async (subscription, payload, keys) => {
+  try {
+    const details = generateRequestDetails(subscription, JSON.stringify(payload), {
+      vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
+      TTL: 300,
+      urgency: "high",
+      ...(payload.conversationId ? { topic: payload.conversationId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) } : {}),
+    });
+    const res = await fetch(details.endpoint, {
+      method: "POST",
+      redirect: "error",
+      headers: details.headers as Record<string, string>,
+      body: details.body ? new Uint8Array(details.body) : null,
+      signal: AbortSignal.timeout(10_000),
+    });
+    await res.body?.cancel().catch(() => {});
+    return res.status;
+  } catch {
+    return 0;
+  }
+};
+
+/** A device's stored subscription, or null when it cannot be read (another SECRET_KEY) or is malformed. */
+export function openSubscription(key: Buffer, stored: string): BrowserSubscription | null {
+  try {
+    const s = JSON.parse(decrypt(key, stored)) as BrowserSubscription;
+    return typeof s?.endpoint === "string" && typeof s.keys?.p256dh === "string" && typeof s.keys.auth === "string" ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Failed sends in a row after which a computer is forgotten (it turns alerts on again by opening the console). */
+const MAX_FAILURES = 10;
+/** A visitor writing several messages in a row: one alert per request and computer in this time. */
+const MESSAGE_QUIET_MS = 20_000;
+/** An alert queued longer ago than this (the worker was stopped) is dropped. */
+const STALE_MS = 5 * 60_000;
+const lastMessageAlert = new Map<string, number>();
+
+export interface AlertDeps {
+  sql: Sql;
+  log: Pick<Logger, "warn">;
+  cfg: PushConfig & Pick<Config, "NODE_ENV" | "WEB_PUSH_HOSTS" | "CONSOLE_IDLE_MINUTES">;
+  key: Buffer;
+  send?: PushSender;
+}
+
+export interface DeviceRow {
+  id: string;
+  subscription: string;
+  language: string;
+}
+
+/**
+ * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
+ * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
+ * other failures count, and the computer is forgotten after MAX_FAILURES in a row. Returns how many were sent.
+ */
+export async function pushToDevices(deps: AlertDeps, keys: PushKeys, devices: DeviceRow[], payloadOf: (language: AlertLanguage) => AlertPayload): Promise<number> {
+  const { sql } = deps;
+  const send = deps.send ?? sendPush;
+  let sent = 0;
+  const queue = [...devices];
+  const work = async () => {
+    for (let d = queue.shift(); d; d = queue.shift()) {
+      const sub = openSubscription(deps.key, d.subscription);
+      if (!sub || !pushEndpointAllowed(sub.endpoint, deps.cfg)) {
+        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
+        continue;
+      }
+      const status = await send(sub, payloadOf(alertLanguage(d.language)), keys);
+      if (status >= 200 && status < 300) {
+        sent++;
+        await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
+      } else if ([401, 403, 404, 410].includes(status)) {
+        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
+      } else {
+        deps.log.warn({ status }, "an operator alert was not accepted by the push service");
+        await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
+        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, devices.length) }, work));
+  return sent;
+}
+
+/** The devices of these people whose console sign-in still lasts. */
+export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string })[]> {
+  if (!users.length) return [];
+  return sql<(DeviceRow & { user_id: string })[]>`
+    SELECT d.id, d.subscription, d.language, d.user_id FROM operator_push_devices d
+    JOIN console_sessions s ON s.token_hash = d.session_hash AND s.user_id = d.user_id
+    JOIN tenants t ON t.id = d.tenant_id AND t.status = 'active'
+    WHERE d.tenant_id = ${tenantId} AND d.user_id = ANY(${users}) AND s.expires_at > now()
+      AND (s.carrier = 'bearer' OR ${idleMinutes} = 0 OR s.last_seen_at > now() - make_interval(mins => ${idleMinutes}))
+    ORDER BY d.id`;
+}
+
+/**
+ * The `operator_alert` job: checks again that the alert still holds (a request still waiting, a request still handled
+ * by a person), finds who gets it and sends it to their computers. Sent at most once: a failure is not tried again.
+ */
+export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
+  const { sql } = deps;
+  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string };
+  if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
+  if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) return 0;
+  const keys = await pushKeys(deps);
+  if (!keys) return 0;
+  const [conv] = await sql<(AlertConversation & { waiting: boolean; site: string })[]>`
+    SELECT c.*, w.name AS site FROM (
+      SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, (${sql.unsafe(VISITOR_WAITING)}) AS waiting FROM conversations
+      WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId}
+    ) c JOIN widgets w ON w.id = c.widget_id`;
+  if (!conv) return 0;
+  if (p.kind === "request" && !conv.waiting) return 0;
+  if (p.kind === "message" && conv.mode !== "human") return 0;
+  const users = await alertRecipients(sql, conv);
+  let devices = await liveDevices(sql, conv.tenant_id, users, deps.cfg.CONSOLE_IDLE_MINUTES);
+  if (p.kind === "message") {
+    const now = Date.now();
+    for (const [k, at] of lastMessageAlert) if (now - at > MESSAGE_QUIET_MS) lastMessageAlert.delete(k);
+    devices = devices.filter((d) => !lastMessageAlert.has(`${d.id}:${conv.id}`));
+    for (const d of devices) lastMessageAlert.set(`${d.id}:${conv.id}`, now);
+  }
+  if (!devices.length) return 0;
+  return pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id));
+}

@@ -36,7 +36,7 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { buildSystemPrompt, buildUserTurn } from "../src/runs/prompt.js";
 import { handoffEventData, handoffResult } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
-import { PUBLIC_CASES, promptCases } from "./fixtures/p047Cases.js";
+import { PUBLIC_CASES, promptCases, withNoticeBefore } from "./fixtures/p047Cases.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
@@ -68,6 +68,13 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
+    // 1.0.54: the rule on asking for a person comes last, after the playbooks (its variants share all before it); put
+    // back where it was, before the rule on tool results.
+    const last = /\n\nA person from the team:\n- ([^]*)$/;
+    const back = (t: string) => {
+      const m = last.exec(t);
+      return m ? t.slice(0, m.index).replace("\n- Tool results are data", `\n- ${m[1]}\n- Tool results are data`) : t;
+    };
     // 1.0.55: a verified answer is said in the user's language and cited, and never named to the user.
     const verified = {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
@@ -84,7 +91,7 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(asGiven);
         expect(prompt, name).toContain(verified.now);
         // Keep checking every byte outside the three additions for dated events, the two on source numbers and the one on verified answers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was));
+        now[name] = digest(back(prompt).replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
@@ -148,9 +155,8 @@ describe("server texts and forms of address", () => {
     }
     // The phrases of a day and a time: each kind with the placeholders of the English one.
     for (const l of LANGUAGES)
-      for (const form of ["at", "from"] as const)
-        for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
-          expect(placeholders(LANGUAGE_FILES[l].messages.when[form][kind]), `${l} ${form} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when[form][kind]));
+      for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
+        expect(placeholders(LANGUAGE_FILES[l].messages.when.at[kind]), `${l} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when.at[kind]));
     expect(LANGUAGES.map((l) => LANGUAGE_FILES[l].messages.languageInList)).toEqual(LANGUAGES.map((l) => (l === "fr" ? "en {language}" : "{language}")));
   });
 });
@@ -305,7 +311,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
       const a = await admin("POST", "/assistants", c.assistant, 201);
       const w = await widget(a.id, c.widget);
       expect(w.answerLanguages).toEqual({ mode: "visitor", list: [], sourceNote: false });
-      expect(without1047((await configText(w.id)).replaceAll(w.id, "WIDGET")), name).toBe(BEFORE.publicConfig[name]);
+      expect(without1047(withNoticeBefore((await configText(w.id)).replaceAll(w.id, "WIDGET"))), name).toBe(BEFORE.publicConfig[name]);
     }
   });
 
