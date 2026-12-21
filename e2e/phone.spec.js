@@ -582,6 +582,37 @@ test("a start screen taller than the panel shows a shadow at its foot until its 
   await expect.poll(shadow).toBe("0");
 });
 
+// Touch screens: the copy and rating buttons under an answer in 44 px boxes side by side, each its own; a source number
+// in the text answers a touch a little above and below its digits too.
+test("under an answer the copy and rating buttons answer touches in 44 px boxes of their own; a source number around it", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 800 });
+  const answer = await answerWithReplies(page, { theme: { feedbackStyle: "icons" }, name: "Assistente del Comune" }, IT);
+  await answer.locator(".ga-actions").scrollIntoViewIfNeeded();
+  const boxes = await answer.locator(".ga-actions").evaluate((row) => {
+    const root = row.getRootNode();
+    return [...row.querySelectorAll(":scope > button.ga-icon-btn")].map((b) => {
+      const r = b.getBoundingClientRect();
+      const own = [];
+      // Across its middle and down its middle, 2 px in from its edges (a round button answers within its circle).
+      const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+      for (let x = r.left + 2; x <= r.right - 2; x += 2) own.push(root.elementFromPoint(x, cy)?.closest("button") === b);
+      for (let y = r.top + 2; y <= r.bottom - 2; y += 2) own.push(root.elementFromPoint(cx, y)?.closest("button") === b);
+      return { label: b.getAttribute("aria-label"), left: r.left, right: r.right, width: Math.round(r.width), height: Math.round(r.height), own: own.every(Boolean) };
+    });
+  });
+  expect(boxes.length).toBe(3);
+  for (const b of boxes) expect(b, b.label).toMatchObject({ width: 44, height: 44, own: true });
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
+  const cite = answer.locator(".ga-cite").first();
+  await cite.scrollIntoViewIfNeeded();
+  const reach = await cite.evaluate((c) => {
+    const r = c.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    return [r.top - 4, r.bottom + 4].map((y) => c.getRootNode().elementFromPoint(x, y)?.closest(".ga-cite") === c);
+  });
+  expect(reach).toEqual([true, true]);
+});
+
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });
   const answer = await answerWithReplies(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text", messageMetaShow: "always" } }, IT);
