@@ -7,7 +7,7 @@ const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
 test("the widget editor saves the answer languages, the main language first", async ({ page }) => {
   // The widget editor opened and saved three times.
-  test.setTimeout(90_000);
+  test.setTimeout(60_000);
   const headers = auth();
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers })).json();
   const name = `Answer languages e2e ${Date.now().toString(36)}`;
@@ -22,7 +22,12 @@ test("the widget editor saves the answer languages, the main language first", as
     return { dialog, group: dialog.getByRole("group", { name: "Answer languages" }) };
   };
   const save = async (dialog) => {
+    const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${widget.id}/readiness`));
     await dialog.getByRole("button", { name: "Save" }).click();
+    await checked;
+    // What the widget still needs shows after a save while something blocks it (a privacy notice): closed, as a person would.
+    const readiness = page.getByRole("dialog", { name: `Readiness of ${name}` });
+    await readiness.waitFor({ timeout: 2000 }).then(() => readiness.getByRole("button", { name: "Close" }).first().click(), () => null);
     await expect(page.locator("dialog[open]")).toHaveCount(0);
   };
   try {
