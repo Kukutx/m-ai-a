@@ -134,12 +134,14 @@ test("an item deleted while the assistant form was open is named at its box, in 
     await expect(box).toHaveAttribute("aria-invalid", "true");
     await expect(box).toHaveAccessibleDescription(said);
     await expect(form.getByRole("alert")).toContainText(said);
-    // Unticked, it saves without asking again: the form already took the other save in.
+    // Unticked and renamed, it saves without asking again: the form already took the other save in.
     await box.uncheck();
+    await openCategory(page, "General");
+    await form.getByRole("textbox", { name: /^Name\b/ }).fill("Missing items e2e, renamed");
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toBeHidden();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    expect((await api(request, "GET", `/assistants/${assistant.id}`)).sourceIds).toEqual([]);
+    expect(await api(request, "GET", `/assistants/${assistant.id}`)).toMatchObject({ name: "Missing items e2e, renamed", sourceIds: [] });
   } finally {
     await api(request, "DELETE", `/assistants/${assistant.id}`);
   }
@@ -201,9 +203,12 @@ test("two items deleted while the assistant form was open: each box names its ow
     // One unticked: the other still names only itself.
     await boxes[0].uncheck();
     await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
+    // Both unticked, the form is as it was read: nothing to save, and it closes without a question.
     await boxes[1].uncheck();
-    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.locator('.sf-foot button[type="submit"]')).toHaveText("No changes");
+    await page.keyboard.press("Escape");
     await expect(form).toBeHidden();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
   } finally {
     await api(request, "DELETE", `/assistants/${assistant.id}`);
   }

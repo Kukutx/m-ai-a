@@ -10,6 +10,7 @@ import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -168,7 +169,7 @@ function keysCard(keys) {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);
                     await reload();
-                    announce(tx("Key revoked."));
+                    toast(tx("Key revoked."));
                   }),
                 }),
           ),

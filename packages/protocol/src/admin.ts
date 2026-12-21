@@ -3363,12 +3363,12 @@ export type VendorSettingsView = z.infer<typeof VendorSettingsView>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
 /**
- * A knowledge gap (1.0.55): `key` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,
+ * A knowledge gap (1.0.55): `gapKey` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,
  * the assistants it was asked in; `answer`, a verified answer saved for it after it was last asked, read by all of
  * them, linked or the only one with the same question. Asked again without an answer after that: open again, without
  * `answer`.
  */
-const GapQuestion = CountedQuestion.extend({ key: z.string().optional(), assistantIds: z.array(Id).optional(), answer: AnswerWritten.optional() });
+const GapQuestion = CountedQuestion.extend({ gapKey: z.string().optional(), assistantIds: z.array(Id).optional(), answer: AnswerWritten.optional() });
 
 export const Insights = z.object({
   from: Timestamp,

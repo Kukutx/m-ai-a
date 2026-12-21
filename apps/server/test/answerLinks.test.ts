@@ -113,7 +113,7 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     const conv = await ask("Who signs the zqxj wvut permit?");
     const gapsOf = async () => (await admin("GET", `/insights?days=30&assistantId=${ids.one}`, undefined, 200)).knowledgeGaps as { question: string; key?: string; assistantIds?: string[]; answer?: { answerId: string } }[];
     const gap = (await gapsOf()).find((g) => g.question === "Who signs the zqxj wvut permit?")!;
-    expect(gap.key).toBe(questionHash("Who signs the zqxj wvut permit?"));
+    expect(gap.gapKey).toBe(questionHash("Who signs the zqxj wvut permit?"));
     expect(gap.assistantIds).toEqual([ids.one]);
     expect(gap.answer).toBeUndefined();
     const gapsBefore = (await admin("GET", "/overview?days=7&tz=UTC", undefined, 200)).attention.knowledgeGaps as number;
@@ -123,7 +123,7 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     expect(page.corrections).toEqual([]);
 
     // Written from the reply with the question rewritten: only the link can tell it is for this gap and this reply.
-    const saved = await answer(ids.a, "Who signs permits?", { origin: { messageId: reply.id, gapKey: gap.key } });
+    const saved = await answer(ids.a, "Who signs permits?", { origin: { messageId: reply.id, gapKey: gap.gapKey } });
     const after = (await gapsOf()).find((g) => g.question === gap.question)!;
     expect(after.answer).toMatchObject({ sourceId: ids.a, answerId: saved.id });
     expect((await admin("GET", "/overview?days=7&tz=UTC", undefined, 200)).attention.knowledgeGaps).toBe(gapsBefore - 1);
@@ -133,8 +133,8 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     // One link: the reply with its question's hash, which is the gap's key. Saving again links nothing twice; a
     // malformed gap key is refused before anything is saved.
     const links = () => sql`SELECT message_id, question_key FROM verified_answer_links WHERE answer_id = ${saved.id}`;
-    expect(await links()).toEqual([{ message_id: reply.id, question_key: gap.key }]);
-    await answer(ids.a, "Who signs permits?", { id: saved.id, origin: { messageId: reply.id, gapKey: gap.key } });
+    expect(await links()).toEqual([{ message_id: reply.id, question_key: gap.gapKey }]);
+    await answer(ids.a, "Who signs permits?", { id: saved.id, origin: { messageId: reply.id, gapKey: gap.gapKey } });
     expect((await links()).length).toBe(1);
     await admin("PUT", `/sources/${ids.a}/answers`, { question: "x", answer: "y", origin: { gapKey: "not hex!" } }, 400);
     // Only a hash of the question is kept.

@@ -490,7 +490,7 @@ export async function inbox(main) {
         }
         selected.clear();
         checkWaitingNow();
-        announce(done(ok));
+        toast(done(ok));
         if (failed.length) showError(failed[0]);
         route();
       });
@@ -653,7 +653,7 @@ export async function inbox(main) {
       const name = saveName.value.trim();
       if (!name) return saveName.focus();
       storeViews([...savedViews().filter((v) => v.name !== name), { name, tab: view.id, site, assistant, q }]);
-      announce(tx("View saved."));
+      toast(tx("View saved."));
       route();
     } },
     saveName,

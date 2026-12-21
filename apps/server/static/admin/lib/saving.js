@@ -94,7 +94,8 @@ export function trackSave(form, button, status, { label = button?.textContent ??
       status.hidden = !text;
     }
   };
-  new MutationObserver(draw).observe(form, { attributes: true, attributeFilter: ["data-dirty"] });
+  // A page without MutationObserver (a minimal test DOM) draws the state once.
+  if (typeof MutationObserver === "function") new MutationObserver(draw).observe(form, { attributes: true, attributeFilter: ["data-dirty"] });
   if (button && !create) {
     // Enter in a field presses the default button too: with nothing changed it sends nothing and says so.
     button.addEventListener("click", (e) => {

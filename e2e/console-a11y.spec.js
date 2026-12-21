@@ -550,7 +550,7 @@ test("a draft kept through a redraw stays unsaved: the next redraw keeps it and 
     // Still not saved: another page asks first.
     await page.locator('.nav [data-view="overview"]').click();
     const ask = page.locator("dialog[open]").last();
-    await expect(ask).toContainText("Leave without saving your changes?");
+    await expect(ask).toContainText("Save your changes before leaving?");
     await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(page).toHaveURL(/#\/overview$/);
   } finally {

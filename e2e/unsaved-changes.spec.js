@@ -5,9 +5,9 @@
 // the person's login there.
 import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
 
-const ASK = "Leave without saving your changes?";
 const shown = (page) => page.locator("section.page:not(.pending)");
-const asked = (page) => page.locator("dialog[open]", { hasText: ASK });
+/** The question before leaving: with Save when one form has the changes and can be saved from here (1.0.55), else without. */
+const asked = (page) => page.locator("dialog[open]").filter({ has: page.getByRole("button", { name: "Leave without saving" }) });
 /** Fields a password manager fills: text boxes, password boxes and text areas. */
 const TYPED = "input:not([type]), input[type=text], input[type=email], input[type=password], input[type=url], input[type=search], input[type=tel], input[type=number], textarea";
 

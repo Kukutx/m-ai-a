@@ -848,7 +848,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             question: r.question,
             count: Number(r.count),
             lastAskedAt: iso(r.last),
-            ...(questionHash(r.question) ? { key: questionHash(r.question)! } : {}),
+            ...(questionHash(r.question) ? { gapKey: questionHash(r.question)! } : {}),
             assistantIds: r.assistants,
             ...(gapAnswers[i] ? { answer: gapAnswers[i] } : {}),
           })),

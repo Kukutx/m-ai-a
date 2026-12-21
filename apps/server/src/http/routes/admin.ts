@@ -1123,7 +1123,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         return [{ id: m.id, question: asked?.content ?? null, createdAt: m.created_at, assistantId: conv.assistant_id }];
       });
       const corrections = await correctedReplies(sql, tid(c), replies);
-      return c.json({ items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null, corrections } satisfies AdminMessageList);
+      // Only when there are some: a page with none reads as the visitor's does.
+      return c.json({ items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
     });
 
   route(app, {

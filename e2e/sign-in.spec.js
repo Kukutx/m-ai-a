@@ -128,7 +128,9 @@ test("Team: the confirmation to disable someone says they get no notice, in Ital
   try {
     await signIn(page, { lang: "it" });
     await openPage(page, "team");
-    await page.locator("tr", { hasText: u.email }).getByRole("button", { name: "Disattiva", exact: true }).click();
+    // Behind the row's «⋯» (its main action is the set-password link).
+    await page.locator("tr", { hasText: u.email }).getByRole("button", { name: "Altre azioni per Sam Example" }).click();
+    await page.getByRole("menuitem", { name: "Disattiva", exact: true }).click();
     // The question is the title; what follows is the line under it.
     const dlg = page.getByRole("dialog", { name: "Disattivare Sam Example?" });
     await expect(dlg.locator(".confirm p")).toHaveText(

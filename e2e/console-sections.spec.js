@@ -15,7 +15,7 @@ async function api(request, method, path, data) {
 
 test.describe.configure({ mode: "serial" });
 
-test("the widget editor: every setting is in a category, and a save without changes keeps the widget as it was", async ({ page, request }) => {
+test("the widget editor: every setting is in a category; nothing changed sends nothing, and a save of one change keeps the rest as it was", async ({ page, request }) => {
   const { widgetId } = seed();
   const before = await api(request, "GET", `/widgets/${widgetId}`);
   await signIn(page);
@@ -35,9 +35,21 @@ test("the widget editor: every setting is in a category, and a save without chan
   await page.keyboard.press("ArrowDown");
   await expect(category(dialog, "Appearance")).toBeFocused();
   await expect(dialog.locator('[name="theme.accentColor"]')).toBeVisible();
-  await dialog.getByRole("button", { name: "Save" }).click();
+  // Nothing changed: the button says so, and a press sends nothing (lib/saving.js).
+  const save = dialog.locator('.sf-foot button[type="submit"]');
+  await expect(save).toHaveText("No changes");
+  await save.click();
+  await expect(page.locator(".toast-text")).toHaveText("No changes to save.");
+  await expect(dialog).toBeVisible();
+  // One change saved: every other setting is as it was.
+  await category(dialog, "General").click();
+  await dialog.getByRole("textbox", { name: /^Name\b/ }).fill(`${before.name} e2e`);
+  await expect(save).toHaveText("Save");
+  await save.click();
   await expect(dialog).toHaveCount(0);
   const after = await api(request, "GET", `/widgets/${widgetId}`);
+  await api(request, "PATCH", `/widgets/${widgetId}`, { name: before.name });
+  expect(after.name).toBe(`${before.name} e2e`);
   // An empty field is saved as null (cleared) and a feature not set yet as its default, as before the categories: the
   // same widget either way.
   const set = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));

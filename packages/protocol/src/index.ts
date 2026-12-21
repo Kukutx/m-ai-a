@@ -560,7 +560,7 @@ export type MessageList = z.infer<typeof MessageList>;
 /**
  * A conversation as the console reads it (GET /v1/admin/conversations/{id}/messages): `corrections` (1.0.55) lists the
  * assistant replies of this page that a verified answer was saved for afterwards, from «Correct this answer» or with
- * the same question, so the console can say so. Absent from older servers.
+ * the same question, so the console can say so. Absent when there are none, and from older servers.
  */
 export const AdminMessageList = MessageList.extend({
   corrections: z.array(AnswerWritten.extend({ messageId: z.string().min(1).max(64) })).optional(),

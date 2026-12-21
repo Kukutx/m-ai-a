@@ -404,7 +404,7 @@ export async function replies(main) {
               onclick: safely(async () => {
                 if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
                 await deleteItem(`/saved-replies/${encodeURIComponent(r.id)}`);
-                announce(tx("Quick reply “{0}” deleted.", r.title));
+                toast(tx("Quick reply “{0}” deleted.", r.title));
                 forget();
                 route();
               }),
@@ -425,7 +425,7 @@ export async function replies(main) {
         busy(e.currentTarget, async () => {
           await api("POST", "/saved-replies/examples", { language, personal: !teamAllowed });
           forget();
-          announce(tx("Examples added."));
+          toast(tx("Examples added."));
           route();
         }),
     });

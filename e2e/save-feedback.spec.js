@@ -1,0 +1,275 @@
+// What a save says it did (1.0.55, lib/saving.js and form.js saveBar): «No changes» until something changes, «Unsaved
+// changes» while it has, a refused save keeps what was typed with the reason, «Saved at …» once saved. Save stays in view
+// on a long page form and in a dialog; leaving a changed form offers Save. A knowledge gap answered moves to «Answered»
+// and a corrected reply says so in Conversations, also once the page is read again. A Team row shows one action and «⋯».
+import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
+
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const shown = (page) => page.locator("section.page:not(.pending)");
+const dataForm = (page) => shown(page).locator(".card.set-data form");
+const toast = (page) => page.locator(".toast-text");
+/** A time of day as the console writes it in English (3:32 PM) or with a 24-hour clock. */
+const TIME = String.raw`\d{1,2}[:.]\d{2}(\s?[AP]M)?`;
+/** Words no other spec's knowledge holds, with no digits (a run of digits could be masked as personal data). */
+const unique = () => Date.now().toString().replace(/\d/g, (d) => "qwzxkvjyph"[d]);
+
+async function adminApi(page, method, path, data) {
+  const res = await page.request.fetch(`/v1/admin${path}`, { method, headers: headers(), data });
+  expect(res.ok(), `${method} ${path}: ${res.status()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+}
+
+/** A visitor asks `question` on the demo widget; returns once it is answered. */
+async function askAsVisitor(page, baseURL, question) {
+  const visitor = { origin: baseURL };
+  const post = async (path, data, token) => (await page.request.post(path, { headers: { ...visitor, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data })).json();
+  const session = (await post("/v1/sessions", { widgetId: seed().widgetId, anonymousId: `e2e-save-${Date.now()}-abcdefghij` })).token;
+  const conv = (await post("/v1/conversations", {}, session)).id;
+  const run = (await post(`/v1/conversations/${conv}/runs`, { content: question }, session)).run.id;
+  await expect.poll(async () => (await (await page.request.get(`/v1/runs/${run}`, { headers: { ...visitor, authorization: `Bearer ${session}` } })).json()).status).toBe("completed");
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("a page form says what its save did: nothing to save, unsaved, refused with the change kept, saved at a time", async ({ page }) => {
+  const before = await adminApi(page, "GET", "/settings");
+  try {
+    await signIn(page);
+    await openPage(page, "settings");
+    const form = dataForm(page);
+    const save = form.locator('.save-bar button[type="submit"]');
+    const status = form.locator(".save-bar .save-status");
+    const digest = form.getByRole("checkbox", { name: "Weekly insights digest" });
+    let patches = 0;
+    await page.route("**/v1/admin/settings", (route) => {
+      if (route.request().method() === "PATCH") patches++;
+      return route.fallback();
+    });
+
+    // Nothing changed: the button says so, and a press says it too without sending anything.
+    await expect(save).toHaveText("No changes");
+    await expect(save).toHaveAttribute("aria-disabled", "true");
+    await expect(status).toBeHidden();
+    await save.click();
+    await expect(toast(page)).toHaveText("No changes to save.");
+    expect(patches).toBe(0);
+
+    // Changed: Save, with the state beside it.
+    await digest.click();
+    await expect(save).toHaveText("Save");
+    await expect(save).not.toHaveAttribute("aria-disabled");
+    await expect(status).toHaveText("Unsaved changes");
+
+    // Refused: the reason in the form, the change kept, still unsaved.
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/settings$/);
+    await page.route("**/v1/admin/settings", (route) =>
+      route.request().method() === "PATCH" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "not now" } }) }) : route.fallback(),
+    );
+    await save.click();
+    await expect(form.locator(".notice.error")).toBeVisible();
+    await expect(digest).toBeChecked({ checked: !before.weeklyDigest });
+    await expect(status).toHaveText("Unsaved changes");
+    await expect(save).toHaveText("Save");
+
+    // Saved: the time by the button, «Saved.» at the bottom of the window, nothing left to save; the error is gone.
+    await page.unroute("**/v1/admin/settings");
+    await save.click();
+    await expect(status).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    await expect(toast(page)).toHaveText("Saved.");
+    await expect(save).toHaveText("No changes");
+    await expect(form.locator(".notice.error")).toHaveCount(0);
+    expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
+
+    // Drawn again from the server, the form has nothing to save.
+    await openPage(page, "overview");
+    await openPage(page, "settings");
+    await expect(dataForm(page).locator('.save-bar button[type="submit"]')).toHaveText("No changes");
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await adminApi(page, "PATCH", "/settings", { weeklyDigest: before.weeklyDigest });
+  }
+});
+
+test("leaving a changed form offers Save: a refused save stays on the page with the reason, Save saves and leaves", async ({ page }) => {
+  const before = await adminApi(page, "GET", "/settings");
+  const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
+  try {
+    await signIn(page);
+    await openPage(page, "settings");
+    const form = dataForm(page);
+    await form.getByRole("checkbox", { name: "Weekly insights digest" }).click();
+
+    // The console's own dialog (not the browser's), Save first in focus: Enter saves, Escape stays.
+    await page.locator('.nav [data-view="overview"]').click();
+    await expect(ask).toBeVisible();
+    await expect(ask.getByRole("button")).toHaveText(["Leave without saving", "Cancel", "Save"]);
+    await expect(ask.getByRole("button", { name: "Save" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(ask).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/settings$/);
+
+    // Save refused: the page stays, with the reason and the change.
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/settings$/);
+    await page.route("**/v1/admin/settings", (route) =>
+      route.request().method() === "PATCH" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "not now" } }) }) : route.fallback(),
+    );
+    await page.locator('.nav [data-view="overview"]').click();
+    await ask.getByRole("button", { name: "Save" }).click();
+    await expect(form.locator(".notice.error")).toBeVisible();
+    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(form.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
+
+    // Saved: the next page opens, and the change is on the server.
+    await page.unroute("**/v1/admin/settings");
+    await page.locator('.nav [data-view="overview"]').click();
+    await ask.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(/#\/overview$/);
+    expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await adminApi(page, "PATCH", "/settings", { weeklyDigest: before.weeklyDigest });
+  }
+});
+
+test.describe("in a short window", () => {
+  test.use({ viewport: { width: 1440, height: 600 } });
+
+  test("Save stays in view: a long page form's bar at the bottom of the window, a dialog's actions at the bottom of the dialog", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "settings");
+    // The longest page form with a bar that stays in view.
+    const forms = shown(page).locator("form:has(.save-bar.sticky)");
+    const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    const longest = forms.nth(heights.indexOf(Math.max(...heights)));
+    expect(Math.max(...heights)).toBeGreaterThan(600);
+    await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    const bar = longest.locator(".save-bar.sticky");
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    await expect(bar.locator('button[type="submit"]')).toBeInViewport({ ratio: 1 });
+    // At the bottom of the window, while the form goes on below it.
+    const [barBottom, formBottom] = await longest.evaluate((el) => [el.querySelector(".save-bar.sticky").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom]);
+    expect(Math.abs(barBottom - 600)).toBeLessThanOrEqual(2);
+    expect(formBottom).toBeGreaterThan(600);
+
+    // A dialog whose form is longer than the window: its actions stay at the bottom of its body.
+    await openPage(page, "models");
+    await shown(page).getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a model" });
+    await dialog.getByText("Advanced settings", { exact: true }).click();
+    const body = dialog.locator(".dlg-body");
+    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await body.evaluate((el) => el.scrollTo(0, 0));
+    const actions = dialog.locator(".form-actions");
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    const [actionsBottom, bodyBottom] = await body.evaluate((el) => [el.querySelector(".form-actions").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom]);
+    expect(Math.abs(actionsBottom - bodyBottom)).toBeLessThanOrEqual(2);
+    // A change: «Unsaved changes» beside them.
+    await dialog.locator('input[name="name"]').fill("Changed");
+    await expect(actions.locator(".save-status")).toHaveText("Unsaved changes");
+    await expect(actions.locator(".save-status")).toBeVisible();
+  });
+});
+
+test("a knowledge gap answered moves to «Answered» with the date and the answer, also when Insights is read again", async ({ page, baseURL }) => {
+  const word = unique();
+  const question = `Dove si ritira il lasciapassare ${word}?`;
+  const source = await adminApi(page, "POST", "/sources", { name: `Gap answers ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await askAsVisitor(page, baseURL, question);
+    await signIn(page);
+    await openPage(page, "insights");
+    const card = shown(page).locator(".card", { has: page.getByRole("heading", { name: "Knowledge gaps" }) });
+    const done = card.locator("details.gaps-done");
+    const open = card.locator("table:not(details table) tr", { hasText: word });
+    await open.getByRole("button", { name: "Write the answer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    // The assistant the question was asked in is ticked, so the answer is used there.
+    const [assistant] = await adminApi(page, "GET", "/assistants");
+    await expect(dialog.getByRole("checkbox", { name: assistant.name })).toBeChecked();
+    await dialog.locator('textarea[name="answer"]').fill("Allo sportello del municipio, dal lunedì al venerdì.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toast(page)).toHaveText(new RegExp(`^Verified answer saved at ${TIME}: in use from the next question\\.$`));
+
+    // The row leaves the open gaps for «Answered», opened, with the date and the answer to open.
+    await expect(open).toHaveCount(0);
+    await expect(done).toHaveAttribute("open", "");
+    await expect(done.locator("summary")).toHaveText(/^Answered \(\d+\)$/);
+    const answered = done.locator("tr", { hasText: word });
+    await expect(answered).toContainText(/Answer written on /);
+    await expect(answered.getByRole("button", { name: "See the answer" })).toBeVisible();
+
+    // Read again from the server: the same.
+    await openPage(page, "overview");
+    await openPage(page, "insights");
+    await expect(open).toHaveCount(0);
+    await done.locator("summary").click();
+    await expect(answered).toContainText(/Answer written on /);
+    await answered.getByRole("button", { name: "See the answer" }).click();
+    // The answers of its source, opened on this one in the editor.
+    await expect(page.locator("dialog[open]").last().locator('textarea[name="answer"]')).toHaveValue("Allo sportello del municipio, dal lunedì al venerdì.");
+  } finally {
+    await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("a reply corrected from Conversations says «Corrected on …» with the answer, also when the conversation is opened again", async ({ page, baseURL }) => {
+  const word = unique();
+  const question = `Come si rinnova la tessera ${word}?`;
+  const source = await adminApi(page, "POST", "/sources", { name: `Corrections ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await askAsVisitor(page, baseURL, question);
+    await signIn(page);
+    await openPage(page, "conversations");
+    const openTranscript = async () => {
+      await page.getByRole("button", { name: question }).first().click();
+      const reply = page.locator("dialog[open]").last().locator(".msg").nth(1);
+      await expect(reply).toBeVisible();
+      return reply;
+    };
+    let reply = await openTranscript();
+    await reply.getByRole("button", { name: "Correct this answer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    await dialog.locator('textarea[name="answer"]').fill("Online, con la carta d'identità elettronica.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toast(page)).toHaveText(new RegExp(`^Verified answer saved at ${TIME}`));
+    // The button gives way to the mark at once.
+    await expect(reply.getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
+    await expect(reply).toContainText(/Corrected on /);
+
+    // Opened again, read from the server: the mark, and the answer it opens.
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    reply = await openTranscript();
+    await expect(reply).toContainText(/Corrected on /);
+    await expect(reply.getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
+    await reply.getByRole("button", { name: "See the answer" }).click();
+    await expect(page.locator("dialog[open]").last().locator('textarea[name="answer"]')).toHaveValue("Online, con la carta d'identità elettronica.");
+  } finally {
+    await adminApi(page, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("a Team row shows one action and puts the others behind «⋯»", async ({ page }) => {
+  const email = `row-actions-${Date.now()}@example.com`;
+  const user = await adminApi(page, "POST", "/users", { email, name: "Row actions e2e", role: "viewer" });
+  try {
+    await signIn(page);
+    await openPage(page, "team");
+    const person = page.getByRole("row").filter({ hasText: email });
+    // The main action and «⋯», nothing else to read across the row (Details shows on a phone only).
+    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.locator("button:visible")).toHaveCount(2);
+    await person.getByRole("button", { name: "More actions for Row actions e2e" }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Disable" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Remove" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  } finally {
+    await adminApi(page, "DELETE", `/users/${user.id}`);
+  }
+});

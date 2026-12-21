@@ -180,7 +180,7 @@ function gapsCard(gaps, { question, act }) {
     allDone.hidden = !!openBody.children.length || !n;
   };
   const answeredRow = (q, w) =>
-    h("tr", { "data-gap": q.key ?? "" }, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "row" }, writtenMark(w)));
+    h("tr", { "data-gap": q.gapKey ?? "" }, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "row" }, writtenMark(w)));
   for (const q of gaps) {
     if (q.answer) {
       doneBody.append(answeredRow(q, q.answer));
@@ -188,7 +188,7 @@ function gapsCard(gaps, { question, act }) {
     }
     const row = h(
       "tr",
-      { "data-gap": q.key ?? "" },
+      { "data-gap": q.gapKey ?? "" },
       question(maskedText(q.question)),
       h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
       h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }),
@@ -201,7 +201,7 @@ function gapsCard(gaps, { question, act }) {
               verifyAnswerDialog({
                 question: maskedText(q.question),
                 fromVisitor: true,
-                ...(q.key ? { origin: { gapKey: q.key } } : {}),
+                ...(q.gapKey ? { origin: { gapKey: q.gapKey } } : {}),
                 askedIn: q.assistantIds ?? [],
                 // Answered once every assistant it was asked in reads the answer; otherwise it stays open (the toast says why).
                 onSaved: (w, { inUse }) => {
