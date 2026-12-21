@@ -73,7 +73,7 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "ci", k.hash, k.prefix);
     adminKey = k.key;
-    assistantId = (await admin("POST", "/assistants", { name: "Comune" }, 201)).id;
+    assistantId = (await admin("POST", "/assistants", { name: "Reading aids" }, 201)).id;
   });
 
   afterAll(async () => {
