@@ -507,4 +507,44 @@ describe.skipIf(!DB)("e-mail to the office (postgres)", () => {
       await admin("DELETE", `/teams/${team.id}`, undefined, 204);
     }
   });
+
+  it("counts only people who may answer on the request's site, for a general request and a group's (the alerts' rule)", async () => {
+    await setAddresses(["ufficio@example.org"]);
+    const a = await admin("POST", "/assistants", { name: "Altro sito", mainLanguage: "it", modelAlias: "standard", handoff: HANDOFF }, 201);
+    const elsewhere = (await admin("POST", "/widgets", { assistantId: a.id, name: "Altro sportello", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget.id as string;
+    const team = await admin("POST", "/teams", { name: "Tributi", description: "", hours: null, contacts: { url: null, phone: null, email: null }, memberIds: [agentUserId] }, 201);
+    // The only person online may answer only on the other site.
+    await sql`UPDATE console_users SET widget_scope = ${[elsewhere]} WHERE id = ${agentUserId}`;
+    await online(true);
+    const next = async () => {
+      await closeAll();
+      mail.sent = [];
+      await pass(GAP_SECONDS + 1);
+    };
+    try {
+      // A general request here: nobody who may answer it is there, so the office is told.
+      await waiting();
+      await pass(GATHER_SECONDS + 1);
+      expect(await round()).toBe(1);
+      await next();
+      // A group's request here, its member online for the other site only: told too.
+      const two = await waiting();
+      await sql`UPDATE conversations SET team_id = ${team.id} WHERE id = ${two}`;
+      await pass(GATHER_SECONDS + 1);
+      expect(await round()).toBe(1);
+      await next();
+      // She may answer here too: nothing, for either.
+      await sql`UPDATE console_users SET widget_scope = ${[widgetId, elsewhere]} WHERE id = ${agentUserId}`;
+      await waiting();
+      const four = await waiting();
+      await sql`UPDATE conversations SET team_id = ${team.id} WHERE id = ${four}`;
+      await pass(GATHER_SECONDS + 1);
+      expect(await round()).toBe(0);
+    } finally {
+      await sql`UPDATE console_users SET widget_scope = NULL WHERE id = ${agentUserId}`;
+      await online(false);
+      await closeAll();
+      await admin("DELETE", `/teams/${team.id}`, undefined, 204);
+    }
+  });
 });

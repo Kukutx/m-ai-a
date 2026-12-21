@@ -23,6 +23,7 @@ import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { createLogger } from "../src/lib/log.js";
 import { purgeExpired } from "../src/lib/retention.js";
 import { expireWaits } from "../src/runs/handoffWaits.js";
+import { availabilityText } from "../src/runs/hours.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { ModelError, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
 import { rotateSecrets } from "../src/ops/rotateSecrets.js";
@@ -627,6 +628,145 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+    }
+  });
+
+  it("a wait for a group ended at its limit: that group's contacts, and the request left stays in that group (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Group wait",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: "https://example.com/contact", label: null, phone: "+1 555 0100", email: "office@example.com" },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("Group wait desk", {}, a.id, { features: { contactForm: true } });
+    const tax = await admin("POST", "/teams", { name: "Tax", description: "", hours: null, contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    try {
+      await play([msg("+390076", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390076", w.id).length === 1, 10_000, "card");
+      // Tax, which someone can answer: a wait with its limit.
+      await play([msg("+390076", "1")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390076", w.id).length === 2, 10_000, "request");
+      const conv = (await threadOf("+390076", w.id))!.conversation_id!;
+      expect((await sql`SELECT team_id FROM conversations WHERE id = ${conv}`)[0]!.team_id).toBe(tax.id);
+      await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${conv}`;
+      expect(await expireWaits({ sql, bus: s.bus, log: s.log })).toBe(1);
+      await waitFor(() => sentTo("+390076", w.id).length === 3, 10_000, "the end at the limit");
+      // The group's page and phone, the office's e-mail where it has none.
+      expect(sentTo("+390076", w.id)[2]).toBe(`${EN.handoffCard.busy}\n\nContact page: https://example.com/tax\nPhone: +1 555 0199\nE-mail: office@example.com`);
+      await pickOption("+390076", T.leaveRequest, w);
+      await waitFor(() => sentTo("+390076", w.id).length === 4, 10_000, "left");
+      expect(sentTo("+390076", w.id)[3]).toBe(T.leaveRequestSent);
+      expect((await sql`SELECT team_id, handoff_resolved_at FROM conversations WHERE id = ${conv}`)[0]).toMatchObject({ team_id: tax.id, handoff_resolved_at: null });
+    } finally {
+      await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+    }
+  });
+
+  it("a group's request recorded while nobody of it can answer: its contacts, Cancel while waiting, and its end told (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Group away",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: "https://example.com/contact", label: null, phone: "+1 555 0100", email: "office@example.com" },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("Group away desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    // Within the hours; nobody of the team is online.
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }, outsideHours: "contact" } }, 200);
+    const tax = await admin("POST", "/teams", { name: "Tax", description: "", hours: null, contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    try {
+      await play([msg("+390077", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390077", w.id).length === 1, 10_000, "card");
+      await play([msg("+390077", "1")], { widget: w.id, secret: w.secret });
+      const sent = await waitFor(() => sentTo("+390077", w.id).length === 2 && sentTo("+390077", w.id), 10_000, "request");
+      expect(sent[1]).toContain(EN.handoffRecordedSoon);
+      expect(sent[1]).toContain("Contact page: https://example.com/tax\nPhone: +1 555 0199\nE-mail: office@example.com");
+      expect(optionsOf("+390077", w.id).map((c) => c.label)).toEqual([EN.handoffCard.cancel]);
+      // Closed by the team the next morning without a word: the person is told.
+      const conv = (await threadOf("+390077", w.id))!.conversation_id!;
+      await admin("POST", `/conversations/${conv}/release`, { resolve: true }, 200);
+      await waitFor(() => sentTo("+390077", w.id).length === 3, 10_000, "closed line");
+      expect(sentTo("+390077", w.id)[2]).toBe(T.closed);
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+    }
+  });
+
+  it("a card with groups asks while the general queue can answer; with every one closed, the earliest return, as the start screen (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      { name: "Groups closed", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null }, followUps: false, queryRewrite: false },
+      201,
+    );
+    const w = await channelWidget("Groups closed desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }, outsideHours: "contact" } }, 200);
+    const onDay = (days: number) => ({ timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] });
+    const tax = await admin("POST", "/teams", { name: "Tax", description: "", hours: onDay(1), contacts: null, memberIds: [] }, 201);
+    const registry = await admin("POST", "/teams", { name: "Registry", description: "", hours: onDay(2), contacts: null, memberIds: [] }, 201);
+    // Someone of the general queue is online.
+    const user = await createUser(sql, tenantId, { email: "general-agent@example.com", name: "Agent", role: "agent" });
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    try {
+      await play([msg("+390078", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo("+390078", w.id).length === 1 && sentTo("+390078", w.id), 10_000, "card");
+      // Both groups closed, «Not sure» reaches the person online: the question, and No, never «nobody available».
+      expect(card).toContain(EN.handoffCard.question);
+      expect(card).not.toContain(EN.handoffUnavailable);
+      expect(card).toContain(`1. Tax (${EN.teamCard.unavailable})\n2. Registry (${EN.teamCard.unavailable})\n3. ${EN.teamCard.any}\n4. ${EN.handoffCard.no}`);
+      // The general queue closed by its hours as well (back in three days): Tax's return tomorrow, the earliest.
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${user!.id}`;
+      await admin("PUT", "/operator-hours", { hours: { ...onDay(3), outsideHours: "contact" } }, 200);
+      await play([msg("+390079", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [closed] = await waitFor(() => sentTo("+390079", w.id).length === 1 && sentTo("+390079", w.id), 10_000, "closed card");
+      const at = (days: number) => availabilityText({ open: false, opensAt: new Date(`${onDay(days).exceptions[0]!.date}T09:00:00Z`), closesAt: null }, "UTC", "en", new Date());
+      expect(closed).toContain(`${at(1)}\n${EN.teamCard.pick}`);
+      expect(closed).not.toContain(at(3));
+      expect(closed).toContain(`4. ${EN.handoffCard.stay}`);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${user!.id}`;
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+      await admin("DELETE", `/teams/${registry.id}`, undefined, 204);
+    }
+  });
+
+  it("counts only people who may answer on the chat's site: someone online for another site only leaves it away (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      { name: "Site away", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, phone: "+1 555 0100", email: null }, followUps: false, queryRewrite: false },
+      201,
+    );
+    const w = await channelWidget("Site away desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }, outsideHours: "contact" } }, 200);
+    // The only person online may answer only on the first chat.
+    const user = await createUser(sql, tenantId, { email: "elsewhere-agent@example.com", name: "Agent", role: "agent" });
+    await sql`UPDATE console_users SET widget_scope = ${[widgetId]} WHERE id = ${user!.id}`;
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    try {
+      await play([msg("+390177", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo("+390177", w.id).length === 1 && sentTo("+390177", w.id), 10_000, "card");
+      expect(card).toContain(`${EN.handoffUnavailable}\n\n${EN.handoffCard.away}\nPhone: +1 555 0100`);
+      expect(optionsOf("+390177", w.id).map((c) => c.label)).toEqual([EN.handoffCard.leave, EN.handoffCard.stay]);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${user!.id}`;
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
     }
   });
 

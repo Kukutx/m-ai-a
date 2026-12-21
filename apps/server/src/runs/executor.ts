@@ -597,7 +597,8 @@ export class RunExecutor {
         askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
       // Nobody of the team can answer now (1.0.54, operator hours): the model offers no person and promises no reply,
       // and the card says so, with the office's contacts; "closed" when a request would not reach the team either.
-      const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date()) : null;
+      // Only people who may answer on the conversation's site count (eligible.ts), as for the alerts.
+      const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date(), null, job.widgetId) : null;
       // Groups (1.0.55), only asking first: the card offers them, each with whether someone of it can answer now; nobody
       // is away while one of them can.
       const groups = confirm ? await listTeams(sql, job.tenantId) : [];
