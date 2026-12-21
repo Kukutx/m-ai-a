@@ -97,6 +97,23 @@ export interface LawReference {
   end: number;
 }
 
+/** Whose request waits in the queue to a database: one queue per key (a tenant), served in turn. */
+export interface SpacingTurn {
+  key: string;
+  /** A preview or a quality test: served after every visitor waiting. */
+  test?: boolean | undefined;
+}
+
+/** How one article is read. */
+export interface LawReadOptions {
+  signal?: AbortSignal | undefined;
+  today: string;
+  /** Whose reading it is (the queue's turn); none: one shared turn. */
+  who?: SpacingTurn | undefined;
+  /** Called as each request leaves for the database (never for a text from the cache or a local copy). */
+  onRequest?: (() => void) | undefined;
+}
+
 export interface LawProvider {
   /** As named in the settings (`normattiva`). */
   id: string;
@@ -110,7 +127,9 @@ export interface LawProvider {
   authority: string;
   /** The act kinds the model may name, with how they are usually written. */
   kinds: readonly { id: string; written: string }[];
-  read(request: LawArticleRequest, opts: { signal?: AbortSignal | undefined; today: string }): Promise<LawRead>;
+  /** How far apart its requests to the database are, at least (ms); absent: not spaced. */
+  gapMs?: number;
+  read(request: LawArticleRequest, opts: LawReadOptions): Promise<LawRead>;
   /** Act and article references in a text, in the provider's language (the answer check). */
   references(text: string): LawReference[];
   /** An act's key from an article reference the configuration holds (`ref`), or null when it cannot be read. */
@@ -137,42 +156,58 @@ interface Waiter {
   resolve: () => void;
   signal: AbortSignal | undefined;
   onAbort: (() => void) | undefined;
+  lane: Map<string, Waiter[]>;
+  key: string;
 }
 
 /**
  * Requests to one public database spaced out across the whole server: at most one every `gapMs` (its users come
- * first), in the order asked. A request asked while others wait takes its place in the queue; one stopped while it
- * waits leaves the queue at once, so the ones after it move up. A request that would wait longer than `maxWaitMs`
- * is refused (SpacingBusy) instead of queued.
+ * first). Each key (a tenant) has its own queue, in the order asked, and the keys take turns (the one served least
+ * recently first), so one busy tenant or a quality-test run never holds the others' places; tests are served after
+ * every visitor waiting. One
+ * stopped while it waits leaves its queue at once, so the ones after it move up. A request that would wait longer
+ * than `maxWaitMs` is refused (SpacingBusy) instead of queued.
  */
 export class Spacing {
   /** When the last request was let through. */
   private last = Number.NEGATIVE_INFINITY;
-  private readonly queue: Waiter[] = [];
+  /** Visitors' requests, then tests', by key. */
+  private readonly visitors = new Map<string, Waiter[]>();
+  private readonly tests = new Map<string, Waiter[]>();
+  /** When each key was last served (a count of requests let through): the key served least recently goes first. */
+  private readonly served = new Map<string, number>();
+  private turns = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   constructor(
-    private readonly gapMs: number,
+    readonly gapMs: number,
     private readonly now: () => number = Date.now,
     private readonly maxWaitMs = Number.POSITIVE_INFINITY,
   ) {}
 
   /** Requests waiting now. */
   get waiting(): number {
-    return this.queue.length;
+    return count(this.visitors) + count(this.tests);
   }
 
-  take(signal?: AbortSignal): Promise<void> {
+  take(signal?: AbortSignal, who: SpacingTurn = { key: "" }): Promise<void> {
     signal?.throwIfAborted();
-    // The wait it would have: the gap after the last one, then one gap for each request ahead of it.
-    const wait = Math.max(0, this.last + this.gapMs - this.now()) + this.queue.length * this.gapMs;
+    const lane = who.test ? this.tests : this.visitors;
+    // The wait it would have: the gap after the last one, then one gap for each request served before it: its key's
+    // own, at most one more per turn of each other key in its lane and, for a test, every visitor's.
+    const own = lane.get(who.key)?.length ?? 0;
+    let ahead = own + (who.test ? count(this.visitors) : 0);
+    for (const [key, q] of lane) if (key !== who.key) ahead += Math.min(q.length, own + 1);
+    const wait = Math.max(0, this.last + this.gapMs - this.now()) + ahead * this.gapMs;
     if (wait > this.maxWaitMs) return Promise.reject(new SpacingBusy());
     return new Promise<void>((resolve, reject) => {
-      const w: Waiter = { resolve, signal, onAbort: undefined };
+      const w: Waiter = { resolve, signal, onAbort: undefined, lane, key: who.key };
       if (signal) {
         w.onAbort = () => {
-          const i = this.queue.indexOf(w);
-          if (i >= 0) this.queue.splice(i, 1);
-          if (!this.queue.length && this.timer) {
+          const q = w.lane.get(w.key);
+          const i = q ? q.indexOf(w) : -1;
+          if (i >= 0) q!.splice(i, 1);
+          if (q && !q.length) w.lane.delete(w.key);
+          if (!this.waiting && this.timer) {
             clearTimeout(this.timer);
             this.timer = null;
           }
@@ -180,14 +215,33 @@ export class Spacing {
         };
         signal.addEventListener("abort", w.onAbort, { once: true });
       }
-      this.queue.push(w);
+      const q = lane.get(who.key);
+      if (q) q.push(w);
+      else lane.set(who.key, [w]);
       this.pump();
     });
   }
 
-  /** Lets the first request through when its moment has come, else waits for it. */
+  /** The next request to let through: a visitor's, else a test's; of the key served least recently. */
+  private next(): Waiter | null {
+    for (const lane of [this.visitors, this.tests]) {
+      let pick: [string, Waiter[]] | null = null;
+      for (const entry of lane) if (!pick || (this.served.get(entry[0]) ?? 0) < (this.served.get(pick[0]) ?? 0)) pick = entry;
+      if (!pick) continue;
+      const [key, q] = pick;
+      const w = q.shift()!;
+      if (!q.length) lane.delete(key);
+      this.served.set(key, ++this.turns);
+      // Only the keys waiting, and a few others, need remembering.
+      if (this.served.size > 1000) for (const k of this.served.keys()) if (!this.visitors.has(k) && !this.tests.has(k)) this.served.delete(k);
+      return w;
+    }
+    return null;
+  }
+
+  /** Lets the next request through when its moment has come, else waits for it. */
   private pump(): void {
-    if (this.timer || !this.queue.length) return;
+    if (this.timer || !this.waiting) return;
     const wait = this.last + this.gapMs - this.now();
     if (wait > 0) {
       this.timer = setTimeout(() => {
@@ -196,7 +250,7 @@ export class Spacing {
       }, wait);
       return;
     }
-    const w = this.queue.shift()!;
+    const w = this.next()!;
     if (w.onAbort) w.signal?.removeEventListener("abort", w.onAbort);
     this.last = this.now();
     w.resolve();
@@ -204,21 +258,46 @@ export class Spacing {
   }
 }
 
-/** A cache of what was read, kept for a day (the text in force changes rarely); failures that are the source's own are kept a minute. */
+const count = (lane: Map<string, Waiter[]>) => {
+  let n = 0;
+  for (const q of lane.values()) n += q.length;
+  return n;
+};
+
+/**
+ * A cache of what was read, kept for a day (the text in force changes rarely); failures that are the source's own are
+ * kept a minute. At most `max` items and, with `size`, at most `size.most` of their weight (the oldest go first; an
+ * item heavier than that is not kept).
+ */
 export class DayCache<T> {
-  private readonly items = new Map<string, { at: number; ttl: number; value: T }>();
-  constructor(private readonly max = 500, private readonly now: () => number = Date.now) {}
+  private readonly items = new Map<string, { at: number; ttl: number; value: T; weight: number }>();
+  private weight = 0;
+  constructor(
+    private readonly max = 500,
+    private readonly now: () => number = Date.now,
+    private readonly size: { weigh: (value: T) => number; most: number } | null = null,
+  ) {}
   get(key: string): T | undefined {
     const hit = this.items.get(key);
     if (!hit) return undefined;
     if (this.now() - hit.at > hit.ttl) {
-      this.items.delete(key);
+      this.drop(key);
       return undefined;
     }
     return hit.value;
   }
   set(key: string, value: T, ttlMs: number): void {
-    if (this.items.size >= this.max) this.items.delete(this.items.keys().next().value!);
-    this.items.set(key, { at: this.now(), ttl: ttlMs, value });
+    this.drop(key);
+    const weight = this.size ? this.size.weigh(value) : 0;
+    if (this.size && weight > this.size.most) return;
+    while (this.items.size && (this.items.size >= this.max || (this.size && this.weight + weight > this.size.most))) this.drop(this.items.keys().next().value!);
+    this.items.set(key, { at: this.now(), ttl: ttlMs, value, weight });
+    this.weight += weight;
+  }
+  private drop(key: string): void {
+    const hit = this.items.get(key);
+    if (!hit) return;
+    this.weight -= hit.weight;
+    this.items.delete(key);
   }
 }
