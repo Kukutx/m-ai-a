@@ -121,6 +121,34 @@ const LINK_WORDS = new Set(
 const PROVIDES =
   "prevede|prevedono|stabilisce|stabiliscono|dispone|dispongono|consente|consentono|permette|permettono|vieta|vietano|impone|impongono|elenca|elencano|disciplina|disciplinano|regola|regolano|indica|indicano|precisa|specifica|definisce|definiscono|chiarisce|esclude|escludono|ammette|riguarda|riguardano|contempla|individua|fissa|fissano|obbliga|attribuisce|afferma|dice|garantisce|tutela|richiede|limita|prescrive|sancisce|riconosce|assegna|determina|introduce";
 for (const v of PROVIDES.split("|")) LINK_WORDS.add(v);
+/**
+ * Words that turn or narrow what a sentence says («non è mai ammesso», «senza motivazione», «solo per i residenti»),
+ * short or linking words the stems leave out: a sentence on an article not read keeps each only when the line of the
+ * article read that makes the reference says it too. Words of one meaning count as one («salvo», «tranne», «ad
+ * eccezione di»); «non» that says what was not read («che non ho letto») is no part of the claim.
+ */
+const QUALIFIER_CLASSES: [RegExp, string][] = [
+  [/^(?:solo|soltanto|solamente|unicamente|esclusivamente)$/, "only"],
+  [/^(?:salv[oaie]|tranne|eccett[oaie]|eccettuat[oaie]|esclus[oaie]|eccezion[ei])$/, "except"],
+  [/^nessun[oa]?$/, "nessun"],
+  [/^(?:niente|nulla)$/, "niente"],
+  [/^(?:non|mai|né|senza|entro|oltre|dopo|prima)$/, ""],
+];
+const NOT_READ = /\b(?:che\s+)?non\s+(?:l['’]\s*)?(?:ho|abbiamo|è\s+stat[oa]|sono\s+(?:stat[oa]|riuscit[oa])|si\s+è\s+potut[oa])\s+(?:potuto\s+|riuscit[oa]\s+a\s+)?(?:legger\p{L}*|lett[oa]|trovat[oa]|trovar\p{L}*|consultat[oa]|consultar\p{L}*|verificat[oa]|verificar\p{L}*)/giu;
+function qualifiersIn(t: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of apostrophes(t.toLowerCase()).replace(NOT_READ, " ").split(/[^\p{L}]+/u)) {
+    const c = QUALIFIER_CLASSES.find(([re]) => re.test(w));
+    if (c) out.add(c[1] || w);
+  }
+  return out;
+}
+/** Whether every qualifier of a sentence (`unit`) is in `line`. */
+const qualifiedAs = (unit: Set<string>, line: string) => {
+  const own = qualifiersIn(line);
+  return [...unit].every((w) => own.has(w));
+};
+
 /** The stems (first five letters) of the words a text says, without the linking ones. */
 function contentStems(t: string): string[] {
   return [...new Set(apostrophes(fold(t)).split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !LINK_WORDS.has(w)).map((w) => w.slice(0, 5)))];
@@ -159,20 +187,32 @@ function numberText(unit: string, refs: LawReference[]): string {
 }
 
 /** A unit after a number word: time, money, a share, a count of times («tre giorni», «cinque euro», «due volte»). */
-const UNIT_AFTER = /^\s+(?:di\s+)?(?:second[io]|minut[io]|or[ae]|giorn[io]|settiman[ae]|mes[ei]|ann[io]|euro|centesim[io]|volt[ae]|per\s?cento)\b/;
+const UNIT_AFTER = /^\s+(?:\p{L}+\s+)?(?:di\s+)?(?:second[io]|minut[io]|or[ae]|giorn[io]|settiman[ae]|mes[ei]|ann[io]|euro|centesim[io]|volt[ae]|per\s?cento)\b/u;
+/** A fraction after a number word («due terzi», «tre quarti»). */
+const FRACTION_AFTER = /^\s+(?:terz|quart|quint|sest|settim|ottav|non|decim)[io]\b/;
+/** A definite article or an articulated preposition right before a number word («le due parti», «alle due parti», «i tre moduli»). */
+const ARTICLE_BEFORE = /(?:^|[^\p{L}])(?:il|lo|la|i|gli|le|l'|(?:de|a|da|ne|su)(?:l|llo|lla|i|gli|lle)|col|coi)\s*$/u;
+/** A quantity word before that article («entro i tre giorni», «fino ai due anni», «oltre le tre»). */
+const QUANTITY_BEFORE = /(?:^|[^\p{L}])(?:entro|oltre|almeno|massimo|minimo|fino|non\s+piu|piu|meno|superiore|inferiore)(?:\s+(?:a|di))?\s+\p{L}+'?\s*$/u;
 
 /**
  * The numbers of a blanked text, in digits and in words; never words that are also others («sei», «un», «mezzo»).
- * As claims (`claims`), a counting word from two to ten is a number only next to a unit: «entro tre giorni» states 3,
- * «i due moduli» and «in tre casi» count things the way any sentence does.
+ * As claims (`claims`), a counting word from two to ten that names the things counted the way any sentence does («le
+ * due parti», «alle due parti», «i tre moduli»: after a definite article) is none; it is one before a unit («nei tre
+ * giorni») or a fraction («dei due terzi»), after a quantity word («entro i tre giorni»), and anywhere else («servono
+ * due testimoni», «in tre rate», «al massimo tre osservazioni»).
  */
 function numbersOf(t: string, claims = false): string[] {
   const digits = [...t.matchAll(/\d+(?:[.,]\d+)*°?/g)].map((m) => numberKey(m[0]));
-  const folded = fold(t);
+  const folded = apostrophes(fold(t));
   const words = [...folded.matchAll(/\p{L}+/gu)].filter((m) => !AMBIGUOUS_WORDS.has(m[0])).flatMap((m) => {
     const n = NUMBER_WORDS.get(m[0]);
     if (n === undefined) return [];
-    if (claims && n >= 2 && n <= 10 && !UNIT_AFTER.test(folded.slice(m.index + m[0].length))) return [];
+    if (claims && n >= 2 && n <= 10) {
+      const before = folded.slice(Math.max(0, m.index - 40), m.index);
+      const after = folded.slice(m.index + m[0].length);
+      if (ARTICLE_BEFORE.test(before) && !QUANTITY_BEFORE.test(before) && !UNIT_AFTER.test(after) && !FRACTION_AFTER.test(after)) return [];
+    }
     return [String(n)];
   });
   return [...digits, ...words];
@@ -334,12 +374,24 @@ function lawContext(o: CheckInput) {
     }
     return out;
   };
-  /** «decreto 36/2023» without its kind: the one act read with that number and year, when exactly one fits. */
+  /**
+   * «decreto 36/2023» without its kind: the one act with that number and year that the run read or, when it read none,
+   * that the pages name («D.Lgs. 36/2023»), when exactly one fits. One that still fits none is judged as the shape it is
+   * («37/2008», `shapedIn`).
+   */
+  const pageActs = [...new Set(pages.flatMap((p) => p.refs.map((x) => x.actKey).filter((k): k is string => !!k && !k.startsWith("decreto:"))))];
   const resolved = (r: LawReference): LawReference => {
     const [kind, n, y] = (r.actKey ?? "").split(":");
     if (kind !== "decreto") return r;
-    const fits = [...new Set(read.map((x) => x.actKey))].filter((k) => k.split(":")[1] === n && k.split(":")[2] === y);
-    return fits.length === 1 ? { ...r, actKey: fits[0]! } : r;
+    const fit = (keys: string[]) => keys.filter((k) => k.split(":")[1] === n && k.split(":")[2] === y);
+    const fits = fit([...new Set(read.map((x) => x.actKey))]);
+    const named = fits.length ? fits : fit(pageActs);
+    return named.length === 1 ? { ...r, actKey: named[0]! } : r;
+  };
+  /** A «decreto N/YYYY» that fits no act read or named: its number and year as a reference shape. */
+  const looseShape = (r: LawReference): string | null => {
+    const [kind, n, y] = (r.actKey ?? "").split(":");
+    return kind === "decreto" && n && y ? `${n}/${y}` : null;
   };
   const sameArticle = (r: LawReference, x: { actKey: string | null; article: string | null }) =>
     (r.actKey ? x.actKey === r.actKey : true) && (r.article ? !!x.article && key(x.article) === key(r.article) : true);
@@ -365,8 +417,9 @@ function lawContext(o: CheckInput) {
   const quotedIn = (r: LawReference, unit: string, words: string[], anchors: readonly SourcePassage[]): SourcePassage[] => {
     if (r.unknownAct) return [];
     const attributed = attributes(unit, r);
+    const turns = qualifiersIn(unit);
     return anchors.filter((s) => {
-      const qs = quotesOf(s).filter((x) => quoteIs(r, x, s));
+      const qs = quotesOf(s).filter((x) => quoteIs(r, x, s) && qualifiedAs(turns, x.line));
       if (!qs.length || (attributed && !qs.some((x) => attributes(x.line, x.ref)))) return false;
       const own = stemsOf(s);
       return words.filter((w) => !own.has(w)).length <= Math.max(1, Math.ceil(words.length / 4));
@@ -382,10 +435,11 @@ function lawContext(o: CheckInput) {
     const k = shapeKey(shape);
     if (pages.some((p) => (!p.s.official || cited.has(p.s.index)) && shapesOf(p.s).has(k))) return true;
     const attributed = attributes(unit, span);
+    const turns = qualifiersIn(unit);
     return anchors.some((s) => {
       const names = s.content
         .split("\n")
-        .some((l) => [...l.matchAll(REFERENCE_SHAPES)].some((x) => shapeKey(x[0]) === k && (!attributed || attributes(l, shapeSpan(l, x.index, x[0].length)))));
+        .some((l) => qualifiedAs(turns, l) && [...l.matchAll(REFERENCE_SHAPES)].some((x) => shapeKey(x[0]) === k && (!attributed || attributes(l, shapeSpan(l, x.index, x[0].length)))));
       if (!names) return false;
       const own = stemsOf(s);
       return words.filter((w) => !own.has(w)).length <= Math.max(1, Math.ceil(words.length / 4));
@@ -422,7 +476,12 @@ function lawContext(o: CheckInput) {
       const quoted = found[i]!.length || named.length ? [] : quotedIn(r, bare, words, anchors);
       const titled = r.unknownAct ? titledIn(r, cited) : [];
       const all = [...found[i]!, ...named, ...quoted, ...titled];
-      if (!all.length) return "fails";
+      if (!all.length) {
+        // «decreto 37/2008» named as the organisation's page («D.M. 37/2008») or an article it relies on names it.
+        const shape = looseShape(r);
+        if (shape && shapedIn(shape, { start: r.start, end: r.end }, bare, words, anchors, marks)) continue;
+        return "fails";
+      }
       for (const s of all) backing.add(s);
     }
     // An article it relies on may leave the rule to another the run read («L'opposizione è regolata dall'articolo 7 del
@@ -470,7 +529,19 @@ function lawContext(o: CheckInput) {
     const named = o.provider.references(withoutLinks(text)).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
     return (named[0] ?? read.find((x) => marks.has(x.index)))?.link ?? null;
   };
-  return { judge, linkFor };
+  /**
+   * A part as the end and the hold see it: the «taken from <site>» line is "site" (it stays only while some law stays),
+   * unless its own words name or cite an article read («l'ho presa da normattiva.it ([art. 10-bis della legge
+   * 241/1990](…))», «… secondo l'art. 10-bis hai dieci giorni [2]»): then it is law that stays. A link's target alone
+   * («Fonte: [normattiva.it](…~art2)») does not make it law.
+   */
+  const verdict = (unit: string): "law" | "plain" | "fails" | "site" => {
+    const v = judge(unit);
+    if (v === "fails" || !attributionLine(unit, o.provider.site)) return v;
+    const words = unit.replace(/(?<=\])\([^)]*\)/g, (m) => " ".repeat(m.length)).replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length));
+    return judge(words) === "law" ? "law" : "site";
+  };
+  return { judge, linkFor, verdict };
 }
 
 /**
@@ -484,8 +555,7 @@ const contexts = new WeakMap<object, { n: number; provider: CheckInput["provider
 export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "fails" | "site" {
   let c = contexts.get(o.sources);
   if (!c || c.n !== o.sources.length || c.provider !== o.provider) contexts.set(o.sources, (c = { n: o.sources.length, provider: o.provider, ctx: lawContext(o) }));
-  const v = c.ctx.judge(unit);
-  return v !== "fails" && attributionLine(unit, o.provider.site) ? "site" : v;
+  return c.ctx.verdict(unit);
 }
 
 /**
@@ -493,14 +563,11 @@ export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "
  * taken out; unchanged when there is none.
  */
 export function lawChecked(text: string, o: CheckInput & { language: string | null | undefined }): LawCheckResult {
-  const { judge, linkFor } = lawContext(o);
+  const { verdict, linkFor } = lawContext(o);
   const units = answerUnits(text);
   const drop = new Set<number>();
-  // The «taken from <site>» line that passes is no law of its own: it stays only while some law stays.
-  const verdicts = units.map((u) => {
-    const v = judge(u.text);
-    return v !== "fails" && attributionLine(u.text, o.provider.site) ? "site" : v;
-  });
+  // The «taken from <site>» line that names no article read is no law of its own: it stays only while some law stays.
+  const verdicts = units.map((u) => verdict(u.text));
   verdicts.forEach((v, i) => v === "fails" && drop.add(i));
   // A sentence that introduces a list («Secondo l'art. 22 …:») takes the list with it.
   for (const i of [...drop]) {
@@ -541,7 +608,19 @@ export function lawUncheckedNumbers(text: string, o: CheckInput): number {
   const { judge } = lawContext(o);
   const judged = answerUnits(text).map((u) => ({ text: u.text, v: judge(u.text) }));
   if (!judged.some((x) => x.v === "law")) return 0;
-  return judged.filter((x) => x.v === "plain" && !attributionLine(x.text, o.provider.site) && numbersOf(numberText(withoutLinks(x.text), []), true).length > 0).length;
+  /** Whether the pages a sentence cites that are not law texts (the organisation's own) state all its numbers. */
+  const ownNumbers = (t: string, numbers: string[]) => {
+    const marks = new Set([...t.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+    const cited = o.sources.filter((s) => !s.law && (marks.has(s.index) || (!!s.url && t.includes(s.url))));
+    if (!cited.length) return false;
+    const stated = new Set(cited.flatMap((s) => [...statedIn(s, o.provider.references).numbers]));
+    return numbers.every((n) => stated.has(n));
+  };
+  return judged.filter((x) => {
+    if (x.v !== "plain" || attributionLine(x.text, o.provider.site)) return false;
+    const numbers = numbersOf(numberText(withoutLinks(x.text), []), true);
+    return numbers.length > 0 && !ownNumbers(x.text, numbers);
+  }).length;
 }
 
 /** Where the first sentence (or line) of a text ends, after its full stop or line break; -1 when none has ended yet. */

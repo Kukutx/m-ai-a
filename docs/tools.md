@@ -188,12 +188,18 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   quality tests) given a history do the same with the article links in its answers.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
-  named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
-  as «dieci»; a counting word from two to ten only next to a unit, «tre giorni», not «i due moduli»; number words of
-  other languages are not read) and each month it names must be in the passages of the articles it names or cites, or
-  in an own page that names that law. A sentence that names and cites no law is left as it is, its numbers included;
-  how many such sentences with a number an answer that relies on a law keeps is logged (`unchecked`, a count, no text). A sentence that fails goes whole, with the list (bulleted or numbered) it introduces;
-  the «taken from normattiva.it» sentence goes when no law is left; the answer then says, in the visitor's language,
+  named by the organization's own pages («decreto 36/2023» without its kind: the act read, or named by a page, with that
+  number and year, else the page that names «37/2008» the same way); each number it gives (a deadline, an amount, in
+  digits or in Italian words such as «dieci»; a counting word from two to ten too, «servono due testimoni», «in tre
+  rate», «dei due terzi», except when it counts the things it names after an article, «le due parti», «i tre moduli»,
+  and no unit or quantity word goes with it; number words of other languages are not read) and each month it names
+  must be in the passages of the articles it names or cites, or in an own page that names that law. A sentence that
+  repeats what an article read says of another article keeps every word that turns or narrows it («non», «mai»,
+  «senza», «solo», «salvo», «entro», «dopo» …) only when that article's line says it too. A sentence that names and
+  cites no law is left as it is, its numbers included; how many such sentences with a number that the pages they cite
+  do not state an answer that relies on a law keeps is logged (`unchecked`, a count, no text). A sentence that fails
+  goes whole, with the list (bulleted or numbered) it introduces; the «taken from normattiva.it» sentence goes when no
+  law is left, unless its own words name or cite an article read (then it is law that stays); the answer then says, in the visitor's language,
   that the text of the law it relied on was not found, with the link of the article it named when that was read. The
   same check runs however the run ends: a normal answer, a refusal, a failure half-way or a stop.
 - **What the check proves.** Only that each act, article, number and month a sentence gives appears in what was read.

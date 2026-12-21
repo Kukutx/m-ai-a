@@ -741,6 +741,83 @@ describe("a reference made by a shape or by a link", () => {
   });
 });
 
+describe("what the check keeps that release kept, and what it takes out", () => {
+  const LINK10 = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art10bis!vig=2026-12-21";
+  const streamed = (text: string, sources: SourcePassage[]) => {
+    const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+    let shown = "";
+    for (const p of text.match(/[\s\S]{1,7}/g)!) shown += hold.take(p);
+    return { shown: shown + hold.rest(), held: hold.held };
+  };
+
+  it("keeps the «taken from» line that names the article read, and the sentence it stands for", () => {
+    for (const text of [
+      `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([art. 10-bis della legge 241/1990](${LINK10})). Hai dieci giorni per presentare le osservazioni.`,
+      `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([art. 10-bis della legge 241/1990](${LINK10})) [2]. Hai dieci giorni per presentare le osservazioni.`,
+      // One sentence: the line and the law it states.
+      `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([art. 10-bis della legge 241/1990](${LINK10})): secondo l'art. 10-bis della legge 241/1990 hai dieci giorni per presentare osservazioni [2].`,
+    ]) {
+      expect(check(text), text).toEqual({ text, dropped: [] });
+      expect(streamed(text, SOURCES), text).toEqual({ shown: text, held: false });
+    }
+  });
+
+  it("keeps «decreto N/YYYY» that the organisation's page names, by its kind or by its number and year", () => {
+    for (const [page, answer] of [
+      ["Il D.M. 37/2008 disciplina la certificazione degli impianti.", "Secondo il decreto 37/2008 l'impianto va certificato [1]."],
+      ["Il decreto ministeriale 37/2008 disciplina la certificazione degli impianti.", "Secondo il decreto 37/2008 l'impianto va certificato [1]."],
+      ["Il D.Lgs. 36/2023 è il codice dei contratti pubblici.", "Il decreto 36/2023 è il codice dei contratti pubblici [1]."],
+      // By its name alone: the act the page names, with that number and year.
+      ["Gli appalti seguono il codice dei contratti pubblici.", "Secondo il decreto 36/2023 gli appalti seguono regole proprie [1]."],
+    ])
+      kept(answer!, [own(1, page!), READ_10BIS]);
+    // The page that names the act states its numbers.
+    kept("Secondo il decreto 36/2023 hai trenta giorni [1].", [own(1, "Il D.Lgs. 36/2023 prevede trenta giorni."), READ_10BIS]);
+    // Named by no page and read by no run: it goes. A number the page does not state goes too.
+    gone("Secondo il decreto 37/2008 l'impianto va certificato [1].", [OWN_OFFICE, READ_10BIS]);
+    gone("Secondo il decreto 37/2008 l'impianto va certificato entro trenta giorni [1].", [own(1, "Il D.M. 37/2008 disciplina la certificazione degli impianti."), READ_10BIS]);
+    gone("Secondo il decreto 36/2023 hai trenta giorni [1].", [own(1, "Gli appalti seguono il D.Lgs. 36/2023."), READ_10BIS]);
+  });
+
+  it("takes a counting word for a number unless it counts the things it names after an article", () => {
+    for (const claim of [
+      "puoi presentare al massimo tre osservazioni",
+      "servono due testimoni",
+      "puoi pagare in tre rate",
+      "serve la maggioranza dei due terzi",
+      "puoi delegare fino a tre persone",
+      "perdi cinque punti della patente",
+      "hai tre interi giorni",
+      "rispondi entro i tre giorni successivi",
+      "puoi presentare al massimo le tre osservazioni previste",
+      "conta il reddito dei due anni precedenti",
+      "hai tre giorni lavorativi",
+      "il silenzio vale dopo otto ore",
+    ]) {
+      const wrong = `Secondo l'art. 10-bis della legge 241/1990 ${claim} [2].`;
+      expect(check(wrong).dropped, wrong).toEqual([wrong]);
+    }
+    for (const counted of ["il Comune comunica i motivi alle due parti", "le osservazioni vanno sui due moduli del Comune", "rispondono le tre persone indicate nella domanda"]) {
+      const right = `Secondo l'art. 10-bis della legge 241/1990 ${counted} [2].`;
+      expect(check(right), right).toEqual({ text: right, dropped: [] });
+    }
+  });
+
+  it("takes out what an article read says of another, turned or narrowed by a word it does not say", () => {
+    gone("Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso non è mai ammesso [7].", [OWN_OFFICE, ART25]);
+    gone("Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è ammesso senza motivazione [7].", [OWN_OFFICE, ART25]);
+    gone("Il rifiuto dell'accesso è ammesso solo nei casi previsti dall'art. 26 [7].", [OWN_OFFICE, ART25]);
+    // As the article says it, with its own «non» or its exception in other words, it stays.
+    kept("Il rifiuto dell'accesso è ammesso nei casi previsti dall'art. 24 della legge 241/1990 e va motivato [7].", [OWN_OFFICE, ART25]);
+    kept("- stati, qualità personali e fatti che non rientrano tra quelli previsti dall'articolo 46.", [OWN_OFFICE, ART47]);
+    // An act named by its shape in an article read: the same.
+    const before = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti realizzati prima del decreto ministeriale 22 gennaio 2008, n. 37, restano validi.");
+    kept("Gli impianti realizzati prima del D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);
+    gone("Gli impianti realizzati prima del D.M. 37/2008 non restano validi [3].", [OWN_OFFICE, before]);
+    gone("Gli impianti realizzati dopo il D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);
+  });
+});
+
 describe("what the visitor sees while the answer is written", () => {
   const stream = (pieces: string[], sources = SOURCES) => {
     const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
@@ -854,7 +931,7 @@ describe("the article reader on a page whose blocks never end", () => {
 });
 
 describe("numbers in words, and numbers no law names", () => {
-  it("takes a counting word from two to ten for a number only next to a unit", () => {
+  it("takes a counting word from two to ten for a number, not when it counts the things it names after an article", () => {
     const counting = "Secondo l'art. 10-bis della legge 241/1990 il Comune comunica i motivi alle due parti [2].";
     expect(check(counting)).toEqual({ text: counting, dropped: [] });
     for (const wrong of [
@@ -872,6 +949,9 @@ describe("numbers in words, and numbers no law names", () => {
     expect(lawUncheckedNumbers("Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2]. Il ricorso costa 30 euro. Rivolgiti all'Ufficio Protocollo [1].", o)).toBe(1);
     // No law in the answer: nothing to count.
     expect(lawUncheckedNumbers("Il ricorso costa 30 euro. Rivolgiti all'Ufficio Protocollo [1].", o)).toBe(0);
+    // The organisation's own numbers, cited from its page, are not numbers no law names; one its page does not state is.
+    expect(lawUncheckedNumbers("Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2]. L'Ufficio Protocollo è aperto dalle 9 alle 12 [1].", o)).toBe(0);
+    expect(lawUncheckedNumbers("Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2]. L'Ufficio Protocollo è aperto dalle 9 alle 13 [1].", o)).toBe(1);
   });
 });
 
