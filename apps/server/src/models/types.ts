@@ -73,6 +73,11 @@ export interface SourcePassage {
    */
   matched?: { heading: string | null; content: string } | undefined;
   /**
+   * Of a short page given whole: the next passage the search matched in it, when it matched more than one. An answer
+   * that only quotes quotes both, as it did when the page's two best passages were given apart.
+   */
+  alsoMatched?: { heading: string | null; content: string } | undefined;
+  /**
    * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
    * Not in the index: read when the question was asked.
    */

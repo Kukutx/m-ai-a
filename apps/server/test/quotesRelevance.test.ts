@@ -172,6 +172,11 @@ describe("quotes-only relevance", () => {
     });
     expect(quotablePassages([whole], { query: "mensa", floor: 0.5 })).toEqual([whole]);
     expect(quotablePassages([{ ...whole, matched: undefined }], { query: "mensa", floor: 0.5 })).toEqual([]);
+    // The next section matched there is quoted only when it fits too.
+    const fits = { heading: "Servizi scolastici › Mensa › Menù", content: "Il menù cambia ogni settimana." };
+    const off = { heading: "Servizi scolastici › Trasporto", content: "Il bus passa alle 7:30." };
+    expect(quotablePassages([{ ...whole, alsoMatched: fits }], { query: "mensa", floor: 0.5 })).toEqual([{ ...whole, alsoMatched: fits }]);
+    expect(quotablePassages([{ ...whole, alsoMatched: off }], { query: "mensa", floor: 0.5 })).toEqual([whole]);
   });
 
   it("counts every content word of the question, so Strict means all of them", () => {

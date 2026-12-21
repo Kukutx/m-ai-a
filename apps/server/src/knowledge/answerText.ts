@@ -1,4 +1,4 @@
-/** Text helpers for verified answers, free of database code so the prompt builder can use them. */
+/** Text helpers for verified answers and quotes, free of database code so the prompt builder can use them. */
 
 /** Question lines without blanks or repeats; the first is the question, the rest other ways to ask it. */
 export function questionLines(question: string): string[] {
@@ -66,4 +66,37 @@ export function answerPart(p: { title: string; content: string }): string {
 export function questionPart(p: { title: string; content: string }): string {
   const cut = questionsEnd(p);
   return cut > 0 ? p.content.slice(0, cut) : "";
+}
+
+/** A table's separator row: `| --- | :---: |`. */
+const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const cellsOf = (line: string) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
+
+/**
+ * Markdown tables as sentences, for text flattened to one line (quotes, previews), where their pipes would show:
+ * a row under a header gives «First cell (Header: cell; Header: cell).», a row without one its cells. Other lines as they are.
+ */
+export function tablesAsText(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const starts = /^\s*\|.*\|\s*$/.test(lines[i]!) || (lines[i]!.includes("|") && SEPARATOR.test(lines[i + 1] ?? "") && (lines[i + 1] ?? "").includes("|"));
+    if (!starts) {
+      out.push(lines[i++]!);
+      continue;
+    }
+    const rows: string[] = [];
+    while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) rows.push(lines[i++]!);
+    const head = rows.length > 1 && SEPARATOR.test(rows[1]!) ? cellsOf(rows[0]!) : null;
+    const end = (t: string) => (/[.!?:;)]$/.test(t) ? t : `${t}.`);
+    const sentences = rows.slice(head ? 2 : 0).filter((r) => !SEPARATOR.test(r)).flatMap((r) => {
+      const cells = cellsOf(r);
+      if (!head) return cells.some(Boolean) ? [end(cells.filter(Boolean).join("; "))] : [];
+      const pairs = cells.slice(1).flatMap((c, k) => (c ? [head[k + 1] ? `${head[k + 1]}: ${c}` : c] : []));
+      if (!cells[0]) return pairs.length ? [end(pairs.join("; "))] : [];
+      return [pairs.length ? `${cells[0]} (${pairs.join("; ")}).` : end(cells[0])];
+    });
+    out.push(sentences.join(" "));
+  }
+  return out.join("\n");
 }

@@ -1,5 +1,5 @@
 import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
-import { answerPart } from "../knowledge/answerText.js";
+import { answerPart, tablesAsText } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
@@ -410,7 +410,7 @@ export function toCitation(s: SourcePassage): Citation {
   // A verified answer's passage starts with its question, which is already the citation's title. The snippet is plain
   // text (a tooltip, a preview): a link in the passage shows as its text, without its address.
   // A short page given whole previews the section the search matched in it.
-  const snippet = (s.verified ? answerPart(s) : (s.matched?.content ?? s.content)).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
+  const snippet = tablesAsText(s.verified ? answerPart(s) : (s.matched?.content ?? s.content)).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
   const title = citationTitle(s);
   return {
     index: s.index,
