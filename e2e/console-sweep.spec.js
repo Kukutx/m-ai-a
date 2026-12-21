@@ -250,7 +250,7 @@ test("«Add an answer» never saves over the answer open in the editor, and mark
   }
 });
 
-test("Insights on a wide screen: short lists side by side, the questions at a reading width, ratings without emoji", async ({ page }) => {
+test("Insights on a wide screen: short lists side by side, the others across the page with text at a reading width, ratings without emoji", async ({ page }) => {
   await page.setViewportSize({ width: 2200, height: 1080 });
   await signIn(page);
   await openPage(page, "insights");
@@ -263,10 +263,11 @@ test("Insights on a wide screen: short lists side by side, the questions at a re
   const tools = await box("Tools");
   const guards = await box("Guardrails");
   expect(Math.abs(tools.y - guards.y)).toBeLessThan(2);
-  // The top questions: no wider than a reading width (72rem).
+  // The top questions reach the gutter like the cards above them; only running text keeps a reading width.
   const top = await box("Top questions");
-  const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-  expect(top.width).toBeLessThanOrEqual(72 * rem + 1);
+  expect(Math.abs(top.x + top.width - (down.x + down.width))).toBeLessThan(2);
+  const paragraphs = shown.locator(".card.ins-read p");
+  for (const width of await paragraphs.evaluateAll((els) => els.map((el) => getComputedStyle(el).maxInlineSize))) expect(width).not.toBe("none");
   await expect(shown.locator(".stat", { hasText: "Positive / negative ratings" }).locator(".v")).toHaveText(/^\d+ \/ \d+$/);
   await expect(shown).not.toContainText("👍");
 

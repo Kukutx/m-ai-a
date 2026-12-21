@@ -178,7 +178,7 @@ function quoteLists(ins, { list, question, act }) {
 
 /**
  * The lists of what visitors wrote on a wide screen (CSS .ins-pair, .ins-read): knowledge gaps and answers rated not
- * helpful side by side, the other lists at a reading width, so a question and its count stay together.
+ * helpful side by side; the other lists across the page, their running text at a reading width.
  */
 function wideLayout([gaps, searches, downvoted, top]) {
   for (const card of [searches, top]) card?.classList.add("ins-read");
