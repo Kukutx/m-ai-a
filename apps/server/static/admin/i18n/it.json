@@ -3144,5 +3144,8 @@
 "Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.": "Risposta verificata salvata alle {0}, ma l'assistente che ha dato questa risposta non usa «{1}»: un amministratore può aggiungerla alle sue fonti.",
 "Gaps still open, asked less often: {0}.": "Lacune ancora aperte, chieste meno spesso: {0}.",
 "You have {0} views: remove one before saving another.": "Hai {0} viste: rimuovine una prima di salvarne un'altra.",
-"The view could not be saved: this browser keeps no more data for the console.": "Impossibile salvare la vista: questo browser non conserva altri dati per la console."
+"The view could not be saved: this browser keeps no more data for the console.": "Impossibile salvare la vista: questo browser non conserva altri dati per la console.",
+"Saved. Changes made since are not saved yet.": "Salvato. Le modifiche fatte nel frattempo non sono ancora salvate.",
+"Still saving…": "Salvataggio in corso…",
+"The page changes once it is saved. If you leave now, what is not saved yet may be lost.": "La pagina cambia appena il salvataggio è terminato. Se esci ora, quanto non è ancora salvato potrebbe andare perso."
 }

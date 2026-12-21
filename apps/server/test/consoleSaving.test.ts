@@ -279,7 +279,7 @@ describe("leaving while a save runs", () => {
     expect(sent).toEqual([{ name: "Ufficio" }]);
   });
 
-  it("asked while a save still runs (one long without an answer): «Save» once it worked sends nothing again", async () => {
+  it("a save that takes long says «Still saving…» at once, and leaves by itself once it worked, sending nothing again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const { button, sent, answer, type } = drawSaving();
@@ -287,18 +287,66 @@ describe("leaving while a save runs", () => {
       type("Ufficio");
       button.click();
       const left = ui.mayLeave();
-      // Leaving waits 15 seconds for the save, then asks.
-      await vi.advanceTimersByTimeAsync(15_000);
-      const ask = document.querySelector("dialog[open]")!;
-      expect(ask.textContent).toContain("Save your changes before leaving?");
-      // The save works while the question is open; «Save» then has nothing left to send.
+      // Half a second without an answer: the page says why it does not change yet.
+      await vi.advanceTimersByTimeAsync(500);
+      const wait = document.querySelector("dialog[open]")!;
+      expect(wait.textContent).toContain("Still saving…");
+      expect(wait.textContent).toContain("The page changes once it is saved.");
+      // The save works: the question goes by itself, and nothing is asked or sent again.
       answer();
       await vi.advanceTimersByTimeAsync(0);
-      [...ask.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
-      await vi.advanceTimersByTimeAsync(0);
       expect(await left).toBe(true);
+      expect(wait.hasAttribute("open")).toBe(false);
       expect(sent).toEqual([{ name: "Ufficio" }]);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a save without an answer: «Leave without saving» leaves without waiting, «Keep editing» stays", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { button, type } = drawSaving();
+      await vi.advanceTimersByTimeAsync(0);
+      type("Ufficio");
+      button.click();
+      let left = ui.mayLeave();
+      await vi.advanceTimersByTimeAsync(500);
+      [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent === "Keep editing")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(await left).toBe(false);
+      left = ui.mayLeave();
+      await vi.advanceTimersByTimeAsync(500);
+      [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent === "Leave without saving")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      // The save still has no answer: leaving did not wait for it, and asks nothing more.
+      expect(await left).toBe(true);
+      expect(document.querySelector("dialog[open]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("«Save» in the question, its save without an answer: «Still saving…» comes, and «Keep editing» stays", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const rects = HTMLElement.prototype.getClientRects;
+    HTMLElement.prototype.getClientRects = function () {
+      return [{ width: 1, height: 1 }] as unknown as DOMRectList;
+    };
+    try {
+      const { sent, type } = drawSaving();
+      await vi.advanceTimersByTimeAsync(0);
+      type("Ufficio");
+      const left = ui.mayLeave();
+      await vi.advanceTimersByTimeAsync(0);
+      [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent === "Save")!.click();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(sent).toEqual([{ name: "Ufficio" }]);
+      const wait = [...document.querySelectorAll("dialog[open]")].at(-1)!;
+      expect(wait.textContent).toContain("Still saving…");
+      [...wait.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
+      // Never held for good: the page stays, the save still running.
+      expect(await left).toBe(false);
+    } finally {
+      HTMLElement.prototype.getClientRects = rects;
       vi.useRealTimers();
     }
   });
@@ -309,6 +357,9 @@ describe("leaving while a save runs", () => {
     type("Ufficio");
     button.click();
     const left = ui.mayLeave();
+    // Nothing asked while the save runs: what it does decides.
+    await turn();
+    expect(document.querySelector("dialog[open]")).toBeNull();
     answer(new Error("The server refused it."));
     await ended();
     const ask = document.querySelector("dialog[open]")!;
@@ -346,6 +397,86 @@ describe("leaving while a save runs", () => {
     } finally {
       HTMLElement.prototype.getClientRects = rects;
     }
+  });
+});
+
+describe("forms that send, dialogs, and what a save says", () => {
+  it("a reply sent (Send, not Save) and emptied leaves nothing unsaved: leaving asks nothing", async () => {
+    const box = ui.h("textarea", { name: "reply" });
+    const button = ui.h("button", { class: "btn primary", type: "submit", text: "Send" });
+    let clean: () => boolean = () => true;
+    let ends: Array<() => void> = [];
+    const form = ui.h(
+      "form",
+      {
+        onsubmit: (e: Event) =>
+          ui.busySubmit(e, async () => {
+            const text = box.value;
+            // As the Inbox does: the box is emptied at once, and marked as drawn.
+            box.value = "";
+            send(box);
+            clean();
+            await new Promise<void>((resolve) => ends.push(resolve));
+            expect(text).toBe("Buongiorno");
+          }),
+      },
+      box,
+      button,
+    );
+    document.body.append(form);
+    clean = ui.guardUnsaved(form);
+    await turn();
+    box.value = "Buongiorno";
+    send(box);
+    expect(ui.hasUnsaved()).toBe(true);
+    button.click();
+    await turn();
+    ends.forEach((end) => end());
+    ends = [];
+    await turn();
+    expect(form.dataset.dirty).toBeUndefined();
+    expect(ui.hasUnsaved()).toBe(false);
+    expect(await ui.mayLeave()).toBe(true);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("a dialog's form holds off changes while it saves (it closes once saved): text read-only, a box not ticked, then open again", async () => {
+    const name = ui.h("input", { name: "name", value: "Sportello" });
+    const box = ui.h("input", { type: "checkbox", name: "on" });
+    const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save" });
+    let end: () => void = () => {};
+    const form = ui.h("form", { onsubmit: (e: Event) => ui.busySubmit(e, () => new Promise<void>((resolve) => (end = resolve))) }, name, box, button);
+    const dlg = ui.modal("Edit", form);
+    ui.guardUnsaved(form);
+    await turn();
+    expect(dlg.hasAttribute("open")).toBe(true);
+    button.click();
+    await turn();
+    expect(name.readOnly).toBe(true);
+    box.click();
+    expect(box.checked).toBe(false);
+    expect(form.getAttribute("aria-busy")).toBe("true");
+    end();
+    await ended();
+    expect(name.readOnly).toBe(false);
+    box.click();
+    expect(box.checked).toBe(true);
+    expect(form.hasAttribute("aria-busy")).toBe(false);
+    dlg.close();
+  });
+
+  it("a save that leaves a change made meanwhile says so out loud, the status line staying «Unsaved changes»", async () => {
+    const { button, answer, type, status } = drawSaving() as any;
+    await turn();
+    type("100");
+    button.click();
+    type("200");
+    answer();
+    await ended();
+    expect(status.textContent).toBe("Unsaved changes");
+    expect(saving.toastText()).toBe("Saved. Changes made since are not saved yet.");
+    await new Promise((r) => setTimeout(r, 150));
+    expect(document.querySelector('[role="status"][aria-live="polite"]')?.textContent).toBe("Saved. Changes made since are not saved yet.");
   });
 });
 

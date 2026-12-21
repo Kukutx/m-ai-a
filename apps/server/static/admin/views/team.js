@@ -340,10 +340,14 @@ function passwordsCard(sso, { on, users }) {
           try {
             if (allow.checked === on) return;
             if (!allow.checked && !(await confirmAction(tx("Turn passwords off? People signed in with a password are signed out, and set-password links stop working."), tx("Turn off")))) return;
-            await api("PATCH", "/settings", allow.checked ? { localPasswords: true, keepPasswords: keep.checked } : { localPasswords: false });
+            const sentAllow = allow.checked;
+            await api("PATCH", "/settings", sentAllow ? { localPasswords: true, keepPasswords: keep.checked } : { localPasswords: false });
+            // A box changed while it saved stays as it is, unsaved: the card is drawn again only otherwise.
+            const meanwhile = changedWhileSaving(form);
             saved();
-            toast(allow.checked ? tx("Passwords are allowed.") : tx("Passwords are off."));
-            route();
+            toast(sentAllow ? tx("Passwords are allowed.") : tx("Passwords are off."));
+            if (meanwhile) on = sentAllow;
+            else route();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

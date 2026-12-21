@@ -138,16 +138,18 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     await expect(page).toHaveURL(/#\/settings$/);
     await expect(form.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
 
-    // Saved: the page stays until the server answers (the address changes first), then the next page opens, and the
-    // change is on the server.
+    // Saved: the page stays until the server answers (the address changes first) and says so, then the next page
+    // opens by itself, and the change is on the server.
     await page.unroute("**/v1/admin/settings");
     const answer = await holdPatches(page);
     await page.locator('.nav [data-view="overview"]').click();
     await ask.getByRole("button", { name: "Save" }).click();
     await expect(form.locator('.save-bar button[type="submit"]')).toHaveText("Saving…");
-    await page.waitForTimeout(500);
+    const wait = page.getByRole("dialog", { name: "Still saving…" });
+    await expect(wait).toBeVisible();
     await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
     answer();
+    await expect(wait).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
     await expect(page).toHaveURL(/#\/overview$/);
     expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
@@ -188,15 +190,18 @@ test("a change typed while Settings saves stays unsaved; leaving during a save w
     await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
     await expect(budget).toHaveValue("200");
 
-    // Saved, then another page at once: no question, the page stays until the server answers, sent once.
+    // Saved, then another page at once: «Still saving…», no question, the page stays until the server answers and then
+    // changes by itself, sent once.
     await save.click();
     await expect.poll(() => bodies.length).toBe(2);
     await page.locator('.nav [data-view="overview"]').click();
-    await page.waitForTimeout(500);
+    const wait = page.getByRole("dialog", { name: "Still saving…" });
+    await expect(wait).toBeVisible();
     await expect(ask).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
     answer();
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    await expect(wait).toHaveCount(0);
     await expect(ask).toHaveCount(0);
     expect(bodies.map((b) => b.dailyTokenBudget)).toEqual([100, 200]);
     expect((await adminApi(page, "GET", "/settings")).dailyTokenBudget).toBe(200);
