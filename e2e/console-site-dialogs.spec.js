@@ -7,8 +7,8 @@ const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 test("Embed, Edit and Pause name the site under their title, on a phone too", async ({ page }) => {
   const t = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const name = `Sito del Comune ${t} con i servizi online, gli uffici, gli orari e le notizie per cittadini e imprese`;
-  const { items } = await (await page.request.get("/v1/admin/assistants", { headers: auth() })).json();
-  const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name, assistantId: items[0].id, allowedOrigins: ["https://www.example.com"] } });
+  const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name, assistantId: assistant.id, allowedOrigins: ["https://www.example.com"] } });
   expect(res.ok(), await res.text()).toBe(true);
   const { widget } = await res.json();
   try {
