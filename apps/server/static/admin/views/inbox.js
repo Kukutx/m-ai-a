@@ -490,7 +490,9 @@ export async function inbox(main) {
   // ------------------------------------------------------------ list (middle)
   const list = h("div", { class: "ib-list", role: "list" });
   const nodes = new Map();
-  const selected = new Set();
+  // Each request picked, with how it was handled when picked (1.0.55): a bulk close sends that, so one that changed
+  // hands before the close was asked stays as it is and is named, even when a refresh drew the change on its row.
+  const selected = new Map();
   const emptyText = filtered
     ? tx("Nothing here with these filters.")
     : view.id === "waiting"
@@ -505,7 +507,7 @@ export async function inbox(main) {
   const drawBulk = () => {
     bulkBar.hidden = !selected.size;
     if (!selected.size) return bulkBar.replaceChildren();
-    const ids = [...selected];
+    const ids = [...selected.keys()];
     const each = async (button, fn, done, list = ids) =>
       busy(button, async () => {
         let ok = 0;
@@ -541,17 +543,19 @@ export async function inbox(main) {
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
-              // How each one was handled when the question opened (1.0.55): the server closes only those still so, under
-              // the request's lock, so one a colleague or a key took over, or one that changed otherwise, stays as it is and is named.
+              // How each one was handled when it was picked (1.0.55): the server closes only those still so, under the
+              // request's lock, so one a colleague or a key took over, or one that changed otherwise, stays as it is and is named.
+              const picked = new Map(selected);
               const seen = new Map(items.map((c) => [c.id, c]));
               if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
               const taken = [];
               const close = async (id) => {
                 const c = seen.get(id);
+                const assignment = picked.get(id);
                 try {
                   // Never without what this page read: the server would refuse it.
-                  if (!c?.assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
-                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ifAssignment: c.assignment });
+                  if (!assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
+                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ifAssignment: assignment });
                 } catch (err) {
                   const reason = err?.status === 409 ? err.details?.reason : null;
                   if (reason !== "already_handled" && reason !== "request_changed" && reason !== "refresh") throw err;
@@ -572,7 +576,8 @@ export async function inbox(main) {
     if (!el) {
       const check = h("input", { type: "checkbox", class: "ib-check", "aria-label": tx("Select") });
       check.onchange = () => {
-        if (check.checked) selected.add(c.id);
+        // The row as drawn now, not as it was when its row was made.
+        if (check.checked) selected.set(c.id, (items.find((x) => x.id === c.id) ?? c).assignment);
         else selected.delete(c.id);
         el.classList.toggle("picked", check.checked);
         drawBulk();

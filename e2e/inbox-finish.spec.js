@@ -389,6 +389,33 @@ test("bulk «Segna come risolta» leaves out a request a colleague took over whi
   }
 });
 
+test("bulk «Segna come risolta» leaves out a request that changed hands after it was picked, also once its row shows the change", async ({ page }) => {
+  const w = made.widgets[2];
+  const byKey = (age) => ({ mode: "human", assignee_name: "Sportello", assigned_at: new Date(Date.now() - age) });
+  const ids = [await request(w, 55 * MIN, "Chiusa con l'altra", [Q, A], byKey(55 * MIN)), await request(w, 56 * MIN, "Passata a un collega", [Q, A], byKey(56 * MIN))];
+  // The server refuses to close the one that changed hands (409); the browser logs that answer.
+  allowConsoleError(page, /status of 409 .*\/release/);
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    const shown = await inboxAt(page, `#/inbox?tab=active&site=${w.id}`);
+    const row = (t) => shown.locator(".ib-list .ib-item").filter({ hasText: t });
+    for (const t of ["Chiusa con l'altra", "Passata a un collega"]) await row(t).locator(".ib-check").check();
+    // Picked while an integration handled both; then a colleague takes the second over, and the list's refresh draws it.
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[1]}`);
+    await expect(row("Passata a un collega").locator(".badge.ok")).toHaveText("Collega", { timeout: 20_000 });
+    await expect(row("Passata a un collega").locator(".ib-check")).toBeChecked();
+    await shown.locator(".ib-bulk").getByRole("button", { name: "Segna come risolta" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Segna come risolta" }).click();
+    await expect(page.locator(".ib-skipped")).toHaveText("Non risolte, nel frattempo le ha prese in carico un collega: «Passata a un collega».");
+    const rows = await withTestDatabase((sql) => sql`SELECT id, assignee_name, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);
+    const by = new Map(rows.map((r) => [r.id, r]));
+    expect(by.get(ids[0]).handoff_resolved_at).not.toBeNull();
+    expect([by.get(ids[1]).assignee_name, by.get(ids[1]).handoff_resolved_at]).toEqual(["Collega", null]);
+  } finally {
+    await drop(ids);
+  }
+});
+
 test("«Segna come risolta» and «Restituisci all'assistente» on one request leave it as it is when a colleague took it over meanwhile, and say so", async ({ page }) => {
   const w = made.widgets[2];
   const ids = [
