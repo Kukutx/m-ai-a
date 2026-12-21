@@ -30,12 +30,11 @@ async function askAsVisitor(page, baseURL, question) {
 /** Opens the conversation that starts with `question` in Conversations; returns the assistant's reply in it. */
 async function openReply(page, question) {
   await page.getByRole("button", { name: question }).first().click();
-  const reply = page.locator("dialog[open]").last().locator(".msg").nth(1);
+  // The conversation's dialog, also once the answer's dialog opens over it.
+  const reply = page.locator("dialog[open]", { has: page.locator(".msg") }).last().locator(".msg").nth(1);
   await expect(reply).toBeVisible();
   return reply;
 }
-
-test.describe.configure({ mode: "serial" });
 
 test("a save that could not be marked keeps the dialog open with the reason, and Save again sends the same answer and marks the reply", async ({ page, baseURL }) => {
   const word = unique();
