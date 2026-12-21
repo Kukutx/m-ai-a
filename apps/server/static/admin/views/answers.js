@@ -36,7 +36,7 @@ export async function answersDialog(s) {
   // Counts the drafts opened in the editor, so a save that ends late only touches the draft it saved.
   let session = 0;
   const f = {
-    question: h("textarea", { name: "question", required: true, rows: 2, maxlength: MAX_QUESTION, dir: "auto", placeholder: tx("How do I reset my password?") }),
+    question: h("textarea", { name: "question", required: true, rows: 2, maxlength: MAX_QUESTION, dir: "auto", placeholder: tx("e.g. {0}", tx("How do I book an appointment?")) }),
     answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto" }),
   };
   const msg = h("div");
