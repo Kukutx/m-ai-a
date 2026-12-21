@@ -5,7 +5,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
-import { toast } from "../lib/saving.js";
+import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
@@ -120,7 +120,7 @@ export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
             input.placeholder = first();
             help.textContent = hint();
             saved();
-            toast(tx("Saved."));
+            toast(tx("Saved at {0}", clock()));
             onSaved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));

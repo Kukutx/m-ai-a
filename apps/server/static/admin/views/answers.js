@@ -1,9 +1,10 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
-import { saveBar, toast } from "../lib/saving.js";
+import { check, field, row } from "../lib/form.js";
+import { clock, saveBar, toast } from "../lib/saving.js";
 import { saveFile } from "./evals.js";
 
 /** The server's limits for one verified answer. */
@@ -37,7 +38,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
   let session = 0;
   const f = {
     question: h("textarea", { name: "question", required: true, rows: 2, maxlength: MAX_QUESTION, dir: "auto", placeholder: tx("How do I reset my password?") }),
-    answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
+    answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto" }),
   };
   const msg = h("div");
   const save = h("button", { class: "btn primary", type: "submit", text: tx("Save answer") });
@@ -214,14 +215,14 @@ export async function answersDialog(s, { answerId = null } = {}) {
             }
             await load();
             msg.replaceChildren();
-            bar.saved(tx("Answer saved · in use from now on"));
+            bar.saved(tx("Verified answer saved: in use from the next question."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, editor));
           }
         }),
     },
     field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-    field(tx("Answer"), f.answer),
+    field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
   );
   // Save and Cancel with the save's state (lib/saving.js); a new answer can always be sent.
   const bar = editor ? saveBar(editor, save, { msg, sticky: false, create: true, extra: cancel }) : null;
@@ -286,7 +287,7 @@ export function writtenMark(w, { corrected = false } = {}) {
  * Save a question and its answer as a verified answer: from an assistant reply ("Correct this
  * answer"), a question the knowledge did not cover, or one rated not helpful.
  */
-export async function verifyAnswerDialog({ question, answer = "", assistantId = null, fromVisitor = false, origin = null, onSaved = null }) {
+export async function verifyAnswerDialog({ question, answer = "", assistantId = null, askedIn = [], fromVisitor = false, origin = null, onSaved = null }) {
   const [sources, assistantsList, suites] = await Promise.all([
     api("GET", "/sources"),
     allowed("config:write") ? api("GET", "/assistants") : [],
@@ -301,7 +302,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   );
   const f = {
     question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
-    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
+    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
   };
   // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
   const asked = firstQuestion(question);
@@ -313,7 +314,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   showMark();
   // Assistants that should use the answer: the ones already reading the source, plus this
   // conversation's assistant (or every assistant, for a new source with no conversation behind it).
-  const useIn = assistantsList.map((a) => ({ a, box: h("input", { type: "checkbox", value: a.id }) }));
+  // Each with its tick box; one that already reads the source says so under its name, as the box cannot be changed.
+  const useIn = assistantsList.map((a) => {
+    const box = h("input", { type: "checkbox", value: a.id });
+    const reason = h("span");
+    const el = check(box, a.name, reason);
+    return { a, box, reason, el, hint: el.querySelector(".check-hint") };
+  });
   /**
    * The answer saved by an earlier try of this dialog, so trying again after a later step failed updates it; `made`:
    * that try made it (else it added the question to an answer the source had).
@@ -326,10 +333,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
    */
   const seen = new Map();
   const syncUse = () => {
-    for (const { a, box } of useIn) {
+    for (const { a, box, reason, hint } of useIn) {
       const reads = pick.value && a.sourceIds.includes(pick.value);
       box.disabled = !!reads;
-      box.checked = reads || (assistantId ? a.id === assistantId : !pick.value);
+      // A gap's question: the assistants it was asked in are offered first (`askedIn`), so it is answered there.
+      box.checked = reads || (assistantId ? a.id === assistantId : askedIn.length ? askedIn.includes(a.id) : !pick.value);
+      reason.textContent = reads ? tx("Already reads this source.") : "";
+      hint.hidden = !reads;
     }
   };
   pick.addEventListener("change", syncUse);
@@ -392,25 +402,29 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             }
             savedForm?.();
             dlg.close();
-            // Saved answers are used at once (the server indexes them with the save): said, with who uses it.
-            const using = useIn.filter(({ a }) => a.sourceIds.includes(sourceId)).map(({ a }) => a.name);
+            // Saved answers are used at once (the server indexes them with the save, no cache): said with the time, and
+            // whether an assistant reads it. Without the assistants list (a role that cannot read it) nothing is known.
+            const using = useIn.filter(({ a }) => a.sourceIds.includes(sourceId));
+            const left = using.length ? useIn.filter(({ a }) => askedIn.includes(a.id) && !a.sourceIds.includes(sourceId)).map(({ a }) => a.name) : [];
             const written = { sourceId, answerId: saved.id, at: saved.updatedAt };
             const see = { label: tx("See the answer"), run: () => openAnswer(sourceId, saved.id).catch(showError) };
-            if (using.length || !useIn.length) toast(useIn.length ? tx("Answer saved · in use from now on") : tx("Answer saved · in use from now on by the assistants that read “{0}”", where), { action: see });
-            else toast(tx("Answer saved, but no assistant reads “{0}” yet: add it to an assistant's knowledge.", where), { tone: "warn", action: see });
-            onSaved?.(written);
+            const at = clock(new Date(saved.updatedAt));
+            if (!useIn.length) toast(tx("Verified answer saved at {0}: in use from the next question wherever “{1}” is read.", at, where), { action: see });
+            else if (!using.length) toast(tx("Verified answer saved at {0}, but no assistant reads “{1}” yet: add it to an assistant's knowledge.", at, where), { tone: "warn", action: see });
+            else if (left.length) toast(tx("Verified answer saved at {0}, but {1} does not read “{2}” yet: the question asked there stays open.", at, new Intl.ListFormat(LANG, { type: "conjunction" }).format(left), where), { tone: "warn", action: see });
+            else toast(tx("Verified answer saved at {0}: in use from the next question.", at), { action: see });
+            // `inUse`: every assistant the question was asked in reads it (as far as this console can tell).
+            onSaved?.(written, { inUse: !useIn.length || (using.length > 0 && !left.length) });
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dlg.querySelector("form")));
           }
         }),
       },
-      field(tx("Save in"), pick),
+      // What the answer says first; where it is kept and checked after.
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-      field(tx("Answer"), f.answer),
-      useIn.length
-        ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ a, box }) => h("label", { class: "check" }, box, a.name)))
-        : null,
-      evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null,
+      field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
+      row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
+      useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
       msg,
       formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
     ),

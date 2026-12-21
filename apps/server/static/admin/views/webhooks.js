@@ -1,9 +1,10 @@
 // ------------------------------------------------------------------ webhooks
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
-import { toast } from "../lib/saving.js";
+import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
+import { check, field } from "../lib/form.js";
 import { secretBox } from "./widgets.js";
 
 const DELIVERY_STATUS = { queued: tx("queued"), running: tx("sending"), succeeded: tx("delivered"), failed: tx("not delivered") };
@@ -156,8 +157,9 @@ function webhookForm(w) {
   const url = h("input", { name: "url", value: w?.url ?? "", required: true, maxlength: 2048, placeholder: "https://hooks.example.com/assistant" });
   const description = h("input", { name: "description", value: w?.description ?? "", maxlength: 300 });
   const enabled = h("input", { name: "enabled", type: "checkbox", checked: w?.enabled ?? true });
+  // Each event's name, and the code its calls carry under it.
   const checks = WEBHOOK_EVENTS().map(([code, label]) =>
-    h("label", { class: "check" }, h("input", { type: "checkbox", value: code, checked: w ? w.events.includes(code) : code === "handoff.requested" }), h("span", {}, label, " ", h("code", { class: "small muted", text: code }))),
+    check(h("input", { type: "checkbox", value: code, checked: w ? w.events.includes(code) : code === "handoff.requested" }), label, h("code", { text: code })),
   );
   const events = h("fieldset", { class: "box", name: "events" }, h("legend", { text: tx("Events") }), checks);
   const msg = h("div");
@@ -172,7 +174,7 @@ function webhookForm(w) {
           const body = { url: url.value.trim(), description: description.value.trim(), enabled: enabled.checked, events: chosen };
           try {
             const r = await api(w ? "PATCH" : "POST", w ? `/webhooks/${w.id}` : "/webhooks", body);
-            if (w) return dlg.close(), route(), toast(tx("Saved."));
+            if (w) return dlg.close(), route(), toast(tx("Saved at {0}", clock()));
             // Saved: from here only the secret not copied asks before the dialog closes.
             saved();
             const secret = signingSecretBox(r.secret);
@@ -189,9 +191,9 @@ function webhookForm(w) {
         }),
     },
     field(tx("Endpoint URL"), url),
-    field(tx("Description"), description),
+    field(tx("Description (optional)"), description),
     events,
-    h("label", { class: "check" }, enabled, tx("Webhook enabled")),
+    check(enabled, tx("Webhook enabled")),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
   );

@@ -1,7 +1,7 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
-import { toast } from "../lib/saving.js";
+import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -667,7 +667,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
-            toast(a ? tx("Saved: {0}", out.name) : tx("Created: {0}", out.name));
+            toast(a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name));
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.

@@ -1,9 +1,10 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
-import { toast } from "../lib/saving.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
+import { check, field, row } from "../lib/form.js";
 
 /** How many non-empty lines the steps have, in words. */
 function lineCount(text) {
@@ -102,16 +103,16 @@ function playbookForm(x) {
             saved();
             dlg.close();
             route();
-            toast(tx("Saved."));
+            toast(tx("Saved at {0}", clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Lowercase, what the model uses to open it.")), field(tx("Title"), f.title)),
+    row(field(tx("Name"), f.name, tx("Lowercase, what the model uses to open it.")), field(tx("Title"), f.title)),
     field(tx("When to use"), f.description, tx("The assistant decides from this when to use it: be specific.")),
     field(tx("Steps"), f.instructions, tx("Conditions, what to ask, which actions to use, when to hand over to a person.")),
-    h("label", { class: "check" }, f.enabled, tx("Playbook enabled")),
+    check(f.enabled, tx("Playbook enabled")),
     msg,
     allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : "",
   );

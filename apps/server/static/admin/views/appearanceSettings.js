@@ -3,7 +3,8 @@ import { currentBrand, useBrand } from "../lib/brand.js";
 import { LANGS, tx } from "../lib/i18n.js";
 import { installationLanguage, languageBar, languageName, versionField, versionTexts } from "../lib/languages.js";
 import { THEME_ATTRIBUTE } from "../lib/tokens.js";
-import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
+import { advanced, field, row } from "../lib/form.js";
 import { saveBar } from "../lib/saving.js";
 import { refreshSignInCache } from "./brandSettings.js";
 
@@ -13,7 +14,6 @@ const THEME_LABELS = () => ({
   institutional: tx("Institutional: blue, the device's own fonts, flat buttons, small corners"),
 });
 
-const IMAGE_HINT = () => tx("For example /images/logo.png.");
 
 /** "Last saved by … on …", or nothing before the first save. */
 function savedLine() {
@@ -121,8 +121,8 @@ function signInPageForm(view) {
     legend: tx("Texts beside the form"),
     main: [
       field(tx("Language of these texts"), language, tx("The language you write the texts below in.")),
-      h("div", { class: "two" }, field(tx("Title"), f.title), field(tx("Sentence under the title"), f.text)),
-      h("div", { class: "two" }, field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo, IMAGE_HINT())),
+      row(field(tx("Title"), f.title), field(tx("Sentence under the title"), f.text)),
+      row(field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo)),
     ],
     codes: Object.keys(p.texts ?? {}),
     mainLanguage: () => language.value,
@@ -144,6 +144,8 @@ function signInPageForm(view) {
   const form = h(
     "form",
     {
+      // Settings: an empty field is the product's own, as the line above them says; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
@@ -165,11 +167,14 @@ function signInPageForm(view) {
           }
         }),
     },
-    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own.") }),
+    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own. A picture is an address on this server, for example /images/logo.png.") }),
     bar.el,
-    h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
-    h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
-    h("div", { class: "two" }, field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
+    row(field(tx("Logo above the texts"), f.logo), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
+    // The page's extras, which most installations leave as they are.
+    advanced(
+      row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
+      row(field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo)),
+    ),
     saved.p,
   );
   const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });

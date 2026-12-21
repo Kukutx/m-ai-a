@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -9,10 +9,13 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
+import { check, field, row, setHint } from "../lib/form.js";
 import { saveBar } from "../lib/saving.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
-const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
+const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
+/** What a key of each scope can do, under the scope chosen. */
+const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an AI tool's MCP settings."), admin: tx("Changes everything in this console, from scripts and integrations.") });
 /** Keys with full admin access hold every permission: only an Owner creates, renames or revokes them. */
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
@@ -44,7 +47,10 @@ export async function settings(main) {
   const checkRetention = () => {
     const forever = !(Number(retention.value) > 0) && !defaults.retentionDays;
     retentionWarning.hidden = !forever;
-    if (forever) retention.setAttribute("aria-describedby", retentionWarning.id);
+    // The warning joins the field's hint in its description while it shows.
+    const ids = (retention.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== retentionWarning.id);
+    if (forever) ids.push(retentionWarning.id);
+    if (ids.length) retention.setAttribute("aria-describedby", ids.join(" "));
     else retention.removeAttribute("aria-describedby");
   };
   retention.addEventListener("input", checkRetention);
@@ -58,11 +64,13 @@ export async function settings(main) {
     value: st.dailyTokenBudget ?? "",
     placeholder: defaults.dailyTokenBudget ? tx("Server default: {0}", fmtNumber(defaults.dailyTokenBudget)) : tx("No daily limit."),
   });
-  const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest, "aria-describedby": "digest-hint" });
+  const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
   const msg = h("div");
   const dataForm = h(
     "form",
     {
+      // Settings: an empty field is the server's default, which its placeholder shows; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
@@ -79,17 +87,12 @@ export async function settings(main) {
           }
         }),
     },
-    h(
-      "div",
-      { class: "two" },
+    row(
+      // What an empty field means is in its placeholder (the server's default, or forever).
       field(
         tx("Delete conversations after (days)"),
         retention,
-        !owner
-          ? tx("Only an Owner can change how long conversations are kept.")
-          : defaults.retentionDays
-            ? tx("90–180 recommended. Empty: the server's default ({0}).", days(defaults.retentionDays))
-            : tx("90–180 recommended. Empty: forever."),
+        owner ? tx("90–180 recommended.") : tx("Only an Owner can change how long conversations are kept."),
         owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
       ),
       field(
@@ -101,7 +104,12 @@ export async function settings(main) {
       ),
     ),
     retentionWarning,
-    h("div", {}, h("label", { class: "check" }, digest, tx("Weekly insights digest")), helpLine(tx("Every week, sends the main questions to your webhooks."), tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")), "muted small check-hint", "digest-hint")),
+    check(
+      digest,
+      tx("Weekly insights digest"),
+      tx("Every week, sends the main questions to your webhooks."),
+      tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
+    ),
   );
   // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).
   const bar = saveBar(dataForm, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
@@ -123,11 +131,21 @@ function keysCard(keys) {
   const rows = h("tbody");
   const draw = (list) => rows.replaceChildren(...list.map(keyRow));
   const reload = async () => draw(await api("GET", "/keys"));
+  // The key this console is signed in with: marked by its name (the server does not revoke it: sign in another way to
+  // revoke it), so its row's actions keep a button's width.
+  const inUse = (k) => me?.type === "api_key" && me.id === k.id;
   const keyRow = (k) =>
     h(
       "tr",
       {},
-      h("td", {}, h("strong", { dir: "auto", text: k.name }), h("div", { class: "small mono muted", text: `${k.prefix}…` })),
+      h(
+        "td",
+        {},
+        h("strong", { dir: "auto", text: k.name }),
+        // «In use», and the whole sentence for screen readers and on hover.
+        inUse(k) ? h("span", { class: "badge ok", style: "margin-inline-start:6px", title: tx("This is the key you are signed in with.") }, h("span", { "aria-hidden": "true", text: tx("In use") }), h("span", { class: "visually-hidden", text: tx("This is the key you are signed in with.") })) : null,
+        h("div", { class: "small mono muted", text: `${k.prefix}…` }),
+      ),
       h(
         "td",
         {},
@@ -141,9 +159,8 @@ function keysCard(keys) {
             "td",
             { class: "row" },
             renameKey(k, reload),
-            // The server does not revoke the key in use: sign in another way to revoke it.
-            me?.type === "api_key" && me.id === k.id
-              ? h("span", { class: "small muted", text: tx("This is the key you are signed in with.") })
+            inUse(k)
+              ? null
               : h("button", {
                   class: "btn danger",
                   type: "button",
@@ -164,7 +181,7 @@ function keysCard(keys) {
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */
 function newKeyDialog(reload) {
-  const name = h("input", { name: "name", placeholder: tx("Key name"), required: true, maxlength: 100 });
+  const name = h("input", { name: "name", required: true, maxlength: 100 });
   const scope = h("select", { name: "scopes" }, Object.entries(SCOPES()).filter(([v]) => !ownerOnly([v])).map(([v, t]) => h("option", { value: v, text: t })));
   // What the key reads, as a person signed in with these groups would (everyone's knowledge always).
   const access = accessChooser(
@@ -177,7 +194,11 @@ function newKeyDialog(reload) {
     },
     { key: true },
   );
-  const showAccess = () => (access.el.hidden = scope.value !== "mcp");
+  const scopeField = field(tx("Scope"), scope, SCOPE_TEXT()[scope.value]);
+  const showAccess = () => {
+    access.el.hidden = scope.value !== "mcp";
+    setHint(scopeField, SCOPE_TEXT()[scope.value] ?? null);
+  };
   scope.addEventListener("change", showAccess);
   showAccess();
   const msg = h("div");
@@ -216,7 +237,7 @@ function newKeyDialog(reload) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), name), field(tx("Scope"), scope)),
+    row(field(tx("Name"), name), scopeField),
     access.el,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") })),
