@@ -1,6 +1,7 @@
 /**
- * Support access (SUPPORT_ACCESS, off by default; protocol: support.ts). Off, every route here answers 404 and support
- * sessions are refused.
+ * Support access (SUPPORT_ACCESS, off by default; protocol: support.ts). Off, it is on only for the customers the provider
+ * manages (tenants.management `managed`, set here by an operator): for any other customer every route here answers 404
+ * and support sessions are refused; the provider's lists answer 404 while no customer is managed.
  *
  * - The provider's side (`/v1/platform`, permission `platform:support`, a named operator on a session in Authorization,
  *   never a key or the token): ask, withdraw, ask for more time, enter, end, and the list over every customer. Asking,
@@ -27,8 +28,11 @@ import {
   SupportPolicyInput,
   SupportRequestInput,
   SupportSessionInfo,
+  SupportEnterInput,
   SupportSessionStarted,
   SUPPORT_SESSION_PREFIX,
+  PlatformTenant,
+  TenantManagementInput,
 } from "@m-ai-a/protocol";
 import type { Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
@@ -37,15 +41,18 @@ import { readVendor } from "../../lib/vendor.js";
 import { onOperatorEnded, registerAdminBearer } from "../../platform/hooks.js";
 import { recordPlatformLog } from "../../platform/log.js";
 import { platformOrganizationId } from "../../platform/organization.js";
+import { getTenant, isManaged, setManagement, toPlatformTenant } from "../../platform/tenants.js";
 import {
   askExtension,
   cancel,
   decide,
+  endManagedSupport,
   endOperatorSupport,
   enterable,
   finish,
   getGrant,
   listGrants,
+  managedGrant,
   policyOf,
   requestGrant,
   revoke,
@@ -53,6 +60,7 @@ import {
   statusOf,
   toGrant,
   type GrantRow,
+  type Party,
   type SupportRules,
 } from "../../support/grants.js";
 import { copyToPlatformLog, entryFor } from "../../support/log.js";
@@ -79,6 +87,9 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 /** The platform roles that may ask for support access (those holding `platform:support`). */
 const ASKING_ROLES = PlatformRole.options.filter((r) => PLATFORM_ROLE_PERMISSIONS[r].includes("platform:support"));
+
+/** Approved at once by the management agreement (tenants.management), not by an owner or the customer's standing rule. */
+const byManagement = (g: GrantRow) => (g.instruction as { by?: string } | null)?.by === "management";
 
 /** A grant ended with its operator (removed, disabled, role changed): both logs say so. */
 const logEnded = (tx: Tx, g: GrantRow) =>
@@ -115,8 +126,22 @@ function hookOnce(): void {
 export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
   const rules: SupportRules = cfg;
-  const on = () => {
-    if (!cfg.SUPPORT_ACCESS) throw gone();
+  /** Support access for one customer: on for the whole installation (SUPPORT_ACCESS), or a customer the provider manages. */
+  const openFor = async (tenantId: string) => {
+    if (cfg.SUPPORT_ACCESS) return;
+    if (!(await isManaged(sql, tenantId))) throw gone();
+  };
+  /** The customer of a grant, as openFor. */
+  const openForGrant = async (grantId: string) => {
+    if (cfg.SUPPORT_ACCESS) return;
+    const [g] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM support_grants WHERE id = ${grantId}`;
+    if (!g || !(await isManaged(sql, g.tenant_id))) throw gone();
+  };
+  /** The provider's lists and closing steps: SUPPORT_ACCESS, or at least one customer the provider manages. */
+  const openAnywhere = async () => {
+    if (cfg.SUPPORT_ACCESS) return;
+    const [r] = await sql`SELECT 1 FROM tenants WHERE kind = 'customer' AND management = 'managed' LIMIT 1`;
+    if (!r) throw gone();
   };
   hookOnce();
 
@@ -151,14 +176,14 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       response: { status: 200, schema: SupportGrantList },
     },
     async (c, { query }) => {
-      on();
+      await openAnywhere();
       const page = await listGrants(sql, query);
       return c.json({ items: page.items.map(toGrant), nextCursor: page.nextCursor });
     });
 
   route(app, { method: "get", path: "/v1/platform/support-grants/{id}", tag: P, summary: "One support grant", auth: "platform", permission: "platform:support", response: { status: 200, schema: SupportGrant } },
     async (c) => {
-      on();
+      await openAnywhere();
       const g = await getGrant(sql, param(c, "id"));
       if (!g) throw notFound("support grant");
       return c.json(toGrant(g));
@@ -176,7 +201,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", permission: "platform:support", body: SupportRequestInput, response: { status: 201, schema: SupportGrant },
     },
     async (c, { body }) => {
-      on();
+      await openFor(param(c, "id"));
       const op = operatorOf(c);
       const platformId = await platformOrganizationId(sql);
       const g = await sql.begin(async (tx) => {
@@ -186,7 +211,8 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         if (row.standing) await platformLog(tx, c, row, "support.approve", 201, { standing: true, scope: row.scope, sites: row.sites, hours: row.hours });
         return row;
       });
-      mail(g.standing ? "standing" : "requested", g);
+      // Approved by the management agreement: the owners hear of it when the operator enters.
+      if (!byManagement(g)) mail(g.standing ? "standing" : "requested", g);
       return c.json(toGrant(g), 201);
     });
 
@@ -195,7 +221,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", permission: "platform:support", response: { status: 200, schema: SupportGrant },
     },
     async (c) => {
-      on();
+      await openAnywhere();
       const op = operatorOf(c);
       const g = await sql.begin(async (tx) => {
         const row = await cancel(tx, { grantId: param(c, "id"), operatorId: op.id });
@@ -212,7 +238,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", permission: "platform:support", body: SupportExtensionInput, response: { status: 200, schema: SupportGrant },
     },
     async (c, { body }) => {
-      on();
+      await openForGrant(param(c, "id"));
       const op = operatorOf(c);
       const g = await sql.begin(async (tx) => {
         const row = await askExtension(tx, rules, { grantId: param(c, "id"), operatorId: op.id, hours: body.hours, reason: body.reason });
@@ -228,7 +254,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       description: "Its support sessions end with it.", auth: "platform", permission: "platform:support", response: { status: 200, schema: SupportGrant },
     },
     async (c) => {
-      on();
+      await openAnywhere();
       const op = operatorOf(c);
       const g = await sql.begin(async (tx) => {
         const row = await finish(tx, { grantId: param(c, "id"), operatorId: op.id });
@@ -248,12 +274,73 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", permission: "platform:support", response: { status: 201, schema: SupportSessionStarted },
     },
     async (c) => {
-      on();
+      await openForGrant(param(c, "id"));
       const op = operatorOf(c);
       if (!op.session) throw forbidden("enter a customer's console from your own signed-in session", { reason: "operator_required" });
       const meta = { ip: c.get("clientAddress") ?? null, userAgent: c.req.header("user-agent") ?? null };
       const { grant, opened } = await sql.begin(async (tx) => {
         const g = await enterable(tx, rules, { grantId: param(c, "id"), operatorId: op.id });
+        const session = await openSession(tx, g, op.session!.tokenHash, meta);
+        await platformLog(tx, c, g, "support.enter", 201, { session: session.id, scope: g.scope, sites: g.sites, until: session.expiresAt.toISOString() });
+        return { grant: g, opened: session };
+      });
+      mail("started", grant);
+      return c.json({ token: opened.token, expiresAt: opened.expiresAt.toISOString(), grant: toGrant((await getGrant(sql, grant.id))!) }, 201);
+    });
+
+  route(app, {
+      method: "put", path: "/v1/platform/tenants/{id}/management", confirm: { action: "platform.support", when: "on-change" }, tag: P,
+      summary: "How the provider looks after a customer",
+      description:
+        "`status_only` (the default): the provider sees the customer's state and health only. `managed`: the customer entrusted its " +
+        "management to the provider: its operators enter the customer's console (POST /v1/platform/tenants/{id}/enter) without asking " +
+        "each time, for configuration and its changes (conversations still need an owner), even where SUPPORT_ACCESS is off. Back to " +
+        "`status_only`, the grants the management approved end at once with their sessions (every open grant and request, where " +
+        "SUPPORT_ACCESS is off). In the platform log and the customer's audit log. Making a customer `managed` is confirmed again.",
+      auth: "platform", permission: "platform:tenants.write", body: TenantManagementInput, response: { status: 200, schema: PlatformTenant },
+    },
+    async (c, { body }) => {
+      const op = c.get("operator");
+      const by: Party = { kind: op.kind === "operator" ? "operator" : "system", id: op.id ?? null, name: op.kind === "operator" ? op.email ?? op.name : "platform" };
+      await sql.begin(async (tx) => {
+        const r = await setManagement(tx, param(c, "id"), body.management, async () => {
+          // Opening a customer to the operators is confirmed (a code on a session in Authorization); closing it never.
+          if (body.management === "managed") await c.get("confirm")?.("platform.support", tx);
+        });
+        if (!r) throw notFound("tenant");
+        if (r.before === body.management) return;
+        const ended = body.management === "status_only" ? await endManagedSupport(tx, param(c, "id"), by, !cfg.SUPPORT_ACCESS) : [];
+        await recordPlatformLog(tx, c, {
+          action: "tenant.management", status: 200, tenantId: param(c, "id"),
+          changes: { management: body.management, before: r.before, ended: ended.map((g) => g.id) },
+        });
+      });
+      return c.json(toPlatformTenant((await getTenant(sql, param(c, "id")))!));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/platform/tenants/{id}/enter", confirm: { action: "platform.support", when: "always" }, tag: P,
+      summary: "Enter the console of a customer the provider manages",
+      description:
+        "For a customer whose management is `managed`, in one step confirmed with one code: your active grant there (a `write` grant " +
+        "covers reading) or a new one, approved at once by the management agreement, then a support session as with " +
+        "POST /v1/platform/support-grants/{id}/enter. `409 not_managed` for any other customer; refused as a request is " +
+        "(`403 support_off`, `409 tenant_suspended`). Each step is in the platform log and the customer's audit log, and the owners get " +
+        "an e-mail that an operator entered. " + SCOPES_TEXT,
+      auth: "platform", permission: "platform:support", body: SupportEnterInput, response: { status: 201, schema: SupportSessionStarted },
+    },
+    async (c, { body }) => {
+      const op = operatorOf(c);
+      if (!op.session) throw forbidden("enter a customer's console from your own signed-in session", { reason: "operator_required" });
+      const platformId = await platformOrganizationId(sql);
+      const meta = { ip: c.get("clientAddress") ?? null, userAgent: c.req.header("user-agent") ?? null };
+      const { grant, opened } = await sql.begin(async (tx) => {
+        const name = await operatorName(tx, op.id, op.email);
+        const { grant: g, made } = await managedGrant(tx, rules, { tenantId: param(c, "id"), operator: { id: op.id, name }, input: body, platformTenantId: platformId });
+        if (made) {
+          await platformLog(tx, c, g, "support.request", 201, { scope: g.scope, sites: g.sites, hours: g.hours, reason: g.reason, ticket: g.ticket });
+          await platformLog(tx, c, g, "support.approve", 201, { management: true, scope: g.scope, hours: g.hours });
+        }
         const session = await openSession(tx, g, op.session!.tokenHash, meta);
         await platformLog(tx, c, g, "support.enter", 201, { session: session.id, scope: g.scope, sites: g.sites, until: session.expiresAt.toISOString() });
         return { grant: g, opened: session };
@@ -295,7 +382,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", response: { status: 200, schema: SupportOverview },
     },
     async (c) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const a = manager(c);
       const [policy, pending, active, operators, vendor] = await Promise.all([
         policyOf(sql, a.tenantId),
@@ -321,7 +408,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", query: SupportGrantQuery, response: { status: 200, schema: SupportGrantList },
     },
     async (c, { query }) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const a = manager(c);
       const page = await listGrants(sql, { ...query, tenantId: a.tenantId });
       return c.json({ items: page.items.map(toGrant), nextCursor: page.nextCursor });
@@ -337,7 +424,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: SupportApprovalInput, bodyOptional: true, response: { status: 200, schema: SupportGrant },
     },
     async (c, { body }) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const a = ownerInPerson(c);
       const d = await sql.begin(async (tx) => {
         const r = await decide(tx, rules, { tenantId: a.tenantId, grantId: param(c, "id"), by: { id: a.id, name: who(a) }, decision: "approve", input: body });
@@ -353,7 +440,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", response: { status: 200, schema: SupportGrant },
     },
     async (c) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const a = ownerInPerson(c);
       const d = await sql.begin(async (tx) => {
         const r = await decide(tx, rules, { tenantId: a.tenantId, grantId: param(c, "id"), by: { id: a.id, name: who(a) }, decision: "deny", input: {} });
@@ -369,7 +456,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", response: { status: 200, schema: SupportGrant },
     },
     async (c) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const a = manager(c);
       const g = await sql.begin(async (tx) => {
         const r = await revoke(tx, { tenantId: a.tenantId, grantId: param(c, "id"), by: { kind: "owner", id: a.id, name: who(a) } });
@@ -389,7 +476,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: SupportPolicyInput, response: { status: 200, schema: SupportOverview.shape.policy },
     },
     async (c, { body }) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const a = ownerInPerson(c);
       const { policy } = await sql.begin(async (tx) => {
         const before = await policyOf(tx, a.tenantId);
@@ -411,7 +498,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       description: "Inside a support session only (404 otherwise).", auth: "admin", response: { status: 200, schema: SupportSessionInfo },
     },
     async (c) => {
-      on();
+      await openFor(c.get("actor").tenantId);
       const info = await sessionInfo(sql, c.get("actor"));
       if (!info) throw notFound("support session");
       return c.json(info);

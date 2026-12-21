@@ -262,8 +262,23 @@ export type PlatformLogQuery = z.infer<typeof PlatformLogQuery>;
 // Customers as the platform sees them: GET /v1/platform/tenants (customers only), GET /v1/platform/tenants/{id}
 // ---------------------------------------------------------------------------
 
+/**
+ * How the provider looks after a customer:
+ * - `status_only` (the default): the provider sees its state and health only;
+ * - `managed`: the customer entrusted its management to the provider. Its operators may enter the customer's console
+ *   through support access without asking each time (configuration and changes of it; conversations still need an
+ *   owner's approval), even where SUPPORT_ACCESS is off; each entry and action is in the platform log and in the
+ *   customer's own audit log. The customer's own rule `off` still refuses it.
+ */
+export const TenantManagement = z.enum(["status_only", "managed"]);
+export type TenantManagement = z.infer<typeof TenantManagement>;
+
+/** PUT /v1/platform/tenants/{id}/management (`platform:tenants.write`). */
+export const TenantManagementInput = z.object({ management: TenantManagement });
+export type TenantManagementInput = z.infer<typeof TenantManagementInput>;
+
 /** A customer with its health: in the list with `health=true`, always on a customer's own page (with each site's). */
-export const PlatformTenant = Tenant.extend({ health: TenantHealth.optional() });
+export const PlatformTenant = Tenant.extend({ management: TenantManagement, health: TenantHealth.optional() });
 export type PlatformTenant = z.infer<typeof PlatformTenant>;
 export const PlatformTenantList = z.object({ items: z.array(PlatformTenant), nextCursor: z.string().nullable() });
 export type PlatformTenantList = z.infer<typeof PlatformTenantList>;

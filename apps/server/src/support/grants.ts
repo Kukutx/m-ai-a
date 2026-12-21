@@ -8,7 +8,7 @@
  * (session.ts), so one opened just before is refused at its next request.
  * Times are the database's (now()), never this process's clock.
  */
-import type { SupportApprovalInput, SupportGrant, SupportGrantStatus, SupportPolicy, SupportPolicyInput, SupportRequestInput, SupportScope } from "@m-ai-a/protocol";
+import type { SupportApprovalInput, SupportEnterInput, SupportGrant, SupportGrantStatus, SupportPolicy, SupportPolicyInput, SupportRequestInput, SupportScope } from "@m-ai-a/protocol";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { badRequest, conflictBecause, forbidden, notFound } from "../lib/errors.js";
@@ -39,6 +39,8 @@ export interface GrantRow {
   decided_by_id: string | null;
   decided_by_name: string | null;
   standing: boolean;
+  /** What approved it: `{ by: "owner" | "standing" | "management", … }`, null while requested. */
+  instruction: Record<string, unknown> | null;
   starts_at: Date | null;
   expires_at: Date | null;
   extension_hours: number | null;
@@ -203,8 +205,9 @@ async function checkSites(tx: Tx, tenantId: string, sites: string[] | null | und
 }
 
 /** The customer, locked; refused when suspended (unless SUPPORT_WHEN_SUSPENDED), and for the platform organization. */
-async function customer(tx: Tx, tenantId: string, rules: SupportRules, platformTenantId: string | null): Promise<{ id: string; name: string }> {
-  const [t] = await tx<{ id: string; name: string; status: string }[]>`SELECT id, name, status FROM tenants WHERE id = ${tenantId} FOR NO KEY UPDATE`;
+async function customer(tx: Tx, tenantId: string, rules: SupportRules, platformTenantId: string | null): Promise<{ id: string; name: string; managed: boolean }> {
+  const [t] = await tx<{ id: string; name: string; status: string; managed: boolean }[]>`
+    SELECT id, name, status, management = 'managed' AS managed FROM tenants WHERE id = ${tenantId} FOR NO KEY UPDATE`;
   // The platform organization is never a customer of support access.
   if (!t || t.id === platformTenantId) throw notFound("tenant");
   if (t.status !== "active" && !rules.SUPPORT_WHEN_SUSPENDED) throw conflictBecause("support access is refused while the organization is suspended", "tenant_suspended");
@@ -232,9 +235,16 @@ export async function requestGrant(
     SELECT id FROM support_grants
     WHERE tenant_id = ${t.id} AND operator_id = ${p.operator.id} AND status = 'requested' AND request_expires_at > now()`;
   if (waiting) throw conflictBecause("you already have a request waiting for this organization", "support_pending", { grantId: waiting.id });
-  const standing = policy.mode === "standing_configuration" && p.input.scope === "configuration";
+  // A customer the provider manages (management agreement, tenants.management) is entered without asking each time,
+  // except for its conversations, which still wait for an owner.
+  const byManagement = t.managed && p.input.scope !== "conversations";
+  const standing = byManagement || (policy.mode === "standing_configuration" && p.input.scope === "configuration");
   const id = newGrantId();
-  const instruction = standing ? tx.json({ by: "standing", scope: "configuration", sites, hours, standingUntil: policy.standingUntil } as never) : null;
+  const instruction = byManagement
+    ? tx.json({ by: "management", scope: p.input.scope, sites, hours } as never)
+    : standing
+      ? tx.json({ by: "standing", scope: "configuration", sites, hours, standingUntil: policy.standingUntil } as never)
+      : null;
   await tx`
     INSERT INTO support_grants (id, tenant_id, operator_id, operator_name, scope, sites, hours, requested_scope, requested_sites,
       requested_hours, reason, ticket, status, request_expires_at, decided_at, standing, instruction, starts_at, expires_at)
@@ -339,6 +349,15 @@ export async function endOpen(tx: Tx, where: ReturnType<Tx>, by: Party, reason: 
   return tx<GrantRow[]>`${SELECT(tx)} WHERE g.id IN ${tx(list)} ORDER BY g.id`;
 }
 
+/**
+ * A customer no longer managed by the provider: the grants its management approved end now, with their sessions; with
+ * `all` (support access off on the installation, so nothing else could use them) every open grant and request does.
+ */
+export function endManagedSupport(tx: Tx, tenantId: string, by: Party, all: boolean): Promise<GrantRow[]> {
+  const where = all ? tx`g.tenant_id = ${tenantId}` : tx`g.tenant_id = ${tenantId} AND g.instruction->>'by' = 'management'`;
+  return endOpen(tx, where, by, "management_ended");
+}
+
 /** An owner or an admin ends an active grant at once (`revoked`); its sessions end with it. */
 export async function revoke(tx: Tx, p: { tenantId: string; grantId: string; by: Party }): Promise<GrantRow> {
   const g = await getGrant(tx, p.grantId, { tenantId: p.tenantId, lock: true });
@@ -404,6 +423,32 @@ export function endOperatorSupport(tx: Tx, operatorId: string, reason = "operato
 }
 
 /** A grant the operator may enter now: theirs, active, on a customer that allows it; locked until the caller's transaction ends. */
+/**
+ * A customer the provider manages, entered in one step: the operator's active grant there that covers `scope` (a write
+ * grant covers reading), else a new one, approved at once by the management agreement. Refused as a request is
+ * (suspended, the customer's rule `off`), and `409 not_managed` for a customer that is not managed.
+ */
+export async function managedGrant(
+  tx: Tx,
+  rules: SupportRules,
+  p: { tenantId: string; operator: { id: string; name: string }; input: SupportEnterInput; platformTenantId: string | null },
+): Promise<{ grant: GrantRow; made: boolean }> {
+  const t = await customer(tx, p.tenantId, rules, p.platformTenantId);
+  if (!t.managed) throw conflictBecause("the provider does not manage this customer: ask its owners for support access", "not_managed");
+  if ((await policyOf(tx, t.id)).mode === "off") throw forbidden("this organization does not allow support access", { reason: "support_off" });
+  const scopes = p.input.scope === "write" ? ["write"] : ["configuration", "write"];
+  const [own] = await tx<{ id: string }[]>`
+    SELECT id FROM support_grants
+    WHERE tenant_id = ${t.id} AND operator_id = ${p.operator.id} AND status = 'approved' AND expires_at > now() AND scope IN ${tx(scopes)}
+    ORDER BY expires_at DESC LIMIT 1`;
+  if (own) return { grant: await enterable(tx, rules, { grantId: own.id, operatorId: p.operator.id }), made: false };
+  const made = await requestGrant(tx, rules, {
+    tenantId: t.id, operator: p.operator, platformTenantId: p.platformTenantId,
+    input: { scope: p.input.scope, reason: p.input.reason, ticket: p.input.ticket ?? null },
+  });
+  return { grant: await enterable(tx, rules, { grantId: made.id, operatorId: p.operator.id }), made: true };
+}
+
 export async function enterable(tx: Tx, rules: SupportRules, p: { grantId: string; operatorId: string }): Promise<GrantRow> {
   const g = await ownGrant(tx, p.grantId, p.operatorId);
   if (statusOf(g) !== "active") throw conflictBecause("this grant is not active", "not_active", { status: statusOf(g) });

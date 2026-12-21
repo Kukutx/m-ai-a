@@ -5,7 +5,8 @@
  *
  * Every request reads it again with its grant, its customer and the operator's session: it is refused (401) once any of
  * them ends: the grant revoked, ended or past its time, the session left, the operator's session ended or the operator
- * disabled, the customer suspended (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, SUPPORT_ACCESS off.
+ * disabled, the customer suspended (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, support access off for it
+ * (SUPPORT_ACCESS off and the customer not managed by the provider).
  */
 import type { Permission, SupportScope, SupportSessionInfo } from "@m-ai-a/protocol";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformRole, SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
@@ -91,8 +92,11 @@ export async function openSession(
   return { token, expiresAt: row!.expires_at, id };
 }
 
-/** The live session behind a token, or null: every condition in the comment above, read in one query. */
-export async function findSession(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">): Promise<SessionRow | null> {
+/**
+ * The live session behind a token, or null: every condition in the comment above, read in one query. `everywhere`:
+ * SUPPORT_ACCESS is on for the whole installation; off, only a customer the provider manages can be entered.
+ */
+export async function findSession(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, everywhere: boolean): Promise<SessionRow | null> {
   if (!token.startsWith(SUPPORT_SESSION_PREFIX)) return null;
   const hash = sha256(token);
   const [r] = await sql<SessionRow[]>`
@@ -108,6 +112,7 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
       AND g.tenant_id = s.tenant_id AND g.operator_id = s.operator_id
       AND os.expires_at > now() AND u.id = s.operator_id AND NOT u.disabled AND u.platform_role IN ${sql(SUPPORT_ROLES)}
       AND (t.status = 'active' OR ${rules.SUPPORT_WHEN_SUSPENDED})
+      AND (${everywhere} OR t.management = 'managed')
       AND NOT EXISTS (SELECT 1 FROM support_policies p WHERE p.tenant_id = s.tenant_id AND p.mode = 'off')`;
   if (r && Date.now() - r.last_seen_at.getTime() > 60_000) {
     await sql`UPDATE support_sessions SET last_seen_at = now() WHERE id = ${r.id}`;
@@ -115,9 +120,12 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
   return r ?? null;
 }
 
-/** The support actor behind a bearer token (registered for the `ga_sp_` prefix); 401 when it is not live. */
-export async function authenticateSupport(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, enabled: boolean): Promise<Actor> {
-  const row = enabled ? await findSession(sql, token, rules) : null;
+/**
+ * The support actor behind a bearer token (registered for the `ga_sp_` prefix); 401 when it is not live. `everywhere`:
+ * SUPPORT_ACCESS; off, only sessions in customers the provider manages are live.
+ */
+export async function authenticateSupport(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, everywhere: boolean): Promise<Actor> {
+  const row = await findSession(sql, token, rules, everywhere);
   if (!row) throw unauthorized("this support session has ended");
   return supportActor(row);
 }

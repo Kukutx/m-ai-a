@@ -121,6 +121,18 @@ export const SupportRequestInput = z
   .refine((v) => v.scope !== "write" || !v.sites, { message: "a write grant covers the whole organization: leave sites out", path: ["sites"], params: { reason: "write_whole_organization" } });
 export type SupportRequestInput = z.infer<typeof SupportRequestInput>;
 
+/**
+ * POST /v1/platform/tenants/{id}/enter: a customer the provider manages (`management: managed`) entered in one step,
+ * confirmed with one code: the operator's active grant there is used, else one is made and approved at once by the
+ * management agreement (`standing`). `configuration` reads; `write` also changes what that scope lists.
+ */
+export const SupportEnterInput = z.object({
+  scope: z.enum(["configuration", "write"]).default("configuration"),
+  reason: Reason,
+  ticket: Ticket.nullable().optional(),
+});
+export type SupportEnterInput = z.infer<typeof SupportEnterInput>;
+
 /** POST /v1/platform/support-grants/{id}/extension. Confirmed with the operator's code. */
 export const SupportExtensionInput = z.object({ hours: Hours, reason: Reason });
 export type SupportExtensionInput = z.infer<typeof SupportExtensionInput>;

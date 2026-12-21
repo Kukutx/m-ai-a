@@ -1,16 +1,20 @@
 /** Tenant lifecycle for operators of a multi-tenant installation. */
-import type { Tenant } from "@m-ai-a/protocol";
+import type { PlatformTenant, Tenant, TenantManagement } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../auth/adminKey.js";
 import type { Sql } from "../db/pool.js";
 import { insertAdminKey } from "../db/store.js";
 import { newId } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
 export interface TenantRow {
   id: string;
   name: string;
   external_id: string | null;
   status: "active" | "suspended";
+  /** How the provider looks after it (migration 069): its state only, or managed for it. */
+  management: TenantManagement;
   metadata: Record<string, string>;
   created_at: Date;
   updated_at: Date;
@@ -32,6 +36,9 @@ export const toTenant = (r: TenantRow): Tenant => ({
   usage: { conversations: Number(r.conversations ?? 0), inputTokens: Number(r.input_tokens ?? 0), outputTokens: Number(r.output_tokens ?? 0) },
 });
 
+/** A customer as the platform API answers it: the tenant and how the provider looks after it. */
+export const toPlatformTenant = (r: TenantRow): PlatformTenant => ({ ...toTenant(r), management: r.management ?? "status_only" });
+
 /** Tenant columns plus 30-day usage: conversations still stored; tokens of the last 30 UTC days from the usage ledger (deleted conversations included). */
 const WITH_USAGE = (sql: Sql) => sql`
   t.*,
@@ -41,7 +48,14 @@ const WITH_USAGE = (sql: Sql) => sql`
 
 export async function listTenants(
   sql: Sql,
-  p: { limit: number; cursor?: string | undefined; status?: "active" | "suspended" | undefined; externalId?: string | undefined; q?: string | undefined },
+  p: {
+    limit: number;
+    cursor?: string | undefined;
+    status?: "active" | "suspended" | undefined;
+    externalId?: string | undefined;
+    q?: string | undefined;
+    management?: TenantManagement | undefined;
+  },
 ): Promise<{ items: TenantRow[]; nextCursor: string | null }> {
   // Tenant ids are ULIDs: id order is creation order and a stable cursor.
   const rows = await sql<TenantRow[]>`
@@ -49,6 +63,7 @@ export async function listTenants(
     WHERE t.kind = 'customer'
       ${p.cursor ? sql`AND t.id > ${p.cursor}` : sql``}
       ${p.status ? sql`AND t.status = ${p.status}` : sql``}
+      ${p.management ? sql`AND t.management = ${p.management}` : sql``}
       ${p.externalId ? sql`AND t.external_id = ${p.externalId}` : sql``}
       ${p.q ? sql`AND t.name ILIKE ${`%${p.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`}` : sql``}
     ORDER BY t.id LIMIT ${p.limit + 1}`;
@@ -93,6 +108,32 @@ export async function updateTenant(
       updated_at = now()
     WHERE id = ${id} RETURNING id`;
   return row ? getTenant(sql, id) : null;
+}
+
+/**
+ * Sets how the provider looks after a customer (never the platform organization), under the customer's row lock, so
+ * that the support grants it ends and a request made at that moment go one after the other. The value before, or null
+ * when there is no such customer.
+ */
+export async function setManagement(
+  tx: Tx,
+  id: string,
+  management: TenantManagement,
+  /** Called under the lock before a change (a confirmation the change needs). */
+  beforeChange?: (before: TenantManagement) => Promise<void>,
+): Promise<{ before: TenantManagement } | null> {
+  const [t] = await tx<{ management: TenantManagement }[]>`SELECT management FROM tenants WHERE id = ${id} AND kind = 'customer' FOR NO KEY UPDATE`;
+  if (!t) return null;
+  if (t.management === management) return { before: t.management };
+  await beforeChange?.(t.management);
+  await tx`UPDATE tenants SET management = ${management}, updated_at = now() WHERE id = ${id}`;
+  return { before: t.management };
+}
+
+/** Whether the provider manages this customer for it. */
+export async function isManaged(sql: Tx, id: string): Promise<boolean> {
+  const [t] = await sql<{ managed: boolean }[]>`SELECT management = 'managed' AS managed FROM tenants WHERE id = ${id} AND kind = 'customer'`;
+  return t?.managed ?? false;
 }
 
 /** Tables keyed by tenant without a cascading foreign key to tenants. */

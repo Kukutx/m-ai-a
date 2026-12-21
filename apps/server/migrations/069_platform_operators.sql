@@ -2,6 +2,7 @@
 -- an audit entry made through support access.
 -- - tenants.kind: 'customer' (every existing row) or 'platform', at most one platform row. The platform organization
 --   cannot be suspended, deleted or turned into a customer, nor a customer into it.
+-- - tenants.management: whether the provider manages a customer for it ('managed') or sees its state only.
 -- - console_users.platform_role: set exactly on the people of the platform organization; a customer's people never
 --   hold one. One address is never both an operator's and a customer's person.
 -- - The platform organization holds no admin or MCP keys and creates no accounts at a first single sign-on.
@@ -16,6 +17,12 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'custome
 ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_kind_check;
 ALTER TABLE tenants ADD CONSTRAINT tenants_kind_check CHECK (kind IN ('customer', 'platform'));
 CREATE UNIQUE INDEX IF NOT EXISTS tenants_one_platform ON tenants (kind) WHERE kind = 'platform';
+-- How the provider looks after a customer: 'status_only' (every existing row and the default: its state and health
+-- only) or 'managed' (the customer entrusted its management to the provider: operators may enter its console through
+-- support access, each entry and action in both logs). Set by an operator; nothing changes until someone sets it.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS management text NOT NULL DEFAULT 'status_only';
+ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_management_check;
+ALTER TABLE tenants ADD CONSTRAINT tenants_management_check CHECK (management IN ('status_only', 'managed'));
 
 ALTER TABLE console_users ADD COLUMN IF NOT EXISTS platform_role text;
 ALTER TABLE console_users DROP CONSTRAINT IF EXISTS console_users_platform_role_check;

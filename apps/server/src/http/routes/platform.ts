@@ -7,10 +7,10 @@
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { CreatedApiKey, CreatedTenant, PlatformKeyInput, PlatformTenant, PlatformTenantList, TenantHealthQuery, TenantInput, TenantPatch, TenantStatus, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
+import { CreatedApiKey, CreatedTenant, PlatformKeyInput, PlatformTenant, PlatformTenantList, TenantHealthQuery, TenantInput, TenantManagement, TenantPatch, TenantStatus, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
 import { redactForAudit } from "../../lib/audit.js";
 import { conflictBecause, notFound } from "../../lib/errors.js";
-import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenants, toTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
+import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenants, toPlatformTenant, toTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
 import { healthDeps, withHealth } from "../../platform/health.js";
 import { recordCustomerAudit, recordPlatformLog } from "../../platform/log.js";
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
@@ -29,6 +29,8 @@ const ListQuery = z.object({
   externalId: z.string().max(200).optional(),
   /** Name contains (case-insensitive). */
   q: z.string().max(200).optional(),
+  /** How the provider looks after them: managed for them, or their state only. */
+  management: TenantManagement.optional(),
 }).extend(TenantHealthQuery.shape);
 
 /** A customer, never the platform organization (which answers as if it did not exist). */
@@ -59,7 +61,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       const page = await listTenants(sql, query);
-      const items = page.items.map(toTenant);
+      const items = page.items.map(toPlatformTenant);
       return c.json({ items: query.health === "true" ? await withHealth(healthDeps(s), items) : items, nextCursor: page.nextCursor });
     });
 
@@ -86,7 +88,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const t = customer(await getTenant(sql, param(c, "id")));
       if (!t) throw notFound("tenant");
-      const [one] = await withHealth(healthDeps(s), [toTenant(t)], { sites: true });
+      const [one] = await withHealth(healthDeps(s), [toPlatformTenant(t)], { sites: true });
       return c.json(one);
     });
 
@@ -106,7 +108,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       const action = body.status && body.status !== before.status ? (body.status === "suspended" ? "tenant.suspend" : "tenant.reactivate") : "tenant.update";
       await audit(c, t.id, action, 200, body);
       if (action !== "tenant.update") s.log.warn({ tenant: t.id, status: t.status }, `platform: ${action}`);
-      return c.json(toTenant(t));
+      return c.json(toPlatformTenant(t));
     });
 
   route(app, {
