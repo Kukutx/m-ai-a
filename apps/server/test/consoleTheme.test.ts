@@ -169,6 +169,10 @@ describe("text on the classic console's own surfaces", () => {
           check(`${at} done badge`, c.success, c["success-soft"]);
           check(`${at} chosen menu entry`, c["sidebar-primary"], c["tint-from"]);
           check(`${at} chosen menu entry`, c["sidebar-primary"], c["tint-to"]);
+          // What the classic console paints under it (look.css): the primary colour at 12% over the menu's own 3% tint.
+          check(`${at} chosen menu entry, classic`, c["sidebar-primary"], tokens.mix(c.primary, tokens.mix(c.primary, c.sidebar, 0.03), 0.12));
+          // Overview's first buttons and the Inbox's current view: the same text on the primary colour at 12% over a card.
+          check(`${at} chosen button on a card, classic`, c["sidebar-primary"], tokens.mix(c.primary, c.card, 0.12));
           for (const stop of ["button-from", "button-via", "button-to"]) check(`${at} main button and avatar`, c["button-foreground"], c[stop]!);
           // The sign-in page's fields: the hint inside, "Show" in the primary colour, the hint under it on the card.
           check(`${at} placeholder`, c.placeholder, c.field);
