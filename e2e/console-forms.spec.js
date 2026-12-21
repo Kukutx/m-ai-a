@@ -730,6 +730,45 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("a key left by pressing Save, or as the dialog closes, asks for no model list: the dialog is done with", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms key left", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    try {
+      const asked = await recordProbes(page);
+      // A slow save: the list, asked for a moment after the key field is left, would go out while it runs.
+      await page.route(`**/v1/admin/model-connections/${saved.id}`, async (route) => {
+        if (route.request().method() === "PATCH") await new Promise((ok) => setTimeout(ok, 1000));
+        await route.continue();
+      });
+      await signIn(page);
+      await openPage(page, "models");
+      const row = page.locator("main tr", { hasText: "Forms key left" });
+      const dialog = page.locator("dialog[open]");
+      // Left by pressing Save: the field's change comes first, then saving.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-new-not-a-real-key-0123456789");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      // Closed however (Close, leaving the page) right after the field is left: in one go, so the pause has not run out.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-other-not-a-real-key-0123456789");
+      await dialog.evaluate((d) => {
+        d.querySelector('input[name="apiKey"]').dispatchEvent(new Event("change", { bubbles: true }));
+        d.close();
+      });
+      await expect(dialog).toHaveCount(0);
+      // Longer than the pause before the list is asked for.
+      await page.waitForTimeout(800);
+      expect(asked.filter((a) => a.path === "models")).toEqual([]);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
     // The list answers late, and with an error; the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);

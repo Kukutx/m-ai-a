@@ -971,6 +971,8 @@ function modelForm(x, names, markings, first, taken = []) {
           if (typedKey()) body.apiKey = typedKey();
           // A saved key that cannot go to the new server (the field said so): removed, rather than refused on saving.
           else if (x?.hasApiKey && !savedKeyHere()) body.apiKey = null;
+          // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
+          forgetList();
           msg.replaceChildren();
           try {
             const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", body);
@@ -1040,6 +1042,8 @@ function modelForm(x, names, markings, first, taken = []) {
   askPlace();
   guardUnsaved(form);
   const dlg = modal(x ? tx("Edit {0}", x.name) : tx("Connect a model"), form, { wide: true });
+  // Closed, saved or not: a model list still to be asked for is for nobody.
+  dlg.addEventListener("close", forgetList);
 }
 
 async function testDialog(x) {
