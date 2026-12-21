@@ -300,6 +300,17 @@ export const lineSeen = (answer) =>
   });
 
 /**
+ * The panel's motion ended, its opening included (on a phone it slides up 16 px for 0.18 s): what is measured or tapped
+ * in it stays where it is. A tap on a message still moving is retried with the message scrolled to the view's bottom.
+ */
+export const motionEnded = (page) =>
+  page.locator(".ga-panel").evaluate((p) =>
+    Promise.all(
+      [...document.getAnimations(), ...p.getRootNode().getAnimations()].filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {})),
+    ),
+  );
+
+/**
  * The panel never scrolls itself out of place: it holds no hidden height, and moving to each of `targets` as a screen
  * reader or find-in-page does (in the middle of the view) leaves the header where it is.
  */
@@ -308,10 +319,8 @@ export async function expectPanelStill(page, targets) {
   const sizes = () => panel.evaluate((p) => [p.scrollHeight, p.clientHeight, p.scrollTop]);
   const [scrollHeight, clientHeight] = await sizes();
   expect(scrollHeight).toBe(clientHeight);
-  // Once the panel has opened (its motion ended).
-  await panel.evaluate((p) =>
-    Promise.all([...document.getAnimations(), ...p.getRootNode().getAnimations()].filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)),
-  );
+  // Once the panel has opened.
+  await motionEnded(page);
   const header = page.locator(".ga-header");
   const at = await header.boundingBox();
   expect(targets.length).toBeGreaterThan(0);
