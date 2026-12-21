@@ -161,7 +161,11 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
   const openVersion = (code) => {
     const v = version(code);
     const remove = readOnly ? null : h("button", { type: "button", class: "btn danger", text: tx("Remove this language") });
-    const page = addPage(code, [...[v.el].flat(), remove ? h("div", { class: "row" }, remove) : null]);
+    // Every field of a version may be left empty (visitors then read the main text): said once, and none is marked
+    // optional (form pattern rule 5).
+    const optional = h("p", { class: "small muted", text: tx("A field left empty shows the main text.") });
+    const page = addPage(code, [optional, ...[v.el].flat(), remove ? h("div", { class: "row" }, remove) : null]);
+    page.panel.dataset.allOptional = "";
     remove?.addEventListener("click", async () => {
       if (!(await confirmAction(ask(tx("Remove the texts in {0}? They are deleted when you save."), languageName(code)), tx("Remove")))) return;
       page.tab.remove();

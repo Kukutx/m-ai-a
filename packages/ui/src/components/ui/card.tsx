@@ -40,14 +40,16 @@ const cardTitleVariants = cva("font-heading font-semibold text-heading", {
   variants: {
     variant: {
       default: "text-lg leading-tight",
-      /** A figure on a dashboard card: large, digits of equal width. */
-      figure: "text-2xl leading-none font-bold tabular-nums",
       /**
-       * m-ai-a: a long figure (two numbers, "98.765.432 / 12.345.678"), on one line in any card: smaller when the card
-       * is narrow, up to the figure's size. The sizes follow the card's wrapper, `@container/figure`; without one, the
-       * smallest.
+       * A figure on a dashboard card: large, digits of equal width. m-ai-a: `data-fit` (xl, lg, base) steps it down, set
+       * by the console's row of tiles for every figure of a row when one of them does not fit at this size.
        */
-      "figure-fit": "text-base leading-none font-bold tabular-nums @3xs/figure:text-xl @xs/figure:text-2xl",
+      figure: "text-2xl leading-none font-bold tabular-nums data-[fit=xl]:text-xl data-[fit=lg]:text-lg data-[fit=base]:text-base",
+      /**
+       * m-ai-a: a long figure (two numbers, "98.765.432 / 12.345.678"): the figure's size, stepped down with its row only
+       * when it does not fit on one line (`data-fit`, as above); at the smallest it breaks where its markup allows.
+       */
+      "figure-fit": "text-2xl leading-none font-bold tabular-nums data-[fit=xl]:text-xl data-[fit=lg]:text-lg data-[fit=base]:text-base",
     },
   },
   defaultVariants: { variant: "default" },

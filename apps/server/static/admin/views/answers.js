@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { check, field, row } from "../lib/form.js";
 import { saveFile } from "./evals.js";
 
 /** The server's limits for one verified answer. */
@@ -36,7 +37,7 @@ export async function answersDialog(s) {
   let session = 0;
   const f = {
     question: h("textarea", { name: "question", required: true, rows: 2, maxlength: MAX_QUESTION, dir: "auto", placeholder: tx("How do I reset my password?") }),
-    answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
+    answer: h("textarea", { name: "answer", required: true, rows: 6, maxlength: MAX_ANSWER, dir: "auto" }),
   };
   const msg = h("div");
   const save = h("button", { class: "btn primary", type: "submit", text: tx("Save answer") });
@@ -219,7 +220,7 @@ export async function answersDialog(s) {
         }),
     },
     field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-    field(tx("Answer"), f.answer),
+    field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
     msg,
     h("div", { class: "row" }, save, cancel),
   );
@@ -266,7 +267,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   );
   const f = {
     question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
-    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
+    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
   };
   // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
   const asked = firstQuestion(question);
@@ -278,7 +279,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   showMark();
   // Assistants that should use the answer: the ones already reading the source, plus this
   // conversation's assistant (or every assistant, for a new source with no conversation behind it).
-  const useIn = assistantsList.map((a) => ({ a, box: h("input", { type: "checkbox", value: a.id }) }));
+  // Each with its tick box; one that already reads the source says so under its name, as the box cannot be changed.
+  const useIn = assistantsList.map((a) => {
+    const box = h("input", { type: "checkbox", value: a.id });
+    const reason = h("span");
+    const el = check(box, a.name, reason);
+    return { a, box, reason, el, hint: el.querySelector(".check-hint") };
+  });
   /**
    * The answer saved by an earlier try of this dialog, so trying again after a later step failed updates it; `made`:
    * that try made it (else it added the question to an answer the source had).
@@ -291,10 +298,12 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
    */
   const seen = new Map();
   const syncUse = () => {
-    for (const { a, box } of useIn) {
+    for (const { a, box, reason, hint } of useIn) {
       const reads = pick.value && a.sourceIds.includes(pick.value);
       box.disabled = !!reads;
       box.checked = reads || (assistantId ? a.id === assistantId : !pick.value);
+      reason.textContent = reads ? tx("Already reads this source.") : "";
+      hint.hidden = !reads;
     }
   };
   pick.addEventListener("change", syncUse);
@@ -361,13 +370,11 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           }
         }),
       },
-      field(tx("Save in"), pick),
+      // What the answer says first; where it is kept and checked after.
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-      field(tx("Answer"), f.answer),
-      useIn.length
-        ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ a, box }) => h("label", { class: "check" }, box, a.name)))
-        : null,
-      evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null,
+      field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
+      row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
+      useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
       msg,
       formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
     ),

@@ -126,6 +126,7 @@ test("a form in a dialog (a model to connect) closes without a question when not
 
   // A real edit asks before the dialog closes.
   await shown(page).getByRole("button", { name: "Connect a model" }).click();
+  await dialog.getByText("Advanced settings", { exact: true }).click();
   await dialog.locator('input[name="name"]').fill("Changed");
   await page.keyboard.press("Escape");
   await expect(asked(page)).toBeVisible();

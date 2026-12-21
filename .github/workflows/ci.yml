@@ -57,7 +57,8 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (14), with a minute to spare.
+    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (26), with a minute to spare (main's
+    # limits since the 1.0.54 release, the larger of both sides).
     timeout-minutes: 32
     services:
       postgres:
@@ -122,8 +123,8 @@ jobs:
             ~/.cache/ms-playwright
             ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.key }}
-      # About 14 minutes with the Inbox's tests (11 before them): 18 leave room within the 22-minute job, whose setup
-      # takes about a minute.
+      # About 14 minutes with the Inbox's tests and about 2 more with the new console's device sweep and touch check of
+      # every page: 26 leave room within the 32-minute job, whose setup takes about a minute.
       - run: pnpm e2e
         timeout-minutes: 26
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

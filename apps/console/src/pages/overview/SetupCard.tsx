@@ -3,7 +3,7 @@
  * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it
  * there at once (#/overview?open=quick-setup).
  */
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -11,6 +11,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PageLink } from "../../links";
+import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 
@@ -108,29 +109,40 @@ export function SetupCard() {
               <p className="text-sm text-muted-foreground">{t("Website, assistant and embed code in one step.")}</p>
             </div>
           ) : null}
-          {/* The state in one column, the steps in the next, in line whatever the length of the words; on a narrow
-              screen the state above its step, so the words get the whole width. */}
-          <ol className="grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
-            {steps.map((s) => (
-              <li key={s.title} className="flex flex-col items-start gap-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
-                <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
-                  {s.done ? t("done") : t("to do")}
-                </Badge>
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  {s.done ? (
-                    <strong className="font-semibold">{t(s.title)}</strong>
-                  ) : (
-                    <PageLink pageId={s.pageId} className="font-semibold text-primary underline-offset-4 hover:underline">
-                      {t(s.title)}
-                    </PageLink>
-                  )}
-                  {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
-                </div>
-              </li>
-            ))}
-          </ol>
+          <Steps steps={steps} />
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The steps: the state in one column and the step in the next, in line whatever the length of the words; on a narrow
+ * screen the state above its step; on a wide page side by side in even rows (app.css .setup-steps).
+ */
+function Steps({ steps }: { steps: SetupStep[] }) {
+  const { t } = useI18n();
+  const ref = useRef<HTMLOListElement>(null);
+  useTiles(ref, 1, 16);
+  return (
+    <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
+      {steps.map((s) => (
+        <li key={s.title} className="flex flex-col items-start gap-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+          <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
+            {s.done ? t("done") : t("to do")}
+          </Badge>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            {s.done ? (
+              <strong className="font-semibold">{t(s.title)}</strong>
+            ) : (
+              <PageLink pageId={s.pageId} className="font-semibold text-primary underline-offset-4 hover:underline">
+                {t(s.title)}
+              </PageLink>
+            )}
+            {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }

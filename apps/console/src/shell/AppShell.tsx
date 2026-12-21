@@ -81,7 +81,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SidebarInset>
         <PhoneBar me={me} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+          {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's. */}
+          <div className="mx-auto w-full max-w-page wide-page:max-w-page-wide">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>
@@ -119,12 +120,15 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   );
 }
 
-/** On phones and narrow windows: the bar that opens the menu, with the organisation's mark. */
+/**
+ * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
+ * with the organisation's mark.
+ */
 function PhoneBar({ me }: { me: Me }) {
   const { t } = useI18n();
   return (
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 md:hidden">
+    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden">
       <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Brand me={me} compact />

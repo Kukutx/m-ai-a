@@ -33,7 +33,7 @@ test("a dialog opens on its first field, or on its title when it has nothing to 
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await openPage(page, "widgets");
-  await page.getByRole("button", { name: "Embed" }).first().click();
+  await page.getByRole("button", { name: "Embed", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading").first()).toBeFocused();
   // From the title, Tab goes on to the dialog's controls.
@@ -70,15 +70,31 @@ test("a busy button keeps the keyboard focus, after a save and when the dialog i
   await expect(save).not.toHaveAttribute("aria-disabled");
   await expect(save).toBeFocused();
 
-  // A dialog opened from a busy button (a confirmation) gives the focus back to it when it closes.
+  // A row's «⋯» menu by keyboard: Enter opens it on its first item, the arrows move, Escape closes it back on «⋯»; an item's
+  // confirmation (opened from the busy menu button) gives the focus back to «⋯» when it closes.
   await openPage(page, "widgets");
-  const rotate = page.getByRole("button", { name: "Rotate secret" }).first();
-  await rotate.focus();
+  const more = page.getByRole("button", { name: /^More actions for / }).first();
+  await more.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("menuitem").first()).toHaveText("Try");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitem").last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Rotate secret" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(rotate).toBeFocused();
+  await expect(more).toBeFocused();
 });
 
 test("a busy button ignores the clicks its own handler does not guard: Import CSV while a file is imported", async ({ page }) => {
@@ -87,7 +103,7 @@ test("a busy button ignores the clicks its own handler does not guard: Import CS
   try {
     await signIn(page);
     await openPage(page, "knowledge");
-    await page.getByRole("row").filter({ hasText: "Import busy e2e" }).getByRole("button", { name: "Answers" }).click();
+    await page.getByRole("row").filter({ hasText: "Import busy e2e" }).getByRole("button", { name: "Answers", exact: true }).click();
     const importButton = page.getByRole("dialog").getByRole("button", { name: "Import CSV" });
     // The import waits until released.
     let release;
@@ -202,7 +218,10 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
     for (const [view, url, ask, other, otherDialog] of [
       ["assistants", item("assistants", assistant.id), () => row(assistant.name).getByRole("button", { name: "Edit" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
       ["assistants", "**/v1/admin/assistant-templates**", () => page.getByRole("button", { name: "Quick setup" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
-      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed" }), () => row(widget.name).getByRole("button", { name: "Rotate secret" }), "Rotate the identity secret?"],
+      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed", exact: true }), () => ({ click: async () => {
+        await row(widget.name).getByRole("button", { name: /^More actions for / }).click();
+        await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
+      } }), "Rotate the identity secret?"],
     ]) {
       release = await hold(url);
       await openPage(page, view);
@@ -218,7 +237,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
     // The page's other buttons that read first wait for the form asked first.
     for (const [view, items, first, other] of [
       ["assistants", "assistants", assistant, () => page.getByRole("button", { name: "Quick setup" })],
-      ["widgets", "widgets", widget, () => row(widget.name).getByRole("button", { name: "Embed" })],
+      ["widgets", "widgets", widget, () => row(widget.name).getByRole("button", { name: "Embed", exact: true })],
     ]) {
       release = await hold(item(items, first.id));
       await openPage(page, view);
@@ -396,21 +415,24 @@ test("a page drawn again keeps the focus near where it was: a control switched o
       await route.fulfill({ response, json: list });
     });
     const syncRow = page.getByRole("row").filter({ hasText: "Focus sync e2e" });
-    const sync = syncRow.getByRole("button", { name: "Sync" });
+    // Exact: the row's «⋯» is named after the source ("More actions for Focus sync e2e").
+    const sync = syncRow.getByRole("button", { name: "Sync", exact: true });
     const before = await sync.elementHandle();
     await sync.focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => before.evaluate((el) => el.isConnected)).toBe(false);
     await expect(sync).toBeDisabled();
-    await expect(syncRow.getByRole("button", { name: "Edit" })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
     await page.waitForTimeout(3500);
-    await expect(syncRow.getByRole("button", { name: "Edit" })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
     await page.unroute("**/v1/admin/sources");
 
     // A row deleted: the page's title takes the focus.
     await openPage(page, "overview");
     await openPage(page, "knowledge");
-    await page.getByRole("row").filter({ hasText: "Focus delete e2e" }).getByRole("button", { name: "Delete" }).focus();
+    await page.getByRole("row").filter({ hasText: "Focus delete e2e" }).getByRole("button", { name: /^More actions for / }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu").getByRole("menuitem", { name: "Delete" })).toBeFocused();
     await page.keyboard.press("Enter");
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await expect(page.getByRole("row").filter({ hasText: "Focus delete e2e" })).toHaveCount(0);
@@ -434,7 +456,7 @@ test("a page that redraws itself keeps what was being typed in its search box", 
   });
   await openPage(page, "overview");
   await openPage(page, "knowledge");
-  const query = page.getByRole("searchbox", { name: "Query" });
+  const query = page.getByRole("searchbox", { name: "Question", exact: true });
   const before = await query.elementHandle();
   await query.click();
   await page.keyboard.type("office ho");

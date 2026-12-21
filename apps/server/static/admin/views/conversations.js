@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -42,6 +42,8 @@ export function waitState(c) {
   const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
   return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
+/** The Inbox's view of an open request (waiting, or taken over and not ended); null for none or one that ended. */
+const inboxTab = (c) => (c.waitingSince && c.mode !== "human" ? "waiting" : c.mode === "human" && !c.handoffEnded ? "active" : null);
 /** Periods of the "Last activity" filter, in days (1 = since midnight). */
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
 const DAY = 86_400_000;
@@ -101,33 +103,38 @@ export async function conversations(main) {
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
-          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
+          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
       ),
-      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
+      // The channel's name in two lines at most, whole on hover (a narrow column would stack it word by word).
+      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
       h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
       h(
         "td",
         { class: "row" },
+        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the search).
         canDelete
-          ? h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
-              onclick: (e) => {
-                const tr = e.currentTarget.closest("tr");
-                return busy(e.currentTarget, async () => {
-                  if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
-                  try {
-                    await deleteItem(`/conversations/${c.id}`);
-                    tr.remove();
-                    filter();
-                  } catch (err) {
-                    showError(errorText(err));
-                  }
-                });
+          ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
+              {
+                label: tx("Delete"),
+                danger: true,
+                run: (more) => {
+                  const tr = more.closest("tr");
+                  return busy(more, async () => {
+                    if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
+                    try {
+                      await deleteItem(`/conversations/${c.id}`);
+                      const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
+                      tr.remove();
+                      filter();
+                      (next?.querySelector(".cell-btn") ?? search).focus();
+                    } catch (err) {
+                      showError(errorText(err));
+                    }
+                  });
+                },
               },
-            })
+            ])
           : null,
       ),
     );
@@ -144,22 +151,48 @@ export async function conversations(main) {
   };
   more.onclick = safely(load);
   const exportBusy = (fn) => (e) => busy(e.currentTarget, () => fn().catch((err) => showError(err.status !== undefined ? errorText(err) : err.message)));
+  const exportNdjson = () => download("/conversations/export?days=30", "conversations.ndjson");
+  // On a phone (admin.css), as in the Inbox: the search, then «Filters» with the channel, the assistant and the period
+  // inside (it says how many are on), and one «Export» with the formats inside; the list starts on the first screen.
+  // Wider screens keep everything on the toolbar's row.
+  const filtersBox = h(
+    "div",
+    { class: "cv-filters", id: "cv-filters" },
+    ...sourceSelects(src, f, go, { channels: true }),
+    period,
+    f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+  );
+  const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
+  const filtersButton = h("button", {
+    class: "btn cv-filters-btn",
+    type: "button",
+    "aria-expanded": "false",
+    "aria-controls": "cv-filters",
+    onclick: (e) => e.currentTarget.setAttribute("aria-expanded", String(filtersBox.classList.toggle("open"))),
+  });
+  const filtersLabel = () => {
+    const n = filtersOn();
+    filtersButton.textContent = n ? tx("Filters ({0})", fmtNumber(n)) : tx("Filters");
+    filtersButton.classList.toggle("on", n > 0);
+  };
+  filtersLabel();
+  period.addEventListener("change", filtersLabel);
+  const canExport = allowed("conversations:export");
   main.append(
     h(
       "div",
-      { class: "row toolbar", style: "margin-bottom:12px" },
+      { class: "row toolbar cv-toolbar", style: "margin-bottom:12px" },
       search,
-      ...sourceSelects(src, f, go, { channels: true }),
-      period,
-      f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+      filtersButton,
+      filtersBox,
       status,
-      allowed("conversations:export")
+      canExport
         ? [
-            h("span", { style: "flex:1" }),
+            h("span", { class: "cv-gap", style: "flex:1" }),
             // One short group, so it stays on the filters' row: the formats named, the period said once.
             h(
               "span",
-              { class: "row", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
+              { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
               h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
               h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
               h("button", {
@@ -167,8 +200,20 @@ export async function conversations(main) {
                 type: "button",
                 title: tx("One JSON object per line, with every message: for developers and data requests."),
                 text: "NDJSON",
-                onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")),
+                onclick: exportBusy(exportNdjson),
               }),
+            ),
+            h(
+              "span",
+              { class: "cv-export-menu" },
+              menuButton(
+                tx("Export the last 30 days:").replace(/:$/, ""),
+                [
+                  { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+                  { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+                ],
+                { text: tx("Export"), head: tx("Export the last 30 days:") },
+              ),
             ),
           ]
         : null,
@@ -176,7 +221,7 @@ export async function conversations(main) {
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      h("table", { class: "stacked fit", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
       more,
     ),
   );
@@ -226,8 +271,19 @@ async function transcript(c) {
       return out;
     };
     body.replaceChildren(
-      c.channel ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) }) : "",
-      wait ? h("p", { class: "small muted", text: `${tx("Request for a person")}: ${wait}` }) : "",
+      // Who asked: a person on a channel by name; else signed in or anonymous with the inner id, which the list on a phone leaves out.
+      c.channel
+        ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) })
+        : h("p", { class: "small muted", dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
+      wait
+        ? h(
+            "p",
+            { class: "small muted cv-request" },
+            h("span", { text: `${tx("Request for a person")}: ${wait}` }),
+            // An open request is handled in the Inbox: one step there, on this request.
+            inboxTab(c) ? h("a", { href: `#/inbox?${new URLSearchParams({ tab: inboxTab(c), c: c.id })}`, text: tx("Open in the Inbox") }) : null,
+          )
+        : "",
       ...page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]),
       ...linesBefore(null),
     );
@@ -451,7 +507,9 @@ async function download(path, filename) {
 /** The last 30 days as a spreadsheet: one row per message, masked personal data in words. */
 async function exportCsv() {
   const text = await fetchExport("/conversations/export?days=30", (r) => r.text());
-  const rows = [[tx("Conversation"), tx("Person ID"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
+  // The columns and values of 1.0.53: files read by other programs depend on them (the page's own words may change; a
+  // rename here comes as a new column, the old one kept for a release).
+  const rows = [[tx("Conversation"), tx("Visitor"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const c = JSON.parse(line);
@@ -459,9 +517,19 @@ async function exportCsv() {
     for (const m of c.messages ?? []) {
       const rating = m.feedback === "up" ? tx("helpful") : m.feedback === "down" ? tx("not helpful") : "";
       // A person of the team by name (as in the conversation), the assistant otherwise.
-      const by = m.role === "user" ? asker(c) : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
+      const by = m.role === "user" ? tx("Visitor") : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
       rows.push([title, c.subjectId, fmtDate(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
   saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");
+}
+
+/**
+ * A conversation's channel: its dot, then its name on up to two lines. The dot runs in the text, so it sits at the first
+ * line when the name wraps (as in the Inbox), not halfway down the two.
+ */
+function channelLine(widgetId, text) {
+  const dot = siteDot(widgetId);
+  Object.assign(dot.style, { display: "inline-block", marginInlineEnd: "6px", verticalAlign: ".05em" });
+  return h("span", { class: "small clamp", style: "-webkit-line-clamp:2;min-width:0;overflow-wrap:anywhere", dir: "auto", title: text }, dot, text);
 }

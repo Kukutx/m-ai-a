@@ -1,34 +1,43 @@
-// The widget's files: a content-hashed bundle is cached for good, every file whose name stays the same across versions
-// (the loader, the manifest, the texts) is asked about on every load, so a page gets a new version as soon as the server
-// has it, with a 304 while nothing changed.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
-import type { AppEnv } from "../src/http/env.js";
-import { serveDir, widgetCacheControl } from "../src/http/static.js";
+/** The per-process widget cache: a read that began before an invalidation (a pause, an edit) is not kept. */
+import { describe, expect, it, vi } from "vitest";
 
-const dir = mkdtempSync(join(tmpdir(), "widget-cache-"));
-mkdirSync(join(dir, "i18n"));
-for (const f of ["loader.js", "assistant.js", "markdown.js", "look.js", "assistant.0123abcd45.js", "launcher.89abcdef01.js"]) writeFileSync(join(dir, f), "void 0;");
-writeFileSync(join(dir, "manifest.json"), "{}");
-writeFileSync(join(dir, "i18n", "it.json"), "{}");
+const db = vi.hoisted(() => ({ reads: [] as { id: string; done: (row: unknown) => void }[] }));
+vi.mock("../src/db/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/db/store.js")>()),
+  getWidgetById: (_sql: unknown, id: string) => new Promise((done) => db.reads.push({ id, done })),
+}));
 
-const app = new Hono<AppEnv>();
-const serve = serveDir({ root: dir, cors: true, cacheControl: widgetCacheControl });
-app.get("/widget/*", async (c) => (await serve(c, c.req.path.slice("/widget/".length))) ?? c.notFound());
+import type { Sql } from "../src/db/pool.js";
+import type { WidgetRow } from "../src/db/store.js";
+import { WidgetCache } from "../src/http/middleware.js";
 
-describe("widget files", () => {
-  it("caches hashed bundles for good and asks about the others on every load", async () => {
-    for (const f of ["assistant.0123abcd45.js", "launcher.89abcdef01.js"]) expect((await app.request(`/widget/${f}`)).headers.get("cache-control"), f).toBe("public, max-age=31536000, immutable");
-    for (const f of ["loader.js", "manifest.json", "i18n/it.json", "assistant.js", "markdown.js", "look.js"]) {
-      const res = await app.request(`/widget/${f}`);
-      expect(res.status, f).toBe(200);
-      expect(res.headers.get("cache-control"), f).toBe("no-cache");
-      // Asked again with its validator, it costs a 304.
-      const again = await app.request(`/widget/${f}`, { headers: { "if-none-match": res.headers.get("etag")! } });
-      expect(again.status, f).toBe(304);
-    }
+const row = (paused: boolean) => ({ id: "wgt_1", paused_at: paused ? new Date() : null }) as unknown as WidgetRow;
+
+describe("WidgetCache", () => {
+  it("keeps a read for its time to live", async () => {
+    db.reads.length = 0;
+    const cache = new WidgetCache({} as Sql, 60_000);
+    const first = cache.get("wgt_1");
+    db.reads[0]!.done(row(false));
+    expect((await first)?.paused_at).toBeNull();
+    expect((await cache.get("wgt_1"))?.paused_at).toBeNull();
+    expect(db.reads).toHaveLength(1);
+  });
+
+  it("does not keep a read still pending when the widget was invalidated: the next request reads it again", async () => {
+    db.reads.length = 0;
+    const cache = new WidgetCache({} as Sql, 60_000);
+    // Read before the pause was saved, answered after it was.
+    const before = cache.get("wgt_1");
+    cache.invalidate("wgt_1");
+    db.reads[0]!.done(row(false));
+    expect((await before)?.paused_at).toBeNull();
+    const after = cache.get("wgt_1");
+    expect(db.reads).toHaveLength(2);
+    db.reads[1]!.done(row(true));
+    expect((await after)?.paused_at).toBeInstanceOf(Date);
+    // That one is kept.
+    expect((await cache.get("wgt_1"))?.paused_at).toBeInstanceOf(Date);
+    expect(db.reads).toHaveLength(2);
   });
 });
