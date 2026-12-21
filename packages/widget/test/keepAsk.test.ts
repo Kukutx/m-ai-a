@@ -46,10 +46,15 @@ let endedIds: string[] = [];
 let closeGate: Promise<void> | null = null;
 /** More of the public config (a person on call). */
 let configExtra: Json = {};
+/** revoke-identity's next answers, in turn (0: no network; 401: the session past its time); then it ends the id. */
+let revokeFails: number[] = [];
+/** A request for a person is answered when this resolves, else at once; `handoffFails`: refused (a server error). */
+let handoffGate: Promise<void> | null = null;
+let handoffFails = false;
 
 /** The server; `conv`: more of conv_1 (a person asked for or answering); `theme`: more of the widget's look; `failing`: no answer comes. */
 function server(features: Json, conv: Json = {}, theme: Json = {}, failing = false) {
-  const sent: { method: string; path: string; body: unknown }[] = [];
+  const sent: { method: string; path: string; body: unknown; anon: string }[] = [];
   const messages = [
     { id: "msg_u", conversationId: "conv_1", role: "user", content: "Orari dell'anagrafe", citations: [], status: "complete", feedback: null, createdAt: OLD },
     { id: "msg_a", conversationId: "conv_1", role: "assistant", content: ANSWER, citations: [], status: "complete", feedback: null, createdAt: OLD },
@@ -63,7 +68,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
       if (file) return file;
       const method = init?.method ?? "GET";
       const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
-      sent.push({ method, path, body });
+      sent.push({ method, path, body, anon: String((init?.headers as Record<string, string> | undefined)?.authorization ?? "").replace("Bearer tok_", "") });
       if (path.endsWith("/config"))
         return json({
           widgetId: "wgt_1",
@@ -88,10 +93,18 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
         closedIds[anon] = "conv_1";
         return json({ conversationId: "conv_1", until: new Date(Date.now() + 7 * 86_400_000).toISOString() });
       }
-      if (path === "/v1/conversations/conv_1/handoff" && method === "POST") return json({ message: "Richiesta inoltrata.", url: null, requestedAt: OLD, expiresAt: null });
+      if (path === "/v1/conversations/conv_1/handoff" && method === "POST") {
+        if (handoffGate) await handoffGate;
+        if (handoffFails) return json({ error: { code: "internal_error", message: "no" } }, 500);
+        return json({ message: "Richiesta inoltrata.", url: null, requestedAt: OLD, expiresAt: null });
+      }
       // The conversation's own events: open, nothing comes.
       if (path === "/v1/conversations/conv_1/events") return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start() {} }) } as unknown as Response;
       if (path === "/v1/conversations/conv_1/revoke-identity") {
+        const fail = revokeFails.shift();
+        if (fail === 0) throw new TypeError("offline");
+        if (fail) return json({ error: { code: "unauthorized", message: "no" } }, fail);
+        if (endedIds.includes(anon)) return json({ error: { code: "unauthorized", message: "ended", details: { reason: "identity_ended" } } }, 401);
         endedIds.push(anon);
         return json(undefined, 204);
       }
@@ -197,6 +210,9 @@ beforeEach(() => {
   endedIds = [];
   closeGate = null;
   configExtra = {};
+  revokeFails = [];
+  handoffGate = null;
+  handoffFails = false;
 });
 
 afterEach(() => {
@@ -1026,6 +1042,64 @@ describe("the choice to keep, answered late by the server (1.0.55)", () => {
     expect(kept()).toEqual([]);
   });
 
+  /** The request for a person held until the returned function is called (a slow network). */
+  const holdHandoff = () => {
+    let release!: () => void;
+    handoffGate = new Promise<void>((r) => (release = r));
+    return () => release();
+  };
+  const askPerson = async (w: W, sent: { path: string }[]) => {
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+  };
+
+  it("the menu's Keep, then a request for a person still on its way when Keep is answered: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    const sent = server(ASK);
+    const release = hold();
+    const handoff = holdHandoff();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    await askPerson(w, sent);
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    handoff();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("Yes, then a request for a person still on its way when Yes is answered: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    const { w, sent, release } = await yesPending();
+    const handoff = holdHandoff();
+    await askPerson(w, sent);
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    handoff();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("the menu's Keep, then a request for a person that failed before Keep is answered: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    handoffFails = true;
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    await askPerson(w, sent);
+    await settle();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
   it("Yes, then a close before the answer: nothing is written", async () => {
     const { w, release } = await yesPending();
     closeBtn(w).click();
@@ -1240,6 +1314,30 @@ describe("deleted from this device in another tab, or while the page was in the 
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
   });
 
+  it("back from the back/forward cache after No on another page of this tab: the idle conversation and the words not sent go, and History and the next question are under a new id", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!;
+    const box = typed(w, "Una domanda non inviata");
+    window.dispatchEvent(new Event("pagehide"));
+    // The site's next page in this tab, then No there: the conversation's id, session and pointer go from the tab.
+    for (const k of ["anon", "session", "who", "conversation"]) window.sessionStorage.removeItem(`m-ai-a:wgt_1:${k}`);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await until(() => !w.$(".ga-msg-assistant"));
+    expect(box.value).toBe("");
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
+    // History, then a question: nothing more under the conversation's id.
+    const before = sent.length;
+    menuItem(w, IT.history).click();
+    await until(() => sent.slice(before).some((r) => r.path === "/v1/conversations" && r.method === "GET"));
+    menuItem(w, IT.newChat).click();
+    await ask(w);
+    const next = sent.slice(before).filter((r) => r.anon);
+    expect(next.length).toBeGreaterThan(1);
+    for (const r of next) expect(r.anon, r.path).not.toBe(anon);
+  });
+
   it("back from the back/forward cache with nothing changed: the conversation stays", async () => {
     server(ASK);
     const w = mount();
@@ -1265,5 +1363,65 @@ describe("deleted from this device in another tab, or while the page was in the 
     await new Promise((r) => setTimeout(r, 50));
     expect(w.$$(".ga-history-item")).toHaveLength(1);
     expect(sent.slice(before).filter((r) => r.path.startsWith("/v1/conversations/conv_1"))).toEqual([]);
+  });
+});
+
+describe("No and Delete conversation end the conversation's id on the server (1.0.55)", () => {
+  const ANON = "m-ai-a:wgt_1:anon";
+  const revokes = (sent: { path: string; anon: string }[]) => sent.filter((r) => r.path.endsWith("/revoke-identity")).map((r) => r.anon);
+
+  it("No on a conversation never kept: its id is ended with its own session, so a copy of the id or its session reads nothing", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem(ANON)!;
+    closeBtn(w).click();
+    await until(() => card(w));
+    no(w).click();
+    await until(() => endedIds.length === 1);
+    expect(endedIds).toEqual([anon]);
+    expect(revokes(sent)).toEqual([anon]);
+  });
+
+  it("Delete conversation with its session past its time: a session for the same id, then it is ended; never the tab's next id", async () => {
+    const sent = server(ASK);
+    revokeFails = [401];
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem(ANON)!;
+    menuItem(w, IT.clearChat).click();
+    await until(() => endedIds.length === 1);
+    expect(endedIds).toEqual([anon]);
+    expect(revokes(sent)).toEqual([anon, anon]);
+    // The session started again was the id's own.
+    const starts = sent.filter((r) => r.path === "/v1/sessions").map((r) => (r.body as { anonymousId?: string }).anonymousId);
+    expect(starts.filter((a) => a === anon)).toHaveLength(2);
+    expect(w.$(".ga-banner")).toBeNull();
+  });
+
+  it("Delete conversation offline: gone from the device at once, told again, and then said that the server could not be told", async () => {
+    server(ASK);
+    revokeFails = [0, 0, 0];
+    const w = mount();
+    await ask(w);
+    menuItem(w, IT.clearChat).click();
+    expect(window.sessionStorage.getItem(ANON)).toBeNull();
+    expect(w.$(".ga-msg-assistant")).toBeNull();
+    await until(() => w.$(".ga-banner")?.textContent?.includes(IT.chatClearedHere), 6000);
+    expect(endedIds).toEqual([]);
+    expect(revokeFails).toEqual([]);
+  });
+
+  it("Delete conversation with the network back on the next try: ended, nothing more said", async () => {
+    server(ASK);
+    revokeFails = [0];
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem(ANON)!;
+    menuItem(w, IT.clearChat).click();
+    await until(() => endedIds.length === 1, 3000);
+    expect(endedIds).toEqual([anon]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-banner")).toBeNull();
   });
 });

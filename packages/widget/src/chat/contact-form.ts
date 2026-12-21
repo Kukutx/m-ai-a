@@ -94,7 +94,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     };
     const fields = { ...(body.email ? { email: body.email } : {}), ...(body.phone ? { phone: body.phone } : {}), ...(body.message ? { message: body.message } : {}) };
     d.chat
-      .withAck(id, () => d.client.handoffContact(id, fields))
+      .withAck(id, () => d.chat.human.sent(() => d.client.handoffContact(id, fields)))
       .then((r) => {
         closed(t.contactFormSent);
         d.chat.human.contactLeft(id, r);
