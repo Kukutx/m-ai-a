@@ -31,17 +31,18 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     await expect(card).toBeFocused();
     await expect(card).toHaveAccessibleDescription("La richiesta arriva al personale dell'ufficio.");
     await expectAccessible(page);
-    // Escape is No: the card gives way to a line saying so, the chat stays open, the focus goes back to the input.
+    // Escape is No: the card goes, nothing said yet so no line (the start as it was), the chat stays open, the focus goes
+    // back to the input.
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
-    await expect(panel.locator(".ga-system", { hasText: SAID_NO })).toHaveCount(1);
+    await expect(panel.locator(".ga-system", { hasText: SAID_NO })).toHaveCount(0);
     await expect(panel).toHaveClass(/ga-open/);
     await expect(panel.getByRole("textbox")).toBeFocused();
     await person.click();
     await expect(card).toHaveCSS("outline-style", "none");
     await panel.getByRole("button", { name: NO }).click();
     await expect(card).toHaveCount(0);
-    await expect(panel.locator(".ga-system", { hasText: SAID_NO })).toHaveCount(1);
+    await expect(panel.locator(".ga-system", { hasText: SAID_NO })).toHaveCount(0);
     await expect(panel.locator(".ga-welcome h2")).toBeVisible();
     // Answered with the mouse: what the visitor types next goes into the input (after a tap no keyboard would open).
     await page.keyboard.type("Orari dell'anagrafe");

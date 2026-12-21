@@ -992,6 +992,7 @@ test("the console: the help under the button text and the hint message follow th
   await page.locator("tr", { hasText: "Console capsule e2e" }).getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]").last();
   await openCategory(page, "Button and hint");
+  await form.locator("summary:visible", { hasText: "Advanced settings" }).click();
   const style = form.getByLabel("Button style");
   const shape = form.locator("label", { hasText: /^Button shape/ });
   const labelHelp = form.locator("label", { hasText: /^Button text/ }).locator(".hint");
@@ -1010,7 +1011,7 @@ test("the console: the help under the button text and the hint message follow th
   await style.selectOption("pill");
   await expect(labelHelp).toContainText("Shown next to the icon");
   await expect(shape).toBeVisible();
-  const hintHelp = form.locator("label", { hasText: /^Hint message/ }).locator(".hint");
+  const hintHelp = form.locator("label", { hasText: /^Hint message/ }).locator(".help-text");
   await expect(hintHelp).toContainText("once per visit, e.g.");
   await expect(hintHelp).toContainText("On a button with text it shows in the text's place");
   await form.getByLabel("How the hint shows").selectOption("rotate");

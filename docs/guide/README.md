@@ -12,6 +12,7 @@ Each guide exists in English and in Italian. The two versions say the same thing
 | Website integration | Whoever adds the chat to the website (web team, site editor, supplier) | [Website integration](en/website-integration.md) | [Integrazione nel sito](it/integrazione-sito.md) |
 | Privacy and data | The data protection officer (DPO) or privacy officer of the organization that runs the service | [Privacy and data](en/privacy-and-data.md) | [Privacy e dati](it/privacy-e-dati.md) |
 | Troubleshooting | Admins and operators: symptom, cause, what to do, and when to call technical support | [Troubleshooting](en/troubleshooting.md) | [Problemi e soluzioni](it/problemi-e-soluzioni.md) |
+| Incident notices | Whoever runs the service: the notices to send during a security incident (in Italian, for Italian recipients), with the technical runbook | [Incident response](../incident-response.md) (runbook) | [Modelli di notifica degli incidenti](it/modelli-notifica-incidenti.md) |
 
 Where to start:
 
@@ -20,5 +21,6 @@ Where to start:
 - **You are adding the chat to a site**: *Website integration*.
 - **You must assess the service for data protection**: *Privacy and data*. It supports your own assessment; it is not legal advice.
 - **Something does not work**: *Troubleshooting*.
+- **You want to know what a new version changes**: [Novità per i clienti](it/novita.md), in Italian; the full technical list is the [changelog](../../CHANGELOG.md).
 
 The guides describe version 1.0.46. They are generic: the service may be run by a public administration or by a private company, with any AI model provider it chooses to connect.

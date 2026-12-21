@@ -87,7 +87,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SidebarInset>
         <PhoneBar me={me} frame={frame} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+          {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's. */}
+          <div className="mx-auto w-full max-w-page wide-page:max-w-page-wide">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>

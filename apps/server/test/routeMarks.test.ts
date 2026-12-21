@@ -57,7 +57,7 @@ const EXEMPT: Record<string, string> = {
 };
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */
-const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp"> = {
+const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "mcp"> = {
   "GET /": "redirect",
   "GET /admin": "redirect",
   "GET /console": "redirect",
@@ -74,6 +74,10 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp"> = {
   "GET /demo/demo.js": "product file",
   "GET /demo/sites.json": "json",
   "GET /openapi.json": "json",
+  // How to report a vulnerability (1.0.55): a page the server writes, with no script and its own rule (frame-ancestors
+  // 'none': security.test.ts), and the top-level security.txt sent to the one under /.well-known/ (RFC 9116 §3).
+  "GET /security": "page",
+  "GET /security.txt": "redirect",
   // The MCP endpoint: JSON-RPC with an admin key in Authorization.
   "GET /mcp": "mcp",
   "POST /mcp": "mcp",

@@ -161,12 +161,13 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
     f,
     { attention: ov.attention, notReady, toApprove, alerts, can, days },
   );
+  // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
-    <>
+    <div className="flex flex-col gap-4">
       <Welcome overview={ov} lines={lines} days={days} f={f} />
       {can("config:read") ? <SetupCard /> : null}
       <Figures overview={ov} days={days} f={f} />
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <div className="xl:col-span-3">
           <Trend daily={ov.daily} f={f} />
         </div>
@@ -174,11 +175,14 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
           <Attention lines={lines} />
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
-/** The greeting, the period in one sentence, what needs a person now, and the way to it. */
+/**
+ * The greeting, the period in one sentence, what needs a person now, and the way to it: the page's own words, not a
+ * card (Shopify's admin home, Stripe's dashboard), so they take no more room than they need at any width.
+ */
 function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: AttentionLine[]; days: Period; f: Formats }) {
   const { t, lang } = useI18n();
   const { state, can } = useSession();
@@ -216,19 +220,17 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
       : t("Nothing needs a person right now.");
   return (
-    <Card>
-      <CardHeader>
+    <div className="flex flex-col items-start gap-3">
+      <div className="flex flex-col gap-1.5">
         <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
-      </CardHeader>
+      </div>
       {waiting ? (
-        <CardFooter>
-          <Button asChild>
-            <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
-          </Button>
-        </CardFooter>
+        <Button asChild>
+          <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
+        </Button>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -255,8 +257,8 @@ function Figure(props: { title: string; value: string; detail: string; change: D
     <div className="@container/figure">
       <Card size="sm" className="relative h-full">
         <CardHeader>
-          {/* Two lines for every name in a row of five, so the values line up. */}
-          <CardDescription className="xl:min-h-10">
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. */}
+          <CardDescription>
             {link ? (
               <PageLink {...link} className="font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:underline">
                 {title}
