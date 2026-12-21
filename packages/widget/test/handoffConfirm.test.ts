@@ -1081,9 +1081,10 @@ describe("the model's offer answered (1.0.47)", () => {
     w.button(HO.yes)!.click();
     await until(() => s.handoffs().length === 1 && !w.card());
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    // Not between the words and their author line: last, after copy and rating.
+    // Not between the words and the row with their author line: last, after them.
     const order = () => [...w.$(".ga-msg-assistant")!.children].map((c) => c.className).slice(-3);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
     // The request's message, then that the visitor waits, in one announcement.
     await until(() => w.said.some((x) => x.includes("Un operatore ti risponderà qui.")));
     await tick(80);
@@ -1094,7 +1095,7 @@ describe("the model's offer answered (1.0.47)", () => {
     w = tab();
     await until(() => w.$(".ga-msg-assistant .ga-system"));
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
   });
 });
 

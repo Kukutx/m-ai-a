@@ -354,7 +354,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 235 * 1024, look: 27.5 * 1024 };
+// App 235.75 KB (2026-12-21, 1.0.55; measured 241,400 B, 1,292 B more than 240,108, rounded up to the next 256 B): #208
+// ported onto styles/: the line under an answer in the row with its copy button, the name whole or not at all, the
+// conversation kept at its end once an answer's buttons and quick replies come, no hover kept after a touch.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 235.75 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
