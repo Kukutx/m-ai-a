@@ -210,18 +210,23 @@ function signInOrganization(b = currentBrand()) {
   return row;
 }
 
-/** The picture beside the form (decorative, still). None without a picture, and none when it does not load. */
+/**
+ * The panel beside the form (decorative): the installation's picture, still, on its background (signInDecor). None
+ * without either; a picture that does not load leaves the background, or takes the panel away.
+ */
 function signInMascot(b = currentBrand()) {
-  const src = b.page?.mascot;
-  if (!src) return null;
-  const aside = h(
-    "div",
-    { class: "login-mascot", "aria-hidden": "true" },
-    pageImage(src, { alt: "" }, () => {
+  const { mascot: src, background } = b.page ?? {};
+  if (!src && !background) return null;
+  const aside = h("div", { class: "login-mascot", "aria-hidden": "true" });
+  if (src) {
+    const img = pageImage(src, { alt: "" }, () => {
+      img.remove();
+      if (background) return;
       aside.closest(".login")?.classList.remove("has-mascot");
       aside.remove();
-    }),
-  );
+    });
+    aside.append(img);
+  }
   return aside;
 }
 
@@ -243,7 +248,7 @@ const languageMenu = () => h("label", { class: "login-lang" }, icon("globe"), la
 /** Applies the installation's background and picture to the page (`main.login`), or takes them away. */
 export function signInDecor(main, b = currentBrand()) {
   const page = b.page ?? {};
-  main.classList.toggle("has-mascot", !!page.mascot);
+  main.classList.toggle("has-mascot", !!(page.mascot || page.background));
   if (page.background) {
     main.classList.add("has-background");
     main.style.setProperty("--login-background", `url("${page.background.replace(/["\\]/g, "")}")`);

@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **The classic console's sign-in page is calmer.** The page is one flat surface. On computers the picture beside the form stands, smaller and still, on a quiet panel of the primary colour with the form's top and bottom (also when a step makes the form taller), with the installation's background faint in it on light pages; the form's card has a thin border and a small shadow. The line over the title is plain text in the primary colour instead of a filled label, the key beside **Altri modi per accedere** has no tile behind it, and the speech bubble and the glow are gone. From 1400 px the texts, the form and the panel are one group of at most 1280 px in the middle, instead of spreading to the window's edges. Without a picture beside the form the background stays on the right of the page, as before. Tablets and phones keep their layout on the flat page. The logos, texts and pictures an installation sets are unchanged.
+- **The classic console's sign-in page is calmer.** The page is one flat surface. On computers the picture beside the form stands, smaller and still, on a quiet panel of the primary colour with the form's top and bottom (also when a step makes the form taller); the form's card has a thin border and a small shadow. The installation's background goes into that panel, faint behind the picture or as the panel's content without one, instead of across the page, where a picture could sit behind the texts; the setting is now **Background beside the form**. The line over the title is plain text in the primary colour instead of a filled label, the key beside **Altri modi per accedere** has no tile behind it, and the speech bubble and the glow are gone. From 1400 px the texts, the form and the panel are one group of at most 1280 px in the middle, instead of spreading to the window's edges. Without a picture or a background the texts and the form stand side by side. Tablets and phones keep their layout on the flat page. The logos, texts and pictures an installation sets are unchanged.
 - **The new console's sign-in (preview) follows the same calm look.** One centred group of at most 1280 px on wide screens; no filled label, icon tile, speech bubble or glow; the two-step step shows the account the password was given for, with **Cambia account**. The set-password page (`#/set-password`) opens in the new console and focuses its first field.
 
 ### Fixes
@@ -22,7 +22,7 @@
 
 ### Modifiche
 
-- **Pagina di accesso più sobria.** Fondo uniforme e, accanto al modulo, la mascotte più piccola e ferma su un riquadro tenue, senza fumetto né sfumature; la scritta sopra il titolo è testo semplice e sugli schermi molto larghi la pagina resta raccolta al centro. Loghi, testi e immagini scelti restano gli stessi.
+- **Pagina di accesso più sobria.** Fondo uniforme e, accanto al modulo, la mascotte più piccola e ferma su un riquadro tenue con lo sfondo scelto, senza fumetto né sfumature (l'impostazione si chiama ora **Sfondo accanto al modulo**); la scritta sopra il titolo è testo semplice e sugli schermi molto larghi la pagina resta raccolta al centro. Loghi, testi e immagini scelti restano gli stessi.
 
 ### Correzioni
 

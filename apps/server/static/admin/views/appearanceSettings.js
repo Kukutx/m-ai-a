@@ -169,7 +169,7 @@ function signInPageForm(view) {
     row(field(tx("Logo above the texts"), f.logo), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
     // The page's extras, which most installations leave as they are.
     advanced(
-      row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones.")), field(tx("Page background"), f.background, tx("Light theme only."))),
+      row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones.")), field(tx("Background beside the form"), f.background, tx("Shown faintly, on computers only."))),
       row(field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo)),
     ),
     saved.p,
