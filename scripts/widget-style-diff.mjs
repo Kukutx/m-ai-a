@@ -23,7 +23,7 @@
 // script uses that name with "_style" after it, dropped and created again at each run) and Playwright's Chromium.
 // No model provider: answers come from the built-in extractive mode. Invented data only.
 // Exit code: 0 when the two versions look the same in every state, 1 when anything differs, 2 when it could not run.
-/* global document, getComputedStyle, sessionStorage, localStorage, Image */
+/* global document, getComputedStyle, Image */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
