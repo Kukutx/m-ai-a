@@ -35,6 +35,31 @@ test.afterAll(async ({ request }) => {
   if (made) await request.delete(`/v1/admin/sources/${made.src.id}`, { headers: made.headers });
 });
 
+/** The answer's table as the browser's own accessibility tree has it (Chromium, through the DevTools protocol): how many
+    of each role inside the last table. */
+async function tableRoles(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+  await cdp.detach();
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const tables = nodes.filter((n) => n.role?.value === "table" && !n.ignored);
+  const count = { table: tables.length };
+  const walk = (n) => {
+    for (const id of n.childIds ?? []) {
+      const c = byId.get(id);
+      if (!c) continue;
+      const role = c.role?.value;
+      if (!c.ignored && ["row", "columnheader", "cell", "gridcell"].includes(role)) count[role] = (count[role] ?? 0) + 1;
+      walk(c);
+    }
+  };
+  if (tables.length) walk(tables.at(-1));
+  return count;
+}
+// One table of 4 columns, a heading row and 3 rows: 12 cells, and the source's number the answer ends with, in a cell
+// of its own after the last row's.
+const ROLES = { table: 1, row: 4, columnheader: 4, cell: 13 };
+
 async function ask(page, widget) {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(`/demo?widget=${widget.id}`);
@@ -52,7 +77,7 @@ for (const preset of ["default", "institutional"]) {
     const table = await ask(page, made.widgets[preset === "default" ? 0 : 1]);
     const panel = page.locator(".ga-panel");
     const edge = await panel.evaluate((p) => p.getBoundingClientRect().right);
-    // Cards: rows as blocks, the headings out of sight but read out, the first cell bold, the others «heading: value».
+    // Cards: rows as blocks, the headings out of sight but read out, every cell «heading: value», the first value bold.
     const look = await table.evaluate((t) => {
       const row = t.querySelector("tbody tr");
       const cells = [...row.querySelectorAll("td")];
@@ -61,7 +86,8 @@ for (const preset of ["default", "institutional"]) {
         head: t.querySelector("thead").getBoundingClientRect().width,
         title: Number(getComputedStyle(cells[0]).fontWeight),
         label: getComputedStyle(cells[1], "::before").content,
-        noLabelOnTitle: getComputedStyle(cells[0], "::before").content,
+        titleLabel: getComputedStyle(cells[0], "::before").content,
+        titleLabelWeight: Number(getComputedStyle(cells[0], "::before").fontWeight),
         scrolls: t.scrollWidth > t.clientWidth + 1,
         right: Math.max(...[...t.querySelectorAll("td")].map((c) => c.getBoundingClientRect().right)),
       };
@@ -69,11 +95,15 @@ for (const preset of ["default", "institutional"]) {
     expect(look.row).toBe("block");
     expect(look.head).toBeLessThanOrEqual(1);
     expect(look.title).toBeGreaterThanOrEqual(600);
-    expect(look.label).toBe('"Monday – Friday: "');
-    expect(look.noLabelOnTitle).toBe("none");
+    // The label is seen, not read out a second time after the column's heading ("/ ''").
+    expect(look.label).toMatch(/^"Monday – Friday: " \/ ""$/);
+    expect(look.titleLabel).toMatch(/^"Office: " \/ ""$/);
+    expect(look.titleLabelWeight).toBe(400);
     expect(look.scrolls).toBe(false);
     expect(look.right).toBeLessThanOrEqual(edge);
     await expect(table.locator("tbody tr").first()).toContainText("registry.office@town.example.com");
+    // Still a table, with its headings and cells, for a screen reader.
+    expect(await tableRoles(page)).toEqual(ROLES);
 
     // Expanded (760 px): the grid again, short cells on one line, the table scrolling sideways in its box.
     await panel.getByRole("button", { name: "Expand" }).click();
@@ -91,5 +121,6 @@ for (const preset of ["default", "institutional"]) {
     expect(grid.oneLine).toBe(true);
     // The shadows and their covers: two gradients that scroll with the table, two that stay at the box's edges.
     expect(grid.bg.match(/gradient/g)?.length).toBe(4);
+    expect(await tableRoles(page)).toEqual(ROLES);
   });
 }

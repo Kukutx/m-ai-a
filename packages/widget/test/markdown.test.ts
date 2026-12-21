@@ -380,6 +380,26 @@ describe("tables and code", () => {
     // Nothing in an empty cell, so :empty hides it in a card.
     expect(d.querySelectorAll("tbody tr")[1]!.querySelectorAll("td")[1]!.childNodes).toHaveLength(0);
   });
+
+  it("says each element's table role again, so a table shown as cards stays a table for screen readers", () => {
+    const d = html("| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 – 12:30 |\n| Tributi | 9:00 – 12:00 |");
+    const roles = (sel: string) => [...d.querySelectorAll(sel)].map((e) => e.getAttribute("role"));
+    expect(roles("table")).toEqual(["table"]);
+    expect(roles("thead, tbody")).toEqual(["rowgroup", "rowgroup"]);
+    expect(roles("tr")).toEqual(["row", "row", "row"]);
+    expect(roles("th")).toEqual(["columnheader", "columnheader"]);
+    expect(roles("td")).toEqual(["cell", "cell", "cell", "cell"]);
+    // Plain headings: cards in a narrow panel.
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
+
+  it("keeps a table whose headings hold a link as a grid: cards hide the headings, and a hidden link would still take focus", () => {
+    const d = html("| Ufficio | [Prenotazioni](https://example.org/book) |\n|---|---|\n| Anagrafe | Obbligatoria |");
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(true);
+    // A link in a cell is seen with its card: still cards.
+    const cell = html("| Ufficio | Prenotazioni |\n|---|---|\n| Anagrafe | [Prenota](https://example.org/book) |");
+    expect(cell.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
 });
 
 describe("citationNumbers", () => {
