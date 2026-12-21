@@ -3033,5 +3033,7 @@
 "Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）",
 "Headers": "请求头",
 "Context window": "上下文窗口",
+"The key typed was removed: the provider or the server changed. Enter it again.": "已移除输入的密钥：提供商或服务器已更改。请重新输入。",
+"The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.": "提供商或服务器已更改：「获准处理机密数据」和 {0} 已取消勾选。如果它们也适用于此项，请在“高级设置”中重新勾选。",
 "e.g. {0}": "例如 {0}"
 }

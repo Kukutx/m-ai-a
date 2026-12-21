@@ -3033,5 +3033,7 @@
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
 "Context window": "Finestra di contesto",
+"The key typed was removed: the provider or the server changed. Enter it again.": "La chiave inserita è stata tolta: il fornitore o il server è cambiato. Inseriscila di nuovo.",
+"The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.": "Il fornitore o il server è cambiato: «Autorizzato ai dati riservati» e {0} non sono più spuntati. Spuntali di nuovo in Impostazioni avanzate se valgono anche per questo.",
 "e.g. {0}": "es. {0}"
 }

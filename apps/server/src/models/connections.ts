@@ -136,12 +136,29 @@ export async function createConnection(d: ConnectionDeps, tenantId: string, inpu
 const addressOf = (t: { provider: string; baseUrl: string | null }) => t.baseUrl ?? (t.provider === "anthropic" ? ANTHROPIC_API_URL : null);
 
 /**
+ * Whether a connection saved with `saved`'s details would call another provider or another origin with `next`'s
+ * (an address whose origin cannot be told counts as another). A new path on the same origin does not.
+ */
+export function destinationMoves(saved: Pick<ModelConnectionRow, "provider" | "base_url">, next: { provider: string; baseUrl: string | null }): boolean {
+  const from = { provider: saved.provider, baseUrl: saved.base_url };
+  return next.provider !== from.provider || secretMoves(addressOf(from), addressOf(next));
+}
+
+/**
  * A saved key is sent only to the provider and origin it was saved for: a probe or a change that points it elsewhere
  * without a new key is refused (400 `secret_origin_changed` at `apiKey`).
  */
 function assertKeyStays(saved: Pick<ModelConnectionRow, "provider" | "base_url">, next: { provider: string; baseUrl: string | null }): void {
-  const from = { provider: saved.provider, baseUrl: saved.base_url };
-  if (next.provider !== from.provider || secretMoves(addressOf(from), addressOf(next))) throw secretOriginChanged("apiKey", "API key", addressOf(from), from.provider);
+  if (destinationMoves(saved, next)) throw secretOriginChanged("apiKey", "API key", addressOf({ provider: saved.provider, baseUrl: saved.base_url }), saved.provider);
+}
+
+/**
+ * The approval for confidential data a change leaves: it was given for one provider and origin, so a change that moves
+ * the connection to another drops it, unless the same change approves again (`trustedPrivate: true`).
+ */
+export function trustAfter(saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">, patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "trustedPrivate">): boolean {
+  if (patch.trustedPrivate !== undefined) return patch.trustedPrivate;
+  return saved.trusted_private && !destinationMoves(saved, { provider: patch.provider ?? saved.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : saved.base_url });
 }
 
 export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
@@ -170,6 +187,8 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
     }
+    // Read from the row under the lock, as the key: a move saved meanwhile counts too.
+    if (trustAfter(c, patch) !== c.trusted_private) set.trusted_private = trustAfter(c, patch);
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).
     const moved = [

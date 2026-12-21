@@ -4,7 +4,7 @@
 // after the text it explains; no hint that repeats its control's placeholder. And the model dialog's defaults: the
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -246,6 +246,107 @@ test.describe("the form pattern", () => {
     } finally {
       await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
     }
+  });
+
+  test("the model dialog sends a typed key only where it was typed, and asks again for the approval after a change of provider or server", async ({ page }) => {
+    // The model list and the test as the console asked for them (answered here).
+    const asked = [];
+    for (const path of ["models", "test"]) {
+      await page.route(`**/v1/admin/model-connections/${path}`, (route) => {
+        asked.push({ path, ...route.request().postDataJSON() });
+        return route.fulfill({ json: path === "models" ? { models: ["m1"] } : { ok: true, durationMs: 420, reply: "OK" } });
+      });
+    }
+    const sentWith = (key) => asked.filter((a) => a.apiKey === key).map((a) => a.baseUrl ?? a.provider);
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    const key = dialog.getByLabel(/^API key/);
+    const address = dialog.getByLabel("Server address");
+
+    // A key typed for Claude, then another provider before its model list is asked for (400 ms after): the key goes.
+    const claudeKey = "sk-ant-e2e-not-a-real-key-0123456789";
+    await key.fill(claudeKey);
+    await key.press("Tab");
+    await dialog.getByLabel("Provider").selectOption("openai");
+    await expect(key).toHaveValue("");
+    await expect(dialog).toContainText("The key typed was removed: the provider or the server changed. Enter it again.");
+    await page.waitForTimeout(800);
+    expect(asked.filter((a) => a.apiKey === claudeKey && a.provider !== "anthropic")).toEqual([]);
+
+    // A key typed for this server goes there; once the address points to another server, it is taken out.
+    const openaiKey = "sk-e2e-not-a-real-key-for-a-server-0123456789";
+    await key.fill(openaiKey);
+    await key.press("Tab");
+    await expect.poll(() => sentWith(openaiKey)).toEqual(["https://api.openai.com/v1"]);
+    await address.fill("https://llm.example.com/v1");
+    await address.press("Tab");
+    await expect(key).toHaveValue("");
+    await page.waitForTimeout(800);
+    expect(sentWith(openaiKey)).toEqual(["https://api.openai.com/v1"]);
+
+    // The approval and Private are for one server too: another path on it keeps them, another server takes them out.
+    const approval = dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true });
+    const privateBox = dialog.getByRole("checkbox", { name: /^Private/ });
+    await unfold(dialog);
+    await approval.check();
+    await privateBox.check();
+    await address.fill("https://llm.example.com/v2");
+    await address.press("Tab");
+    await expect(approval).toBeChecked();
+    await address.fill("https://other.example.com/v1");
+    await address.press("Tab");
+    // Said where it is seen, as Advanced settings are closed.
+    await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toBeVisible();
+    await expect(approval).not.toBeChecked();
+    await expect(privateBox).not.toBeChecked();
+    await approval.check();
+    await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toHaveCount(0);
+  });
+
+  test("a saved model approved for confidential data and moved to another server is saved without the approval", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approved", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms approved" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByLabel("Server address").fill("https://other.example.com/v1");
+      await dialog.getByLabel("Server address").press("Tab");
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-another-not-a-real-key-0123456789");
+      await expect(dialog.locator(".fm-note", { hasText: "are no longer ticked" })).toBeVisible();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const after = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(after).toMatchObject({ baseUrl: "https://other.example.com/v1", trustedPrivate: false, aliases: ["standard"] });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
+    // The list answers late, and with an error; the test at once.
+    allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
+    await page.route("**/v1/admin/model-connections/models", async (route) => {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "auth_failed" } } } });
+    });
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel(/^API key/).fill("sk-ant-e2e-not-a-real-key-0123456789");
+    await dialog.getByLabel(/^API key/).press("Tab");
+    await dialog.getByRole("button", { name: "Test the connection" }).click();
+    await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+    await expect(dialog).toContainText("The API key was refused: check that it is right and still active.");
+    await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {

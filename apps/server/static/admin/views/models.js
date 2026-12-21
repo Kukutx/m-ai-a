@@ -629,6 +629,75 @@ function modelForm(x, names, markings, first, taken = []) {
   const urlField = field(tx("Server address"), f.baseUrl, null, tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them."));
   const ctxField = field(tx("Context window (optional)"), f.contextTokens, tx("In tokens; only for small local models."));
   const vision = check(f.vision, tx("The model can see images"), tx("Visitors may attach screenshots."));
+  // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
+  const keyHint = () =>
+    x?.apiKeyUnreadable
+      ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
+      : x?.hasApiKey
+        ? tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
+        : preset.key === "required"
+          ? tx("Not shown again after saving.")
+          : tx("Only if the server asks for one. Stored encrypted.");
+
+  // ---- a typed key, the approval for confidential data and Private hold for the provider and the server they were
+  // given for, as a saved key does on the server: another provider or another server origin needs them given again
+  /** scheme://host:port of an address, or null while it has none. */
+  const originOf = (url) => {
+    try {
+      const o = new URL(url).origin;
+      return o === "null" ? null : o;
+    } catch {
+      return null;
+    }
+  };
+  /** Where the calls go: the kind of server, and its server's origin (none for Claude: the provider's own API). */
+  const destination = () => ({ preset: preset.id, origin: preset.provider === "anthropic" ? null : originOf(f.baseUrl.value.trim()) });
+  /** Whether the calls no longer go to `d`; given before any address, `d` holds for the first one (see bind). */
+  const movedFrom = (d) => {
+    const now = destination();
+    return d.preset !== now.preset || (d.origin !== null && d.origin !== now.origin);
+  };
+  const bind = (d) => (d.origin ??= destination().origin);
+  // Where the key in the field was typed: it is sent only there, and never from a hidden field.
+  let keyFor = null;
+  const typedKey = () => (keyField.hidden || !keyFor || movedFrom(keyFor) ? "" : f.apiKey.value.trim());
+  /** Takes out the typed key, with the model list asked for or on its way; says whether there was a key. */
+  const dropKey = () => {
+    clearTimeout(listTimer);
+    listRun++;
+    found.replaceChildren();
+    const had = f.apiKey.value !== "";
+    f.apiKey.value = "";
+    keyFor = null;
+    return had;
+  };
+  const keyDropped = () => setHint(keyField, tx("The key typed was removed: the provider or the server changed. Enter it again."));
+  // A saved connection's approval and Private are for its own provider and server.
+  let approvedFor = destination();
+  // Said under the provider while they are unticked that way (they are under Advanced settings, closed).
+  const approvalNote = note(tx("The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.", typeName("private")));
+  const approvalsFollow = () => {
+    if (!movedFrom(approvedFor)) return void bind(approvedFor);
+    const had = f.trusted.checked || !!privateBox?.checked;
+    f.trusted.checked = false;
+    if (privateBox) privateBox.checked = false;
+    approvedFor = destination();
+    syncPrivate();
+    if (had) regionNote.after(approvalNote);
+  };
+  const approved = () => {
+    approvedFor = destination();
+    approvalNote.remove();
+  };
+  /** After the server's address was changed: what was given or found for another server goes. */
+  const serverChanged = () => {
+    found.replaceChildren();
+    if (keyFor && movedFrom(keyFor)) {
+      if (dropKey()) keyDropped();
+    } else if (keyFor) bind(keyFor);
+    approvalsFollow();
+  };
+
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
@@ -646,17 +715,7 @@ function modelForm(x, names, markings, first, taken = []) {
       urlField,
       p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
     );
-    // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
-    setHint(
-      keyField,
-      x?.apiKeyUnreadable
-        ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
-        : x?.hasApiKey
-          ? tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
-          : p.key === "required"
-            ? tx("Not shown again after saving.")
-            : tx("Only if the server asks for one. Stored encrypted."),
-    );
+    setHint(keyField, keyHint());
     f.apiKey.required = p.key === "required" && !x?.hasApiKey;
     // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
     keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
@@ -665,33 +724,41 @@ function modelForm(x, names, markings, first, taken = []) {
   };
 
   // ---- trying the details before saving: the server's model list (by itself, once a key or an address is given) and a test
+  // The test's result, and apart from it what loading the model list found wrong (under the key): the list loads by
+  // itself, so it never takes the place of a test the person asked for.
   const result = h("div", { "aria-live": "polite" });
+  const found = h("div", { "aria-live": "polite" });
   const probe = () => {
     const body = { provider: preset.provider, baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null, model: modelValue() || undefined };
-    if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
+    const key = typedKey();
+    if (key) body.apiKey = key;
     else if (x) body.connectionId = x.id;
     return body;
   };
   /** What a request was about, but the model: its answer no longer applies once this changes. */
   const target = () => JSON.stringify({ ...probe(), model: undefined });
   let listTimer = 0;
+  // The model list asked for last: an answer to an earlier one, or to one taken back with the key, is dropped.
+  let listRun = 0;
   const loadModels = async () => {
     const body = probe();
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
+    const run = ++listRun;
     const at = target();
+    // Dropped when the kind of server, its address or the key changed meanwhile.
+    const current = () => run === listRun && target() === at;
     try {
       const r = await api("POST", "/model-connections/models", body);
-      // Dropped when the kind of server, its address or the key changed meanwhile.
-      if (target() !== at) return;
-      result.replaceChildren();
+      if (!current()) return;
+      found.replaceChildren();
       if (!r.models.length) return setHint(modelField, tx("The server lists no models: type the model's name."));
       // The model chosen stays; a listed one the console knows keeps its name in the list.
       offer(r.models, modelValue() || null);
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
       modelChanged();
     } catch (err) {
-      if (target() === at) result.replaceChildren(requestProblem(err, form));
+      if (current()) found.replaceChildren(requestProblem(err, form));
     }
   };
   const loadSoon = () => {
@@ -718,9 +785,12 @@ function modelForm(x, names, markings, first, taken = []) {
 
   f.preset.addEventListener("change", () => {
     preset = PRESETS.find((p) => p.id === f.preset.value);
+    const dropped = dropKey();
     result.replaceChildren();
     setHint(modelField, null);
     applyPreset(true);
+    if (dropped) keyDropped();
+    approvalsFollow();
     modelChanged();
   });
   f.pick.addEventListener("change", () => {
@@ -731,11 +801,21 @@ function modelForm(x, names, markings, first, taken = []) {
   });
   f.model.addEventListener("input", modelChanged);
   f.baseUrl.addEventListener("input", placeSoon);
-  f.baseUrl.addEventListener("change", loadSoon);
+  f.baseUrl.addEventListener("change", () => {
+    serverChanged();
+    loadSoon();
+  });
+  // The key is for where the calls go when it is typed (or, typed before any address, for the first one given).
+  f.apiKey.addEventListener("input", () => {
+    keyFor = f.apiKey.value.trim() ? destination() : null;
+    setHint(keyField, keyHint());
+  });
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
   f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
   f.apiKey.addEventListener("change", loadSoon);
   f.trusted.addEventListener("change", syncPrivate);
+  f.trusted.addEventListener("change", approved);
+  privateBox?.addEventListener("change", approved);
   f.region.addEventListener("change", showRegion);
 
   const msg = h("div");
@@ -766,7 +846,7 @@ function modelForm(x, names, markings, first, taken = []) {
             outputMarking: f.outputMarking.value || null,
             region: f.region.value || null,
           };
-          if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
+          if (typedKey()) body.apiKey = typedKey();
           msg.replaceChildren();
           try {
             const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", body);
@@ -817,6 +897,7 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote,
     urlField,
     keyField,
+    found,
     h("div", { class: "row" }, testButton),
     result,
     more,
