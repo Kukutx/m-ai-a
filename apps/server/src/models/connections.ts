@@ -19,7 +19,7 @@ import { OpenAICompatibleChat } from "./openaiCompatible.js";
 import type { ModelRegistry, TenantDeployment, TenantOrder } from "./registry.js";
 import { ModelError, type ChatModel } from "./types.js";
 import { modelProblem, type ModelProblemCode } from "./problems.js";
-import { ApiError, badRequest } from "../lib/errors.js";
+import { ApiError, badRequest, conflictBecause } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
@@ -153,12 +153,33 @@ function assertKeyStays(saved: Pick<ModelConnectionRow, "provider" | "base_url">
 }
 
 /**
- * The approval for confidential data a change leaves: it was given for one provider and origin, so a change that moves
- * the connection to another drops it, unless the same change approves again (`trustedPrivate: true`).
+ * The approval for confidential data a change leaves: it was given for one provider and origin, and for the key saved
+ * then (another key can be another account, with other terms). A change that moves the connection to another provider
+ * or origin, or that sends a key (a new one, or `null` to remove it), drops it, unless the same change approves again
+ * (`trustedPrivate: true`).
  */
-export function trustAfter(saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">, patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "trustedPrivate">): boolean {
+export function trustAfter(
+  saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">,
+  patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "apiKey" | "trustedPrivate">,
+): boolean {
   if (patch.trustedPrivate !== undefined) return patch.trustedPrivate;
+  if (patch.apiKey !== undefined) return false;
   return saved.trusted_private && !destinationMoves(saved, { provider: patch.provider ?? saved.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : saved.base_url });
+}
+
+/**
+ * A change sent with the destination it was read with (`expectedProvider`, `expectedBaseUrl`) is for that one: 409
+ * `destination_changed`, with the current provider and address, when the connection calls another one now. Nothing to
+ * check when neither was sent.
+ */
+export function assertDestinationAsRead(saved: Pick<ModelConnectionRow, "provider" | "base_url">, patch: Pick<ModelConnectionPatch, "expectedProvider" | "expectedBaseUrl">): void {
+  const provider = patch.expectedProvider !== undefined && patch.expectedProvider !== saved.provider;
+  const address = patch.expectedBaseUrl !== undefined && patch.expectedBaseUrl !== saved.base_url;
+  if (provider || address)
+    throw conflictBecause("the model connection's provider or server address was changed since it was read: read it again", "destination_changed", {
+      provider: saved.provider,
+      baseUrl: saved.base_url,
+    });
 }
 
 export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
@@ -184,6 +205,8 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
   return d.sql.begin(async (tx) => {
     const [c] = await tx<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!c) return null;
+    // Checked first, on the row under the lock: a move saved meanwhile is seen, and nothing of this change is saved.
+    assertDestinationAsRead(c, patch);
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
     }
@@ -196,7 +219,7 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     const next = { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url };
     const problem = targetProblem({ ...next, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
     if (problem) throw badRequest(problem);
-    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
+    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
     if (placement && privateProblem({ ...next, aliases: patch.aliases ?? c.aliases, trustedPrivate: trusted }, d.allowPrivate)) throw outsidePrivate();
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).

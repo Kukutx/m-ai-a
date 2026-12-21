@@ -124,6 +124,10 @@ describe("model registry per tenant", () => {
     expect(trustAfter(saved, { baseUrl: "https://other.example.com/v1", trustedPrivate: true })).toBe(true);
     expect(trustAfter(saved, { trustedPrivate: false })).toBe(false);
     expect(trustAfter({ ...saved, trusted_private: false }, { baseUrl: "https://llm.example.com/v2" })).toBe(false);
+    // Another key (a new one, or none) can be another account with other terms: dropped, unless approved again.
+    expect(trustAfter(saved, { apiKey: "sk-another-account-0001" })).toBe(false);
+    expect(trustAfter(saved, { apiKey: null })).toBe(false);
+    expect(trustAfter(saved, { apiKey: "sk-another-account-0001", trustedPrivate: true })).toBe(true);
     // Claude without an address of its own calls the provider's API: Claude through a relay is another service.
     const claude = { provider: "anthropic" as const, base_url: null, trusted_private: true };
     expect(trustAfter(claude, { baseUrl: null })).toBe(true);
@@ -406,6 +410,30 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     expect(await stored()).toEqual({ trusted_private: false, aliases: ["standard"] });
   });
 
+  it("keeps the approval for confidential data only with the key it was given with, unless a change approves again", async () => {
+    const c = await admin(
+      keyB,
+      "POST",
+      "/model-connections",
+      { name: "Approved key", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "big", apiKey: KEY, aliases: ["standard", "private"], trustedPrivate: true },
+      201,
+    );
+    const stored = async () => (await sql<{ trusted_private: boolean; api_key_hint: string | null }[]>`SELECT trusted_private, api_key_hint FROM model_connections WHERE id = ${c.id}`)[0];
+    const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+
+    // A new key while it serves private: refused, and nothing changes.
+    const refused = await patch({ apiKey: "sk-another-account-0001" }, 400);
+    expect(refused.error.details[0]).toMatchObject({ path: "aliases", reason: "private_external" });
+    expect(await stored()).toEqual({ trusted_private: true, api_key_hint: "abcd" });
+    // Approved again with it: kept.
+    expect(await patch({ apiKey: "sk-another-account-0002", trustedPrivate: true }, 200)).toMatchObject({ trustedPrivate: true, apiKeyHint: "0002" });
+    // The key removed, leaving private: saved without the approval.
+    expect(await patch({ apiKey: null, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false, hasApiKey: false });
+    // Other changes keep it.
+    await patch({ trustedPrivate: true }, 200);
+    expect(await patch({ name: "Approved key (renamed)", model: "bigger" }, 200)).toMatchObject({ trustedPrivate: true });
+  });
+
   it("checks a change against the row it writes, under its lock", async () => {
     const c = await admin(
       keyB,
@@ -426,6 +454,37 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     // A row saved before the private rule can still be renamed.
     await sql`UPDATE model_connections SET aliases = ${["standard", "private"]} WHERE id = ${c.id}`;
     expect(await updateConnection(deps, tenant!, c.id, { name: "Locked (old)" })).toMatchObject({ name: "Locked (old)" });
+  });
+
+  it("saves a change sent with the destination it was read with only while the connection still has it", async () => {
+    const A = "https://llm.example.com/v1";
+    const c = await admin(keyB, "POST", "/model-connections", { name: "Rotated", provider: "openai-compatible", baseUrl: A, model: "big", apiKey: KEY, aliases: ["standard"] }, 201);
+    const stored = async () => (await sql<{ base_url: string; api_key_hint: string }[]>`SELECT base_url, api_key_hint FROM model_connections WHERE id = ${c.id}`)[0];
+    const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+
+    // As read: the new key is saved for it.
+    expect(await patch({ apiKey: "sk-rotated-for-a-0001", expectedProvider: "openai-compatible", expectedBaseUrl: A }, 200)).toMatchObject({ baseUrl: A, apiKeyHint: "0001" });
+
+    // Moved by another save meanwhile, with a key of its own: a key given for A is refused, with where it calls now.
+    await patch({ baseUrl: "https://other.example.com/v1", apiKey: "sk-given-for-b-0002" }, 200);
+    const moved = await patch({ apiKey: "sk-rotated-for-a-0003", expectedProvider: "openai-compatible", expectedBaseUrl: A }, 409);
+    expect(moved.error).toMatchObject({ code: "conflict", details: { reason: "destination_changed", provider: "openai-compatible", baseUrl: "https://other.example.com/v1" } });
+    expect(await stored()).toEqual({ base_url: "https://other.example.com/v1", api_key_hint: "0002" });
+    // The provider alone counts too; and the destination is checked before what the change asks for (here a 400).
+    await patch({ name: "Rotated again", expectedProvider: "anthropic" }, 409);
+    await patch({ aliases: ["standard", "private"], expectedBaseUrl: A }, 409);
+
+    // Without it, a change saves as before.
+    expect(await patch({ apiKey: "sk-rotated-anyway-0004" }, 200)).toMatchObject({ apiKeyHint: "0004" });
+
+    // Under the lock: a move saved after the route read the row is seen, and nothing of the change is saved.
+    const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM model_connections WHERE id = ${c.id}`;
+    const deps = { sql, key: s.secretsKey, allowPrivate: true };
+    await sql`UPDATE model_connections SET base_url = 'https://third.example.com/v1' WHERE id = ${c.id}`;
+    await expect(updateConnection(deps, tenant!, c.id, { apiKey: "sk-late-for-b-0005", expectedBaseUrl: "https://other.example.com/v1" })).rejects.toMatchObject({
+      details: { reason: "destination_changed", baseUrl: "https://third.example.com/v1" },
+    });
+    expect(await stored()).toEqual({ base_url: "https://third.example.com/v1", api_key_hint: "0004" });
   });
 
   it("tells the console where a connection would send the data, by the server's own rule", async () => {

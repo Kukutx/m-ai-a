@@ -454,6 +454,8 @@ function modelForm(x, names, markings, first, taken = []) {
     name: h("input", { ...NOT_SIGN_IN, name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
     baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: tx("e.g. {0}", "https://…/v1") }),
     apiKey: secretInput({ name: "apiKey", maxlength: 4096, value: "" }),
+    // Takes out the key saved for this server on purpose, where the server may go without one (a form's «Clear» box).
+    removeKey: h("input", { type: "checkbox", name: "removeKey" }),
     vision: h("input", { type: "checkbox", checked: x?.vision ?? false }),
     contextTokens: h("input", { name: "contextTokens", type: "number", min: MIN_CONTEXT, max: MAX_CONTEXT, step: 1, value: x?.contextTokens ?? "" }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -547,15 +549,23 @@ function modelForm(x, names, markings, first, taken = []) {
   };
   f.inPrice.addEventListener("input", showPrice);
   f.outPrice.addEventListener("input", showPrice);
-  const modelChanged = () => {
+  // A field the person emptied follows the model again once the person changes the model, never when the server's
+  // list, answering later by itself, does: it stays empty until then.
+  const emptiedByHand = new Set();
+  for (const input of [f.name, f.inPrice, f.outPrice])
+    input.addEventListener("input", () => (input.value.trim() === "" ? emptiedByHand.add(input) : emptiedByHand.delete(input)));
+  /** The name and the list price follow the model: `byList` when the server's list changed it, not the person. */
+  const modelChanged = (byList = false) => {
     const model = modelValue();
     const known = listed(model);
-    nameFollows.set(model ? unique(modelTitle(model)) : "");
+    const fill = (follows, input, value) => (byList && emptiedByHand.has(input) ? undefined : follows.set(value));
+    fill(nameFollows, f.name, model ? unique(modelTitle(model)) : "");
     // Only the filled-in prices follow: a price typed by the person stays, and a model without a list price gets none.
     if (pricesFollow) {
-      inFollows.set(known ? String(known.input) : "");
-      outFollows.set(known ? String(known.output) : "");
+      fill(inFollows, f.inPrice, known ? String(known.input) : "");
+      fill(outFollows, f.outPrice, known ? String(known.output) : "");
     }
+    if (!byList) emptiedByHand.clear();
     showPrice();
     placeSoon();
   };
@@ -647,10 +657,19 @@ function modelForm(x, names, markings, first, taken = []) {
     }
   };
   /**
-   * The server's address as the form shows it, the one place every request and the save read it from: the field's
-   * while it is shown; a hidden field (Claude without a relay) gives none, whatever it holds.
+   * Where the calls go, as the dialog decides it (never read back from what the page shows): "own" for Anthropic's own
+   * API (Claude without a relay), "address" for the address in its field. The field is shown and on exactly while it
+   * is "address" (applyPreset).
    */
-  const shownAddress = () => (urlField.hidden ? "" : f.baseUrl.value.trim());
+  let endpoint = "address";
+  /** The server's address, the one place every request and the save read it from: none for Anthropic's own API. */
+  const shownAddress = () => (endpoint === "own" ? "" : f.baseUrl.value.trim());
+  /**
+   * Whether the address the calls go to can be seen: one hidden by other means than the dialog's (a style, a script)
+   * is where nothing goes; the test and saving say so, and the model list is not asked for.
+   */
+  const addressInView = () => endpoint === "own" || (!urlField.hidden && (f.baseUrl.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true));
+  const addressHidden = () => notice(tx("The server's address is not on screen, so nothing was sent. Close this window and open it again."), true);
   /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
   const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
   // The address and the model each provider had in this dialog: going back to one gives them back (a Claude relay's
@@ -671,10 +690,12 @@ function modelForm(x, names, markings, first, taken = []) {
   const savedKeyHere = () => !!x?.hasApiKey && preset.provider === savedAt.provider && savedAt.origin !== null && destination().origin === savedAt.origin;
   const keyHint = () =>
     savedKeyHere()
-      ? // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
-        x.apiKeyUnreadable
-        ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
-        : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
+      ? removing()
+        ? tx("The saved key (…{0}) is removed on saving.", x.apiKeyHint ?? "••••")
+        : // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
+          x.apiKeyUnreadable
+          ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
+          : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
       : x?.hasApiKey
         ? preset.key === "required"
           ? tx("The saved key stays with the server it was saved for: enter the key for this one.")
@@ -687,7 +708,12 @@ function modelForm(x, names, markings, first, taken = []) {
     const usable = savedKeyHere();
     // A server that needs no key asks for none, unless one saved for it is kept.
     keyField.hidden = preset.key === "none" && !usable;
-    f.apiKey.disabled = keyField.hidden;
+    // Removing the saved key on purpose: offered for it here, where the server may go without one; hidden, it is not ticked.
+    removeBox.hidden = !usable || preset.key === "required";
+    f.removeKey.disabled = removeBox.hidden;
+    if (removeBox.hidden) f.removeKey.checked = false;
+    // While the saved key is to go, no key is typed in its place: unticking gives the field back.
+    f.apiKey.disabled = keyField.hidden || removing();
     f.apiKey.required = preset.key === "required" && !usable;
     // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
     keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
@@ -697,6 +723,9 @@ function modelForm(x, names, markings, first, taken = []) {
     else keyGone.remove();
   };
   const keyGone = note(tx("The saved key stays with the server it was saved for: saving removes it, as this server needs none."));
+  const removeBox = check(f.removeKey, tx("Remove the saved key"), tx("On saving. Until then the test and the model list go without it."));
+  /** Whether the saved key is to be removed on saving: its box ticked, while it is offered. */
+  const removing = () => !removeBox.hidden && f.removeKey.checked;
   // The key typed and where it was typed for. It is sent only there, once that has an address the person has left in
   // its field, only while the field still holds it, and never from a hidden field.
   let keyFor = null;
@@ -730,23 +759,39 @@ function modelForm(x, names, markings, first, taken = []) {
   /** Said in the key's hint after its rules (keyRules), with what becomes of a saved key. */
   const keyDropped = () =>
     setHint(keyField, h("span", {}, tx("The key typed was removed: the provider or the server changed. Enter it again."), ...(x?.hasApiKey ? [" ", keyHint()] : [])));
-  // A saved connection's approval and Private are for its own provider and server.
-  let approvedFor = destination();
+  /**
+   * The key a saved connection's calls use, for its approval: the saved one, one typed for this server, or none (to be
+   * removed). Another key can be another account, with other terms. A new connection's approval is given with it.
+   */
+  const keyNow = () => (!x ? "" : removing() ? "removed" : typedKey() ? `typed:${typedKey()}` : "saved");
+  // A saved connection's approval and Private are for its own provider and server, and its approval for its key.
+  let approvedFor = { ...destination(), key: keyNow() };
   // Said under the provider while they are unticked that way (they are under Advanced settings, closed).
   const approvalNote = note(tx("The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.", typeName("private")));
+  // Said under the key while the approval is unticked for another key.
+  const keyApprovalNote = note(tx("The key changed: \"Approved for confidential data\" is no longer ticked, nor {0} with it. Tick them again under Advanced settings if they apply with this key too.", typeName("private")));
+  // Taken back for another key as its field was left by pressing Save (whose click comes after the field's change) or
+  // by Enter, so not read yet: that Save waits for a second one.
+  let keyApprovalUnread = false;
+  /** Unticks what was given for other details; says whether anything ticked was taken back. */
   const approvalsFollow = () => {
     bindTo(approvedFor);
-    if (!movedFrom(approvedFor)) return;
-    const had = f.trusted.checked || !!privateBox?.checked;
+    const moved = movedFrom(approvedFor);
+    if (!moved && approvedFor.key === keyNow()) return false;
+    // Another server: the approval and Private. Another key: the approval, and Private where it needs it (syncPrivate).
+    const had = moved ? f.trusted.checked || !!privateBox?.checked : outside() && f.trusted.checked;
     f.trusted.checked = false;
-    if (privateBox) privateBox.checked = false;
-    approvedFor = destination();
+    if (moved && privateBox) privateBox.checked = false;
+    approvedFor = { ...destination(), key: keyNow() };
     syncPrivate();
-    if (had) regionNote.after(approvalNote);
+    if (had) (moved ? regionNote : removeBox).after(moved ? approvalNote : keyApprovalNote);
+    return had;
   };
   const approved = () => {
-    approvedFor = destination();
+    approvedFor = { ...destination(), key: keyNow() };
     approvalNote.remove();
+    keyApprovalNote.remove();
+    keyApprovalUnread = false;
   };
   /**
    * After the server's address was changed and left: what was given or found for another server goes, a key typed
@@ -773,7 +818,7 @@ function modelForm(x, names, markings, first, taken = []) {
   const ruled = () => (ruledFor = JSON.stringify(destination()));
   /** What the dialog says about the key and the approval, to tell whether their rules changed it. */
   const saying = () =>
-    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected]);
+    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected, keyApprovalNote.isConnected]);
   /**
    * Saving reads the details as they are now: an address changed without its change event (a form filler, Enter in its
    * field) gets its rules first. Whether that changed what the dialog says, which the person then reads before saving again.
@@ -793,9 +838,10 @@ function modelForm(x, names, markings, first, taken = []) {
     if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
     // Claude answers at its own API: an address shows only for a Claude connection with one (a relay), which stays its
     // address until the person clears it.
-    urlField.hidden = claude && !f.baseUrl.value.trim();
+    endpoint = claude && !f.baseUrl.value.trim() ? "own" : "address";
+    urlField.hidden = endpoint === "own";
     // A field that does not apply is off as well as hidden: kept for when it applies again, and not checked on saving.
-    f.baseUrl.disabled = urlField.hidden;
+    f.baseUrl.disabled = endpoint === "own";
     f.baseUrl.placeholder = claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
     urlField.fmParts.help.replaceChildren(claude ? relayHelp() : urlHelp());
     // An OpenAI-style model needs its server's address (the server refuses one without it).
@@ -824,8 +870,8 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = { provider: preset.provider, baseUrl: shownAddress() || null, model: modelValue() || undefined };
     const key = typedKey();
     if (key) body.apiKey = key;
-    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound).
-    else if (savedKeyHere() && !f.apiKey.value.trim()) body.connectionId = x.id;
+    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound), nor once it is to go.
+    else if (savedKeyHere() && !removing() && !f.apiKey.value.trim()) body.connectionId = x.id;
     return body;
   };
   /** What a request was about, but the model: its answer no longer applies once this changes. */
@@ -837,8 +883,9 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = probe();
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
-    // A key that cannot be sent (typed before any address, say) waits: nothing is asked without it meanwhile.
-    if (keyUnbound()) return;
+    // A key that cannot be sent (typed before any address, say), or an address out of view, waits: nothing is asked
+    // meanwhile.
+    if (keyUnbound() || !addressInView()) return;
     const run = ++listRun;
     const at = target();
     // Dropped when the kind of server, its address or the key changed meanwhile.
@@ -851,7 +898,7 @@ function modelForm(x, names, markings, first, taken = []) {
       // The model chosen stays; a listed one the console knows keeps its name in the list.
       offer(r.models, modelValue() || null);
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
-      modelChanged();
+      modelChanged(true);
     } catch (err) {
       if (current()) found.replaceChildren(requestProblem(err, form));
     }
@@ -874,6 +921,7 @@ function modelForm(x, names, markings, first, taken = []) {
       busy(e.currentTarget, async () => {
         if (!modelValue()) return f.model.reportValidity();
         if (keyUnbound()) return keyAgain(false);
+        if (!addressInView()) return result.replaceChildren(addressHidden());
         const run = ++testRun;
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
         const at = JSON.stringify(probe());
@@ -929,7 +977,27 @@ function modelForm(x, names, markings, first, taken = []) {
   });
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
   f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
-  f.apiKey.addEventListener("change", loadSoon);
+  // The approval follows the key once its field is left. Left for another field (Tab), the line under the key is read
+  // before saving; left by pressing Save, or where the focus cannot be told (a browser that does not focus a button it
+  // clicks), or by Enter (no focus moves at all), it is not yet.
+  let takenOnLeaving = false;
+  f.apiKey.addEventListener("change", () => {
+    takenOnLeaving = approvalsFollow();
+    loadSoon();
+  });
+  f.apiKey.addEventListener("focusout", (e) => {
+    if (takenOnLeaving && (!e.relatedTarget || e.relatedTarget.type === "submit")) keyApprovalUnread = true;
+    takenOnLeaving = false;
+  });
+  // The saved key to go, or kept after all: what was tried or listed with it, or without it, is for other details.
+  f.removeKey.addEventListener("change", () => {
+    if (f.removeKey.checked) dropKey();
+    forgetTest();
+    found.replaceChildren();
+    keyRules();
+    approvalsFollow();
+    loadSoon();
+  });
   f.trusted.addEventListener("change", syncPrivate);
   f.trusted.addEventListener("change", approved);
   privateBox?.addEventListener("change", approved);
@@ -946,6 +1014,12 @@ function modelForm(x, names, markings, first, taken = []) {
           // A key in the field not tied to the server shown is asked again: it is neither sent elsewhere nor dropped
           // with the saved one.
           if (keyUnbound()) return keyAgain();
+          // Another key: the approval given for the saved one, taken back, is read before saving.
+          if (approvalsFollow() || keyApprovalUnread || takenOnLeaving) {
+            keyApprovalUnread = takenOnLeaving = false;
+            return msg.replaceChildren(notice(tx("The key changed: read what that changes above, then save again."), true));
+          }
+          if (!addressInView()) return msg.replaceChildren(addressHidden());
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
           if (!chosen.length) {
@@ -970,18 +1044,22 @@ function modelForm(x, names, markings, first, taken = []) {
           };
           if (typedKey()) body.apiKey = typedKey();
           // A saved key that cannot go to the new server (the field said so): removed, rather than refused on saving.
-          else if (x?.hasApiKey && !savedKeyHere()) body.apiKey = null;
+          else if (x?.hasApiKey && (!savedKeyHere() || removing())) body.apiKey = null;
           // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
           forgetList();
           msg.replaceChildren();
+          // For the provider and address it was opened with: saved only while it still has them (a key above all).
+          const asRead = x ? { expectedProvider: x.provider, expectedBaseUrl: x.baseUrl } : {};
           try {
-            const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", body);
+            const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", { ...body, ...asRead });
             // The admin's region stayed in the form, but the new address or model set it back to automatic.
             if (x?.regionAuto === false && body.region === x.region && saved?.regionAuto) regionReset.add(x.id);
             dlg.close();
             route();
             offerRunsAfter(first).catch(showError);
           } catch (err) {
+            if (err?.code === "conflict" && err.details?.reason === "destination_changed")
+              return msg.replaceChildren(notice(tx("Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again."), true));
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
@@ -1023,6 +1101,7 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote,
     urlField,
     keyField,
+    removeBox,
     found,
     h("div", { class: "row" }, testButton),
     result,

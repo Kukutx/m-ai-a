@@ -2346,7 +2346,8 @@ export const ModelConnection = z.object({
   /**
    * An outside service trusted with the data of `private` assistants: a contracted provider your
    * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
-   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55).
+   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
+   * the key saved then: a change that sends `apiKey` (a new key or `null`) drops it too, unless it sets it again (1.0.56).
    */
   trustedPrivate: z.boolean(),
   /**
@@ -2425,7 +2426,18 @@ export const ModelConnectionInput = z.object({
   region: ModelConnectionFields.region.default(null),
 });
 export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
-export const ModelConnectionPatch = z.object(ModelConnectionFields).partial();
+/**
+ * Where the connection's calls went when it was read, sent back with a change (1.0.56): it is saved only while the
+ * connection still has this provider (`expectedProvider`) and address (`expectedBaseUrl`, as read; null for the
+ * provider's own API), checked under the lock the save takes. Otherwise 409 `conflict` with
+ * `details: { reason: "destination_changed", provider, baseUrl }`, the current ones, and nothing is saved; so a new
+ * `apiKey` never lands on a server it was not given for. Left out: no check, as before.
+ */
+const ExpectedDestination = {
+  expectedProvider: ModelProvider.optional(),
+  expectedBaseUrl: z.string().max(2048).nullable().optional(),
+};
+export const ModelConnectionPatch = z.object(ModelConnectionFields).partial().extend(ExpectedDestination);
 export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 
 /** Connection details to try before saving; `connectionId` reuses a saved connection's key when `apiKey` is left out. */
