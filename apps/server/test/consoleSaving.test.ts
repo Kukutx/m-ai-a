@@ -2,10 +2,11 @@
 /**
  * Console (1.0.55): every save says what it did (lib/saving.js). With nothing changed the button reads «No changes» and a
  * press sends nothing and says so; a change makes it «Save» with «Unsaved changes» beside it; a save that worked shows
- * «Saved at …» by the button and «Saved» at the bottom of the window; a failed save keeps the form changed. Runs on
- * happy-dom, in English.
+ * «Saved at …» by the button and «Saved» at the bottom of the window; a failed save keeps the form changed. What is typed
+ * while a save runs stays unsaved, and leaving during a save waits for it and sends nothing twice. Runs on happy-dom, in
+ * English.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let ui: any;
 let saving: any;
@@ -37,6 +38,58 @@ function drawForm(options: Record<string, unknown> = {}, guard = true) {
   const status = bar.el.querySelector(".save-status") as HTMLElement;
   return { form, name, button, bar, clean, status, submits };
 }
+
+/**
+ * A page form saved as the views save it (busySubmit, the guard's function, saved(), errorNotice on a failure), with a
+ * server whose answer the test gives: `answer()` ends the save running, `answer(error)` refuses it. `sent` holds the
+ * bodies sent.
+ */
+function drawSaving() {
+  const name = ui.h("input", { name: "name", value: "Sportello" });
+  const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save" });
+  const msg = ui.h("div");
+  const sent: Array<{ name: string }> = [];
+  let ends: Array<(error?: Error) => void> = [];
+  const answer = (error?: Error) => {
+    const [end, ...rest] = ends;
+    ends = rest;
+    end(error);
+  };
+  let bar: any;
+  let clean: () => boolean = () => true;
+  const form = ui.h(
+    "form",
+    {
+      onsubmit: (e: Event) =>
+        ui.busySubmit(e, async () => {
+          try {
+            sent.push({ name: name.value });
+            await new Promise<void>((resolve, reject) => ends.push((error) => (error ? reject(error) : resolve())));
+            clean();
+            msg.replaceChildren();
+            bar.saved();
+          } catch (err) {
+            msg.replaceChildren(ui.notice((err as Error).message, true));
+          }
+        }),
+    },
+    name,
+  );
+  bar = formLib.saveBar(form, button, { msg });
+  form.append(bar.el);
+  document.body.append(form);
+  clean = ui.guardUnsaved(form);
+  const status = bar.el.querySelector(".save-status") as HTMLElement;
+  const type = (value: string) => {
+    name.value = value;
+    send(name);
+  };
+  return { form, name, button, status, msg, sent, answer, type };
+}
+/** Until the save running has ended and the page has drawn its state. */
+const ended = async () => {
+  for (let i = 0; i < 5; i++) await turn();
+};
 
 describe("save state by the button", () => {
   it("with nothing changed the button says so and a press sends nothing", async () => {
@@ -97,16 +150,82 @@ describe("save state by the button", () => {
     expect(status.textContent).toBe("Unsaved changes");
   });
 
-  it("a failed save leaves the form changed, its text and «Save» as they were", async () => {
-    const { name, button, status } = drawForm();
+  it("a failed save leaves the form changed, its text and «Save» as they were, with the reason", async () => {
+    const { form, name, button, status, msg, sent, answer, type } = drawSaving();
+    await turn();
+    type("Ufficio");
+    await turn();
+    button.click();
+    expect(sent).toEqual([{ name: "Ufficio" }]);
+    expect(button.textContent).toBe("Saving…");
+    answer(new Error("The server refused it."));
+    await ended();
+    expect(msg.textContent).toBe("The server refused it.");
+    expect(name.value).toBe("Ufficio");
+    expect(form.dataset.dirty).toBe("1");
+    expect(status.textContent).toBe("Unsaved changes");
+    expect(button.textContent).toBe("Save");
+    expect(ui.hasUnsaved()).toBe(true);
+    // Pressed again, it sends again.
+    button.click();
+    expect(sent).toHaveLength(2);
+    answer();
+    await ended();
+    expect(form.dataset.dirty).toBeUndefined();
+    expect(status.textContent).toBe(`Saved at ${saving.clock()}`);
+  });
+
+  it("what is typed while a save runs stays unsaved: the save keeps only what it sent as saved", async () => {
+    const { form, button, status, sent, answer, type } = drawSaving();
+    await turn();
+    type("100");
+    button.click();
+    // Typed while the server has not answered yet.
+    type("200");
+    answer();
+    await ended();
+    expect(sent).toEqual([{ name: "100" }]);
+    expect(form.dataset.dirty).toBe("1");
+    expect(status.textContent).toBe("Unsaved changes");
+    expect(button.textContent).toBe("Save");
+    expect(ui.hasUnsaved()).toBe(true);
+    // Put back to what was saved: nothing is unsaved.
+    type("100");
+    await turn();
+    expect(form.dataset.dirty).toBeUndefined();
+    expect(button.textContent).toBe("No changes");
+  });
+
+  it("a change no event told of (a browser's autofill) is saved, not refused as «No changes», and leaving asks", async () => {
+    const { button, name, sent, answer } = drawSaving();
+    await turn();
+    expect(button.textContent).toBe("No changes");
+    name.value = "Sportello unico";
+    expect(ui.hasUnsaved()).toBe(true);
+    button.click();
+    expect(sent).toEqual([{ name: "Sportello unico" }]);
+    answer();
+    await ended();
+    expect(ui.hasUnsaved()).toBe(false);
+  });
+
+  it("the save line stays silent when the view's own notice says the save (saved(text, { said: true }))", async () => {
+    const { name, bar, clean, status } = drawForm();
     await turn();
     name.value = "Ufficio";
     send(name);
     await turn();
-    // The view shows errorNotice and calls neither the guard's function nor saved().
-    expect(name.value).toBe("Ufficio");
+    expect(status.hasAttribute("aria-live")).toBe(false);
+    clean();
+    bar.saved(undefined, { said: true });
+    expect(status.textContent).toBe(`Saved at ${saving.clock()}`);
+    expect(status.getAttribute("aria-live")).toBe("off");
+    // The next change is read out again.
+    name.value = "Ufficio relazioni";
+    send(name);
+    await turn();
     expect(status.textContent).toBe("Unsaved changes");
-    expect(button.textContent).toBe("Save");
+    expect(status.hasAttribute("aria-live")).toBe(false);
   });
 
   it("a page drawn again after its save still says when (savedAt)", async () => {
@@ -141,6 +260,92 @@ describe("save state by the button", () => {
   it("the bar stays in view by default; sticky: false for a bar inside a dialog", () => {
     expect(drawForm().bar.el.classList.contains("sticky")).toBe(true);
     expect(drawForm({ sticky: false }).bar.el.classList.contains("sticky")).toBe(false);
+  });
+});
+
+describe("leaving while a save runs", () => {
+  it("waits for the save, asks nothing once it worked and sends nothing again", async () => {
+    const { button, sent, answer, type } = drawSaving();
+    await turn();
+    type("Ufficio");
+    button.click();
+    const left = ui.mayLeave();
+    await turn();
+    // No question while the save runs: leaving waits for its answer.
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    answer();
+    expect(await left).toBe(true);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(sent).toEqual([{ name: "Ufficio" }]);
+  });
+
+  it("asked while a save still runs (one long without an answer): «Save» once it worked sends nothing again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { button, sent, answer, type } = drawSaving();
+      await vi.advanceTimersByTimeAsync(0);
+      type("Ufficio");
+      button.click();
+      const left = ui.mayLeave();
+      // Leaving waits 15 seconds for the save, then asks.
+      await vi.advanceTimersByTimeAsync(15_000);
+      const ask = document.querySelector("dialog[open]")!;
+      expect(ask.textContent).toContain("Save your changes before leaving?");
+      // The save works while the question is open; «Save» then has nothing left to send.
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+      [...ask.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await left).toBe(true);
+      expect(sent).toEqual([{ name: "Ufficio" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a save that fails meanwhile keeps the page, and asks", async () => {
+    const { button, msg, sent, answer, type } = drawSaving();
+    await turn();
+    type("Ufficio");
+    button.click();
+    const left = ui.mayLeave();
+    answer(new Error("The server refused it."));
+    await ended();
+    const ask = document.querySelector("dialog[open]")!;
+    expect(ask.textContent).toContain("Save your changes before leaving?");
+    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
+    expect(await left).toBe(false);
+    expect(msg.textContent).toBe("The server refused it.");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("what was typed while it saved is asked about, and «Save» sends that once, never what was saved again", async () => {
+    // happy-dom lays nothing out: every button counts as shown.
+    const rects = HTMLElement.prototype.getClientRects;
+    HTMLElement.prototype.getClientRects = function () {
+      return [{ width: 1, height: 1 }] as unknown as DOMRectList;
+    };
+    try {
+      const { form, button, sent, answer, type } = drawSaving();
+      await turn();
+      type("100");
+      button.click();
+      type("200");
+      const left = ui.mayLeave();
+      answer();
+      await ended();
+      const ask = document.querySelector("dialog[open]")!;
+      expect(ask.textContent).toContain("Save your changes before leaving?");
+      [...ask.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click();
+      await ended();
+      expect(sent).toEqual([{ name: "100" }, { name: "200" }]);
+      answer();
+      expect(await left).toBe(true);
+      expect(form.dataset.dirty).toBeUndefined();
+      expect(sent).toHaveLength(2);
+    } finally {
+      HTMLElement.prototype.getClientRects = rects;
+    }
   });
 });
 

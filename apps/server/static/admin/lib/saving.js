@@ -5,7 +5,7 @@
 // A failure stays in the form with what was typed (errorNotice). Long page forms keep their actions in view while the
 // page scrolls (form.js saveBar); dialogs keep theirs in view too (ui.js formActions, lib/sections.js sectionFoot).
 import { LANG, tx } from "./i18n.js";
-import { announce, h, isGuarded } from "./ui.js";
+import { announce, h, hasChanges, isGuarded } from "./ui.js";
 
 /** A time of day as the console's language writes it (15:32). */
 export const clock = (d = new Date()) => d.toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" });
@@ -77,6 +77,8 @@ export const toastText = () => (host && !host.hidden ? (host.querySelector(".toa
 export function trackSave(form, button, status, { label = button?.textContent ?? tx("Save"), create = false, savedAt = null } = {}) {
   // Its button saves: leaving it with changes offers «Save» (ui.js mayLeave).
   if (button) button.dataset.saves = "";
+  // A save another line on the page says (saved(text, { said: true })): the status line changes without being read out.
+  let quiet = false;
   const draw = () => {
     const dirty = !!form.dataset.dirty;
     // A form not watched for changes cannot know it has none: its button stays as it is.
@@ -92,16 +94,21 @@ export function trackSave(form, button, status, { label = button?.textContent ??
       // Written only when it changes: a status line is read out each time its text is set, not on every key typed.
       const text = dirty ? tx("Unsaved changes") : savedAt ? tx("Saved at {0}", clock(savedAt)) : "";
       status.dataset.state = dirty ? "unsaved" : savedAt ? "saved" : "";
-      if (status.textContent !== text) status.textContent = text;
+      if (status.textContent !== text) {
+        if (quiet) status.setAttribute("aria-live", "off");
+        else status.removeAttribute("aria-live");
+        status.textContent = text;
+      }
       status.hidden = !text;
     }
   };
   // A page without MutationObserver (a minimal test DOM) draws the state once.
   if (typeof MutationObserver === "function") new MutationObserver(draw).observe(form, { attributes: true, attributeFilter: ["data-dirty"] });
   if (button && !create) {
-    // Enter in a field presses the default button too: with nothing changed it sends nothing and says so.
+    // Enter in a field presses the default button too: with nothing changed it sends nothing and says so. Each field is
+    // compared first, so a change that sent no event (a browser's autofill) is saved, not refused.
     button.addEventListener("click", (e) => {
-      if (form.dataset.dirty || !isGuarded(form) || button.getAttribute("aria-busy") === "true") return;
+      if (!isGuarded(form) || button.getAttribute("aria-busy") === "true" || hasChanges(form)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       toast(tx("No changes to save."), { tone: "info" });
@@ -112,10 +119,15 @@ export function trackSave(form, button, status, { label = button?.textContent ??
   queueMicrotask(draw);
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(draw);
   return {
-    /** After a save: «Saved at …» by the button and «Saved.» (or `text`) at the bottom of the window. */
-    saved(text = tx("Saved.")) {
+    /**
+     * After a save: «Saved at …» by the button and «Saved.» (or `text`) at the bottom of the window. `said`: a line of
+     * the view already tells screen readers (with what to do next), so this one is only shown.
+     */
+    saved(text = tx("Saved."), { said = false } = {}) {
       savedAt = new Date();
+      quiet = said;
       draw();
+      quiet = false;
       // busy() gives the button back after the save's handler ends: drawn again once it has.
       setTimeout(draw);
       // The status line (a live region) says «Saved at …» to screen readers.

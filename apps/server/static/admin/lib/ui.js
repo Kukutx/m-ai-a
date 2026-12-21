@@ -784,6 +784,17 @@ const drawn = new WeakMap();
 const touched = new WeakMap();
 /** Forms changed in a way no field's value shows (rows or languages added or removed, markUnsaved): changed until saved. */
 const reshaped = new WeakSet();
+/**
+ * The person's edits, counted per guarded form: the count at each field's last input or change, and at the form's last
+ * change of shape. A save sends the form as it is at its submit (`sent`: that count and each field's value); its done()
+ * takes as saved only what was not edited since, so what is typed while it runs stays unsaved.
+ */
+const edits = new WeakMap();
+const editedAt = new WeakMap();
+const reshapedAt = new WeakMap();
+const sent = new WeakMap();
+/** Per form, the save running now (busySubmit), until it ends: leaving waits for it, and a second submit adds nothing. */
+const running = new WeakMap();
 
 /** A field's value as the unsaved check compares it: on or off, the options chosen, else its text. */
 export function fieldValue(el) {
@@ -806,11 +817,52 @@ function differs(form) {
   for (const el of touched.get(form)) if (form.contains(el) && (!drawn.has(el) || fieldValue(el) !== drawn.get(el))) return true;
   return false;
 }
+/**
+ * Whether a field differs from what was drawn or saved, also when it sent no event: a browser's autofill or restore,
+ * or a script. Fields the person cannot change (read-only, off, hidden) and those of a one-off action are left out.
+ * The form is marked changed when one does.
+ */
+function recheck(form) {
+  if (differs(form)) return true;
+  for (const el of fieldsIn(form)) {
+    if (el.type === "file" || el.type === "hidden" || el.readOnly || el.disabled || !drawn.has(el) || el.closest('[data-unsaved="ignore"]')) continue;
+    if (fieldValue(el) === drawn.get(el)) continue;
+    touched.get(form).add(el);
+    form.dataset.dirty = "1";
+    return true;
+  }
+  return false;
+}
 function settle(form) {
   touched.get(form)?.clear();
   reshaped.delete(form);
+  sent.delete(form);
   delete form.dataset.dirty;
 }
+/** Whether the person changed `el` (or, without it, anything in the form) since the form was sent, to a value not sent. */
+function changedSince(form, at, el = null) {
+  for (const f of el ? [el] : fieldsIn(form)) if ((editedAt.get(f) ?? 0) > at.count && (!at.values.has(f) || fieldValue(f) !== at.values.get(f))) return true;
+  return !el && (reshapedAt.get(form) ?? 0) > at.count;
+}
+/**
+ * Whether the person changed `el`, or anything in `form`, while its save was running: a view that redraws the form or
+ * empties a field after the save does not then, and keeps what was typed (with its «Unsaved changes»).
+ */
+export function changedWhileSaving(form, el = null) {
+  const at = sent.get(form);
+  return !!at && changedSince(form, at, el);
+}
+// A guarded form's submit (its button, Enter, requestSubmit) sends it as it is now: noted before the view's handler
+// runs. One sent again while its save still runs sends nothing more (busySubmit).
+document.addEventListener(
+  "submit",
+  (e) => {
+    const form = e.target;
+    if (!touched.has(form) || running.has(form)) return;
+    sent.set(form, { count: edits.get(form) ?? 0, values: new Map(fieldsIn(form).map((el) => [el, fieldValue(el)])) });
+  },
+  true,
+);
 
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
@@ -836,8 +888,15 @@ export function guardUnsaved(form) {
     const update = (e) => {
       const t = e.target;
       if (t?.closest?.('[data-unsaved="ignore"]')) return;
-      if (t?.matches?.(FIELDS) && t.type !== "file") touched.get(form).add(t);
-      else reshaped.add(form);
+      const count = (edits.get(form) ?? 0) + 1;
+      edits.set(form, count);
+      if (t?.matches?.(FIELDS) && t.type !== "file") {
+        touched.get(form).add(t);
+        editedAt.set(t, count);
+      } else {
+        reshaped.add(form);
+        reshapedAt.set(form, count);
+      }
       if (differs(form)) form.dataset.dirty = "1";
       else delete form.dataset.dirty;
     };
@@ -846,8 +905,28 @@ export function guardUnsaved(form) {
   }
   guarded.add(form);
   return () => {
-    remember(form, form, "all");
-    settle(form);
+    const at = sent.get(form);
+    if (!at) {
+      remember(form, form, "all");
+      settle(form);
+      return true;
+    }
+    // Saved as it was sent: a field the person changed since keeps what was sent as its saved value, so it stays
+    // unsaved; any other takes what it shows now (also a value the view set after the save, such as a secret emptied).
+    sent.delete(form);
+    const sentTouched = touched.get(form);
+    for (const el of fieldsIn(form)) {
+      if ((editedAt.get(el) ?? 0) > at.count) {
+        if (at.values.has(el)) drawn.set(el, at.values.get(el));
+        continue;
+      }
+      drawn.set(el, fieldValue(el));
+      sentTouched.delete(el);
+    }
+    if ((reshapedAt.get(form) ?? 0) <= at.count) reshaped.delete(form);
+    if (differs(form)) form.dataset.dirty = "1";
+    else delete form.dataset.dirty;
+    return !form.dataset.dirty;
   };
 }
 /**
@@ -858,10 +937,15 @@ export function guardUnsaved(form) {
 const inClosedDialog = (el) => !!el.closest("dialog[data-modal]:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
+  return [...guarded].filter((f) => within.contains(f) && !inClosedDialog(f) && (f.dataset.dirty || recheck(f)));
 }
 /** Whether `form` is watched for unsaved changes (guardUnsaved): only then can its save tell «no changes» (lib/saving.js). */
 export const isGuarded = (form) => touched.has(form);
+/**
+ * Whether guarded `form` has changes not saved, its fields compared one by one with what was drawn or saved (also a
+ * change that sent no event): what its button checks before it says «No changes» (lib/saving.js).
+ */
+export const hasChanges = (form) => !!form.dataset.dirty || recheck(form);
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
 /** Whether `el` is in a guarded form with nothing unsaved: its fields show what was drawn or saved, not a draft. */
@@ -870,7 +954,10 @@ export const inSavedForm = (el) => [...guarded].some((f) => f.contains(el) && !f
 export function markUnsaved(el) {
   for (const f of guarded) {
     if (!f.contains(el)) continue;
+    const count = (edits.get(f) ?? 0) + 1;
+    edits.set(f, count);
     reshaped.add(f);
+    reshapedAt.set(f, count);
     f.dataset.dirty = "1";
   }
 }
@@ -894,8 +981,17 @@ const saveButtonOf = (form) => {
  * invalid, or a save that fails, keeps the form as it is, with the message in it.
  */
 async function saveBeforeLeaving(form, button) {
+  const settled = () => !form.isConnected || inClosedDialog(form) || !hasChanges(form);
+  // A save already running ends first (a failure shows in the form): what it saved is not sent again.
+  const end = () => running.get(form)?.then(
+    () => {},
+    () => {},
+  );
+  await end();
+  if (settled()) return true;
   form.requestSubmit(button);
-  // A save runs while its button is busy (busySubmit): its end is when the button is given back.
+  await end();
+  // A save that does not go through busySubmit runs while its button is busy: its end is when the button is given back.
   if (working.has(button)) {
     await new Promise((resolve) => {
       const watch = new MutationObserver(() => {
@@ -906,7 +1002,16 @@ async function saveBeforeLeaving(form, button) {
       watch.observe(button, { attributes: true, attributeFilter: ["aria-busy"] });
     });
   }
-  return !form.isConnected || inClosedDialog(form) || !form.dataset.dirty;
+  return settled();
+}
+/** How long leaving waits for a save already running before it asks (a save with no answer would hold the page). */
+const LEAVE_WAIT_MS = 15_000;
+/** The saves running in `within`: leaving waits for them, so one that fails stays on the page with its reason. */
+const savesIn = (within) => [...guarded].filter((f) => running.has(f) && within.contains(f)).map((f) => running.get(f));
+async function savesEnd(runs) {
+  let timer;
+  await Promise.race([Promise.allSettled(runs), new Promise((resolve) => (timer = setTimeout(resolve, LEAVE_WAIT_MS)))]);
+  clearTimeout(timer);
 }
 /**
  * Asks what to do with unsaved changes before leaving: «Save» (when one form has them and can be saved from here),
@@ -937,6 +1042,9 @@ function leaveChoice(canSave) {
 }
 /** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
 export async function mayLeave(within = document) {
+  // Saved and left at once: the save ends first, and only what it did not save is asked about.
+  const runs = savesIn(within);
+  if (runs.length) await savesEnd(runs);
   const dirty = dirtyForms(within);
   if (dirty.length) {
     const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
@@ -1337,7 +1445,18 @@ document.addEventListener(
 export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
-  return busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  // The form's save while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
+  if (form instanceof HTMLFormElement && !running.has(form)) {
+    const at = sent.get(form);
+    running.set(form, run);
+    const end = () => {
+      if (running.get(form) === run) running.delete(form);
+      if (sent.get(form) === at) sent.delete(form);
+    };
+    run.then(end, end);
+  }
+  return run;
 }
 
 /**

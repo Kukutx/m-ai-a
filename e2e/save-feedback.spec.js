@@ -29,6 +29,21 @@ async function askAsVisitor(page, baseURL, question) {
   await expect.poll(async () => (await (await page.request.get(`/v1/runs/${run}`, { headers: { ...visitor, authorization: `Bearer ${session}` } })).json()).status).toBe("completed");
 }
 
+/**
+ * Settings' saves held until the test answers them: returns `answer`, which lets the oldest one held reach the server.
+ * `bodies` gets what each save sent.
+ */
+async function holdPatches(page, bodies = []) {
+  const waiting = [];
+  await page.route("**/v1/admin/settings", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    bodies.push(route.request().postDataJSON());
+    await new Promise((resolve) => waiting.push(resolve));
+    return route.fallback();
+  });
+  return () => waiting.shift()?.();
+}
+
 test.describe.configure({ mode: "serial" });
 
 test("a page form says what its save did: nothing to save, unsaved, refused with the change kept, saved at a time", async ({ page }) => {
@@ -122,15 +137,172 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     await expect(page).toHaveURL(/#\/settings$/);
     await expect(form.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
 
-    // Saved: the next page opens, and the change is on the server.
+    // Saved: the page stays until the server answers (the address changes first), then the next page opens, and the
+    // change is on the server.
     await page.unroute("**/v1/admin/settings");
+    const answer = await holdPatches(page);
     await page.locator('.nav [data-view="overview"]').click();
     await ask.getByRole("button", { name: "Save" }).click();
+    await expect(form.locator('.save-bar button[type="submit"]')).toHaveText("Saving…");
+    await page.waitForTimeout(500);
+    await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
+    answer();
+    await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
     await expect(page).toHaveURL(/#\/overview$/);
     expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await adminApi(page, "PATCH", "/settings", { weeklyDigest: before.weeklyDigest });
+  }
+});
+
+test("a change typed while Settings saves stays unsaved; leaving during a save waits for it and sends nothing twice", async ({ page }) => {
+  const before = await adminApi(page, "GET", "/settings");
+  const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
+  const bodies = [];
+  let answer = () => {};
+  try {
+    await signIn(page);
+    await openPage(page, "settings");
+    const form = dataForm(page);
+    const budget = form.locator('input[name="dailyTokenBudget"]');
+    const save = form.locator('.save-bar button[type="submit"]');
+    const status = form.locator(".save-bar .save-status");
+    answer = await holdPatches(page, bodies);
+
+    // 100 sent, 200 typed before the server answered: 100 is saved, 200 stays unsaved and leaving asks about it.
+    await budget.fill("100");
+    await save.click();
+    await expect.poll(() => bodies.length).toBe(1);
+    await budget.fill("200");
+    answer();
+    await expect(toast(page)).toHaveText("Saved.");
+    await expect(status).toHaveText("Unsaved changes");
+    await expect(save).toHaveText("Save");
+    await expect(budget).toHaveValue("200");
+    expect((await adminApi(page, "GET", "/settings")).dailyTokenBudget).toBe(100);
+    await page.locator('.nav [data-view="overview"]').click();
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Keep editing" }).click();
+    await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
+    await expect(budget).toHaveValue("200");
+
+    // Saved, then another page at once: no question, the page stays until the server answers, sent once.
+    await save.click();
+    await expect.poll(() => bodies.length).toBe(2);
+    await page.locator('.nav [data-view="overview"]').click();
+    await page.waitForTimeout(500);
+    await expect(ask).toHaveCount(0);
+    await expect(shown(page)).toHaveAttribute("data-route", "#/settings");
+    answer();
+    await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    await expect(ask).toHaveCount(0);
+    expect(bodies.map((b) => b.dailyTokenBudget)).toEqual([100, 200]);
+    expect((await adminApi(page, "GET", "/settings")).dailyTokenBudget).toBe(200);
+  } finally {
+    answer();
+    answer();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await adminApi(page, "PATCH", "/settings", { dailyTokenBudget: before.dailyTokenBudget ?? null });
+  }
+});
+
+test("Operator hours and single sign-on keep what is typed while they save: not drawn again, the new secret not emptied", async ({ page }) => {
+  const held = [];
+  const hold = () => new Promise((resolve) => held.push(resolve));
+  const answer = () => held.shift()?.();
+  // Both answered here: the server's hours and sign-on are not the point.
+  const hours = { timeZone: "Europe/Rome", weekly: { mon: [{ from: "09:00", to: "13:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, exceptions: [], outsideHours: "contact", message: null };
+  const puts = [];
+  await page.route("**/v1/admin/operator-hours", async (route) => {
+    if (route.request().method() !== "PUT") return route.fulfill({ json: { hours, status: null } });
+    const body = route.request().postDataJSON();
+    puts.push(body);
+    await hold();
+    return route.fulfill({ json: { hours: body.hours, status: null } });
+  });
+  await page.route("**/v1/admin/sso", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    puts.push(route.request().postDataJSON());
+    await hold();
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  try {
+    await signIn(page);
+    await openPage(page, "hours");
+    const zone = shown(page).getByLabel("Time zone");
+    const hoursForm = shown(page).locator("form", { has: page.getByLabel("Time zone") });
+    await zone.selectOption("America/New_York");
+    await hoursForm.locator('.save-bar button[type="submit"]').click();
+    await expect.poll(() => puts.length).toBe(1);
+    await zone.selectOption("Asia/Tokyo");
+    answer();
+    await expect(toast(page)).toHaveText("Saved.");
+    await expect(zone).toHaveValue("Asia/Tokyo");
+    await expect(hoursForm.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
+    expect(puts[0].hours.timeZone).toBe("America/New_York");
+    await page.locator('.nav [data-view="team"]').click();
+    const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Leave without saving" }).click();
+
+    await expect(shown(page)).toHaveAttribute("data-route", /^#\/team/);
+    const sso = shown(page).locator("form", { has: page.locator('input[name="clientSecret"]') });
+    await sso.locator('input[name="issuer"]').fill("https://login.example.com/v2.0");
+    await sso.locator('input[name="clientId"]').fill("client-e2e");
+    const secret = sso.locator('input[name="clientSecret"]');
+    const status = sso.locator(".save-bar .save-status");
+    // Saved with nothing typed meanwhile: the secret box empties (stored, never shown). One line is read out for the
+    // save, the notice with what to do next; the time by the button is only shown.
+    await secret.fill("secret-one");
+    await sso.locator('.save-bar button[type="submit"]').click();
+    await expect.poll(() => puts.length).toBe(2);
+    answer();
+    await expect(sso.getByText(/^Saved\./)).toBeVisible();
+    await expect(secret).toHaveValue("");
+    await expect(status).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    await expect(status).toHaveAttribute("aria-live", "off");
+    // A new secret typed while the save runs is not the one saved: it stays, unsaved.
+    await secret.fill("secret-two");
+    await sso.locator('.save-bar button[type="submit"]').click();
+    await expect.poll(() => puts.length).toBe(3);
+    await secret.fill("secret-three");
+    answer();
+    await expect(toast(page)).toHaveText("Saved.");
+    await expect(secret).toHaveValue("secret-three");
+    await expect(status).toHaveText("Unsaved changes");
+    expect(puts.slice(1).map((p) => p.clientSecret)).toEqual(["secret-one", "secret-two"]);
+  } finally {
+    while (held.length) answer();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+test("the greeting on taking over: a changed text asks before leaving, and its save says when", async ({ page }) => {
+  const before = await adminApi(page, "GET", "/saved-replies/greeting");
+  try {
+    await signIn(page);
+    // Not in the menu: opened from the Inbox.
+    await page.evaluate(() => (location.hash = "#/replies"));
+    await expect(shown(page)).toHaveAttribute("data-route", "#/replies");
+    const card = shown(page).locator(".card", { has: page.getByRole("heading", { name: "Greeting when taking over" }) });
+    const form = card.locator("form");
+    await card.getByText("Change the text", { exact: true }).click();
+    const text = form.locator("textarea").first();
+    await text.fill("Buongiorno, sono {operator}: la seguo io da qui.");
+    await expect(form.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
+    await page.locator('.nav [data-view="overview"]').click();
+    const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Keep editing" }).click();
+    await expect(text).toHaveValue("Buongiorno, sono {operator}: la seguo io da qui.");
+    await form.locator('.save-bar button[type="submit"]').click();
+    await expect(form.locator(".save-bar .save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    await expect(form.locator('.save-bar button[type="submit"]')).toHaveText("No changes");
+    await openPage(page, "overview");
+    await expect(ask).toHaveCount(0);
+  } finally {
+    await adminApi(page, "PUT", "/saved-replies/greeting", { enabled: before.enabled, texts: before.texts });
   }
 });
 

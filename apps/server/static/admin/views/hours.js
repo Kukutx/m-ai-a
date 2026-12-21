@@ -2,7 +2,7 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, markUnsaved, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
 import { field, narrow, saveBar } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 
@@ -375,6 +375,13 @@ function draw(main, view, savedAt = null) {
         busySubmit(e, async () => {
           try {
             const saved = await api("PUT", "/operator-hours", inputOf(s));
+            // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+            if (changedWhileSaving(form)) {
+              done();
+              msg.replaceChildren();
+              bar?.saved();
+              return;
+            }
             done();
             // Drawn again from what the server saved, with «Saved at …» by the button and the message at the bottom.
             main.replaceChildren();
@@ -399,7 +406,8 @@ function draw(main, view, savedAt = null) {
     schedule,
   );
   // Save with its state, in view at the bottom while the week is longer than the window.
-  form.append(write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }).el : msg);
+  const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }) : null;
+  form.append(bar ? bar.el : msg);
   const done = guardUnsaved(form);
   if (!write) readOnly(form);
 
