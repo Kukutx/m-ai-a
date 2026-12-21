@@ -14,7 +14,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnthropicChat } from "../src/models/anthropic.js";
 import { maskSecrets } from "../src/lib/secrets.js";
-import { listProviderModels, targetProblem, testConnection } from "../src/models/connections.js";
+import { keyFormatError, listProviderModels, targetProblem, testConnection } from "../src/models/connections.js";
 import { AWS_BEDROCK } from "../src/models/endpointRegions.js";
 import { modelProblem } from "../src/models/problems.js";
 import { defaultRegion, serviceName } from "../src/models/region.js";
@@ -256,7 +256,15 @@ describe("Claude on AWS Bedrock's Messages API", () => {
   it("sends a Bedrock API key only to AWS Bedrock's own address, over https, whatever the kind", () => {
     const keys = ["ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", "bedrock-api-key-dGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5"];
     // Pasted with spaces or a line break around it, as an API client may send it.
-    const padded = [" ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", "\tbedrock-api-key-dGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5\n"];
+    // Pasted with more than the key: spaces or a line break, `Bearer `, AWS's variable, quotes, a character trim() keeps.
+    const padded = [
+      " ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      "\tbedrock-api-key-dGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5\n",
+      "Bearer ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      "AWS_BEARER_TOKEN_BEDROCK=ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      '"ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw"',
+      "\u0085ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+    ];
     const elsewhere = [
       "https://api.anthropic.com",
       "https://llm-gateway.example.com/anthropic",
@@ -293,6 +301,26 @@ describe("Claude on AWS Bedrock's Messages API", () => {
     }
     // Another address over http keeps its rules (a server on this network).
     expect(targetProblem({ provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", apiKey: null })).toBeNull();
+  });
+
+  it("takes the key alone: a value with more than the key is refused, at apiKey", () => {
+    const refused = [
+      "Bearer ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      "AWS_BEARER_TOKEN_BEDROCK=ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      '"ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw"',
+      "\u0085ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      " ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      "sk-ant-test-000000000000\n",
+      "'sk-test-000000000000'",
+      "sk-test-0000\u200b0000",
+    ];
+    for (const apiKey of refused) {
+      expect(keyFormatError(apiKey), JSON.stringify(apiKey)).toMatchObject({ code: "bad_request", details: [{ path: "apiKey", reason: "key_format" }] });
+    }
+    // Keys alone, base64 padding at the end included; no key at all.
+    for (const apiKey of ["ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", "bedrock-api-key-dGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5JTI2WC1BbXo9MA==", "sk-ant-api03-abc_DEF-123", "sk-proj-a/b+c=", null, undefined]) {
+      expect(keyFormatError(apiKey), String(apiKey)).toBeNull();
+    }
   });
 
   it("knows Bedrock's address with a trailing dot in its host", () => {

@@ -34,6 +34,7 @@ import {
   probeTarget,
   regionOutsideEu,
   targetError,
+  keyFormatError,
   targetProblem,
   testConnection,
   toModelConnection,
@@ -107,10 +108,14 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "and an AWS Bedrock address not ending in `/anthropic` one with `reason: \"bedrock_address_path\"`. " +
         "A Bedrock API key (`ABSK…`, `bedrock-api-key-…`) goes only to AWS Bedrock's own address (`bedrock-runtime.<region>.amazonaws.com`, its VPC endpoints, `bedrock-mantle`), " +
         "whatever the provider: another address is also `bedrock_address_required`; AWS Bedrock's address over `http://` is `bedrock_address_https`. " +
+        "An `apiKey` with more than the key (a space or line break, a quote, a character outside printable ASCII, `=` before its end: `Bearer …`, `NAME=…`) is a 400 with `reason: \"key_format\"` at `apiKey`, here, on `PATCH`, `/test` and `/models` (1.0.55). " +
+        "A connection saved before these address rules that they refuse answers no calls (logged once) and reads `addressRefused` with the reason; a stored `region: \"eu\"` the `region_outside_eu` rule refuses reads as the default. " +
         "Other replicas load the change within 15 seconds.",
       auth: "admin", body: ModelConnectionInput, response: { status: 201, schema: ModelConnection },
     },
     async (c, { body }) => {
+      const keyFormat = keyFormatError(body.apiKey);
+      if (keyFormat) throw keyFormat;
       const problem = targetProblem(body);
       if (problem) throw targetError(problem);
       if (privateProblem(body, deps.allowPrivate)) throw outsidePrivate();
@@ -147,6 +152,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       assertDestinationAsRead(current, body);
       // A key sent is compared with the stored one under the lock (the same key sent again changes nothing): checked there.
       assertKeyAsRead(current, body, givesApproval(current, { ...body, apiKey: undefined }));
+      const keyFormat = keyFormatError(body.apiKey);
+      if (keyFormat) throw keyFormat;
       const problem = targetProblem({
         provider: body.provider ?? current.provider,
         baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
@@ -193,6 +200,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       if (!body.model) throw badRequest("model is required");
+      const keyFormat = keyFormatError(body.apiKey);
+      if (keyFormat) throw keyFormat;
       const target = await probeTarget(deps, tid(c), body, s.log);
       return c.json(await testConnection(target, deps.allowPrivate, s.log));
     });
@@ -207,6 +216,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ModelConnectionProbe, response: { status: 200, schema: ModelList },
     },
     async (c, { body }) => {
+      const keyFormat = keyFormatError(body.apiKey);
+      if (keyFormat) throw keyFormat;
       const target = await probeTarget(deps, tid(c), body, s.log);
       try {
         return c.json({ models: await listProviderModels(target, deps.allowPrivate) });

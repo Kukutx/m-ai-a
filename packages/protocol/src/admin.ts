@@ -2345,6 +2345,11 @@ export const ModelConnection = z.object({
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
   /**
+   * Saved before AWS Bedrock's address rules, which refuse it now (the reason a save gets): it answers no calls until its
+   * address or key is changed (1.0.55). Absent when they allow it.
+   */
+  addressRefused: z.enum(["bedrock_address_required", "bedrock_address_path", "bedrock_address_https"]).optional(),
+  /**
    * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
    * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
    */

@@ -1371,6 +1371,8 @@
 "{0}: Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic.": "{0}: Claude su AWS Bedrock risponde all'indirizzo che termina con /anthropic, per esempio https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic.",
 "{0}: AWS Bedrock's address starts with https://, so that the key is never sent unencrypted.": "{0}: l'indirizzo di AWS Bedrock inizia con https://, così la chiave non viaggia mai in chiaro.",
 "The API key is missing: enter it.": "Manca la chiave API: inseriscila.",
+"{0}: paste only the key, without spaces or line breaks, quotes, «Bearer» or a variable's name.": "{0}: incolla solo la chiave, senza spazi o a capo, virgolette, «Bearer» o il nome di una variabile.",
+"Not used: an AWS Bedrock key goes only to AWS Bedrock's own address, over https. Correct the address or the key with Edit.": "Non in uso: una chiave di AWS Bedrock va solo all'indirizzo di AWS Bedrock, in https. Correggi l'indirizzo o la chiave con Modifica.",
 "A key is saved (…{0}). Leave empty to keep it.": "C'è una chiave salvata (…{0}). Lascia vuoto per mantenerla.",
 "Not shown again after saving.": "Dopo il salvataggio non sarà più visibile.",
 "Only if the server asks for one. Stored encrypted.": "Solo se il server la richiede. Salvata cifrata.",

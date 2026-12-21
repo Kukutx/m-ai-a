@@ -12,6 +12,7 @@ import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR, readVendor, writeVendor } from "../src/lib/vendor.js";
 import { updateConnection } from "../src/models/connections.js";
+import { encrypt } from "../src/lib/crypto.js";
 import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ENDPOINT_FAMILIES } from "../src/models/endpointRegions.js";
@@ -394,7 +395,8 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     // A row saved In the EU before this rule is asked again by any change of where it runs, its stored region counting.
     await sql`UPDATE model_connections SET model = 'global.anthropic.claude-haiku-5-5' WHERE id = ${created.id}`;
     await refused("PATCH", at, { provider: "anthropic" });
-    expect(await admin("PATCH", at, { name: "Renamed only" })).toMatchObject({ region: "eu" });
+    // Meanwhile it reads as the default for its address and model: In the EU is not true there.
+    expect(await admin("PATCH", at, { name: "Renamed only" })).toMatchObject({ region: "non_eu", regionAuto: true });
     expect(await admin("PATCH", at, { provider: "anthropic", region: null })).toMatchObject({ region: "non_eu", regionAuto: true });
     // The answers carry the key's last characters only.
     const listed = JSON.stringify(await admin("GET", "/model-connections"));
@@ -431,10 +433,24 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
       "https://bedrock-runtime.eu-south-1.amazonaws.com.attacker.example/anthropic",
       "https://bedrock-runtime.eu-south-1.amazonaws.com@attacker.example/anthropic",
     ]) {
-      const absk = { ...bedrock, apiKey: " ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", baseUrl };
+      const absk = { ...bedrock, apiKey: "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw", baseUrl };
       await refusedAt("/model-connections", absk, "bedrock_address_required");
       await refusedAt("/model-connections/test", absk, "bedrock_address_required");
       await refusedAt("/model-connections/models", absk, "bedrock_address_required");
+    }
+    // The key pasted with more than the key: refused as such, at apiKey, before anything else.
+    for (const apiKey of [
+      " ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      "Bearer ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      "AWS_BEARER_TOKEN_BEDROCK=ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+      '"ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw"',
+      "\u0085ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw",
+    ]) {
+      for (const path of ["/model-connections", "/model-connections/test", "/model-connections/models"]) {
+        const r = await call(app, adminKey, "POST", `/v1/admin${path}`, { ...bedrock, apiKey, baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic" });
+        expect(r.status, `${path} ${JSON.stringify(apiKey)}`).toBe(400);
+        expect(r.body.error.details).toEqual([expect.objectContaining({ path: "apiKey", reason: "key_format" })]);
+      }
     }
     await refusedAt("/model-connections", { ...bedrock, baseUrl: "http://bedrock-runtime.eu-south-1.amazonaws.com/anthropic" }, "bedrock_address_https");
     // With the address it is saved, the id without its spaces; taking the address away later is refused too.
@@ -444,6 +460,60 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     // A Claude model of Anthropic's own API keeps working without an address.
     const own = await admin("POST", "/model-connections", { name: "Claude API", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
     for (const id of [saved.id, own.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
+  });
+
+  it("refuses a Bedrock key typed in a change for a connection at another address, at the route and under the lock", async () => {
+    const absk = "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw";
+    const gateway = await admin("POST", "/model-connections", { name: "Gateway (key change)", provider: "anthropic", baseUrl: "https://llm-gateway.example.com", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
+    const own = await admin("POST", "/model-connections", { name: "Claude API (key change)", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
+    const at = (reason: string) => ({ details: [expect.objectContaining({ path: "baseUrl", reason })] });
+    for (const [id, patch] of [
+      [gateway.id, { apiKey: absk }],
+      [gateway.id, { apiKey: absk, baseUrl: null }],
+      [gateway.id, { apiKey: absk, baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com.attacker.example/anthropic" }],
+      [own.id, { apiKey: absk }],
+    ] as const) {
+      const r = await call(app, adminKey, "PATCH", `/v1/admin/model-connections/${id}`, patch);
+      expect(r.status, JSON.stringify(patch)).toBe(400);
+      expect(r.body.error).toMatchObject(at("bedrock_address_required"));
+      // Under the lock as well, for a change that reaches it.
+      await expect(updateConnection({ sql, key: built[0]!.secretsKey, allowPrivate: false }, tenantId, id, patch)).rejects.toMatchObject(at("bedrock_address_required"));
+    }
+    // Nothing was saved: the keys stay the ones typed first.
+    const rows = await sql<{ id: string; api_key_hint: string | null; base_url: string | null }[]>`SELECT id, api_key_hint, base_url FROM model_connections WHERE id IN ${sql([gateway.id, own.id])}`;
+    expect(rows.map((x) => [x.api_key_hint, x.base_url]).sort()).toEqual([["0000", "https://llm-gateway.example.com"], ["0000", null]].sort());
+    for (const id of [gateway.id, own.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
+  });
+
+  it("leaves out a connection saved before the address rules that they refuse, and reads an In the EU they refuse as the default", async () => {
+    const s = built[0]!;
+    const absk = "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw";
+    const make = (name: string, baseUrl: string | null) => admin("POST", "/model-connections", { name, provider: "anthropic", ...(baseUrl ? { baseUrl } : {}), model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
+    const own = await make("Legacy (own API)", null);
+    const gateway = await make("Legacy (gateway)", "https://llm-gateway.example.com");
+    const http = await make("Legacy (http)", "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic");
+    const fine = await make("Legacy (fine)", "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic");
+    // As a release before these rules could save them (a new version of each row, as after an upgrade): a Bedrock key at
+    // Anthropic's API, at a gateway, over http.
+    const enc = encrypt(s.secretsKey, absk);
+    await sql`UPDATE model_connections SET api_key_enc = ${enc}, updated_at = now() WHERE id IN ${sql([own.id, gateway.id, http.id, fine.id])}`;
+    await sql`UPDATE model_connections SET base_url = 'http://bedrock-runtime.eu-south-1.amazonaws.com/anthropic' WHERE id = ${http.id}`;
+    // In the EU stored for a global profile, which the rule refuses now.
+    await sql`UPDATE model_connections SET model = 'global.anthropic.claude-haiku-5-5', region = 'eu' WHERE id = ${fine.id}`;
+    await s.connections.refresh();
+    const tenant = s.models.forTenant(tenantId);
+    for (const c of [own, gateway, http]) expect(tenant.deployment(c.id), c.name).toBeNull();
+    expect(tenant.deployment(fine.id)).not.toBeNull();
+    // Its calls no longer carry In the EU: the default for its address and model applies.
+    expect(tenant.deployment(fine.id)!.region).not.toBe("eu");
+    const list = (await admin("GET", "/model-connections")) as { id: string; addressRefused?: string; region: string; regionAuto: boolean }[];
+    const byId = (id: string) => list.find((x) => x.id === id)!;
+    expect(byId(own.id).addressRefused).toBe("bedrock_address_required");
+    expect(byId(gateway.id).addressRefused).toBe("bedrock_address_required");
+    expect(byId(http.id).addressRefused).toBe("bedrock_address_https");
+    expect(byId(fine.id)).not.toHaveProperty("addressRefused");
+    expect(byId(fine.id)).toMatchObject({ region: "non_eu", regionAuto: true });
+    for (const c of [own, gateway, http, fine]) await admin("DELETE", `/model-connections/${c.id}`, undefined, 204);
   });
 
   it("checks In the EU and AWS's address on the row it writes, under its lock, not on the one the route read", async () => {

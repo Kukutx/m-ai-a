@@ -93,6 +93,7 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
   hasApiKey: r.api_key_enc !== null,
   apiKeyHint: r.api_key_hint,
   apiKeyUnreadable: isUnreadable(key, r.api_key_enc),
+  ...withReason(savedAddressProblem(r, key)),
   apiKeyVersion: keyVersion(r.api_key_enc),
   aliases: r.aliases,
   vision: r.vision,
@@ -105,7 +106,7 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
   availableUntil: dayOf(r.available_until),
   ...availabilityOf(dayOf(r.available_until), warnDays, new Date(), timeZone),
   outputMarking: r.output_marking ?? null,
-  ...regionOf({ provider: r.provider, baseUrl: r.base_url, model: r.model, region: storedRegion(r.region) }, hostingCountry),
+  ...regionOf({ provider: r.provider, baseUrl: r.base_url, model: r.model, region: savedRegion(r) }, hostingCountry),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -353,12 +354,44 @@ export interface TargetProblem {
 // AWS Bedrock's model ids (`anthropic.…` with an optional inference profile, `eu.`, `global.`, `us-gov.`…) and its API keys
 // (long-term `ABSK…`, short-term `bedrock-api-key-…`): never for Anthropic's own API.
 const BEDROCK_MODEL = /^([a-z]{2,6}(-[a-z]+)?\.)?anthropic\./i;
-const BEDROCK_KEY = /^(?:ABSK|bedrock-api-key-)/;
+// Found anywhere in the value, as lib/secrets.ts masks it: also pasted after `Bearer `, a variable's name or a quote.
+const BEDROCK_KEY = /(?:^|[^A-Za-z0-9+/_-])(?:ABSK[A-Za-z0-9+/]{20,}|bedrock-api-key-[A-Za-z0-9+/_%-]{20,})/;
+// More than the key: a space or line break anywhere (`Bearer …`), a character outside printable ASCII, a quote, or `=`
+// before the end (`NAME=…`; base64 padding at the end stays).
+const KEY_EXTRA = /[^\x21-\x7e]|["'`]|=(?!=*$)/;
+
+/** A key typed with more than the key (400 `key_format` at `apiKey`): it would be sent and stored as typed. */
+export function keyFormatError(apiKey: string | null | undefined): ApiError | null {
+  if (typeof apiKey !== "string" || !KEY_EXTRA.test(apiKey)) return null;
+  const message = "paste only the key: without spaces or line breaks, quotes, `Bearer ` or a variable's name";
+  return badRequest(message, [{ path: "apiKey", message, code: "custom", reason: "key_format" }]);
+}
+
+/** The address rule of AWS Bedrock that refuses a saved connection with its key now, or null (also when the key cannot be read). */
+export function savedAddressProblem(r: Pick<ModelConnectionRow, "provider" | "base_url" | "model" | "api_key_enc">, key: Buffer): TargetProblem["reason"] | null {
+  let apiKey: string | null = null;
+  if (r.api_key_enc) {
+    try {
+      apiKey = decrypt(key, r.api_key_enc);
+    } catch {
+      return null;
+    }
+  }
+  return targetProblem({ provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey })?.reason ?? null;
+}
+
+/** A saved region, where In the EU set before AWS Bedrock's rule that now refuses it reads as the default for its address. */
+export function savedRegion(r: Pick<ModelConnectionRow, "provider" | "base_url" | "model" | "region">): Region | null {
+  const s = storedRegion(r.region);
+  return s === "eu" && euSettingUntrue({ provider: r.provider, baseUrl: r.base_url, model: r.model }) ? null : s;
+}
+
+const withReason = (reason: TargetProblem["reason"] | null) => (reason ? { addressRefused: reason } : {});
 const BEDROCK_EXAMPLE = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
 
 export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey"> & { model?: string | undefined }): TargetProblem | null {
   const bedrock = serviceName(t) === AWS_BEDROCK;
-  const bedrockKey = BEDROCK_KEY.test(t.apiKey?.trim() ?? "");
+  const bedrockKey = BEDROCK_KEY.test(t.apiKey ?? "");
   // A Bedrock API key goes only to AWS Bedrock's own address (its host as a URL parses it, anchored), whatever the kind.
   if (bedrockKey && t.baseUrl && !bedrock) {
     return {
@@ -571,6 +604,8 @@ export class ConnectionSync {
   private running: Promise<void> | null = null;
   /** id -> updated_at of the deployments built last time, to rebuild only what changed. */
   private built = new Map<string, { stamp: number; model: ChatModel; target: string }>();
+  /** Connections left out by the address rules, by id and version, logged once. */
+  private refusedLogged = new Set<string>();
 
   constructor(
     private readonly d: ConnectionDeps,
@@ -615,12 +650,19 @@ export class ConnectionSync {
         // A key that cannot be read (logged once): the model is left out until it is entered again.
         if (r.api_key_enc && apiKey === null) continue;
         if (r.provider === "anthropic" && !apiKey) continue;
+        // Saved before AWS Bedrock's address rules (its key elsewhere, over http): left out, and said once per version.
+        const refused = targetProblem({ provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey })?.reason;
+        if (refused) {
+          if (!this.refusedLogged.has(`${r.id}:${stamp}`)) this.log.warn({ connection: r.id, tenantId: r.tenant_id, reason: refused }, "model connection left out: AWS Bedrock's address rules refuse it");
+          this.refusedLogged.add(`${r.id}:${stamp}`);
+          continue;
+        }
         entry = {
           stamp,
           // What its calls go to: a change forgets its failures (ModelRegistry.setTenantDeployments).
           target: createHash("sha256").update(JSON.stringify([r.provider, r.base_url, r.model, apiKey])).digest("base64url"),
           model: buildChatModel(
-            { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: storedRegion(r.region) },
+            { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: savedRegion(r) },
             this.d.allowPrivate,
             this.d.firstTokenTimeoutMs,
             this.d.stallTimeoutMs,

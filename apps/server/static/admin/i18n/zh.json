@@ -1371,6 +1371,8 @@
 "{0}: Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic.": "{0}：AWS Bedrock 上的 Claude 在以 /anthropic 结尾的地址上应答，例如 https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic。",
 "{0}: AWS Bedrock's address starts with https://, so that the key is never sent unencrypted.": "{0}：AWS Bedrock 的地址以 https:// 开头，这样密钥绝不会以明文发送。",
 "The API key is missing: enter it.": "缺少 API 密钥：请输入。",
+"{0}: paste only the key, without spaces or line breaks, quotes, «Bearer» or a variable's name.": "{0}：只粘贴密钥本身，不要带空格或换行、引号、“Bearer”或变量名。",
+"Not used: an AWS Bedrock key goes only to AWS Bedrock's own address, over https. Correct the address or the key with Edit.": "未使用：AWS Bedrock 的密钥只会通过 https 发送到 AWS Bedrock 自己的地址。请用“编辑”改正地址或密钥。",
 "A key is saved (…{0}). Leave empty to keep it.": "已保存一个密钥（…{0}）。留空则保留。",
 "Not shown again after saving.": "保存后不再显示。",
 "Only if the server asks for one. Stored encrypted.": "仅在服务器要求时填写。加密保存。",
