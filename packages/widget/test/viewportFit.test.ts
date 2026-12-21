@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fitViewport } from "../src/viewport-fit.js";
 
 /** A visual viewport the test moves: a phone's keyboard opening shrinks it, a pinch zoom scales it. */
@@ -27,7 +27,6 @@ function conversation(top: number) {
   Object.defineProperty(b, "scrollHeight", { value: 1000, configurable: true });
   Object.defineProperty(b, "clientHeight", { value: 300, configurable: true });
   Object.defineProperty(b, "scrollTop", { value: top, writable: true, configurable: true });
-  b.scrollTo = vi.fn() as never;
   return b;
 }
 
@@ -45,7 +44,7 @@ describe("the full-screen panel follows the visible part of the page (1.0.55)", 
     expect(panel.classList.contains("ga-vv")).toBe(true);
     expect(panel.style.getPropertyValue("--ga-vv-height")).toBe("420px");
     expect(panel.style.getPropertyValue("--ga-vv-top")).toBe("30px");
-    expect(body.scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "instant" });
+    expect(body.scrollTop).toBe(1000);
     // The keyboard closing gives the window's height back.
     vv.height = 800;
     vv.offsetTop = 0;
@@ -64,7 +63,7 @@ describe("the full-screen panel follows the visible part of the page (1.0.55)", 
     vv.dispatchEvent(new Event("resize"));
     await frame();
     expect(panel.classList.contains("ga-vv")).toBe(true);
-    expect(body.scrollTo).not.toHaveBeenCalled();
+    expect(body.scrollTop).toBe(100);
     stop();
   });
 

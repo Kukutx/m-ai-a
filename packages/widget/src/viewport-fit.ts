@@ -24,7 +24,8 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
       panel.style.setProperty("--ga-vv-height", `${vv.height}px`);
       panel.classList.add("ga-vv");
     } else clear();
-    if (atEnd && b) b.scrollTo({ top: b.scrollHeight, behavior: "instant" });
+    // scrollTop, not scrollTo({ behavior: "instant" }): browsers before 2023 refuse that value with a TypeError.
+    if (atEnd && b) b.scrollTop = b.scrollHeight;
   };
   const later = () => {
     if (!frame) frame = requestAnimationFrame(apply);
