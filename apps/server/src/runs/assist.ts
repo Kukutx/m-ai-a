@@ -389,7 +389,8 @@ export interface TurnPassages {
  * earlier service, first, then the follow-up's own ("e la carbonara?" after the waste tax: the recipe page or nothing).
  * One that only says who it is for ("e per i pensionati?", "and for students?": GROUP_WORDS) asks the earlier question
  * for them: never a new topic, only passages of the earlier service; when none names them, a model gets the service's
- * pages as context (never quoted), an answer that only quotes nothing.
+ * pages as context (never quoted), an answer that only quotes nothing. A thing of its own that no passage names gets
+ * nothing, with a model too.
  *
  * A follow-up that only asks about the earlier topic ("e quanto costa?", "dove?", "and the price?") or asks nothing of
  * its own goes on with it: first the passages of the second search that hold more than half of the follow-up's own
@@ -479,11 +480,13 @@ export async function turnPassages(
     // page has a TARI desk: that desk first, then the waste tax's pages).
     const kept = mine.filter((x) => (narrows ? x.verified || ofService(x) : ofIt(x) || aboutWords(asked.subject)(x)));
     const given = first.length ? merged([...first, ...kept], queryTokens(also)) : kept;
-    // When nothing given names it, a model also gets the earlier service's pages (the earlier topic's, when no title
-    // names its service), as context it may use and an answer that only quotes never quotes ("e per i pensionati?",
-    // "In welchem Saal ist das?": the model says what the pages say, or that they do not say). Never another service's.
+    // Only who it is for, when nothing given names them: a model also gets the earlier service's pages (the earlier
+    // topic's, when no title names its service), as context it may use and an answer that only quotes never quotes
+    // ("e per i pensionati?": the model says what the pages say, or that they do not say). Never another service's.
+    // A thing of its own that nothing names ("e per il passaporto?" after the identity card) gets none: the service's
+    // pages would answer for another thing (its price, how to pay it), so the answer says the site has nothing on it.
     const namesAny = (x: SourcePassage) => searchTokens(wholeText(x)).some((d) => asked.subject.some((w) => sameWord(w, d, asked.language)));
-    const context = p.forModel && !given.some(namesAny)
+    const context = p.forModel && narrows && !given.some(namesAny)
       ? found
           .filter((x) => !x.verified && (ofService(x) || (!service.length && topic.has(x.documentId))) && !given.some((g) => passageKey(g) === passageKey(x)))
           .slice(0, EARLIER_MOST)
