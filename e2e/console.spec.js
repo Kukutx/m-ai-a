@@ -1720,7 +1720,7 @@ test("names the model of an answer in words, keeps long values inside their card
   // The menu's footer names the person, the e-mail on hover.
   const name = page.locator(".side .who .name");
   await expect(name).toHaveText("Admin Example");
-  await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com$/);
+  await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com\nAmministratore · Default$/);
   // Without a name, the e-mail: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
   expect((await request.patch(`/v1/admin/users/${userId}`, { headers, data: { name: null } })).status()).toBe(200);
   await page.reload();
@@ -1731,7 +1731,7 @@ test("names the model of an answer in words, keeps long values inside their card
   expect(email).toMatch(/@example\.com$/);
   const footer = await name.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), ellipsis: getComputedStyle(el).textOverflow }));
   expect(footer).toEqual({ cut: true, lines: 1, ellipsis: "ellipsis" });
-  await expect(page.locator(".side summary.who")).toHaveAttribute("title", email);
+  expect(await page.locator(".side summary.who").getAttribute("title")).toBe(`${email}\nAmministratore · Default`);
 
   const details = page.getByRole("dialog", { name: "Dettagli della risposta" });
   const open = async () => {

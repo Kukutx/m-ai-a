@@ -200,6 +200,7 @@ function render(error) {
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
   // The organization open now (1.0.51), always in view under the person's name.
   const org = me.tenantName || "";
+  const roleLine = org ? `${role} · ${org}` : role;
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
   newConsoleOffered().then((offered) => (tryNew.hidden = !offered), () => {});
@@ -223,9 +224,10 @@ function render(error) {
           { class: "account" },
           h(
             "summary",
-            { class: "who", title: isKey ? `${who} · ${role}` : me.email && me.email !== who ? `${who} · ${me.email}` : who },
+            // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
+            { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: org ? `${role} · ${org}` : role })),
+            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine })),
             icon("chevron"),
           ),
           h(
