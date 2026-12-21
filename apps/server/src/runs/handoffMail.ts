@@ -25,7 +25,7 @@ import type { Logger } from "pino";
 import { DEFAULT_HANDOFF_REMINDER_MINUTES, type HandoffMail, type HandoffMailInput, type HandoffMailTest } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { operatorOnline, operatorHoursOf, VISITOR_WAITING } from "../db/store.js";
-import { onlineByTeam } from "../inbox/teams.js";
+import { presenceByTeam } from "../inbox/teams.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { noticeMail, testMail, type NoticeItem, type NoticeKind } from "./handoffMailTexts.js";
 
@@ -103,10 +103,10 @@ interface Candidate {
   first_at: Date | null;
   mailed_contact_at: string | null;
   reminded_at: Date | null;
-  /** 1.0.55: the request's group, its contact address (null: none, or no group) and how many members it has. */
+  /** 1.0.55: the request's site, its group and the group's contact address (null: none, or no group). */
+  widget_id?: string;
   team_id?: string | null;
   team_email?: string | null;
-  team_members?: number;
 }
 
 /** What one round mails about a waiting request, if anything (see the file's comment). */
@@ -166,12 +166,11 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
       FOR NO KEY UPDATE OF s SKIP LOCKED`;
     if (!m) return null;
     const rows = await tx<Candidate[]>`
-      SELECT c.id, w.name AS widget_name, c.handoff_at::text AS requested_key,
+      SELECT c.id, c.widget_id, w.name AS widget_name, c.handoff_at::text AS requested_key,
         CASE WHEN c.handoff_asked_at >= c.handoff_at THEN c.handoff_asked_at ELSE c.handoff_at END AS since,
         c.handoff_outside_at IS NOT NULL AS outside, c.handoff_contact->>'at' AS contact_at,
         s.first_at, s.contact_at AS mailed_contact_at, s.reminded_at, c.team_id,
-        (SELECT lower(tm.contacts->>'email') FROM teams tm WHERE tm.tenant_id = c.tenant_id AND tm.id = c.team_id) AS team_email,
-        (SELECT count(*)::int FROM team_members tmm WHERE tmm.tenant_id = c.tenant_id AND tmm.team_id = c.team_id) AS team_members
+        (SELECT lower(tm.contacts->>'email') FROM teams tm WHERE tm.tenant_id = c.tenant_id AND tm.id = c.team_id) AS team_email
       FROM conversations c JOIN widgets w ON w.id = c.widget_id
       LEFT JOIN handoff_mail_sent s ON s.conversation_id = c.id AND s.requested_at = c.handoff_at
       WHERE c.tenant_id = ${tenantId} AND c.handoff_at > now() - ${WINDOW}::interval AND c.deleted_at IS NULL
@@ -181,12 +180,18 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
     const fresh = rows.filter((r) => m.since && r.since >= m.since);
     if (!fresh.length) return null;
     const online = await operatorOnline(tx, tenantId);
-    // A group's request (1.0.55): nobody is there when none of its members is online (a group with none: anyone).
-    const byTeam = fresh.some((r) => r.team_id && r.team_members) ? await onlineByTeam(tx, tenantId) : new Map<string, number>();
+    // A group's request (1.0.55): nobody is there when none of its members who may answer it on its site is online; a
+    // group with none who may: anyone who may (eligible.ts, the rule of the alerts and the widget's presence).
+    const sites = new Map<string, Map<string, { members: number; online: number }>>();
+    const there = async (r: Candidate): Promise<boolean> => {
+      if (!r.team_id || !r.widget_id) return online;
+      if (!sites.has(r.widget_id)) sites.set(r.widget_id, await presenceByTeam(tx, tenantId, r.widget_id));
+      const p = sites.get(r.widget_id)!.get(r.team_id);
+      return p?.members ? p.online > 0 : operatorOnline(tx, tenantId, r.widget_id);
+    };
     const items: Claimed["items"] = [];
     for (const r of fresh) {
-      const there = r.team_id && r.team_members ? (byTeam.get(r.team_id) ?? 0) > 0 : online;
-      const kind = eventOf(r, { now: m.now, online: there, reminderMinutes: m.reminder_minutes });
+      const kind = eventOf(r, { now: m.now, online: await there(r), reminderMinutes: m.reminder_minutes });
       if (!kind) continue;
       const at = kind === "contact" && r.contact_at && Number.isFinite(Date.parse(r.contact_at)) ? new Date(r.contact_at) : r.since;
       items.push({

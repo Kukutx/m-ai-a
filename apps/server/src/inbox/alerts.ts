@@ -14,22 +14,16 @@
  */
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
-import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
-import { scopable } from "../auth/permissions.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { VISITOR_WAITING } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
+import { eligibleUsers } from "./eligible.js";
 import { decrypt, encrypt } from "../lib/crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 export type AlertKind = "request" | "message";
-
-/** The roles that may answer visitors (conversations:reply). */
-const REPLY_ROLES = (Object.keys(ROLE_PERMISSIONS) as Role[]).filter((r) => ROLE_PERMISSIONS[r].includes("conversations:reply"));
-/** Of those, the ones a limit to some sites applies to (see scopable). */
-const SCOPED_ROLES = REPLY_ROLES.filter(scopable);
 
 export interface AlertConversation {
   id: string;
@@ -46,21 +40,13 @@ export interface AlertConversation {
  * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it); in a group
  * (1.0.55), only the group's members among them, or all of them when none of its members may answer it (a group with
  * no members, or none left who may). A request a person handles: that person alone, while they still may. One an API
- * key handles (a helpdesk bridge): nobody here. The one place that decides it.
+ * key handles (a helpdesk bridge): nobody here. Who may: eligible.ts, the rule the presence and the office e-mail share.
  */
 export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise<string[]> {
-  if (conv.mode === "human" && !conv.assignee_id) return [];
-  const who = (team: string | null) => sql<{ id: string }[]>`
-    SELECT id FROM console_users
-    WHERE tenant_id = ${conv.tenant_id} AND NOT disabled AND role = ANY(${REPLY_ROLES})
-      AND (NOT (role = ANY(${SCOPED_ROLES})) OR widget_scope IS NULL OR ${conv.widget_id} = ANY(widget_scope))
-      ${conv.mode === "human" ? sql`AND id = ${conv.assignee_id}` : sql``}
-      ${team ? sql`AND id IN (SELECT user_id FROM team_members WHERE tenant_id = ${conv.tenant_id} AND team_id = ${team})` : sql``}
-    ORDER BY id`;
-  const team = conv.mode === "human" ? null : (conv.team_id ?? null);
-  let rows = await who(team);
-  if (team && !rows.length) rows = await who(null);
-  return rows.map((r) => r.id);
+  if (conv.mode === "human") return conv.assignee_id ? eligibleUsers(sql, conv, { user: conv.assignee_id }) : [];
+  const team = conv.team_id ?? null;
+  const members = team ? await eligibleUsers(sql, conv, { team }) : [];
+  return members.length ? members : eligibleUsers(sql, conv);
 }
 
 /**

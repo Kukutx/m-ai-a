@@ -77,6 +77,7 @@ export default {
       stopped: "Tukaj ne boste več prejemali sporočil. Pišite znova, kadar koli boste kaj potrebovali.",
       stopWords: ["stop", "odjava"],
       chooseNumber: "Odgovorite s številko svoje izbire.",
+      teamGone: "Izbrana možnost ni več na voljo.",
       sources: "Viri",
       ackRequired: "Pred prvim vprašanjem potrdite, da ste prebrali obvestilo o zasebnosti.",
       ackButton: "Prebrano",
