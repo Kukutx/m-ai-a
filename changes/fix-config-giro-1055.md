@@ -1,0 +1,60 @@
+### Changed
+
+- **Examples in the configuration pages read as examples.**
+  - Every placeholder that shows an example starts with «e.g.» («es.», «例如»). This covers Knowledge, Actions, MCP servers, Webhooks, Quality tests, Channels, the assistant and widget editors, Quick setup, Settings, Team, the console's name and sign-in page, and Vendor details.
+  - The examples are ones any organization would use.
+  - A placeholder that shows what an empty field means is no longer read as an example.
+  - A document's text no longer has a placeholder: its format («Markdown or plain text») is the field's hint.
+- **Quick setup starts with nothing chosen and has Cancel.**
+  - The person picks what the assistant will help with.
+  - After **Create**, the focus stays on what the dialog now says.
+  - **Fine-tune the assistant** opens the assistant just made, not the list behind the dialog.
+  - A suggested name that another assistant already has gets a number, as «Customer support (2)».
+- **A new action starts without arguments.** **Parameters** is empty and shows an example; left empty, the model passes no arguments.
+- **The readiness check sends the person to the field.**
+  - The privacy notice item names the widget editor's category, **Texts for visitors**.
+  - **Open Widgets** opens that category, with the privacy notice's field in view and focused.
+  - After an assistant is saved, the dialog says which widget uses the assistant and why it shows.
+  - **Confirm as intended…** asks a short question about what is confirmed, such as «Confirm your notice about AI?». Before, the title was the check's own title, which says the opposite. The dialog has **Cancel**.
+- **Widgets: the list shows each widget by its name.** The technical id and its **Copy** button are gone from the list; the id stays in **Embed**, where it is used.
+- **Widgets: Allowed websites says what it does.**
+  - The field is no longer marked optional, since an empty list shows the chat on no site.
+  - Its hint says that the chat shows only on these sites.
+  - A line under it says when this console's address is the only one: the chat then shows on the sample page, not on the website.
+- **Assistants: the disclaimer and the refusal message are read whole.** They are text areas of two lines that grow with their text, in the main texts and in each language's, where a new assistant's default sentence was cut in a one-line field.
+- **Plainer words for office staff in configuration and on Overview.**
+  - In Italian, the daily usage limit, the backup model, the time before an answer and the question field's empty text get plain names.
+  - Ratings read «positive · negative» instead of emoji.
+  - A document's link is labelled **Page address**.
+- **Wide screens:** from 1600 px, a list's footnote line spans its card, while its text keeps the reading width.
+
+### Fixes
+
+- **Add knowledge: an address left in another type's field no longer blocks the save.** The fields of a type not chosen are switched off, and their values come back with their type.
+- **Italian: «proprietario» and «amministratore» are written in lower case in sentences**, as in the rest of the console.
+
+## Per i clienti
+
+### Modifiche
+
+- **Gli esempi nei campi della configurazione si riconoscono come esempi.** Iniziano con «es.» e sono esempi validi per qualsiasi ente. Il testo che indica cosa succede se il campo resta vuoto non si confonde più con un esempio.
+- **Configurazione rapida.**
+  - All'apertura non c'è nessun modello di partenza scelto, e c'è **Annulla**.
+  - **Personalizza l'assistente** apre l'assistente appena creato.
+  - Un nome già usato da un altro assistente riceve un numero, per esempio «Assistenza clienti (2)».
+- **Una nuova azione parte senza argomenti.** Il campo **Parametri** è vuoto e mostra un esempio.
+- **La verifica prima della pubblicazione porta al campo da completare.**
+  - Il punto sull'informativa privacy indica la categoria **Testi per i visitatori**.
+  - **Apri Widget** apre quella categoria con il campo già in vista.
+  - Dopo il salvataggio di un assistente, la finestra dice quale widget lo usa e perché compare.
+  - Le conferme chiedono in breve cosa si conferma, con **Annulla**.
+- **Widget.**
+  - L'elenco mostra ogni widget con il suo nome, senza il codice tecnico, che resta in **Codice di incorporamento**.
+  - **Siti autorizzati** spiega che la chat compare solo su quei siti.
+  - Una riga avvisa quando è autorizzato solo l'indirizzo della console.
+- **Assistenti: l'avvertenza e il messaggio di rifiuto si leggono per intero**, in un campo su più righe.
+- **Parole più semplici** nella configurazione e nella Panoramica.
+
+### Correzioni
+
+- **Aggiungi conoscenza:** un indirizzo lasciato nel campo di un altro tipo non impedisce più il salvataggio.
