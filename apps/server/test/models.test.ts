@@ -13,7 +13,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
-import { ConnectionSync, connectionLocation, testConnection } from "../src/models/connections.js";
+import { ConnectionSync, connectionLocation, testConnection, trustAfter, updateConnection } from "../src/models/connections.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { auxAlias } from "../src/runs/assist.js";
 import { draftReply } from "../src/runs/draft.js";
@@ -112,6 +112,22 @@ describe("model registry per tenant", () => {
     expect(r.error).not.toMatch(/INGEST/);
     const byName = await testConnection({ id: "t", provider: "openai-compatible", baseUrl: "http://localhost:59999/v1", model: "m", apiKey: null }, false);
     expect(byName.error).toMatch(/OUTBOUND_ALLOW_PRIVATE_NETWORKS/);
+  });
+
+  it("keeps the approval for confidential data with its provider and origin", () => {
+    const saved = { provider: "openai-compatible" as const, base_url: "https://llm.example.com/v1", trusted_private: true };
+    expect(trustAfter(saved, {})).toBe(true);
+    expect(trustAfter(saved, { baseUrl: "https://llm.example.com/v2" })).toBe(true);
+    expect(trustAfter(saved, { baseUrl: "https://other.example.com/v1" })).toBe(false);
+    expect(trustAfter(saved, { baseUrl: "http://llm.example.com/v1" })).toBe(false);
+    expect(trustAfter(saved, { provider: "anthropic" })).toBe(false);
+    expect(trustAfter(saved, { baseUrl: "https://other.example.com/v1", trustedPrivate: true })).toBe(true);
+    expect(trustAfter(saved, { trustedPrivate: false })).toBe(false);
+    expect(trustAfter({ ...saved, trusted_private: false }, { baseUrl: "https://llm.example.com/v2" })).toBe(false);
+    // Claude without an address of its own calls the provider's API: Claude through a relay is another service.
+    const claude = { provider: "anthropic" as const, base_url: null, trusted_private: true };
+    expect(trustAfter(claude, { baseUrl: null })).toBe(true);
+    expect(trustAfter(claude, { baseUrl: "https://relay.example.com" })).toBe(false);
   });
 });
 
@@ -358,6 +374,58 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     await admin(keyB, "PATCH", `/model-connections/${trusted.id}`, { name: "Cloud (old)" }, 200);
     await admin(keyB, "PATCH", `/model-connections/${trusted.id}`, { aliases: ["standard", "private"] }, 400);
     await admin(keyB, "PATCH", `/model-connections/${trusted.id}`, { enabled: false }, 200);
+  });
+
+  it("keeps the approval for confidential data only with the provider and origin it was given for, unless a change approves again", async () => {
+    const c = await admin(
+      keyB,
+      "POST",
+      "/model-connections",
+      { name: "Approved cloud", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "big", apiKey: KEY, aliases: ["standard", "private"], trustedPrivate: true },
+      201,
+    );
+    const stored = async () => (await sql<{ trusted_private: boolean; aliases: string[] }[]>`SELECT trusted_private, aliases FROM model_connections WHERE id = ${c.id}`)[0];
+    const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+
+    // Another path on the same origin, or another model: still the same service.
+    expect(await patch({ baseUrl: "https://llm.example.com/v2", model: "bigger" }, 200)).toMatchObject({ trustedPrivate: true });
+
+    // Another origin, with a key for it: while the model serves private, refused, and nothing changes.
+    const refused = await patch({ baseUrl: "https://other.example.com/v1", apiKey: KEY }, 400);
+    expect(refused.error.details[0]).toMatchObject({ path: "aliases", reason: "private_external" });
+    expect(await stored()).toEqual({ trusted_private: true, aliases: ["standard", "private"] });
+
+    // Leaving private as well: saved, without the approval.
+    expect(await patch({ baseUrl: "https://other.example.com/v1", apiKey: KEY, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false });
+
+    // Approved again in the same change: kept for the new service.
+    expect(await patch({ baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard", "private"], trustedPrivate: true }, 200)).toMatchObject({ trustedPrivate: true });
+
+    // Another provider at the same address is another service too.
+    expect(await patch({ provider: "anthropic", baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false });
+    expect(await stored()).toEqual({ trusted_private: false, aliases: ["standard"] });
+  });
+
+  it("checks a change against the row it writes, under its lock", async () => {
+    const c = await admin(
+      keyB,
+      "POST",
+      "/model-connections",
+      { name: "Locked", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "big", apiKey: KEY, aliases: ["standard"], trustedPrivate: true },
+      201,
+    );
+    const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM model_connections WHERE id = ${c.id}`;
+    const deps = { sql, key: s.secretsKey, allowPrivate: true };
+    // Another save moved it meanwhile, without the approval, after this change's route read the row.
+    await sql`UPDATE model_connections SET base_url = 'https://other.example.com/v1', trusted_private = false WHERE id = ${c.id}`;
+    await expect(updateConnection(deps, tenant!, c.id, { aliases: ["standard", "private"] })).rejects.toMatchObject({ details: [expect.objectContaining({ reason: "private_external" })] });
+    // An OpenAI-style model left without its address.
+    await expect(updateConnection(deps, tenant!, c.id, { baseUrl: null, apiKey: KEY })).rejects.toThrow(/base URL/);
+    const [row] = await sql<{ aliases: string[]; base_url: string }[]>`SELECT aliases, base_url FROM model_connections WHERE id = ${c.id}`;
+    expect(row).toEqual({ aliases: ["standard"], base_url: "https://other.example.com/v1" });
+    // A row saved before the private rule can still be renamed.
+    await sql`UPDATE model_connections SET aliases = ${["standard", "private"]} WHERE id = ${c.id}`;
+    expect(await updateConnection(deps, tenant!, c.id, { name: "Locked (old)" })).toMatchObject({ name: "Locked (old)" });
   });
 
   it("tells the console where a connection would send the data, by the server's own rule", async () => {

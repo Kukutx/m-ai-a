@@ -32,11 +32,15 @@ export const hashParam = (name) => new URLSearchParams(location.hash.split("?")[
 /** The page open now (`#/view/…?…`), as the shell names it. */
 export const currentPage = () => (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
 /**
- * A date and time to the minute (seconds only add noise in lists and messages), on one line: its spaces are no-break
- * spaces, so a narrow column never splits it (a date without spaces, as «17/12/2026», does not break on its own).
+ * A date and time to the minute (seconds only add noise in lists and messages), with ordinary spaces: for files that
+ * other programs read (CSV), as before 1.0.55.
  */
-export const fmtDate = (s) =>
-  s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0") : "—";
+export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+/**
+ * The same on screen, on one line: its spaces are no-break spaces, so a narrow column never splits it (a date without
+ * spaces, as «17/12/2026», does not break on its own).
+ */
+export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -844,11 +848,12 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 /**
- * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. Tabs still switch,
- * and the preview still opens and closes (its button and its ×, lib/sections.js): they change nothing.
+ * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. What changes nothing
+ * still works: tabs switch, the preview opens and closes (its button and its ×, lib/sections.js), a «?» opens its
+ * details (helpToggle), and a button marked data-reads (Copy) does its part.
  */
 export function readOnly(form) {
-  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close)")) {
+  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])")) {
     if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|url|email|number|search|tel|)$/.test(el.type))) el.readOnly = true;
     else el.disabled = true;
   }
@@ -1413,7 +1418,8 @@ export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
  * instead, with a line saying to press Ctrl+C.
  */
 export function copyButton(text) {
-  const b = h("button", { class: "btn", type: "button", text: tx("Copy") });
+  // It changes nothing: a read-only form keeps it (readOnly).
+  const b = h("button", { class: "btn", type: "button", text: tx("Copy"), "data-reads": "" });
   // A "copied" event says the text really went to the clipboard (not when the person is left to press Ctrl+C).
   const done = () => {
     b.dispatchEvent(new CustomEvent("copied"));
