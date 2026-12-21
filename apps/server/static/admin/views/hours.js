@@ -70,17 +70,27 @@ const clock = (m) => (m >= 1440 ? "00:00" : `${String(Math.floor(m / 60)).padSta
 
 /**
  * What «Add a range» proposes after a day's `ranges`: the morning on a closed day, the afternoon after a morning, else
- * the two hours after the latest end, up to 24:00. `{ room: false }` when the day ends at 24:00 already; `{ incomplete }`
- * (a range's index) when a range has no start or end yet.
+ * the two hours after the latest end, up to 24:00. A day that ends at 24:00 gets the morning or the afternoon if they
+ * are free, else the two hours (or less) before the first range that has free time before it. `{ room: false }` when
+ * no time of the day is free; `{ incomplete }` (a range's index) when a range has no start or end yet.
  */
 export function nextRange(ranges) {
   if (!ranges.length) return { range: { from: "09:00", to: "13:00" } };
   const incomplete = ranges.findIndex((r) => !r.from || !r.to);
   if (incomplete >= 0) return { incomplete };
-  const end = Math.max(...ranges.map((r) => minutesOf(r.to, true)));
+  const taken = ranges.map((r) => [minutesOf(r.from), minutesOf(r.to, true)]).sort((a, b) => a[0] - b[0]);
+  const end = Math.max(...taken.map(([, to]) => to));
   if (end <= 14 * 60) return { range: { from: "14:00", to: "17:00" } };
-  if (end >= 1440) return { room: false };
-  return { range: { from: clock(end), to: clock(Math.min(end + 120, 1440)) } };
+  if (end < 1440) return { range: { from: clock(end), to: clock(Math.min(end + 120, 1440)) } };
+  const free = (from, to) => taken.every(([a, b]) => to <= a || from >= b);
+  for (const [from, to] of [[9 * 60, 13 * 60], [14 * 60, 17 * 60]]) if (free(from, to)) return { range: { from: clock(from), to: clock(to) } };
+  // The free time before each range, after the ranges before it.
+  let before = 0;
+  for (const [from, to] of taken) {
+    if (from - before >= 15) return { range: { from: clock(Math.max(before, from - 120)), to: clock(from) } };
+    before = Math.max(before, to);
+  }
+  return { room: false };
 }
 
 /** The day's times in quarter hours, 00:00 to 23:45. */
@@ -152,13 +162,14 @@ export function timeSelect(value, end, attrs) {
     if (focus) el.focus();
     typed.remove();
   };
-  const commit = () => {
+  /** Takes the time typed; one that is none stays in the field, said at once on Enter, else on saving (`report`). */
+  const commit = (report) => {
     const text = typed.value.trim();
     if (!text) return close();
     const t = typedTime(text, end);
     if (!t) {
       typed.setCustomValidity(end ? tx("Type a time from 00:01 to 24:00, for example 17:55.") : tx("Type a time from 00:00 to 23:59, for example 08:55."));
-      typed.reportValidity();
+      if (report) typed.reportValidity();
       return;
     }
     fill(t);
@@ -173,7 +184,7 @@ export function timeSelect(value, end, attrs) {
     if (e.key === "Enter") {
       // Not the form's Save: the time is taken first.
       e.preventDefault();
-      commit();
+      commit(true);
     } else if (e.key === "Escape") {
       // Not the dialog's or the page's Esc.
       e.preventDefault();
@@ -182,7 +193,8 @@ export function timeSelect(value, end, attrs) {
       close();
     }
   });
-  typed.addEventListener("change", () => open && commit());
+  // Left with a time: taken; the focus stays where the person moved it.
+  typed.addEventListener("change", () => open && commit(false));
   // Left empty (no change event): the list again, as it was; the focus goes where the person moved it.
   typed.addEventListener("blur", () => open && !typed.value.trim() && close(false));
   // Its input and change are no change of the time: the list keeps the time chosen and the field opens.
@@ -344,7 +356,7 @@ function draw(main, view, savedNotice = false) {
                 }
                 // A range without its times: said under it, and the person is taken there.
                 if (next.incomplete !== undefined) return markIncomplete(box.querySelectorAll(".hours-range")[next.incomplete]);
-                const full = tx("No room for another range: the last one ends at 24:00.");
+                const full = tx("No free time left on this day for another range.");
                 e.currentTarget.nextElementSibling?.remove();
                 e.currentTarget.after(h("span", { class: "small muted", role: "status", text: full }));
               },
@@ -502,11 +514,17 @@ function draw(main, view, savedNotice = false) {
     const input = h("input", { type: "radio", name: "hours-mode", value: always ? "always" : "schedule", checked: s.always === always });
     input.addEventListener("change", () => {
       s.always = always;
-      schedule.hidden = always;
+      showSchedule();
     });
     return h("label", { class: "choice" }, input, h("span", {}, h("strong", { text: label }), h("span", { class: "small muted", text: hint })));
   };
-  schedule.hidden = s.always;
+  // The schedule is off as well as hidden while requests come in at any time: kept for when it is chosen again, and
+  // not checked on saving (inputOf leaves it out). A role that may only read keeps it all off (readOnly).
+  const showSchedule = () => {
+    schedule.hidden = s.always;
+    if (write) for (const el of schedule.querySelectorAll("input, select, textarea, button")) el.disabled = s.always;
+  };
+  showSchedule();
 
   const form = h(
     "form",

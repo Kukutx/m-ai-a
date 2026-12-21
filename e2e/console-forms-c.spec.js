@@ -104,7 +104,9 @@ test("Operator hours: a new schedule starts at 09:00–17:00, a new range asks f
 
 test("Operator hours: a time to the minute, the next range proposed, and a range to fix said under it", async ({ page }) => {
   const saved = [];
-  await stubHours(page, { timeZone: "Europe/Rome", weekly: WEEK, exceptions: [], outsideHours: "contact", message: null }, (b) => saved.push(b));
+  // Saturday is taken from 00:00 to 24:00.
+  const weekly = { ...WEEK, sat: [{ from: "00:00", to: "24:00" }] };
+  await stubHours(page, { timeZone: "Europe/Rome", weekly, exceptions: [], outsideHours: "contact", message: null }, (b) => saved.push(b));
   await signIn(page);
   await openPage(page, "hours");
   // On a phone with larger text, where the times have the least room.
@@ -117,12 +119,15 @@ test("Operator hours: a time to the minute, the next range proposed, and a range
   await day(1).getByRole("button", { name: "Add a range to Tuesday" }).click();
   expect(await shown(1)).toEqual(["09:00", "17:00", "17:00", "19:00", "19:00", "21:00"]);
   await expect(day(1).getByRole("combobox").nth(4)).toBeFocused();
-  // A closed day gets the morning; a day that ends at 24:00 has no room, and says so.
+  // A closed day gets the morning; a day that ends at 24:00 the free time before its first range; a day taken from
+  // 00:00 to 24:00 has no room, and says so.
   await day(2).getByRole("button", { name: "Add a range to Wednesday" }).click();
   expect(await shown(2)).toEqual(["09:00", "13:00"]);
   await day(0).getByRole("button", { name: "Add a range to Monday" }).click();
-  await expect(day(0).getByRole("status")).toHaveText("No room for another range: the last one ends at 24:00.");
-  await expect(day(0).getByRole("combobox")).toHaveCount(4);
+  expect(await shown(0)).toEqual(["08:50", "13:00", "14:00", "24:00", "06:50", "08:50"]);
+  await day(5).getByRole("button", { name: "Add a range to Saturday" }).click();
+  await expect(day(5).getByRole("status")).toHaveText("No free time left on this day for another range.");
+  await expect(day(5).getByRole("combobox")).toHaveCount(2);
 
   // A time to the minute: «Other time…» opens a field in the list's place; typed and Enter, it joins the list.
   const end = day(1).getByRole("combobox", { name: "Tuesday, range 2: to" });
@@ -162,7 +167,23 @@ test("Operator hours: a time to the minute, the next range proposed, and a range
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].hours.weekly.tue).toEqual([{ from: "09:00", to: "17:00" }, { from: "17:00", to: "18:55" }, { from: "19:05", to: "21:00" }]);
   expect(saved[0].hours.weekly.wed).toEqual([{ from: "09:00", to: "13:00" }]);
-  expect(saved[0].hours.weekly.mon).toEqual(WEEK.mon);
+  expect(saved[0].hours.weekly.mon).toEqual([...WEEK.mon, { from: "06:50", to: "08:50" }]);
+});
+
+test("Operator hours: a schedule left half-done does not stop saving «At any time»", async ({ page }) => {
+  const saved = [];
+  await stubHours(page, { timeZone: "Europe/Rome", weekly: WEEK, exceptions: [], outsideHours: "contact", message: null }, (b) => saved.push(b));
+  await signIn(page);
+  await openPage(page, "hours");
+  // A special day without its date, and a time typed wrong.
+  await shownPage(page).getByRole("button", { name: "Add a special day" }).click();
+  const start = shownPage(page).getByRole("combobox", { name: "Tuesday, range 1: from" });
+  await start.selectOption("Other time…");
+  await shownPage(page).getByRole("textbox", { name: "Tuesday, range 1: from" }).fill("25:70");
+  await shownPage(page).getByRole("radio", { name: /At any time/ }).check();
+  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toEqual({ hours: null });
 });
 
 test("Knowledge: Test search has labels, and an optional field is said so in its label", async ({ page }) => {

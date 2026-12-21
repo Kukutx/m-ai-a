@@ -199,7 +199,12 @@ describe("console: a day's ranges", () => {
     expect(nextRange([{ from: "09:00", to: "17:00" }])).toEqual({ range: { from: "17:00", to: "19:00" } });
     // From the latest end, whatever the order; up to midnight (00:00 in the form's state).
     expect(nextRange([{ from: "18:00", to: "23:10" }, { from: "09:00", to: "13:00" }])).toEqual({ range: { from: "23:10", to: "00:00" } });
-    expect(nextRange([{ from: "14:00", to: "00:00" }])).toEqual({ room: false });
+    // A day that ends at 24:00: the morning or the afternoon if free, else the two hours before the first free time.
+    expect(nextRange([{ from: "22:00", to: "00:00" }])).toEqual({ range: { from: "09:00", to: "13:00" } });
+    expect(nextRange([{ from: "08:00", to: "12:00" }, { from: "18:00", to: "00:00" }])).toEqual({ range: { from: "14:00", to: "17:00" } });
+    expect(nextRange([{ from: "08:50", to: "13:00" }, { from: "14:00", to: "00:00" }])).toEqual({ range: { from: "06:50", to: "08:50" } });
+    expect(nextRange([{ from: "00:00", to: "08:00" }, { from: "08:10", to: "00:00" }])).toEqual({ room: false });
+    expect(nextRange([{ from: "00:00", to: "00:00" }])).toEqual({ room: false });
     expect(nextRange([{ from: "09:00", to: "13:00" }, { from: "", to: "" }])).toEqual({ incomplete: 1 });
   });
 
