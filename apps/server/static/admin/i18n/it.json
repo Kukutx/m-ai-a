@@ -3050,5 +3050,6 @@
 "No room for another range: the last one ends at 24:00.": "Non c'è spazio per un'altra fascia: l'ultima finisce alle 24:00.",
 "A relay or gateway that passes the calls on to Anthropic's API: its address without the API version at the end (no /v1). Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.": "Un relay o un gateway che inoltra le chiamate all'API di Anthropic: il suo indirizzo senza la versione dell'API alla fine (niente /v1). Gli indirizzi di una rete privata (come 192.168.… o localhost) funzionano solo se chi gestisce il server li ha consentiti.",
 "The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "La chiave salvata resta al server per cui è stata salvata: salvando viene tolta, perché questo server non richiede una chiave.",
-"Enter the key again for the server shown above.": "Inserisci di nuovo la chiave per il server indicato sopra."
+"Enter the key again for the server shown above.": "Inserisci di nuovo la chiave per il server indicato sopra.",
+"The server's address changed: read what that changes above, then save again.": "L'indirizzo del server è cambiato: leggi sopra che cosa cambia, poi salva di nuovo."
 }

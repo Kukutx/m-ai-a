@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
@@ -653,8 +653,9 @@ function modelForm(x, names, markings, first, taken = []) {
   const shownAddress = () => (urlField.hidden ? "" : f.baseUrl.value.trim());
   /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
   const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
-  // The address each provider had in this dialog: going back to one gives it back (a Claude relay included).
-  const addressFor = new Map();
+  // The address and the model each provider had in this dialog: going back to one gives them back (a Claude relay's
+  // included).
+  const hadFor = new Map();
   const destination = () => ({ preset: preset.id, provider: preset.provider, origin: originOf(addressNow()) });
   /** Whether the calls no longer go to `d` (given before any address, `d` goes nowhere: see bindTo). */
   const movedFrom = (d) => {
@@ -686,6 +687,7 @@ function modelForm(x, names, markings, first, taken = []) {
     const usable = savedKeyHere();
     // A server that needs no key asks for none, unless one saved for it is kept.
     keyField.hidden = preset.key === "none" && !usable;
+    f.apiKey.disabled = keyField.hidden;
     f.apiKey.required = preset.key === "required" && !usable;
     // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
     keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
@@ -695,10 +697,21 @@ function modelForm(x, names, markings, first, taken = []) {
     else keyGone.remove();
   };
   const keyGone = note(tx("The saved key stays with the server it was saved for: saving removes it, as this server needs none."));
-  // Where the key in the field was typed. It is sent only there, once that has an address the person has left in its
-  // field, and never from a hidden field.
+  // The key typed and where it was typed for. It is sent only there, once that has an address the person has left in
+  // its field, only while the field still holds it, and never from a hidden field.
   let keyFor = null;
-  const typedKey = () => (keyField.hidden || !keyFor || movedFrom(keyFor) ? "" : f.apiKey.value.trim());
+  const typedKey = () => (keyField.hidden || !keyFor || movedFrom(keyFor) || f.apiKey.value.trim() !== keyFor.key ? "" : keyFor.key);
+  /**
+   * Whether the field shows a key that cannot be sent: put there without typing (an input event), typed for other
+   * details, or before the address was left in its field. Nothing goes with it, and the saved key does not stand in:
+   * discovery waits, and the test and saving ask for it again (keyAgain).
+   */
+  const keyUnbound = () => !keyField.hidden && f.apiKey.value.trim() !== "" && !typedKey();
+  // On saving the field is focused; a test leaves the focus where it is (an address still being typed is not left).
+  const keyAgain = (focus = true) => {
+    markField(f.apiKey, tx("Enter the key again for the server shown above."), keyField.fmParts.hint ?? f.apiKey);
+    if (focus) f.apiKey.focus();
+  };
   /** Drops the model list asked for, or on its way: its answer is for other details. */
   const forgetList = () => {
     clearTimeout(listTimer);
@@ -711,6 +724,7 @@ function modelForm(x, names, markings, first, taken = []) {
     const had = f.apiKey.value !== "";
     f.apiKey.value = "";
     keyFor = null;
+    unmarkField(f.apiKey);
     return had;
   };
   /** Said in the key's hint after its rules (keyRules), with what becomes of a saved key. */
@@ -743,29 +757,54 @@ function modelForm(x, names, markings, first, taken = []) {
     found.replaceChildren();
     if (keyFor) bindTo(keyFor);
     const dropped = !!keyFor && movedFrom(keyFor) && dropKey();
+    // A key typed before any address can go now: it is asked for no more.
+    if (typedKey()) unmarkField(f.apiKey);
     approvalsFollow();
     keyRules();
     if (dropped) keyDropped();
     // A model picked from the old server's list stays, typed.
     offer(preset.models ?? [], modelValue() || null);
     setHint(modelField, null);
+    ruled();
+  };
+  // Where the calls went when the dialog's lines about the key and the approval were last drawn (serverChanged, a
+  // provider picked): saving checks it first (reconcile).
+  let ruledFor = "";
+  const ruled = () => (ruledFor = JSON.stringify(destination()));
+  /** What the dialog says about the key and the approval, to tell whether their rules changed it. */
+  const saying = () =>
+    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected]);
+  /**
+   * Saving reads the details as they are now: an address changed without its change event (a form filler, Enter in its
+   * field) gets its rules first. Whether that changed what the dialog says, which the person then reads before saving again.
+   */
+  const reconcile = () => {
+    if (JSON.stringify(destination()) === ruledFor) return false;
+    const before = saying();
+    serverChanged();
+    return saying() !== before;
   };
 
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
-    // The address this provider had in the dialog (a hidden one counts as none), else its usual one.
-    if (fromUser) f.baseUrl.value = addressFor.get(p.id) ?? p.baseUrl;
+    // The address and the model this provider had in the dialog (a hidden address counts as none), else its usual ones.
+    const had = fromUser ? hadFor.get(p.id) : null;
+    if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
     // Claude answers at its own API: an address shows only for a Claude connection with one (a relay), which stays its
     // address until the person clears it.
     urlField.hidden = claude && !f.baseUrl.value.trim();
+    // A field that does not apply is off as well as hidden: kept for when it applies again, and not checked on saving.
+    f.baseUrl.disabled = urlField.hidden;
     f.baseUrl.placeholder = claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
     urlField.fmParts.help.replaceChildren(claude ? relayHelp() : urlHelp());
     // An OpenAI-style model needs its server's address (the server refuses one without it).
     f.baseUrl.required = !claude;
     ctxField.hidden = claude;
+    f.contextTokens.disabled = claude;
     // Claude models always see images.
     vision.hidden = claude;
+    f.vision.disabled = claude;
     // A local server's address is reached from this server, not from the browser: the usual mistake, said where it is typed.
     setHint(
       urlField,
@@ -773,7 +812,7 @@ function modelForm(x, names, markings, first, taken = []) {
     );
     keyRules();
     const saved = x && presetOf(x) === p ? x.model : null;
-    offer(p.models ?? [], fromUser ? null : saved);
+    offer(p.models ?? [], fromUser ? had?.model || null : saved);
   };
 
   // ---- trying the details before saving: the server's model list (by itself, once a key or an address is given) and a test
@@ -785,7 +824,8 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = { provider: preset.provider, baseUrl: shownAddress() || null, model: modelValue() || undefined };
     const key = typedKey();
     if (key) body.apiKey = key;
-    else if (savedKeyHere()) body.connectionId = x.id;
+    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound).
+    else if (savedKeyHere() && !f.apiKey.value.trim()) body.connectionId = x.id;
     return body;
   };
   /** What a request was about, but the model: its answer no longer applies once this changes. */
@@ -797,8 +837,8 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = probe();
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
-    // A key typed before any address waits for one: nothing is asked without it meanwhile.
-    if (f.apiKey.value.trim() && !body.apiKey) return;
+    // A key that cannot be sent (typed before any address, say) waits: nothing is asked without it meanwhile.
+    if (keyUnbound()) return;
     const run = ++listRun;
     const at = target();
     // Dropped when the kind of server, its address or the key changed meanwhile.
@@ -820,6 +860,12 @@ function modelForm(x, names, markings, first, taken = []) {
     clearTimeout(listTimer);
     listTimer = setTimeout(() => loadModels().catch(showError), 400);
   };
+  // The test asked for last: its result goes once the address, the key or the model changes.
+  let testRun = 0;
+  const forgetTest = () => {
+    testRun++;
+    result.replaceChildren();
+  };
   const testButton = h("button", {
     class: "btn",
     type: "button",
@@ -827,38 +873,48 @@ function modelForm(x, names, markings, first, taken = []) {
     onclick: (e) =>
       busy(e.currentTarget, async () => {
         if (!modelValue()) return f.model.reportValidity();
+        if (keyUnbound()) return keyAgain(false);
+        const run = ++testRun;
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
         const at = JSON.stringify(probe());
+        // Shown only while the details are the ones tested (forgetTest).
+        const current = () => run === testRun && JSON.stringify(probe()) === at;
         try {
           const r = await api("POST", "/model-connections/test", probe());
-          result.replaceChildren(JSON.stringify(probe()) === at ? testResult(r) : "");
+          if (current()) result.replaceChildren(testResult(r));
         } catch (err) {
-          result.replaceChildren(JSON.stringify(probe()) === at ? requestProblem(err, form) : "");
+          if (current()) result.replaceChildren(requestProblem(err, form));
         }
       }),
   });
 
   f.preset.addEventListener("change", () => {
-    addressFor.set(preset.id, shownAddress());
+    hadFor.set(preset.id, { address: shownAddress(), model: modelValue() });
     preset = PRESETS.find((p) => p.id === f.preset.value);
     const dropped = dropKey();
-    result.replaceChildren();
+    forgetTest();
     setHint(modelField, null);
     applyPreset(true);
     if (dropped) keyDropped();
     approvalsFollow();
     modelChanged();
+    ruled();
   });
   f.pick.addEventListener("change", () => {
     if (f.pick.value === OTHER) f.model.value = "";
     showModel();
     if (f.pick.value === OTHER) f.model.focus();
+    forgetTest();
     modelChanged();
   });
-  f.model.addEventListener("input", modelChanged);
+  f.model.addEventListener("input", () => {
+    forgetTest();
+    modelChanged();
+  });
   // While the address is typed, nothing goes to it: the list asked for is dropped, and asked again once it is left.
   f.baseUrl.addEventListener("input", () => {
     forgetList();
+    forgetTest();
     placeSoon();
   });
   f.baseUrl.addEventListener("change", () => {
@@ -867,7 +923,8 @@ function modelForm(x, names, markings, first, taken = []) {
   });
   // The key is for where the calls go when it is typed (or, typed before any address, for the first one given).
   f.apiKey.addEventListener("input", () => {
-    keyFor = f.apiKey.value.trim() ? destination() : null;
+    keyFor = f.apiKey.value.trim() ? { ...destination(), key: f.apiKey.value.trim() } : null;
+    forgetTest();
     setHint(keyField, keyHint());
   });
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
@@ -884,13 +941,11 @@ function modelForm(x, names, markings, first, taken = []) {
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
-          // A key in the field not tied to the server shown (filled in without typing, or typed before the address was
-          // left in its field) is asked again: it is neither sent elsewhere nor dropped with the saved one.
-          if (!keyField.hidden && f.apiKey.value.trim() && !typedKey()) {
-            markField(f.apiKey, tx("Enter the key again for the server shown above."), keyField.fmParts.hint ?? f.apiKey);
-            f.apiKey.focus();
-            return;
-          }
+          // The rules first, on the details as they are now; what they changed is read before saving again.
+          if (reconcile()) return msg.replaceChildren(notice(tx("The server's address changed: read what that changes above, then save again."), true));
+          // A key in the field not tied to the server shown is asked again: it is neither sent elsewhere nor dropped
+          // with the saved one.
+          if (keyUnbound()) return keyAgain();
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
           if (!chosen.length) {
@@ -975,6 +1030,7 @@ function modelForm(x, names, markings, first, taken = []) {
   );
 
   applyPreset(false);
+  ruled();
   if (!x) f.name.value = unique(modelTitle(modelValue()));
   modelChanged();
   // What the form shows now is how it was drawn: the filled-in values are no change of the person's.
