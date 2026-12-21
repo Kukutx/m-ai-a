@@ -43,9 +43,12 @@ export type UnreadKind = (typeof UNREAD_KINDS)[number];
 
 /**
  * `text`: words to answer. `start`: the person opened the chat without a question (a bot's start button): the
- * greeting is the answer. `choice`: the person picked an option the server sent; `text` is its opaque id.
+ * greeting is the answer. `choice`: the person picked an option the server sent; `text` is its opaque id. `reopen`
+ * (1.0.55): the person pressed the button of the provider's message that asked them to write again (`reopen()`): what
+ * was kept for them goes out, and nothing is asked. A kind not read (a photo, a file…) may carry the person's words with
+ * it (`text`: a caption): they are answered, and the attachment itself is said not to be read.
  */
-export type InboundKind = "text" | "start" | "choice" | UnreadKind;
+export type InboundKind = "text" | "start" | "choice" | "reopen" | UnreadKind;
 
 export interface InboundMessage {
   /** The provider's id of the message: a call repeated by the provider carries the same one. */
@@ -133,7 +136,12 @@ export interface ChannelAdapter {
   /** True only when the call really comes from the provider. Runs before anything is stored. */
   verify(req: InboundRequest, conn: Connection): boolean;
   parse(req: InboundRequest, conn: Connection): ParseResult;
-  send(conn: Connection, msg: { address: string; text: string; choices?: Choice[] | undefined }, signal: AbortSignal): Promise<SendResult>;
+  /**
+   * Sends one text. `choices` (only when they fit `capabilities().buttons` and `buttonLabelMax`) go as the provider's
+   * buttons; `menu`, in the person's language, labels the button that opens them where the provider needs one (a
+   * WhatsApp list).
+   */
+  send(conn: Connection, msg: { address: string; text: string; choices?: Choice[] | undefined; menu?: string | undefined }, signal: AbortSignal): Promise<SendResult>;
   /** Set this server's address at the provider, when the provider allows it from here. */
   register?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
   /** Whether the provider can be reached with these settings. */
@@ -156,6 +164,11 @@ export interface ChannelAdapter {
    * business send then (WhatsApp: an approved template, billed). The kept replies go once the person answers (1.0.55).
    */
   reopen?(conn: Connection, address: string, signal: AbortSignal): Promise<SendResult>;
+  /**
+   * Whether an address is a chat other people read too (a Telegram group): a person's copy of their data, or its
+   * erasure, is not done there (1.0.55). Absent: every chat is private.
+   */
+  shared?(address: string): boolean;
   /** Fetch a photo or document the person sent (where `capabilities().media`), at most `maxBytes`; null when the provider has it no more. */
   fetchMedia?(conn: Connection, media: InboundMedia, maxBytes: number, signal: AbortSignal): Promise<FetchedMedia | null>;
   /** The adapter's test record: one entry for each of EVIDENCE_TOPICS (channelText.test.ts checks it). */

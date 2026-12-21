@@ -65,6 +65,8 @@ export const telegram: ChannelAdapter = {
     markup: "html",
     replyWindowHours: null,
     buttons: 6,
+    // The apps cut a longer label: options with one go as numbered lines.
+    buttonLabelMax: 64,
     perSecond: 25,
     perChatPerSecond: 1,
     register: true,
@@ -132,12 +134,16 @@ export const telegram: ChannelAdapter = {
     const isPrivate = type === "private";
     if (!isPrivate && !(groups && (type === "group" || type === "supergroup"))) return { messages: [] };
     let text = typeof m.text === "string" ? m.text : null;
+    // A photo or a document may carry the person's words (its caption): they are answered.
+    let caption = typeof m.caption === "string" ? m.caption : null;
     if (!isPrivate) {
-      // In a group only a message to the bot is read: it names the bot, or replies to one of its messages.
-      const mentioned = !!username && (text ?? "").toLowerCase().includes(`@${username}`);
+      // In a group only a message to the bot is read: it names the bot (in its text or caption), or replies to one of its messages.
+      const mentioned = !!username && (text ?? caption ?? "").toLowerCase().includes(`@${username}`);
       const replyToBot = !!botId && str(obj(obj(m.reply_to_message).from).id) === botId;
       if (!mentioned && !replyToBot) return { messages: [] };
-      if (text && username) text = text.replace(new RegExp(`@${username.replace(/[^a-z0-9_]/g, "")}\\b`, "gi"), "").trim();
+      const mention = new RegExp(`@${username.replace(/[^a-z0-9_]/g, "")}\\b`, "gi");
+      if (text && username) text = text.replace(mention, "").trim();
+      if (caption && username) caption = caption.replace(mention, "").trim();
     }
     const address = isPrivate ? str(chat.id) : `${str(chat.id)}:${str(from.id)}`;
     const seconds = Number(m.date);
@@ -151,7 +157,7 @@ export const telegram: ChannelAdapter = {
       else msg = { ...base, kind: "text", text: command ? (command[2] ?? command[1]!).trim() : text };
     } else {
       const kind = UNREAD.find(([k]) => m[k] !== undefined)?.[1] ?? "other";
-      msg = { ...base, kind, text: typeof m.caption === "string" ? m.caption : null, ...mediaOf(m) };
+      msg = { ...base, kind, text: caption?.trim() || null, ...mediaOf(m) };
     }
     return { messages: [msg] };
   },
@@ -203,6 +209,8 @@ export const telegram: ChannelAdapter = {
     await callProvider(conn, apiUrl(conn.settings, token, "sendChatAction"), { method: "POST", json: { chat_id: chatOf(address), action: "typing" } }, signal);
   },
   // An inline keyboard stays on its message: once one of its options is pressed it comes off, so it cannot be pressed again.
+  // A group's address is its chat and the person: «chat:person».
+  shared: (address) => address.includes(":"),
   clearChoices: async (conn, address, messageId, signal) => {
     const token = conn.secrets.botToken;
     if (!token || !/^\d+$/.test(messageId)) return;

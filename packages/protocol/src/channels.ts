@@ -71,8 +71,11 @@ export const ChannelCapabilities = z.object({
    * all fit, or are more than `buttons`, come as numbered lines (1.0.55).
    */
   buttonLabelMax: z.number().int().nullable().optional(),
-  /** The longest text a message with buttons carries (WhatsApp: 1,024); a longer one gets numbered options. Absent: `maxText`. */
-  buttonTextMax: z.number().int().nullable().optional(),
+  /**
+   * The longest text in UTF-8 bytes, where the provider counts bytes and not characters (Instagram: 1,000); texts are
+   * split to fit both this and `maxText` (1.0.55). Null or absent: `maxText` only.
+   */
+  maxTextBytes: z.number().int().nullable().optional(),
   /** Outgoing messages per second for the whole connection, and per chat. */
   perSecond: z.number(),
   perChatPerSecond: z.number().nullable(),

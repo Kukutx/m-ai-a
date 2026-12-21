@@ -131,6 +131,15 @@ export interface ChannelMessages {
     eraseNo: string;
     eraseKept: string;
     erased: string;
+    /**
+     * Instead of the `unread` line, once per conversation for a kind not read that came with words (a caption): the
+     * words are answered or passed on, and this says only that the attachment is not opened.
+     */
+    captionOnly: string;
+    /** The button that opens a list of options (a WhatsApp list: at most 20 characters), and the list's title. */
+    menu: string;
+    /** A copy or an erasure asked in a group: only in a private chat, where nobody else reads it. */
+    privateOnly: string;
   };
   /** Under options numbered on a channel without buttons. */
   chooseNumber: string;

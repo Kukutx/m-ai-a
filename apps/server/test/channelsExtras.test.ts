@@ -1,0 +1,317 @@
+/**
+ * Channels, 1.0.55 extras, against the simulator adapter on a real database: waiting for a person without a time limit,
+ * a person's copy and erasure by chat command, options as buttons only where they fit, buttons taken off once pressed,
+ * the provider's message asking the person to write again after the window, words sent with a photo, and a photo or
+ * document passed to the person handling the chat.
+ */
+import { createHmac } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { simulatorLog } from "../src/channels/adapters/simulator.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { messages } from "../src/i18n/messages.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { createServices } from "../src/services.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const KEY = "test-secret-key-0123456789abcdefghijkl";
+const EN = messages("en");
+const T = EN.channel;
+const FEATURES = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false };
+const TIMING = { quietMs: 250, batchMaxMs: 1200, refusedForMs: 800, retryBaseMs: 50, retryMaxMs: 200 };
+const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
+
+/** Answers «Answer to: <question>» and records every request. */
+class EchoModel implements ChatModel {
+  readonly provider = "test";
+  readonly model = "echo";
+  readonly id = "echo";
+  requests: ChatRequest[] = [];
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    this.requests.push(req);
+    yield { type: "text", text: `Answer to: ${req.question}` };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+const sign = (secret: string, body: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 10_000, what = "condition"): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v as T;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(40);
+  }
+}
+
+describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  let assistantId: string;
+  const model = new EchoModel();
+  let seq = 0;
+
+  const admin = async (method: string, path: string, body?: unknown, status?: number) => {
+    const r = await app.request(`/v1/admin${path}`, {
+      method,
+      headers: { authorization: `Bearer ${adminKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await r.text();
+    if (status !== undefined) expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  type W = { id: string; secret: string };
+  const play = (w: W, msgs: Record<string, unknown>[]) => {
+    const raw = JSON.stringify({ messages: msgs });
+    return app.request(`/v1/channels/${w.id}/webhook`, { method: "POST", headers: { "content-type": "application/json", "x-simulator-signature": sign(w.secret, raw) }, body: raw });
+  };
+  const msg = (from: string, text: string | null, extra: Record<string, unknown> = {}) => ({ id: `x${++seq}-${Date.now()}`, from, text, ...extra });
+  const sent = (w: W, address: string) => simulatorLog.sent(w.id).filter((x) => x.address === address);
+  const sentTo = (w: W, address: string) => sent(w, address).map((x) => x.text);
+  const optionsOf = (w: W, address: string) => sent(w, address).at(-1)?.choices ?? [];
+  const pickOption = (w: W, address: string, label: string) => {
+    const c = optionsOf(w, address).find((x) => x.label === label);
+    if (!c) throw new Error(`no option "${label}" in ${JSON.stringify(optionsOf(w, address))}`);
+    return play(w, [msg(address, c.id, { kind: "choice" })]);
+  };
+  const threadOf = async (w: W, address: string) =>
+    (await sql<{ id: string; conversation_id: string | null; opted_out_at: Date | null }[]>`SELECT id, conversation_id, opted_out_at FROM channel_threads WHERE widget_id = ${w.id} AND address = ${address}`)[0];
+
+  /** A channel widget on the simulator, switched on. */
+  async function channelWidget(name: string, settings: Record<string, unknown> = {}, features: Partial<typeof FEATURES> = {}): Promise<W> {
+    const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name, defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" }, features: { ...FEATURES, ...features } }, 201);
+    await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "stars", ...settings } }, 200);
+    await admin("POST", `/widgets/${w.widget.id}/resume`, undefined, 200);
+    return { id: w.widget.id as string, secret: (await admin("POST", `/widgets/${w.widget.id}/channel/reveal`, undefined, 200)).generated.secret as string };
+  }
+
+  /** Ask for a person and say yes: the request waits for the team. */
+  async function askPerson(w: W, address: string) {
+    await play(w, [msg(address, "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, address).length === 1, 10_000, "offer");
+    await pickOption(w, address, EN.handoffCard.yes);
+    await waitFor(() => sentTo(w, address).length === 2, 10_000, "request");
+    return (await threadOf(w, address))!;
+  }
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 8);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({ SECRET_KEY: KEY, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true", PUBLIC_BASE_URL: "https://assistant.example.com" });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } });
+    models.register(model, ["standard"]);
+    s = createServices(cfg, { sql, log: createLogger("silent"), models });
+    await s.bus.listen();
+    app = createApp(s);
+    s.channels!.start({ timing: TIMING });
+    const tenantId = await createTenant(sql, "Office");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
+    adminKey = k.key;
+    const a = await admin("POST", "/assistants", { name: "Help", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+    assistantId = a.id;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    await s.channels?.stop(1000);
+    await s.executor.shutdown(1000);
+    await sql.end({ timeout: 5 });
+  });
+
+  it("waits for a person with no time limit where the channel queues requests, and says the answer comes in the chat", async () => {
+    const limit = await channelWidget("Limit desk");
+    const tl = await askPerson(limit, "+391001");
+    // Today's behaviour by default: the wait has its limit.
+    expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${tl.conversation_id}`).toHaveLength(1);
+    expect(sentTo(limit, "+391001")[1]).not.toContain(T.more.queued);
+
+    const queue = await channelWidget("Queue desk", { handoffWait: "queue" });
+    const tq = await askPerson(queue, "+391002");
+    expect(sentTo(queue, "+391002")[1]).toContain(T.more.queued);
+    // No limit: nothing ends the wait but a person, or the person cancelling.
+    expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${tq.conversation_id}`).toHaveLength(0);
+    const [c] = await sql`SELECT handoff_at, handoff_resolved_at FROM conversations WHERE id = ${tq.conversation_id}`;
+    expect(c!.handoff_at).not.toBeNull();
+    expect(c!.handoff_resolved_at).toBeNull();
+  });
+
+  it("sends a person's copy of their conversation on «export», erases it after a yes, and keeps it after a no", async () => {
+    const w = await channelWidget("Data desk");
+    await play(w, [msg("+391010", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391010").length === 1, 10_000, "answer");
+    const asked = model.requests.length;
+
+    await play(w, [msg("+391010", "Export")]);
+    const copy = await waitFor(() => sentTo(w, "+391010").length >= 2 && sentTo(w, "+391010").slice(1).join("\n"), 10_000, "copy");
+    expect(copy).toContain(T.more.exportHeader.replace("{count}", "2"));
+    expect(copy).toContain("When is the office open?");
+    expect(copy).toContain("Answer to: When is the office open?");
+    // A command, not a question.
+    expect(model.requests.length).toBe(asked);
+
+    const before = sentTo(w, "+391010").length;
+    await play(w, [msg("+391010", "delete my data!")]);
+    await waitFor(() => sentTo(w, "+391010").length === before + 1, 10_000, "confirmation");
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.eraseConfirm);
+    expect(optionsOf(w, "+391010").map((c) => c.label)).toEqual([T.more.eraseYes, T.more.eraseNo]);
+    await pickOption(w, "+391010", T.more.eraseNo);
+    await waitFor(() => sentTo(w, "+391010").length === before + 2, 10_000, "kept");
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.eraseKept);
+    const t = (await threadOf(w, "+391010"))!;
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${t.conversation_id}`).toHaveLength(1);
+
+    await play(w, [msg("+391010", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391010").length === before + 3, 10_000, "confirmation again");
+    await pickOption(w, "+391010", T.more.eraseYes);
+    await waitFor(() => sentTo(w, "+391010").at(-1) === T.more.erased, 10_000, "erased line");
+    await waitFor(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id}`).length === 0, 10_000, "thread gone");
+    expect(await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${t.id}`}`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id}`).toHaveLength(0);
+    const [audit] = await sql<{ action: string; actor_name: string }[]>`SELECT action, actor_name FROM audit_log WHERE target_id = ${`channel:${t.id}`}`;
+    expect(audit).toMatchObject({ action: "subjects.erase", actor_name: "channels" });
+    expect(model.requests.length).toBe(asked);
+
+    // Switched off in the channel's settings: the same words are a question.
+    const off = await channelWidget("No commands desk", { dataCommands: false });
+    await play(off, [msg("+391011", "export")]);
+    await waitFor(() => sentTo(off, "+391011").length === 1, 10_000, "answer");
+    expect(sentTo(off, "+391011")[0]).toContain("Answer to: export");
+  });
+
+  it("shows options as buttons only when every label fits, else numbered; a number picks only numbered options", async () => {
+    // Buttons of at most 5 characters: the offer's labels are longer.
+    const w = await channelWidget("Short buttons", { buttonLabelMax: 5 });
+    await play(w, [msg("+391020", "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, "+391020").length === 1, 10_000, "offer");
+    const [offer] = sent(w, "+391020");
+    expect(offer!.choices).toEqual([]);
+    expect(offer!.text).toContain(`1. ${EN.handoffCard.yes}\n2. ${EN.handoffCard.no}`);
+    expect(offer!.text).toContain(T.chooseNumber);
+    await play(w, [msg("+391020", "1")]);
+    await waitFor(() => sentTo(w, "+391020").length === 2, 10_000, "request");
+    expect(sentTo(w, "+391020")[1]).toContain("A person will write to you here.");
+
+    // As buttons, a number typed is a question, not a pick.
+    const b = await channelWidget("Buttons");
+    await play(b, [msg("+391021", "I want to talk to a person")]);
+    await waitFor(() => sentTo(b, "+391021").length === 1, 10_000, "offer");
+    expect(optionsOf(b, "+391021").map((c) => c.label)).toEqual([EN.handoffCard.yes, EN.handoffCard.no]);
+    await play(b, [msg("+391021", "1")]);
+    await waitFor(() => sentTo(b, "+391021").length === 2, 10_000, "answer");
+    expect(sentTo(b, "+391021")[1]).toContain("Answer to: 1");
+  });
+
+  it("takes the buttons off a message once one of them is pressed", async () => {
+    const w = await channelWidget("Clear desk");
+    await play(w, [msg("+391030", "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, "+391030").length === 1, 10_000, "offer");
+    const [offerRow] = await sql<{ provider_message_id: string }[]>`
+      SELECT o.provider_message_id FROM channel_outbound o JOIN channel_threads t ON t.id = o.thread_id WHERE t.widget_id = ${w.id} AND o.kind = 'offer'`;
+    await pickOption(w, "+391030", EN.handoffCard.no);
+    await waitFor(() => simulatorLog.cleared(w.id).length === 1, 10_000, "buttons cleared");
+    expect(simulatorLog.cleared(w.id)).toEqual([offerRow!.provider_message_id]);
+  });
+
+  it("asks the person to write again once per closed window, tries again when it fails for now, and its button releases what was kept", async () => {
+    const w = await channelWidget("Reopen desk", { reopen: true });
+    const t = await askPerson(w, "+391040");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+    // The first try fails for now: it is tried again.
+    simulatorLog.failNext(w.id, { ok: false, retry: true, error: "HTTP 503" });
+    await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+    await waitFor(() => simulatorLog.reopened(w.id).length === 1, 10_000, "asked to write again");
+    const rows = async () => sql<{ kind: string; state: string; attempts: number }[]>`SELECT kind, state, attempts FROM channel_outbound WHERE thread_id = ${t.id} AND kind = 'reopen'`;
+    await waitFor(async () => (await rows())[0]?.state === "sent", 10_000, "reopen sent");
+    expect(await rows()).toEqual([{ kind: "reopen", state: "sent", attempts: 2 }]);
+    // Another reply in the same closed window: no second paid message.
+    await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "And the receipt too.", displayName: "Marco" }, 201);
+    await sleep(600);
+    expect(simulatorLog.reopened(w.id)).toHaveLength(1);
+    expect(sentTo(w, "+391040")).toHaveLength(2);
+
+    // The template's button: the kept replies go, and nothing is asked.
+    const asked = model.requests.length;
+    await play(w, [msg("+391040", null, { kind: "reopen" })]);
+    await waitFor(() => sentTo(w, "+391040").length === 5, 10_000, "kept replies");
+    expect(sentTo(w, "+391040").slice(2)).toEqual([T.joined.replace("{name}", "Marco"), "Marco: Your document is ready.", "Marco: And the receipt too."]);
+    await sleep(300);
+    expect(model.requests.length).toBe(asked);
+
+    // Off (the default): the reply waits, and nothing is sent.
+    const off = await channelWidget("No reopen desk");
+    const t2 = await askPerson(off, "+391041");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t2.id}`;
+    await admin("POST", `/conversations/${t2.conversation_id}/reply`, { content: "Ready.", displayName: "Marco" }, 201);
+    await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t2.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
+    await sleep(300);
+    expect(simulatorLog.reopened(off.id)).toEqual([]);
+  });
+
+  it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
+    const w = await channelWidget("Caption desk");
+    await play(w, [msg("+391050", "Is this the right form?", { kind: "image" })]);
+    await waitFor(() => sentTo(w, "+391050").length === 2, 10_000, "line and answer");
+    expect(sentTo(w, "+391050")[0]).toBe(T.more.captionOnly);
+    expect(sentTo(w, "+391050")[1]).toContain("Answer to: Is this the right form?");
+    // A photo with no words: the usual line, once per conversation for photos (already said).
+    await play(w, [msg("+391050", null, { kind: "image" })]);
+    await sleep(600);
+    expect(sentTo(w, "+391050")).toHaveLength(2);
+  });
+
+  it("passes a photo, with its words, to the person handling the chat, and says what can be sent when it cannot be taken", async () => {
+    const w = await channelWidget("Files desk", {}, { attachmentsToPerson: true });
+    const t = await askPerson(w, "+391060");
+    await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Send me the document.", displayName: "Giulia" }, 201);
+    await waitFor(() => sentTo(w, "+391060").length === 4, 10_000, "person's reply");
+    simulatorLog.putMedia("photo-1", PNG, "image/png");
+    await play(w, [msg("+391060", "Here it is", { kind: "image", media: { ref: "photo-1", mime: "image/png" } })]);
+    const [posted] = await waitFor(
+      async () => {
+        const r = await sql<{ content: string; files: string }[]>`
+          SELECT m.content, (SELECT count(*) FROM attachments a WHERE a.message_id = m.id)::text AS files
+          FROM messages m WHERE m.conversation_id = ${t.conversation_id} AND m.role = 'user' AND m.content = 'Here it is'`;
+        return r.length && r;
+      },
+      10_000,
+      "the photo posted",
+    );
+    expect(posted).toEqual({ content: "Here it is", files: "1" });
+    // Nothing said back to the person: the file reached the team.
+    expect(sentTo(w, "+391060")).toHaveLength(4);
+
+    // Gone at the provider: one line on what can be sent, and the words still reach the person.
+    await play(w, [msg("+391060", "And the second page", { kind: "file", media: { ref: "gone", mime: "application/pdf", name: "page2.pdf" } })]);
+    await waitFor(() => sentTo(w, "+391060").length === 5, 10_000, "failed line");
+    expect(sentTo(w, "+391060")[4]).toBe(T.more.mediaFailed);
+    await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = 'And the second page'`).length === 1, 10_000, "words posted");
+
+    // Files to a person off: the photo is not fetched; its words still reach the person.
+    const off = await channelWidget("No files desk");
+    const t2 = await askPerson(off, "+391061");
+    await admin("POST", `/conversations/${t2.conversation_id}/reply`, { content: "Hello.", displayName: "Giulia" }, 201);
+    await waitFor(() => sentTo(off, "+391061").length === 4, 10_000, "person's reply");
+    simulatorLog.putMedia("photo-2", PNG, "image/png");
+    await play(off, [msg("+391061", "My photo", { kind: "image", media: { ref: "photo-2", mime: "image/png" } })]);
+    await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t2.conversation_id} AND content = 'My photo'`).length === 1, 10_000, "words posted");
+    expect(await sql`SELECT 1 FROM attachments WHERE conversation_id = ${t2.conversation_id}`).toHaveLength(0);
+  });
+});

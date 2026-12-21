@@ -28,30 +28,6 @@ const QUICK_REPLY_TITLE = 20;
 const accountOf = (settings: Record<string, string | number | boolean | null>) => str(settings.accountId).trim();
 const messagesUrl = (settings: Record<string, string | number | boolean | null>) => graphUrl(settings, GRAPH, str(settings.messagesPath, "me/messages").trim() || "me/messages");
 
-/**
- * A text cut into pieces of at most `maxBytes` UTF-8 bytes, at a line break or a space where one is near, never inside
- * a character. The core splits at 500 characters (1,000 bytes for any text of two bytes a character or less); only
- * scripts of three bytes a character (Chinese, Japanese) are cut again here.
- */
-export function byBytes(text: string, maxBytes: number): string[] {
-  const out: string[] = [];
-  let rest = text;
-  while (Buffer.byteLength(rest, "utf8") > maxBytes) {
-    const chars = [...rest];
-    let bytes = 0;
-    let n = 0;
-    while (n < chars.length && bytes + Buffer.byteLength(chars[n]!, "utf8") <= maxBytes) bytes += Buffer.byteLength(chars[n++]!, "utf8");
-    if (n === 0) break;
-    const head = chars.slice(0, n).join("");
-    const cut = Math.max(head.lastIndexOf("\n"), head.lastIndexOf(" "));
-    const at = cut > head.length / 2 ? cut + 1 : head.length;
-    out.push(head.slice(0, at).trimEnd());
-    rest = rest.slice(at).trimStart();
-  }
-  if (rest) out.push(rest);
-  return out;
-}
-
 export const instagram: ChannelAdapter = {
   id: "instagram",
   title: "Instagram (direct messages)",
@@ -67,8 +43,9 @@ export const instagram: ChannelAdapter = {
     { name: "messagesPath", advanced: true, kind: "text", label: "Send path", required: true, default: "me/messages", help: "Path of the send call after the version: me/messages (the token's own account), or the account's id followed by /messages." },
   ],
   capabilities: (conn) => ({
-    // 1,000 bytes of UTF-8: 500 characters fit for any text of up to two bytes a character; send cuts longer ones.
-    maxText: 500,
+    // Instagram counts 1,000 bytes of UTF-8: the core splits texts to fit both.
+    maxText: INSTAGRAM_TEXT_BYTES,
+    maxTextBytes: INSTAGRAM_TEXT_BYTES,
     markup: "plain",
     replyWindowHours: 24,
     buttons: QUICK_REPLIES,
@@ -105,20 +82,8 @@ export const instagram: ChannelAdapter = {
   send: async (conn, msg, signal): Promise<SendResult> => {
     const token = conn.secrets.accessToken;
     if (!token) return { ok: false, retry: false, error: "no access token" };
-    const pieces = byBytes(msg.text, INSTAGRAM_TEXT_BYTES);
-    let first: string | null = null;
-    for (const [i, text] of pieces.entries()) {
-      // The options go with the last piece, under the words they answer.
-      const last = i === pieces.length - 1;
-      const body = messagingBody({ address: msg.address, text, choices: last ? msg.choices : undefined }, { labelMax: QUICK_REPLY_TITLE, maxReplies: QUICK_REPLIES, messagingType: false });
-      const r = await graphSend(conn, messagesUrl(conn.settings), bearer(token), body, MESSAGING_ERRORS, messagingIdOf, signal);
-      if (!r.ok) {
-        // A later piece failed after the first reached the person: not tried again (that would repeat what they read).
-        return i === 0 ? r : { ok: false, retry: false, error: `${r.error} (after ${i} of ${pieces.length} parts were delivered)` };
-      }
-      first ??= r.id;
-    }
-    return { ok: true, id: first };
+    const body = messagingBody(msg, { labelMax: QUICK_REPLY_TITLE, maxReplies: QUICK_REPLIES, messagingType: false });
+    return graphSend(conn, messagesUrl(conn.settings), bearer(token), body, MESSAGING_ERRORS, messagingIdOf, signal);
   },
   typing: (conn, address, signal) => messagingTyping(conn, messagesUrl(conn.settings), conn.secrets.accessToken, address, signal),
   fetchMedia: (conn, media, maxBytes, signal) => fetchMessagingMedia(conn, media, maxBytes, signal),

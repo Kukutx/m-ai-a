@@ -6,16 +6,20 @@
  * Formats (Meta's documentation; what Meta's channels share is in meta.ts):
  * - incoming calls: https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples
  * - their signature and the first handshake: https://developers.facebook.com/docs/graph-api/webhooks/getting-started
- * - sending a text, reply buttons (`interactive`, type `button`: at most 3, a title of 20 characters, a body of 1,024)
- *   and a template: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages and
- *   https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages
+ * - sending a text, reply buttons (`interactive`, type `button`: at most 3, a title of 20 characters, a body of 1,024),
+ *   a list (type `list`: at most 10 rows with a title of 24, the button that opens it 20) and a template:
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages,
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages and
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-list-messages
+ * - a template's quick-reply button pressed (incoming type `button`):
+ *   https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples#quick-reply-button
  * - the typing indicator (it also marks the person's message read):
  *   https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
  * - a file the person sent (GET the media id for its address, then the address with the token):
  *   https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media
  * - error codes: https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes
  */
-import type { ChannelAdapter, InboundKind, InboundMessage, SendResult } from "../adapter.js";
+import type { ChannelAdapter, Choice, InboundKind, InboundMessage, SendResult } from "../adapter.js";
 import { callProvider, downloadFromProvider, networkFailure, providerText, sameSecret, str } from "./http.js";
 import { graphSend, META_MEDIA_HOSTS, metaHandshake, metaSignatureValid, type GraphErrorCodes } from "./meta.js";
 
@@ -32,6 +36,20 @@ const ERRORS: GraphErrorCodes = {
 export const WHATSAPP_BUTTONS = 3;
 export const WHATSAPP_BUTTON_TITLE = 20;
 export const WHATSAPP_BUTTON_BODY = 1024;
+/** A list: at most 10 rows with a title of 24 characters; the button that opens it 20, the section's title 24. */
+export const WHATSAPP_LIST = { rows: 10, title: 24, button: 20, section: 24 } as const;
+
+const cut = (text: string, max: number) => [...text].slice(0, max).join("");
+
+/** Options as reply buttons where they fit (3, titles of 20, a body of 1,024), else as a list opened by `menu`. */
+function interactive(text: string, choices: Choice[], menu: string | undefined) {
+  if (choices.length <= WHATSAPP_BUTTONS && [...text].length <= WHATSAPP_BUTTON_BODY && choices.every((c) => [...c.label].length <= WHATSAPP_BUTTON_TITLE)) {
+    return { type: "button", body: { text }, action: { buttons: choices.map((c) => ({ type: "reply", reply: { id: c.id, title: c.label } })) } };
+  }
+  const label = cut((menu ?? "").trim(), WHATSAPP_LIST.button) || "Options";
+  const rows = choices.slice(0, WHATSAPP_LIST.rows).map((c) => ({ id: c.id, title: cut(c.label, WHATSAPP_LIST.title) }));
+  return { type: "list", body: { text }, action: { button: label, sections: [{ title: cut(label, WHATSAPP_LIST.section), rows }] } };
+}
 
 const KIND_OF: Record<string, InboundKind> = {
   image: "image",
@@ -92,9 +110,9 @@ export const whatsapp: ChannelAdapter = {
     maxText: 4096,
     markup: "stars",
     replyWindowHours: 24,
-    buttons: WHATSAPP_BUTTONS,
-    buttonLabelMax: WHATSAPP_BUTTON_TITLE,
-    buttonTextMax: WHATSAPP_BUTTON_BODY,
+    // Up to 3 short options as reply buttons, up to 10 of 24 characters as a list; more or longer: numbered lines.
+    buttons: WHATSAPP_LIST.rows,
+    buttonLabelMax: WHATSAPP_LIST.title,
     // Default throughput of a Cloud API number [U: depends on the number's tier]; Meta answers 130429 above it.
     perSecond: 60,
     perChatPerSecond: 1,
@@ -113,7 +131,7 @@ export const whatsapp: ChannelAdapter = {
     { capability: "send", kind: "unit_test", note: "POST {phoneNumberId}/messages with a Bearer token, against a local stand-in of the Graph API" },
     { capability: "markup", kind: "unit_test", note: "WhatsApp's *bold* _italic_; links as text" },
     { capability: "split", kind: "unit_test", note: "at 4,096 characters between paragraphs" },
-    { capability: "choices", kind: "unit_test", note: "up to 3 reply buttons (titles of 20 characters, a body of 1,024); more or longer options numbered" },
+    { capability: "choices", kind: "unit_test", note: "up to 3 reply buttons (titles of 20 characters, a body of 1,024), else a list of up to 10 rows of 24 opened by a button in the person's language; more or longer options numbered" },
     { capability: "retry", kind: "unit_test", note: "Retry-After and Meta's rate-limit codes wait and try again" },
     { capability: "opt_out", kind: "unit_test", note: "131050 (the person stopped marketing messages) stops sending" },
     { capability: "reply_window", kind: "unit_test", note: "131047: a reply after 24 hours is kept until the person writes again" },
@@ -121,7 +139,7 @@ export const whatsapp: ChannelAdapter = {
     { capability: "check", kind: "unit_test", note: "GET of the phone number id" },
     { capability: "typing", kind: "unit_test", note: "status read with typing_indicator on the person's latest message" },
     { capability: "media", kind: "unit_test", note: "an image or document: GET of the media id for its address, then the file with the token from Meta's hosts" },
-    { capability: "reopen", kind: "unit_test", note: "the template named in the settings, in its language, once a person's reply is kept after 24 hours" },
+    { capability: "reopen", kind: "unit_test", note: "the template named in the settings, in its language, once per closed window when a reply the person waits for is kept, tried again when it fails for now; its quick-reply button releases what was kept, unasked" },
   ],
   requiredFor: (settings) => [
     ...(str(settings.verification, "signature") === "signature" ? ["appSecret"] : ["verifyHeader"]),
@@ -165,8 +183,8 @@ export const whatsapp: ChannelAdapter = {
             kind = "text";
             text = str(obj(m.text).body);
           } else if (type === "button") {
-            kind = "text";
-            text = str(obj(m.button).text);
+            // A template's quick-reply button: the only template this server sends asks the person to write again.
+            kind = "reopen";
           } else if (type === "interactive") {
             const i = obj(m.interactive);
             const reply = obj(i.button_reply ?? i.list_reply);
@@ -193,9 +211,8 @@ export const whatsapp: ChannelAdapter = {
     return { messages: out };
   },
   send: (conn, msg, signal): Promise<SendResult> => {
-    const buttons = (msg.choices ?? []).slice(0, WHATSAPP_BUTTONS).map((c) => ({ type: "reply", reply: { id: c.id, title: [...c.label].slice(0, WHATSAPP_BUTTON_TITLE).join("") } }));
-    const body = buttons.length
-      ? { messaging_product: "whatsapp", recipient_type: "individual", to: msg.address, type: "interactive", interactive: { type: "button", body: { text: msg.text }, action: { buttons } } }
+    const body = msg.choices?.length
+      ? { messaging_product: "whatsapp", recipient_type: "individual", to: msg.address, type: "interactive", interactive: interactive(msg.text, msg.choices, msg.menu) }
       : { messaging_product: "whatsapp", recipient_type: "individual", to: msg.address, type: "text", text: { preview_url: false, body: msg.text } };
     return graphSend(conn, messagesUrl(conn.settings), authHeaders(conn.settings, conn.secrets.accessToken), body, ERRORS, idOf, signal);
   },

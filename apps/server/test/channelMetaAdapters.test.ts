@@ -10,8 +10,10 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CHANNEL_FIELDS, EVIDENCE_TOPICS, type ChannelAdapter, type Connection, type InboundRequest } from "../src/channels/adapter.js";
 import { adapterInfo } from "../src/channels/adapters/index.js";
-import { byBytes, instagram } from "../src/channels/adapters/instagram.js";
+import { INSTAGRAM_TEXT_BYTES, instagram } from "../src/channels/adapters/instagram.js";
+import { composeForChannel } from "../src/channels/text.js";
 import { messenger } from "../src/channels/adapters/messenger.js";
+import { whatsapp } from "../src/channels/adapters/whatsapp.js";
 import { graphFailure, META_MEDIA_HOSTS, MESSAGING_ERRORS } from "../src/channels/adapters/meta.js";
 import { hostAllowed } from "../src/channels/hosts.js";
 
@@ -259,32 +261,18 @@ describe("sending, against a stand-in of the Graph API", () => {
     expect(call!.body).toEqual({ recipient: { id: "1250000000000001" }, message: { text: "Apre alle 9." } });
   });
 
-  it("instagram: a text over 1,000 bytes goes in pieces, the options with the last, the first piece's id kept", async () => {
-    const text = "图书馆开放时间".repeat(70); // 490 characters, 1,470 bytes
-    const r = await instagram.send(instagramConn(), { address: "1250000000000001", text, choices: [{ id: "c_yes", label: "是" }] }, AbortSignal.timeout(5000));
-    expect(r).toEqual({ ok: true, id: "m_sent_1" });
-    const bodies = sends().map((c) => c.body!.message as { text: string; quick_replies?: unknown[] });
-    expect(bodies).toHaveLength(2);
-    expect(bodies.every((b) => Buffer.byteLength(b.text) <= 1000)).toBe(true);
-    expect(bodies.map((b) => b.text).join("")).toBe(text);
-    expect(bodies[0]!.quick_replies).toBeUndefined();
-    expect(bodies[1]!.quick_replies).toHaveLength(1);
-  });
-
-  it("instagram: a piece that fails after the first reached the person is not tried again", async () => {
-    graph.script.push({ match: (c) => c.method === "POST" && (c.body?.message as { text?: string } | undefined)?.text?.startsWith("x") === false, reply: { status: 500, body: { error: { message: "Temporary", code: 2 } } } });
-    const text = `${"x".repeat(900)} ${"é".repeat(300)}`;
-    const r = await instagram.send(instagramConn(), { address: "1250000000000001", text }, AbortSignal.timeout(5000));
-    expect(r).toMatchObject({ ok: false, retry: false });
-    expect(r.ok ? "" : r.error).toContain("after 1 of 2 parts were delivered");
-  });
-
-  it("cuts by bytes at a space, never inside a character", () => {
-    expect(byBytes("short", 1000)).toEqual(["short"]);
-    const pieces = byBytes(`${"parola ".repeat(200)}`.trim(), 100);
-    expect(pieces.every((p) => Buffer.byteLength(p) <= 100 && !p.startsWith(" ") && !p.endsWith(" "))).toBe(true);
-    expect(pieces.join(" ")).toBe(`${"parola ".repeat(200)}`.trim());
-    expect(byBytes("😀".repeat(30), 10).every((p) => p === "😀😀")).toBe(true);
+  it("instagram: texts are split by the core to 1,000 bytes as well as characters, never inside a character", () => {
+    const caps = instagram.capabilities({ settings: {} });
+    expect(caps).toMatchObject({ maxText: INSTAGRAM_TEXT_BYTES, maxTextBytes: INSTAGRAM_TEXT_BYTES });
+    const plain = (x: string) => x;
+    const text = "图书馆开放时间。".repeat(70); // 560 characters, 1,680 bytes
+    const pieces = composeForChannel([{ text, convert: plain }], caps.maxText, caps.maxTextBytes!);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.every((p) => Buffer.byteLength(p, "utf8") <= 1000)).toBe(true);
+    expect(pieces.join("")).toBe(text);
+    // Without the byte limit, the same text is one message of 560 characters (what Instagram refuses).
+    expect(composeForChannel([{ text, convert: plain }], caps.maxText)).toHaveLength(1);
+    expect(composeForChannel([{ text: "😀".repeat(30), convert: plain }], 1000, 10).every((p) => p === "😀😀")).toBe(true);
   });
 
   it.each([
@@ -378,6 +366,96 @@ describe("files a person sends", () => {
     expect(hostAllowed("https://evilfbcdn.net/photo.jpg", hosts)).toBe(false);
     expect(hostAllowed("http://scontent.xx.fbcdn.net/photo.jpg", hosts)).toBe(false);
     expect(hostAllowed("https://scontent.xx.fbcdn.net:8443/photo.jpg", hosts)).toBe(false);
+  });
+});
+
+const PHONE = "106540352242922";
+const whatsappConn = (settings: Record<string, string | number | boolean | null> = {}): Connection => ({
+  widgetId: "wgt_3",
+  tenantId: "ten_1",
+  settings: { phoneNumberId: PHONE, apiBaseUrl: base, apiVersion: "v24.0", messagesPath: "{version}/{phoneNumberId}/messages", authHeader: "Authorization", verification: "signature", typing: true, reopenTemplate: null, reopenLanguage: null, ...settings },
+  secrets: { accessToken: "WA-TOKEN", appSecret: SECRET, verifyToken: "verify-me" },
+  webhookUrl: "https://assistant.example.com/v1/channels/wgt_3/webhook",
+  allowPrivate: true,
+  hosts: null,
+});
+
+describe("whatsapp: buttons, lists, typing, the template and files", () => {
+  const two = [
+    { id: "c_yes", label: "Yes" },
+    { id: "c_no", label: "No" },
+  ];
+  const four = ["Registry", "Taxes", "Schools", "Waste collection"].map((label, i) => ({ id: `c_${i}`, label }));
+
+  it("sends up to 3 short options as reply buttons, more or with a long text as a list opened by the menu's label", async () => {
+    const conn = whatsappConn();
+    expect(whatsapp.capabilities(conn)).toMatchObject({ buttons: 10, buttonLabelMax: 24, reopen: false, typing: true, media: true });
+    await whatsapp.send(conn, { address: "393331234567", text: "Talk to a person?", choices: two, menu: "Opzioni" }, AbortSignal.timeout(5000));
+    expect(sends()[0]!.path).toBe(`/v24.0/${PHONE}/messages`);
+    expect(sends()[0]!.headers.authorization).toBe("Bearer WA-TOKEN");
+    expect(sends()[0]!.body).toEqual({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: "393331234567",
+      type: "interactive",
+      interactive: { type: "button", body: { text: "Talk to a person?" }, action: { buttons: [{ type: "reply", reply: { id: "c_yes", title: "Yes" } }, { type: "reply", reply: { id: "c_no", title: "No" } }] } },
+    });
+    await whatsapp.send(conn, { address: "393331234567", text: "Which office?", choices: four, menu: "Opzioni" }, AbortSignal.timeout(5000));
+    expect(sends()[1]!.body!.interactive).toEqual({
+      type: "list",
+      body: { text: "Which office?" },
+      action: { button: "Opzioni", sections: [{ title: "Opzioni", rows: four.map((c) => ({ id: c.id, title: c.label })) }] },
+    });
+    // Two options under a text longer than a message with buttons takes (1,024): a list.
+    await whatsapp.send(conn, { address: "393331234567", text: "x".repeat(1100), choices: two, menu: "Opzioni" }, AbortSignal.timeout(5000));
+    expect((sends()[2]!.body!.interactive as { type: string }).type).toBe("list");
+    // No options: plain text, no link preview.
+    await whatsapp.send(conn, { address: "393331234567", text: "Open at 9." }, AbortSignal.timeout(5000));
+    expect(sends()[3]!.body).toEqual({ messaging_product: "whatsapp", recipient_type: "individual", to: "393331234567", type: "text", text: { preview_url: false, body: "Open at 9." } });
+  });
+
+  it("shows typing against the person's message, and none without one", async () => {
+    await whatsapp.typing!(whatsappConn(), "393331234567", AbortSignal.timeout(5000), null);
+    expect(sends()).toHaveLength(0);
+    await whatsapp.typing!(whatsappConn(), "393331234567", AbortSignal.timeout(5000), "wamid.IN1");
+    expect(sends()[0]!.body).toEqual({ messaging_product: "whatsapp", status: "read", message_id: "wamid.IN1", typing_indicator: { type: "text" } });
+  });
+
+  it("asks to write again with the template named, in its language; none named: nothing to send", async () => {
+    expect(whatsapp.capabilities(whatsappConn({ reopenTemplate: "risposta_pronta", reopenLanguage: "it" })).reopen).toBe(true);
+    const r = await whatsapp.reopen!(whatsappConn({ reopenTemplate: "risposta_pronta", reopenLanguage: "it" }), "393331234567", AbortSignal.timeout(5000));
+    expect(r.ok).toBe(true);
+    expect(sends()[0]!.body).toEqual({ messaging_product: "whatsapp", recipient_type: "individual", to: "393331234567", type: "template", template: { name: "risposta_pronta", language: { code: "it" } } });
+    expect(await whatsapp.reopen!(whatsappConn(), "393331234567", AbortSignal.timeout(5000))).toMatchObject({ ok: false, retry: false });
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("reads the template's quick-reply button as the person writing again, with nothing to ask", () => {
+    const body = new TextEncoder().encode(
+      JSON.stringify({
+        object: "whatsapp_business_account",
+        entry: [{ id: "1", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: PHONE }, contacts: [{ wa_id: "393331234567", profile: { name: "Ada" } }], messages: [{ from: "393331234567", id: "wamid.BTN1", timestamp: "1766300000", type: "button", button: { payload: "Leggi la risposta", text: "Leggi la risposta" } }] } }] }],
+      }),
+    );
+    const parsed = whatsapp.parse(post(body), whatsappConn());
+    expect(parsed.messages).toEqual([expect.objectContaining({ id: "wamid.BTN1", address: "393331234567", kind: "reopen", text: null })]);
+  });
+
+  it("fetches a file by its media id, with the token, from the address Meta gives", async () => {
+    graph.script.push({ match: (c) => c.method === "GET" && c.path.startsWith("/v24.0/1003383421387256"), reply: { status: 200, body: { url: `${base}/files/photo.jpg?wa=1`, mime_type: "image/jpeg", file_size: 7 } } });
+    const got = await whatsapp.fetchMedia!(whatsappConn(), { ref: "1003383421387256", mime: "image/jpeg", name: null }, 1024, AbortSignal.timeout(5000));
+    expect(got).toEqual({ data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), mime: "image/jpeg" });
+    expect(graph.calls.map((c) => [c.method, c.path.split("?")[0], c.headers.authorization])).toEqual([
+      ["GET", "/v24.0/1003383421387256", "Bearer WA-TOKEN"],
+      ["GET", "/files/photo.jpg", "Bearer WA-TOKEN"],
+    ]);
+    // Larger than the limit, by the size Meta gives: not downloaded.
+    graph.calls.length = 0;
+    graph.script.push({ match: (c) => c.method === "GET" && c.path.startsWith("/v24.0/1003383421387257"), reply: { status: 200, body: { url: `${base}/files/photo.jpg`, mime_type: "image/jpeg", file_size: 50_000_000 } } });
+    await expect(whatsapp.fetchMedia!(whatsappConn(), { ref: "1003383421387257", mime: null, name: null }, 1024, AbortSignal.timeout(5000))).rejects.toThrow();
+    expect(graph.calls.filter((c) => c.path.startsWith("/files/"))).toHaveLength(0);
+    // Gone at Meta: null.
+    expect(await whatsapp.fetchMedia!(whatsappConn(), { ref: "1003383421387258", mime: null, name: null }, 1024, AbortSignal.timeout(5000))).toBeNull();
   });
 });
 

@@ -18,6 +18,8 @@ export interface SimulatedSend {
   address: string;
   text: string;
   choices: Choice[];
+  /** The label of the button that opens the choices, as the core gave it. */
+  menu: string | null;
   at: Date;
 }
 
@@ -56,7 +58,7 @@ export const simulatorLog = {
   cleared: (widgetId: string): string[] => [...(cleared.get(widgetId) ?? [])],
 };
 
-const KINDS = new Set<string>(["text", "start", "choice", ...UNREAD_KINDS]);
+const KINDS = new Set<string>(["text", "start", "choice", "reopen", ...UNREAD_KINDS]);
 
 export const simulator: ChannelAdapter = {
   id: "simulator",
@@ -69,6 +71,8 @@ export const simulator: ChannelAdapter = {
     { name: "maxText", kind: "number", label: "Longest text", required: true, default: 4096, help: "Characters in one message; longer texts are split between paragraphs." },
     { name: "replyWindowHours", kind: "number", label: "Reply window (hours)", required: false, default: 24, help: "Replies after this many hours of the person's silence wait for them to write again; 0 = no window." },
     { name: "buttons", kind: "number", label: "Buttons", required: false, default: 3, help: "Buttons one message can carry; 0 = options as a numbered list." },
+    { name: "buttonLabelMax", kind: "number", label: "Longest button label", required: false, default: 0, help: "Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit." },
+    { name: "maxTextBytes", kind: "number", label: "Longest text in bytes", required: false, default: 0, help: "UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only." },
     { name: "typing", kind: "boolean", label: "Show \"typing…\"", required: false, default: true, help: "Records a typing signal while an answer is written." },
     { name: "reopen", kind: "boolean", label: "Reopen the chat", required: false, default: false, help: "Records a message that reopens the chat when a reply waits after the reply window (as a paid template would)." },
   ],
@@ -96,6 +100,8 @@ export const simulator: ChannelAdapter = {
       markup: markup === "plain" || markup === "html" ? markup : "stars",
       replyWindowHours: window > 0 ? window : null,
       buttons: Math.max(0, Math.floor(num(conn.settings.buttons, 3))),
+      buttonLabelMax: Math.floor(num(conn.settings.buttonLabelMax, 0)) > 0 ? Math.floor(num(conn.settings.buttonLabelMax, 0)) : null,
+      maxTextBytes: Math.floor(num(conn.settings.maxTextBytes, 0)) > 0 ? Math.max(50, Math.floor(num(conn.settings.maxTextBytes, 0))) : null,
       perSecond: 50,
       perChatPerSecond: null,
       register: false,
@@ -140,7 +146,7 @@ export const simulator: ChannelAdapter = {
     const next = scripted.get(conn.widgetId)?.shift();
     if (next && !next.ok) return next;
     const list = sent.get(conn.widgetId) ?? [];
-    list.push({ widgetId: conn.widgetId, address: msg.address, text: msg.text, choices: msg.choices ?? [], at: new Date() });
+    list.push({ widgetId: conn.widgetId, address: msg.address, text: msg.text, choices: msg.choices ?? [], menu: msg.menu ?? null, at: new Date() });
     if (list.length > 500) list.shift();
     sent.set(conn.widgetId, list);
     return { ok: true, id: `sim_${randomUUID()}` };
