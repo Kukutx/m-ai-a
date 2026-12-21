@@ -57,7 +57,7 @@ afterEach(() => {
 const week = { timeZone: "Europe/Rome", weekly: { mon: [{ from: "09:00", to: "13:00" }] } };
 
 describe("nothing changes while nothing new is set", () => {
-  it("writes every prompt byte for byte as 1.0.46, apart from the citation and event instructions", () => {
+  it("writes every prompt byte for byte as 1.0.46, apart from the citation, event and verified answer instructions", () => {
     const digest = (t: string) => createHash("sha256").update(t).digest("hex");
     const now: Record<string, string> = {};
     const search = " When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states.";
@@ -68,6 +68,8 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
+    // 1.0.55: a verified answer is given as the answer itself, never named to the user.
+    const unnamed = " Give its content as the answer itself and cite it as any other source: never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -77,8 +79,9 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(plain);
         expect(prompt, name).toContain(index.now);
         expect(prompt, name).toContain(asGiven);
-        // Keep checking every byte outside the three additions for dated events and the two on source numbers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, ""));
+        expect(prompt, name).toContain(unnamed);
+        // Keep checking every byte outside the three additions for dated events, the two on source numbers and the one on verified answers.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unnamed, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
