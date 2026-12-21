@@ -196,8 +196,8 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(c.getAttribute("role")).toBe("group");
     expect(c.querySelector("#ga-keep-q")!.textContent).toBe(IT.keepAsk.replace("{n}", "7"));
     expect(IT.keepAsk).toContain("su questo dispositivo");
-    // The link says it opens in a new tab, to screen readers.
-    expect(c.querySelector("#ga-keep-d")!.textContent).toMatch(new RegExp(`^${IT.keepAskWho} ${IT.keepServer} ${IT.privacy}`.replace(/[.?]/g, "\\$&")));
+    // The link says it opens in a new tab, to screen readers (after its name).
+    expect(c.querySelector("#ga-keep-d")!.textContent!.startsWith(`${IT.keepAskWho} ${IT.keepServer} ${IT.privacy}`)).toBe(true);
     expect(c.querySelector<HTMLAnchorElement>("a")!.href).toBe("https://example.org/privacy");
     expect(yes(w).textContent).toBe(IT.keepAskYes);
     expect(no(w).textContent).toBe(IT.keepAskNo);
