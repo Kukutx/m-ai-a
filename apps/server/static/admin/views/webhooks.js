@@ -153,7 +153,7 @@ function testResult(r) {
 
 function webhookForm(w) {
   const write = allowed("config:write");
-  const url = h("input", { name: "url", value: w?.url ?? "", required: true, maxlength: 2048, placeholder: "https://hooks.example.com/assistant" });
+  const url = h("input", { name: "url", value: w?.url ?? "", required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://hooks.example.com/assistant") });
   const description = h("input", { name: "description", value: w?.description ?? "", maxlength: 300 });
   const enabled = h("input", { name: "enabled", type: "checkbox", checked: w?.enabled ?? true });
   // Each event's name, and the code its calls carry under it.

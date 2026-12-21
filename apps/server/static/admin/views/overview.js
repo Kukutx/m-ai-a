@@ -106,7 +106,7 @@ export async function overview(main) {
           delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
           `#/insights?days=${days}`,
         ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), `${fmtNumber(cur.feedbackUp)} 👍 · ${fmtNumber(cur.feedbackDown)} 👎`, delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("{0} positive · {1} negative", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
       ),
       h("div", { class: "split" }, dailyChart(ov.daily), attentionCard(ov.attention, days, notReady, toApprove)),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
