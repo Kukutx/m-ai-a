@@ -70,8 +70,8 @@ export default {
       more: {
         queued: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
         mediaFailed: "无法接收该文件。您可以发送照片以及不超过 10 MB 的 PDF、Word 或文本文档。",
-        exportWords: ["导出", "导出我的数据"],
-        eraseWords: ["删除我的数据"],
+        exportWords: ["导出", "导出我的数据", "我的数据副本"],
+        eraseWords: ["删除我的数据", "清除我的数据"],
         exportHeader: "您的对话副本（{count} 条消息）：",
         exportNone: "此联系方式没有保存的对话。",
         exportRecent: "以下是最近的 {count} 条消息。",

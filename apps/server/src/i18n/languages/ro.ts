@@ -72,8 +72,8 @@ export default {
       more: {
         queued: "O persoană de la birou vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
         mediaFailed: "Fișierul nu a putut fi primit. Puteți trimite fotografii și documente PDF, Word sau text de până la 10 MB.",
-        exportWords: ["exportă", "exportă datele mele"],
-        eraseWords: ["șterge datele mele"],
+        exportWords: ["exportă", "exportă datele mele", "copie a datelor mele"],
+        eraseWords: ["șterge datele mele", "șterge-mi datele"],
         exportHeader: "Copia conversațiilor dvs. ({count} mesaje):",
         exportNone: "Nu există conversații păstrate pentru acest contact.",
         exportRecent: "Acestea sunt cele mai recente {count} mesaje.",

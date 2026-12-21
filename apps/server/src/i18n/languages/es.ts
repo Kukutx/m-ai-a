@@ -75,7 +75,7 @@ export default {
       more: {
         queued: "Una persona de la oficina te responderá aquí, en este chat, lo antes posible. Puedes cerrar la app: la respuesta llegará aquí.",
         mediaFailed: "No se ha podido recibir el archivo. Puedes enviar fotos y documentos PDF, Word o de texto de hasta 10 MB.",
-        exportWords: ["exportar", "exportar mis datos"],
+        exportWords: ["exportar", "exportar mis datos", "copia de mis datos"],
         eraseWords: ["borrar mis datos", "eliminar mis datos"],
         exportHeader: "Copia de tus conversaciones ({count} mensajes):",
         exportNone: "No hay conversaciones guardadas para este contacto.",

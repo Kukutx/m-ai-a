@@ -76,7 +76,7 @@ export default {
       more: {
         queued: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
         mediaFailed: "Não foi possível receber o ficheiro. Pode enviar fotos e documentos PDF, Word ou de texto até 10 MB.",
-        exportWords: ["exportar", "exportar os meus dados"],
+        exportWords: ["exportar", "exportar os meus dados", "cópia dos meus dados"],
         eraseWords: ["apagar os meus dados", "eliminar os meus dados"],
         exportHeader: "Cópia das suas conversas ({count} mensagens):",
         exportNone: "Não há conversas guardadas para este contacto.",

@@ -1,4 +1,4 @@
-### Added
+### New
 
 - **Messenger and Instagram channels.** Two adapters on the same interface as Telegram and WhatsApp, with what Meta's channels share in one place (`channels/adapters/meta.ts`): the `X-Hub-Signature-256` check and the verify-token handshake, text, quick replies (13 of 20 characters), postbacks, the typing sign, the 24-hour window, Meta's error codes. Instagram counts 1,000 bytes a text, and the core now splits texts to a byte limit as well as a character one (`maxTextBytes`). Connecting one needs only values in the console; [docs/channels.md](docs/channels.md) says where each is at Meta.
 - **WhatsApp buttons, lists and typing.** Up to 3 options of 20 characters go as reply buttons; up to 10 of 24 as a list opened by a button labelled «Options» in the person's language; more or longer ones stay numbered lines, and a number typed picks only from numbered lines. While an answer is written the person sees «typing…» on their latest message (a setting, on by default; WhatsApp then shows that message as read).
