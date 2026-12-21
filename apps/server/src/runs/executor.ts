@@ -17,7 +17,7 @@ import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
 import { INVALID_PERIOD, knowledgeSearch, listTotalsFor, periodOf, type SearchPeriod } from "./answer.js";
-import { addListTotals } from "../knowledge/listings.js";
+import { addListTotals, withoutListTotals } from "../knowledge/listings.js";
 import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "./guardrails.js";
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
@@ -736,8 +736,8 @@ export class RunExecutor {
         sources.length = 0;
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
-        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${sources.length} WHERE id = ${job.runId}`;
-        await send("retrieval.completed", { sources: sources.map(toCitation) });
+        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
       }
 
       const period = (r: SearchPeriod) =>
@@ -746,8 +746,8 @@ export class RunExecutor {
       const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
+          await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
       };
@@ -757,8 +757,8 @@ export class RunExecutor {
       const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
         const { text: page, fresh } = await open(input);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
+          await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(page, answerIn);
       };
@@ -796,8 +796,8 @@ export class RunExecutor {
             now,
             visitor: job.subject,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
-              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
+              await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -828,8 +828,8 @@ export class RunExecutor {
             language,
             now,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
-              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
+              await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -1065,9 +1065,11 @@ export class RunExecutor {
       const proposalOnly = !!offer.proposal && !text.trim();
       // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
       const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
+      // The lists' totals are added for «how many», whatever the search found: not a passage found for the question.
+      const found = withoutListTotals(sources).length;
       const unanswered = !proposalOnly && unansweredAnswer({
-        passages: sources.length,
-        earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
+        passages: found,
+        earlier: Math.min(turn?.earlierOnly ?? 0, found),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
@@ -1088,7 +1090,7 @@ export class RunExecutor {
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources, signal, beforeFailover }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources: withoutListTotals(sources), signal, beforeFailover }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });

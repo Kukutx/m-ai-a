@@ -8,7 +8,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
 import { upsertDocument } from "../src/knowledge/ingest.js";
-import { addListTotals, asksHowMany, LIST_TOTALS_ID, listTotals, totalsPassage, type ListTotal } from "../src/knowledge/listings.js";
+import { addListTotals, asksHowMany, countOf, LIST_TOTALS_ID, listTotals, totalsPassage, withoutListTotals, type ListTotal } from "../src/knowledge/listings.js";
 import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
 import type { SourcePassage } from "../src/models/types.js";
@@ -24,25 +24,69 @@ describe("questions that ask how many there are", () => {
       "quanti servizi ci sono?",
       "Quante news ci sono sul sito?",
       "qual è il numero degli eventi?",
+      "Qual è il totale dei servizi?",
       "How many events are there this month?",
       "number of offices",
       "Wie viele Veranstaltungen gibt es?",
+      "Wie viel Veranstaltungen gibt es?",
       "combien d'événements y a-t-il ?",
+      "Combien y a-t-il d'événements ?",
+      "Quel est le nombre de services ?",
       "¿Cuántos servicios hay?",
       "cuantos eventos hay",
       "Quantos serviços existem?",
       "Câte servicii sunt?",
+      "Câți angajați sunt?",
+      "Câţi angajaţi sunt?",
+      "Care este numărul de evenimente?",
       "Koliko storitev je na voljo?",
+      "Sa ngjarje ka në qytet?",
+      "Sa shërbime janë?",
+      "Numri i shërbimeve?",
       "Скільки подій заплановано?",
       "كم عدد الخدمات؟",
+      "كم خدمة لديكم؟",
       "イベントは何件ありますか",
+      "職員は何人いますか",
       "网站上有多少个服务？",
+      "图书馆有几家？",
+      "有几种证件？",
     ])
       expect(asksHowMany(q), q).toBe(true);
   });
 
-  it("are not prices, opening hours or other questions", () => {
-    for (const q of ["quanto costa la carta d'identità?", "Combien coûte le permis ?", "How much does the permit cost?", "orari dell'anagrafe", "chi è il sindaco?", "", null, undefined])
+  it("are not prices, durations, ages, phone or file numbers, or other questions", () => {
+    for (const q of [
+      "quanto costa la carta d'identità?",
+      "Quanti anni bisogna avere per votare?",
+      "qual è il numero di telefono dell'anagrafe?",
+      "Combien coûte le permis ?",
+      "combien de temps faut-il ?",
+      "How much does the permit cost?",
+      "How many days does it take?",
+      "What is the phone number of the registry office?",
+      "¿Cuál es el número de teléfono del ayuntamiento?",
+      "¿Cuál es el nombre del alcalde?",
+      "¿Cuántos días tarda?",
+      "Qual é o número do protocolo?",
+      "Wie viel kostet der Reisepass?",
+      "Wieviel kostet der Ausweis?",
+      "Cât costă pașaportul?",
+      "numărul de telefon al primăriei",
+      "Koliko stane potni list?",
+      "Sa kushton pasaporta?",
+      "Numri i telefonit të zyrës?",
+      "Скільки коштує паспорт?",
+      "كم سعر جواز السفر؟",
+      "هل يمكنكم مساعدتي؟",
+      "护照多少钱？",
+      "电话号码是多少？",
+      "orari dell'anagrafe",
+      "chi è il sindaco?",
+      "",
+      null,
+      undefined,
+    ])
       expect(asksHowMany(q), String(q)).toBe(false);
   });
 });
@@ -109,6 +153,42 @@ describe("the lists' totals as a passage", () => {
   });
 });
 
+describe("what a list's stored items can say", () => {
+  const source = { type: "api", url: "https://example.com/api/eventi", config: { itemsPath: "items" }, max_pages: 100 };
+  const scope = apiScopeKey(source as never);
+  const row = (sync_state: unknown, held: number, items = held) => ({ ...source, sync_state, held, items }) as Parameters<typeof countOf>[0];
+  const limitNote = (limit: number, at = scope) => ({ partial: { scope: at, notes: [{ code: "page_limit", params: { limit } }] } });
+
+  it("is exact when the last complete read used these settings and the source holds what it listed", () => {
+    expect(countOf(row({ goodItems: 51, scope }, 51))).toEqual({ items: 51, atLeast: false });
+    // Copies of one event counted once: fewer items than documents.
+    expect(countOf(row({ goodItems: 51, scope }, 51, 49))).toEqual({ items: 49, atLeast: false });
+  });
+
+  it("is «at least» when the last read stopped at the limit, whatever the source's status, or stored fewer than it listed", () => {
+    expect(countOf(row(limitNote(100), 100))).toEqual({ items: 100, atLeast: true });
+    // Items of earlier reads not removed since (a read in part removes nothing): never more than the limit read.
+    expect(countOf(row({ ...limitNote(100), goodItems: 40, scope }, 130))).toEqual({ items: 100, atLeast: true });
+    expect(countOf(row({ goodItems: 51, scope }, 50))).toEqual({ items: 50, atLeast: true });
+  });
+
+  it("says nothing when the stored items may not be the list", () => {
+    // Never read in full (a first read stopped by a page error records nothing).
+    expect(countOf(row(null, 37))).toBeNull();
+    expect(countOf(row({}, 37))).toBeNull();
+    // Read with other settings or another limit: the documents are those of the old ones.
+    expect(countOf(row({ goodItems: 100, scope: "other" }, 100))).toBeNull();
+    expect(countOf({ ...row({ goodItems: 100, scope }, 100), max_pages: 500 })).toBeNull();
+    expect(countOf({ ...row(limitNote(100), 100), max_pages: 500 })).toBeNull();
+    // More documents than the last complete read listed: added by a sync under way or one that failed.
+    expect(countOf(row({ goodItems: 51, scope }, 53))).toBeNull();
+    // Read in part for another reason, or a shorter list refused (the documents are the old, longer list).
+    expect(countOf(row({ goodItems: 51, scope, partial: { scope, notes: [{ code: "pages_unread", params: { count: 3 } }] } }, 51))).toBeNull();
+    const refused = { items: 2, lastComplete: 51, held: false, toRemove: 49, titles: ["A"], scope, digest: "d" };
+    expect(countOf(row({ goodItems: 51, scope, refused }, 51))).toBeNull();
+  });
+});
+
 describe.skipIf(!DB)("the lists' totals (postgres)", () => {
   let sql: Sql;
   let tenant: string;
@@ -122,6 +202,16 @@ describe.skipIf(!DB)("the lists' totals (postgres)", () => {
     upsertDocument(deps(), { id: source, tenant_id: tenantId, access }, { externalId, title, url: `https://example.com/${externalId}`, content: `${title}. Informazioni.`, eventStart, eventEnd });
   const api = (name: string, access: string[], description: string | null = null, tenantId = tenant) =>
     createSource(sql, tenantId, { name, type: "api", description, url: `https://example.com/api/${name.toLowerCase()}`, access, maxPages: 100 }).then((s) => s.id);
+  /** What the sync state says after a read: complete (it removed what was gone) with `goodItems`, or stopped at the limit. */
+  const read = async (source: string, state: { goodItems?: number; limit?: number }, status = "succeeded") => {
+    const [row] = await sql<{ url: string; config: unknown; max_pages: number }[]>`SELECT url, config, max_pages FROM knowledge_sources WHERE id = ${source}`;
+    const scope = apiScopeKey(row as never);
+    const saved = {
+      ...(state.goodItems !== undefined ? { goodItems: state.goodItems, scope } : {}),
+      ...(state.limit !== undefined ? { partial: { scope, notes: [{ code: "page_limit", params: { limit: state.limit } }] } } : {}),
+    };
+    await sql`UPDATE knowledge_sources SET status = ${status}, sync_state = ${sql.json(saved as never)} WHERE id = ${source}`;
+  };
 
   beforeAll(async () => {
     sql = createSql(DB!, 3);
@@ -137,6 +227,8 @@ describe.skipIf(!DB)("the lists' totals (postgres)", () => {
     for (let i = 1; i <= 7; i++) await put(services, ["public"], `s${i}`, `Servizio ${i}`);
     await put(events, ["public"], "e1", "Mercatino", "2026-12-12");
     await put(events, ["public"], "e2", "Concerto", "2026-12-21");
+    // The same event listed twice (another id): one event, as the period search counts it.
+    await put(events, ["public"], "e2-copy", "CONCERTO", "2026-12-21");
     await put(events, ["public"], "e3", "Mostra", "2026-12-01", "2027-01-10");
     await put(events, ["public"], "e4", "Capodanno", "2026-12-31", "2027-01-01");
     await put(events, ["public"], "e5", "Pagina degli eventi");
@@ -144,6 +236,10 @@ describe.skipIf(!DB)("the lists' totals (postgres)", () => {
     // Pages of a website or of a manual source are not a list's items.
     await put(pages, ["public"], "p1", "Pagina");
     await put(otherSource, ["public"], "o1", "Servizio di un altro comune", null, null, other);
+    await read(services, { goodItems: 7 });
+    await read(events, { goodItems: 6 });
+    await read(internal, { goodItems: 1 });
+    await read(otherSource, { goodItems: 1 });
   });
 
   afterAll(async () => {
@@ -152,7 +248,7 @@ describe.skipIf(!DB)("the lists' totals (postgres)", () => {
 
   const totals = (access = ["public"], sourceIds = [services, events, internal, pages]) => listTotals(sql, { tenantId: tenant, sourceIds, access }, "2026-12-21");
 
-  it("counts each API list's items the caller may read, by name, with the events on now or later", async () => {
+  it("counts each API list's items the caller may read, by name, with the events on now or later, copies once", async () => {
     expect(await totals()).toEqual([
       { sourceId: events, name: "Eventi", description: "", items: 5, current: 3, atLeast: false },
       { sourceId: services, name: "Servizi", description: "Servizi comunali: a chi sono rivolti, cosa serve, costi.", items: 7, current: null, atLeast: false },
@@ -173,13 +269,45 @@ describe.skipIf(!DB)("the lists' totals (postgres)", () => {
     expect(await totals(["public"], [otherSource])).toEqual([]);
   });
 
-  it("says «at least» for a list whose last read stopped at the source's limit", async () => {
-    const [row] = await sql<{ url: string; config: unknown; max_pages: number }[]>`SELECT url, config, max_pages FROM knowledge_sources WHERE id = ${services}`;
-    const partial = { scope: apiScopeKey(row as never), notes: [{ code: "page_limit", params: { limit: 100 } }] };
-    await sql`UPDATE knowledge_sources SET status = 'succeeded', sync_state = ${sql.json({ partial } as never)} WHERE id = ${services}`;
-    expect((await totals(["public"], [services]))[0]).toMatchObject({ items: 7, atLeast: true });
-    // Read again in full: an exact count.
-    await sql`UPDATE knowledge_sources SET sync_state = ${sql.json({} as never)} WHERE id = ${services}`;
+  it("says «at least», without the events on now or later, while the list is read up to the limit, also during or after a failed sync", async () => {
+    try {
+      for (const status of ["succeeded", "running", "queued", "failed"]) {
+        await read(events, { limit: 5 }, status);
+        expect((await totals(["public"], [events]))[0], status).toMatchObject({ items: 5, atLeast: true, current: null });
+      }
+      // The passage then gives no count of the events on now or later.
+      const [list] = await totals(["public"], [events]);
+      expect(totalsPassage([list!], it_)!.content.split("\n")).toContain("- Eventi: almeno 5");
+      expect(totalsPassage([list!], it_)!.content).not.toContain("in corso");
+    } finally {
+      await read(events, { goodItems: 6 });
+    }
+  });
+
+  it("leaves out a list whose stored items may not be the list", async () => {
+    try {
+      // Never read in full.
+      await read(services, {});
+      expect(await totals(["public"], [services])).toEqual([]);
+      // A sync under way stored new items, the gone ones are not removed yet.
+      await read(services, { goodItems: 5 }, "running");
+      expect(await totals(["public"], [services])).toEqual([]);
+      // The limit was raised since the last complete read.
+      await read(services, { goodItems: 7 });
+      await sql`UPDATE knowledge_sources SET max_pages = 500 WHERE id = ${services}`;
+      expect(await totals(["public"], [services])).toEqual([]);
+    } finally {
+      await sql`UPDATE knowledge_sources SET max_pages = 100 WHERE id = ${services}`;
+      await read(services, { goodItems: 7 });
+    }
     expect((await totals(["public"], [services]))[0]).toMatchObject({ items: 7, atLeast: false });
+  });
+});
+
+describe("the lists' totals in what the browser is sent", () => {
+  it("are left out of the sources shown before the answer and of the passages found", () => {
+    const found: SourcePassage = { index: 1, documentId: "d1", title: "Servizi", url: null, heading: null, content: "Elenco dei servizi." };
+    const lists: SourcePassage = { index: 2, documentId: LIST_TOTALS_ID, title: "Elenchi del sito", url: null, heading: null, content: "- Servizi (feed interno): 7" };
+    expect(withoutListTotals([found, lists])).toEqual([found]);
   });
 });

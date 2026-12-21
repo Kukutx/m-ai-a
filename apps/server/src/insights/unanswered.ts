@@ -41,38 +41,49 @@ export interface AnswerFacts {
   courtesy?: boolean;
 }
 
+/** Lower case without accents: how a message's words are compared with the word lists. */
+const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const wordSet = (...lists: string[]) => new Set(lists.join(" ").split(/\s+/).filter(Boolean).map(fold));
+
 /**
- * Words of greetings, thanks, goodbyes and acknowledgements in the server's languages (lower case, accents folded). Every
- * word of a message must be one of them: «ciao, come funziona l'ISEE?» is a question.
+ * Words that are a greeting, a thank-you, a goodbye or an acknowledgement on their own, in the server's languages, and
+ * the openers of a greeting («good», «guten», «buenas», «buon», «bom», «dober», «добрий»).
  */
-const COURTESY = new Set(
-  [
-    // Italian
-    "ciao salve buongiorno buonasera buonanotte buon pomeriggio giorno grazie mille tante molte infinite ringrazio ti la vi arrivederci arrivederla presto saluti " +
-      "ok okay va bene benissimo perfetto ottimo prego gentile gentilissimo gentilissima hey ehi ehila tutto chiaro a",
-    // English
-    "hi hello hey hiya thanks thank you thx ty very much cheers bye goodbye see good morning afternoon evening night ok okay great perfect fine lot so",
-    // German, French, Spanish, Portuguese
-    "hallo danke schon sehr vielen dank tschuss guten tag morgen abend gut alles klar bonjour bonsoir salut merci beaucoup au revoir d accord bien " +
-      "hola gracias muchas buenos buenas dias tardes noches adios vale ola obrigado obrigada muito bom dia boa tarde noite tchau",
-    // Romanian, Slovenian, Albanian
-    "buna multumesc mersi revedere zivjo hvala lepa lep pozdrav dober dan pershendetje faleminderit mire tung",
-    // Ukrainian, Arabic
-    "привіт вітаю дякую добрий день вечір ранок до побачення бувай مرحبا شكرا سلام السلام عليكم اهلا",
-  ]
-    .join(" ")
-    .split(/\s+/),
+const COURTESY = wordSet(
+  // Italian
+  "ciao salve buongiorno buonasera buonanotte buon grazie ringrazio arrivederci arrivederla saluti ok okay perfetto ottimo benissimo prego ehi ehila",
+  // English
+  "hi hello hey hiya thanks thank thx ty cheers bye goodbye good great perfect",
+  // German, French, Spanish, Portuguese
+  "hallo danke dank tschuss guten bonjour bonsoir salut merci revoir accord hola gracias adios vale buenos buenas ola obrigado obrigada tchau bom boa",
+  // Romanian, Slovenian, Albanian
+  "buna multumesc mersi revedere zivjo hvala pozdrav dober nasvidenje pershendetje faleminderit miredita mirembrema mirmengjes tung",
+  // Ukrainian, Arabic
+  "привіт вітаю дякую добрий побачення бувай مرحبا شكرا سلام السلام اهلا",
+);
+/**
+ * Words that are courtesy only beside one of COURTESY («grazie mille», «good afternoon», «Guten Morgen»): alone they
+ * ask something («Morgen?», «Tarde?», «afternoon?», «presto?»).
+ */
+const WITH_COURTESY = wordSet(
+  "giorno pomeriggio sera mille tante molte infinite ti la vi a presto va bene gentile gentilissimo gentilissima tutto chiaro molto",
+  "you very much lot so morning afternoon evening night day see fine all",
+  "schon sehr vielen tag morgen abend gut alles klar beaucoup au d bien tres muchas muchos dias tardes noches tarde muito dia noite",
+  "ziua la lepa lep dan mire",
+  "день вечір ранок до عليكم",
 );
 /** Whole messages without spaces between words (Japanese, Chinese). */
 const COURTESY_PHRASES = /^(?:こんにちは|こんばんは|おはようございます|ありがとう(?:ございます|ございました)?|さようなら|你好|您好|谢谢(?:你|您)?|謝謝|再见|再見|早上好|晚上好|好的)+$/u;
+/** Goodbyes and acknowledgements of two words that are not in COURTESY («a presto», «alles klar»). */
+const COURTESY_PAIRS = wordSet("a_presto va_bene tutto_chiaro see_you alles_klar bis_bald hasta_luego a_bientot ate_logo");
 
 /** A message that is only a greeting, a thank-you, a goodbye or an acknowledgement («ciao», «grazie mille!», «ok, thanks»). */
 export function onlyCourtesy(text: string): boolean {
-  const folded = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const words = folded.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
   if (!words.length || words.length > 8) return false;
+  if (words.every((w) => COURTESY.has(w) || WITH_COURTESY.has(w)) && (words.some((w) => COURTESY.has(w)) || COURTESY_PAIRS.has(words.join("_")))) return true;
   // Composed again for the phrases: a decomposed kana's sound mark is not a letter.
-  return words.every((w) => COURTESY.has(w)) || COURTESY_PHRASES.test(text.normalize("NFC").replace(/[\s\p{P}\p{S}]+/gu, ""));
+  return COURTESY_PHRASES.test(text.normalize("NFC").replace(/[\s\p{P}\p{S}]+/gu, ""));
 }
 
 /**
