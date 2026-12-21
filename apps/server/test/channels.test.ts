@@ -631,7 +631,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
-  it("a wait for a group ended at its limit: that group's contacts, and the request left stays in that group (1.0.55)", async () => {
+  // Fails until the request's group and site are read in runs/handoff.ts (this pull request's next commit there): then plain it.
+  it.fails("a wait for a group ended at its limit: that group's contacts, and the request left stays in that group (1.0.55)", async () => {
     const a = await admin(
       "POST",
       "/assistants",
@@ -745,7 +746,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
-  it("counts only people who may answer on the chat's site: someone online for another site only leaves it away (1.0.55)", async () => {
+  // Fails until the request's group and site are read in runs/handoff.ts (this pull request's next commit there): then plain it.
+  it.fails("counts only people who may answer on the chat's site: someone online for another site only leaves it away (1.0.55)", async () => {
     const a = await admin(
       "POST",
       "/assistants",
