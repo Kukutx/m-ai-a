@@ -3,6 +3,7 @@
 // that fit), and the notice of what changed in the version installed, once per person and version.
 import { LANG, tx } from "./i18n.js";
 import { answerNode, loadMarkdown } from "./markdown.js";
+import { onIdentityChange } from "./session.js";
 import { announce, api, errorText, h, icon, modal, notice } from "./ui.js";
 
 const svg = (d) => {
@@ -23,16 +24,51 @@ const placeOf = (part) => [part.guide, ...part.path].join(" › ");
 
 let panel = null;
 let opener = null;
-/** The question shown, so an answer that comes after a newer question is dropped. */
+/** The question shown, so an answer that comes after a newer question (or after a sign-out) is dropped. */
 let asked = 0;
+/** Where the panel covers the whole page (help.css): a phone. */
+let phone = null;
 
 const isOpen = () => !!panel?.isConnected && !panel.hidden;
+
+/**
+ * On a phone the open panel covers the page: the page is inert meanwhile, so neither the keyboard's focus nor a screen
+ * reader reaches what is hidden under it. Beside the page on a wide screen, the page stays usable.
+ */
+function coverPage() {
+  document.getElementById("app")?.toggleAttribute("inert", isOpen() && !!phone?.matches);
+}
+
+/** The Help buttons say whether the panel is open, and which panel they open once it exists. */
+function syncButtons() {
+  for (const b of document.querySelectorAll(".help-open")) {
+    b.setAttribute("aria-expanded", String(isOpen()));
+    if (panel?.isConnected) b.setAttribute("aria-controls", panel.id);
+    else b.removeAttribute("aria-controls");
+  }
+}
 
 function closePanel() {
   if (!isOpen()) return;
   panel.hidden = true;
+  coverPage();
+  syncButtons();
   if (opener?.isConnected) opener.focus();
 }
+
+/**
+ * Removes the panel with the question, the answer and what was asked before: whoever signs in next (after signing out,
+ * switching organization or another person's session) starts from an empty one, and an answer still on its way is dropped.
+ */
+export function resetHelp() {
+  panel?.remove();
+  panel = null;
+  opener = null;
+  asked++;
+  coverPage();
+  syncButtons();
+}
+onIdentityChange(resetHelp);
 
 /** One part of the guide, closed: its place as the summary, its text inside. `n`: its number in the answer. */
 function partNode(part, md, n = null) {
@@ -80,6 +116,8 @@ async function show(out, question, run) {
       no_match: tx("The guide has nothing on this. Try other words, or the name of the page."),
       no_model: tx("No AI model of your organization answers here, so there is no written answer: these are the parts of the guide that fit."),
       timeout: tx("The AI model did not answer in time: these are the parts of the guide that fit."),
+      not_in_guide: tx("Not found in the guide. These are the parts closest to your question."),
+      limit: tx("Your organization's written answers for today are used up: these are the parts of the guide that fit."),
     }[r.reason] ?? tx("The AI model did not answer: these are the parts of the guide that fit.");
     parts.push(h("p", { class: "help-why muted", text: why }));
     if (r.more.length) parts.push(h("h3", { class: "help-sub", text: tx("In the guide") }), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))));
@@ -105,7 +143,7 @@ function buildPanel() {
   // and waits for it before refreshing a page), and this panel stays open beside every page.
   const box = h(
     "aside",
-    { class: "help-panel", "aria-labelledby": "help-title", hidden: true },
+    { class: "help-panel", id: "help-panel", "aria-labelledby": "help-title", hidden: true },
     h(
       "div",
       { class: "help-top" },
@@ -124,7 +162,7 @@ function buildPanel() {
   return box;
 }
 
-/** Opens the help panel (beside the page, which stays usable) or closes it when it is open. */
+/** Opens the help panel (beside the page, which stays usable; over it on a phone) or closes it when it is open. */
 export function toggleHelp(event) {
   if (isOpen()) return closePanel();
   opener = event?.currentTarget ?? document.activeElement;
@@ -132,7 +170,14 @@ export function toggleHelp(event) {
     panel = buildPanel();
     document.body.append(panel);
   }
+  if (!phone && typeof matchMedia === "function") {
+    phone = matchMedia("(max-width: 600px)");
+    // Turning the phone or resizing the window while the panel is open.
+    phone.addEventListener?.("change", coverPage);
+  }
   panel.hidden = false;
+  coverPage();
+  syncButtons();
   panel.querySelector("#help-q").focus();
 }
 
@@ -164,14 +209,22 @@ export async function showNotes(versions, running) {
 
 /** The notice under the page's top: shown until it is read or closed. */
 function notesBanner(info) {
-  const close = async () => {
+  // The focus was on one of its buttons: it goes to the page rather than to the start of the document.
+  const remove = () => {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || bar.contains(active);
     bar.remove();
+    if (lost) document.getElementById("main")?.focus();
+  };
+  const close = async () => {
+    remove();
     await markSeen(info.version);
   };
   const read = async () => {
     const dlg = await showNotes(info.unseen, info.version);
-    bar.remove();
     void markSeen(info.version);
+    // Read: the notice goes when the notes close (the dialog would give the focus back to its button).
+    dlg.addEventListener("close", remove, { once: true });
     return dlg;
   };
   const bar = h(
@@ -197,6 +250,7 @@ export function mountHelp() {
   if (bar && !bar.querySelector(".help-open")) {
     bar.append(h("button", { class: "btn ghost help-open", type: "button", "aria-label": tx("Help"), title: tx("Help"), onclick: toggleHelp }, svg(HELP_ICON)));
   }
+  syncButtons();
   void api("GET", "/me/whats-new")
     .then((info) => {
       const main = document.querySelector("main:not(.login)");

@@ -594,8 +594,8 @@ export class ModelRegistry {
   }
 
   /**
-   * This tenant view with only the models its admins connected in the console, for every alias, in their order: never
-   * the server's own deployments, nor the quotes-only mode. For calls that must go to the organisation's own connection
+   * This tenant view with only the models its admins connected in the console, for every alias: those connected for the
+   * alias first, then the others, each in their order; never the server's own deployments, nor the quotes-only mode. For calls that must go to the organisation's own connection
    * (the console's help assistant). Without connections (or on the registry itself) no alias has a model.
    */
   ownConnections(): ModelRegistry {
@@ -690,7 +690,10 @@ export class ModelRegistry {
   private usualIds(alias: string): string[] | undefined {
     if (this.ownOnly) {
       const ids = this.tenantId ? this.tenantDeploymentIds.get(this.tenantId) : undefined;
-      return ids?.length ? [...ids] : undefined;
+      if (!ids?.length) return undefined;
+      // The connections the admins gave this task first, in their order; the others only after them.
+      const serving = ownEntry(this.tenantAliases.get(this.tenantId!) ?? {}, alias) ?? [];
+      return [...serving, ...ids.filter((id) => !serving.includes(id))];
     }
     const mine = this.tenantId ? this.tenantAliases.get(this.tenantId) : undefined;
     const own = mine ? ownEntry(mine, alias) : undefined;

@@ -299,9 +299,15 @@ const EnvSchema = z.object({
   WIDGET_DIST_DIR: z.string().optional(),
   /**
    * Directory holding the user guides (docs/guide: `it/`, `en/`), which the console's help assistant answers from and
-   * whose `it/novita.md` gives the update notice. Default: the repository's docs/guide; the image has them in /app/guide.
+   * whose `it/novita.md` gives the update notice. Default: the `guide` folder beside the server's `dist` (the image's
+   * /app/guide, the installation packages' app/guide), else the repository's docs/guide.
    */
   GUIDE_DIR: z.string().optional(),
+  /**
+   * Written answers of the console's help per organisation per day (UTC), besides 20 questions per person per minute:
+   * each one is a call to the organisation's own model connection. Past it the help shows the guide's parts only.
+   */
+  HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
   /**
    * Whether the server asks, at most once a day, whether a newer version of the product is published, so the console's
    * Overview can tell owners and admins (1.0.55). Off for servers without internet, or when nobody should be told.

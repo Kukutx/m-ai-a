@@ -98,10 +98,11 @@ test("the notice of what changed shows once, opens the notes and stays in the ac
   await expect(dlg.locator("h2")).toHaveText(`Novità della versione ${version}`);
   await expect(dlg.locator("h4")).toHaveText(["Novità", "Correzioni"]);
   await expect(dlg.locator("li").first()).toContainText("Aiuto nella console.");
-  // Read: marked as seen with the account, and the notice goes.
+  // Read: marked as seen with the account; the notice goes when the notes close, and the focus stays on the page.
   expect((await seen).status()).toBe(204);
-  await expect(bar).toHaveCount(0);
   await dlg.locator(".dlg-close").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator("#main")).toBeFocused();
   unseen = [];
   await page.reload();
   await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
@@ -120,4 +121,5 @@ test("closing the notice marks it as seen", async ({ page }) => {
   await page.locator(".whats-new").getByRole("button", { name: "Close the notice" }).click();
   expect((await seen).postDataJSON()).toEqual({ version });
   await expect(page.locator(".whats-new")).toHaveCount(0);
+  await expect(page.locator("#main")).toBeFocused();
 });

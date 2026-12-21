@@ -1,7 +1,8 @@
 /**
  * The console's help routes (1.0.55) on a database: every role may ask and search the user guide; the written answer
- * comes only from the organisation's own model connection; the notes of the version installed show once per person
- * (or admin key) and version, on any device. Needs TEST_DATABASE_URL.
+ * comes only from the organisation's own model connection, within the organisation's written answers per day; the
+ * question is never stored (the audit log and its webhook keep who asked and when); the notes of the version installed
+ * show once per person (or admin key) and version, on any device. Needs TEST_DATABASE_URL.
  */
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,7 +70,7 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     mkdirSync(join(dir, "en"));
     writeFileSync(join(dir, "it", "guida.md"), "# Guida\n\n## Base di conoscenza\n\n### Aggiungere un sito web\n\nPremi **Aggiungi fonte** e scegli **Sito web**.\n");
     writeFileSync(join(dir, "en", "guide.md"), "# Guide\n\n## Knowledge\n\n### Add a website\n\nPress **Add source** and pick **Website**.\n");
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", GUIDE_DIR: dir });
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", GUIDE_DIR: dir, HELP_ANSWERS_PER_DAY_TENANT: "2" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     models.register(server, ["standard"]);
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
@@ -122,6 +123,55 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     expect((await call(adminKey, "POST", "/help/ask", { question: "zzzz qqqq", lang: "it" })).body).toEqual({ answer: null, reason: "no_match", sources: [], more: [] });
     expect(own.calls).toHaveLength(1);
     s.models.setTenantDeployments(tenantId, []);
+  });
+
+  it("never stores the question: the audit log and its webhook keep only who asked and when", async () => {
+    expect((await call(adminKey, "POST", "/webhooks", { url: "https://hooks.example.com/audit", events: ["audit.recorded"] })).status).toBe(201);
+    // Staff may type a citizen's details into a question (a sample name and tax code).
+    const question = "Come aggiungo un sito web? Il cittadino Mario Rossi, CF RSSMRA80A01H501U, chiede";
+    expect((await call(tokens.viewer!, "POST", "/help/ask", { question, lang: "it", page: "Base di conoscenza" })).status).toBe(200);
+    expect((await call(tokens.viewer!, "POST", "/me/whats-new/seen", { version })).status).toBe(204);
+    const rows = await sql<{ action: string; actor_type: string; changes: unknown; target_type: string }[]>`
+      SELECT action, actor_type, changes, target_type FROM audit_log WHERE tenant_id = ${tenantId} ORDER BY at, id`;
+    // Every question asked so far, this one last: who and when, never what.
+    const asked = rows.filter((r) => r.action === "help.asked");
+    expect(asked.length).toBeGreaterThan(1);
+    for (const r of asked) expect(r).toEqual({ action: "help.asked", actor_type: expect.any(String), changes: null, target_type: "help" });
+    expect(asked.at(-1)!.actor_type).toBe("user");
+    // Marking the notice as seen changes only the console's display: no entry.
+    expect(rows.map((r) => r.action).filter((a) => a.startsWith("seen") || a.startsWith("whats-new"))).toEqual([]);
+    const jobs = await sql<{ payload: { event: string; body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' ORDER BY created_at`;
+    expect(jobs.map((j) => JSON.parse(j.payload.body).data.action)).toContain("help.asked");
+    const stored = JSON.stringify(await sql`SELECT * FROM audit_log`) + JSON.stringify(jobs);
+    for (const piece of ["Mario Rossi", "RSSMRA80A01H501U", "chiede"]) expect(stored).not.toContain(piece);
+  });
+
+  it("caps the organisation's written answers per day; questions the guide has nothing on do not count", async () => {
+    // HELP_ANSWERS_PER_DAY_TENANT is 2 here.
+    const org = async (name: string, modelId: string) => {
+      const id = await createTenant(sql, name);
+      const k = generateAdminKey();
+      await insertAdminKey(sql, id, "test", k.hash, k.prefix);
+      const own = new Writer(modelId, "Premi **Aggiungi fonte** [1].");
+      s.models.setTenantDeployments(id, [{ model: own, aliases: ["standard"] }]);
+      const ask = (question = "Come aggiungo un sito web?") => call(k.key, "POST", "/help/ask", { question, lang: "it" });
+      return { id, own, ask };
+    };
+    const a = await org("Organizzazione A", "mdl_cap_a");
+    const b = await org("Organizzazione B", "mdl_cap_b");
+    expect((await a.ask("zzzz qqqq")).body.reason).toBe("no_match");
+    expect((await a.ask()).body.answer).toBe("Premi **Aggiungi fonte** [1].");
+    expect((await a.ask()).body.answer).toBe("Premi **Aggiungi fonte** [1].");
+    const past = await a.ask();
+    expect(past.status).toBe(200);
+    expect(past.body).toMatchObject({ answer: null, reason: "limit", sources: [] });
+    expect(past.body.more[0].id).toBe("it/guida#aggiungere-un-sito-web");
+    expect(a.own.calls).toHaveLength(2);
+    // Another organisation keeps its own.
+    expect((await b.ask()).body.answer).toBe("Premi **Aggiungi fonte** [1].");
+    expect(b.own.calls).toHaveLength(1);
+    s.models.setTenantDeployments(a.id, []);
+    s.models.setTenantDeployments(b.id, []);
   });
 
   it("shows the notes of the version installed once per person, on any device", async () => {

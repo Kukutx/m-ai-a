@@ -3,31 +3,32 @@
  * version) and its update notice (the notes for customers of the version installed, once per person). Every signed-in
  * console user and admin key may use both: they read nothing of the organisation's data.
  */
+import { existsSync } from "node:fs";
 import type { Context, Hono } from "hono";
-import { HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, WhatsNew, WhatsNewSeen } from "@m-ai-a/protocol";
+import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, WhatsNew, WhatsNewSeen } from "@m-ai-a/protocol";
 import { answerHelp } from "../../help/answer.js";
 import { loadGuide, parseNotes, resolveGuideDir, searchGuide, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
-import { badRequest } from "../../lib/errors.js";
+import { ApiError, badRequest } from "../../lib/errors.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 /** The longest a written answer may take (local models can be slow); the panel shows the guide's parts meanwhile. */
 const ANSWER_TIMEOUT_MS = 45_000;
-/** Questions and searches per person per minute. */
+/** Questions and searches per person per minute (the organisation's written answers per day: HELP_ANSWERS_PER_DAY_TENANT). */
 const ASKS_PER_MINUTE = 20;
 const SEARCHES_PER_MINUTE = 120;
+const DAY_SECONDS = 86_400;
 
 export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
-  // Read once, on first use: the guide is the installed version's and does not change while it runs.
+  // Found at start (said once in the log when missing); read once, on first use: the guide is the installed version's
+  // and does not change while it runs.
+  const dir = resolveGuideDir(s.cfg.GUIDE_DIR);
+  if (!dir || !existsSync(dir))
+    s.log.warn({ dir: s.cfg.GUIDE_DIR ?? null }, "user guide not found: the console's help finds nothing in it and no notice of what changed shows (set GUIDE_DIR)");
   let guide: Guide | null = null;
   let notes: VersionNotes[] | null = null;
-  const theGuide = (): Guide => {
-    if (guide) return guide;
-    guide = loadGuide(resolveGuideDir(s.cfg.GUIDE_DIR));
-    if (!guide.dir) s.log.warn({ dir: resolveGuideDir(s.cfg.GUIDE_DIR) }, "user guide not found: the console's help shows nothing (set GUIDE_DIR)");
-    return guide;
-  };
+  const theGuide = (): Guide => (guide ??= loadGuide(dir));
   const allNotes = (): VersionNotes[] => (notes ??= parseNotes(theGuide().notes ?? ""));
   const who = (c: Context<AppEnv>) => {
     const a = c.get("actor");
@@ -55,16 +56,29 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
         "Searches the user guide and, when a part fits, asks the organisation's own model connection (Models; never the " +
         "server's own models) to answer from those parts only, in `lang`, citing them as [1], [2]… (`sources`). Without a " +
         "connection that answers, `answer` is null with `reason` (`no_model`, `timeout`, `failed`, `empty`) and `more` holds " +
-        "the parts found; `no_match` when nothing in the guide fits. The question is not stored; the call's tokens count " +
-        "in Usage like other calls outside conversations.",
+        "the parts found; `no_match` when nothing in the guide fits; `not_in_guide` when the model's answer cites none of " +
+        "the parts (it is not given); `limit` past the organisation's written answers for the day (HELP_ANSWERS_PER_DAY_TENANT). " +
+        "The question is not stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
+        "calls outside conversations.",
       auth: "admin", body: HelpQuestion, response: { status: 200, schema: HelpAnswer },
     },
     async (c, { body }) => {
       const { a, key } = who(c);
       await s.limiter.hit(`console-help-ask:${key}`, ASKS_PER_MINUTE, 60);
+      // Counted only when the model is about to be called: a question the guide has nothing on costs nothing.
+      const mayAnswer = async (): Promise<boolean> => {
+        try {
+          await s.limiter.consume(`console-help-answers:${a.tenantId}`, 1, s.cfg.HELP_ANSWERS_PER_DAY_TENANT, DAY_SECONDS);
+          return true;
+        } catch (err) {
+          if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return false;
+          throw err;
+        }
+      };
       const r = await answerHelp(theGuide(), s.models.forTenant(a.tenantId).ownConnections(), { question: body.question, lang: body.lang, page: body.page ?? null }, {
         timeoutMs: ANSWER_TIMEOUT_MS,
         signal: c.req.raw.signal,
+        mayAnswer,
       });
       const out: HelpAnswer = r.answer === null ? { answer: null, reason: r.reason, sources: [], more: r.more } : { answer: r.answer, reason: null, sources: r.sources, more: r.more };
       return c.json(out);

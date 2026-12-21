@@ -55,6 +55,10 @@ export const HelpNoAnswer = z.enum([
   "failed",
   /** The model answered with nothing. */
   "empty",
+  /** The model's answer cited none of the guide's parts, so it is not given: only the parts that come closest. */
+  "not_in_guide",
+  /** The organisation's written answers for today are used up (HELP_ANSWERS_PER_DAY_TENANT). */
+  "limit",
 ]);
 export type HelpNoAnswer = z.infer<typeof HelpNoAnswer>;
 

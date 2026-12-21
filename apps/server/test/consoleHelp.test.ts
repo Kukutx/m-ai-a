@@ -7,9 +7,13 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerHelp, citedParts, helpPrompt, renumber } from "../src/help/answer.js";
-import { anchorOf, compareVersions, guideLanguage, loadGuide, parseNotes, resolveGuideDir, searchGuide, sectionsOf, unseenNotes, withoutGuideLinks } from "../src/help/guide.js";
+import { answerHelp, citedParts, helpBudget, helpPrompt, helpSystem, renumber } from "../src/help/answer.js";
+import { anchorOf, compareVersions, guideDirCandidates, guideLanguage, loadGuide, parseNotes, resolveGuideDir, searchGuide, sectionsOf, unseenNotes, withoutGuideLinks } from "../src/help/guide.js";
+import { loadConfig } from "../src/config.js";
+import { createApp } from "../src/http/app.js";
+import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { createServices } from "../src/services.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 
 /** Answers with a fixed text and records what it was asked. */
@@ -20,6 +24,7 @@ class Writer implements ChatModel {
   constructor(
     readonly id: string,
     private readonly text: string,
+    readonly contextTokens?: number,
   ) {}
   available() {
     return true;
@@ -55,6 +60,41 @@ describe("the shipped guide", () => {
     // The release notes are the notice's, not the help's.
     expect(shipped.sections.it.some((s) => s.id.startsWith("it/novita"))).toBe(false);
     expect(shipped.notes).toContain("# Novità per i clienti");
+  });
+
+  it("is found beside the server's dist as the image and the installation packages lay it out, else in a checkout", () => {
+    const root = mkdtempSync(join(tmpdir(), "layout-"));
+    // The image and the packages: app/dist/help/guide.js beside app/guide.
+    const app = join(root, "app");
+    mkdirSync(join(app, "dist", "help"), { recursive: true });
+    mkdirSync(join(app, "guide", "it"), { recursive: true });
+    expect(resolveGuideDir(undefined, guideDirCandidates(join(app, "dist", "help")))).toBe(join(app, "guide"));
+    // A checkout: apps/server/dist/help and docs/guide.
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "apps", "server", "dist", "help"), { recursive: true });
+    mkdirSync(join(repo, "docs", "guide"), { recursive: true });
+    expect(resolveGuideDir(undefined, guideDirCandidates(join(repo, "apps", "server", "dist", "help")))).toBe(join(repo, "docs", "guide"));
+    // Neither: no guide, and nothing found in it.
+    const none = resolveGuideDir(undefined, guideDirCandidates(join(root, "a", "b", "dist", "help")));
+    expect(none).toBeNull();
+    expect(loadGuide(none)).toEqual({ dir: null, sections: { it: [], en: [] }, notes: null });
+    // GUIDE_DIR wins; this checkout's source finds the repository's guide.
+    expect(resolveGuideDir(join(root, "set"), guideDirCandidates(join(app, "dist", "help")))).toBe(join(root, "set"));
+    expect(resolveGuideDir(undefined)).toBe(shipped.dir);
+  });
+
+  it("is said missing once, at start", async () => {
+    const warned: string[] = [];
+    const log = createLogger("silent");
+    log.warn = ((_: unknown, msg?: string) => void warned.push(String(msg))) as typeof log.warn;
+    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", GUIDE_DIR: join(tmpdir(), `no-guide-${process.pid}-${Date.now()}`) });
+    const s = createServices(cfg, { log, models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+    try {
+      createApp(s);
+    } finally {
+      await s.sql.end({ timeout: 1 });
+    }
+    expect(warned.filter((m) => m.startsWith("user guide not found"))).toHaveLength(1);
   });
 
   it("finds the part that says how to do something, in the console's language", () => {
@@ -146,6 +186,93 @@ describe("the help assistant's answer", () => {
     const hits = searchGuide(g, "add a website", "zh");
     expect(hits[0]!.section.id).toBe("en/guide#knowledge");
   });
+
+  it("gives no written answer that cites none of the guide's parts, only the parts closest to the question", async () => {
+    const guide = tinyGuide();
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const chat = new Writer("mdl_own", "Ecco un lungo saggio su un altro argomento, senza la guida.");
+    r.setTenantDeployments("ten_a", [{ model: chat, aliases: ["standard"] }]);
+    const out = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 });
+    expect(chat.calls).toHaveLength(1);
+    expect(out).toMatchObject({ answer: null, reason: "not_in_guide", sources: [] });
+    expect(out.more[0]!.path.at(-1)).toBe("Aggiungere un sito web");
+    // A number it was not given is no citation either.
+    const made = new Writer("mdl_own", "Premi **Aggiungi fonte** [7].");
+    r.setTenantDeployments("ten_a", [{ model: made, aliases: ["standard"] }]);
+    expect(await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 })).toMatchObject({ answer: null, reason: "not_in_guide" });
+  });
+
+  it("asks the organisation's allowance just before the call: used up, the parts only and no call", async () => {
+    const guide = tinyGuide();
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const own = new Writer("mdl_own", "Premi **Aggiungi fonte** [1].");
+    r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
+    let asked = 0;
+    const out = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000, mayAnswer: async () => (asked++, false) });
+    expect(out).toMatchObject({ answer: null, reason: "limit", sources: [] });
+    expect(out.more[0]!.path.at(-1)).toBe("Aggiungere un sito web");
+    expect(own.calls).toHaveLength(0);
+    // Nothing in the guide fits: the allowance is not touched.
+    await answerHelp(guide, r.forTenant("ten_a").ownConnections(), { ...ask, question: "zzzz qqqq" }, { timeoutMs: 5000, mayAnswer: async () => (asked++, true) });
+    expect(asked).toBe(1);
+  });
+});
+
+describe("the prompt and the connection's context window", () => {
+  /** A guide of six long parts that all fit the question. */
+  const longGuide = () => {
+    const dir = mkdtempSync(join(tmpdir(), "guide-"));
+    mkdirSync(join(dir, "it"));
+    mkdirSync(join(dir, "en"));
+    const body = (n: number) => `Per collegare un modello premi **Aggiungi modello** (${n}). ${"Il modello risponde dalle fonti della base di conoscenza. ".repeat(60)}`;
+    const parts = [1, 2, 3, 4, 5, 6].map((n) => `## Collegare un modello ${n}\n\n${body(n)}\n`).join("\n");
+    writeFileSync(join(dir, "it", "guida.md"), `# Guida\n\n${parts}`);
+    writeFileSync(join(dir, "en", "guide.md"), "# Guide\n\n## Models\n\nConnect a model.\n");
+    return loadGuide(dir);
+  };
+  const q = { question: "Come collego un modello?", lang: "it", page: null };
+  const reg = (contextTokens?: number) => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const own = new Writer("mdl_own", "Premi **Aggiungi modello** [1].", contextTokens);
+    r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
+    return { view: r.forTenant("ten_a").ownConnections(), own };
+  };
+  /** What the call holds, in characters, and what it leaves the answer. */
+  const size = (c: ChatRequest) => c.system.length + c.messages.map((m) => ("content" in m ? String(m.content) : "")).join("").length;
+
+  it("fits a small window: fewer parts, the instructions and the question whole, room left for the answer", async () => {
+    const guide = longGuide();
+    expect(searchGuide(guide, q.question, "it", { limit: 6 })).toHaveLength(6);
+    const { view, own } = reg(4096);
+    expect((await answerHelp(guide, view, q, { timeoutMs: 5000 })).answer).toBe("Premi **Aggiungi modello** [1].");
+    const call = own.calls[0]!;
+    expect(call.system).toBe(helpSystem("it", null));
+    expect(call.messages[0]!.content).toContain("Question: Come collego un modello?");
+    // At 3 characters a token (cautious for Italian), the prompt and the answer stay inside the window.
+    expect(call.maxOutputTokens).toBeLessThanOrEqual(900);
+    expect(size(call) / 3 + call.maxOutputTokens!).toBeLessThanOrEqual(4096);
+    expect(call.messages[0]!.content).toContain("[1] Guida › Collegare un modello");
+    expect(call.messages[0]!.content).not.toContain("[6] Guida");
+  });
+
+  it("gives the smallest window a part cut to fit and a shorter answer; without a window set, the usual sizes", async () => {
+    const guide = longGuide();
+    const small = reg(1024);
+    expect((await answerHelp(guide, small.view, q, { timeoutMs: 5000 })).answer).not.toBeNull();
+    const call = small.own.calls[0]!;
+    expect(call.maxOutputTokens).toBe(256);
+    expect(size(call) / 3 + call.maxOutputTokens!).toBeLessThanOrEqual(1024);
+    expect(call.messages[0]!.content).toContain("[1] Guida › Collegare un modello");
+    expect(call.messages[0]!.content).not.toContain("[2] Guida");
+
+    const wide = reg();
+    await answerHelp(guide, wide.view, q, { timeoutMs: 5000 });
+    expect(wide.own.calls[0]!.maxOutputTokens).toBe(900);
+    expect(wide.own.calls[0]!.messages[0]!.content.length).toBeGreaterThan(9_000);
+    expect(helpBudget(null, "s", "q")).toEqual({ maxOutputTokens: 900, partChars: 12_000 });
+    // A window that cannot hold the instructions, the question and a part: no call, the parts shown.
+    expect(helpPrompt(q.question, searchGuide(guide, q.question, "it"), 300).given).toEqual([]);
+  });
 });
 
 describe("the organisation's own connections", () => {
@@ -161,6 +288,23 @@ describe("the organisation's own connections", () => {
     expect(await view.complete("standard", { system: "s", prompt: "p" })).toBe("mine");
     // The tenant's usual view still puts the server's model first for `standard`.
     expect(await r.forTenant("ten_a").complete("standard", { system: "s", prompt: "p" })).toBe("from the server");
+  });
+
+  it("serve the help with a connection the admins gave its task before one connected earlier for another", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const fast = new Writer("mdl_fast", "fast [1]");
+    const standard = new Writer("mdl_standard", "standard [1]");
+    r.setTenantDeployments("ten_a", [
+      { model: fast, aliases: ["fast"] },
+      { model: standard, aliases: ["standard"] },
+    ]);
+    const out = await answerHelp(tinyGuide(), r.forTenant("ten_a").ownConnections(), { question: "Come aggiungo un sito web?", lang: "it", page: null }, { timeoutMs: 5000 });
+    expect(out.answer).toBe("standard [1]");
+    expect(standard.calls).toHaveLength(1);
+    expect(fast.calls).toHaveLength(0);
+    // Only connections for other tasks: the first of them still answers.
+    r.setTenantDeployments("ten_a", [{ model: fast, aliases: ["fast"] }]);
+    expect(await r.forTenant("ten_a").ownConnections().complete("standard", { system: "s", prompt: "p" })).toBe("fast [1]");
   });
 });
 
