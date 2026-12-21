@@ -196,7 +196,12 @@ for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, loo
   }
 }
 
-// Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there.
+// Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there. The
+// check is tried on samples first, so a check that finds nothing cannot pass unseen.
+if (newerApis('a.at(-1); const { hasOwn: h } = Object; const c = structuredClone; /a/v; "b.at(-1)"; f.at + 1;').length !== 4) {
+  console.error("widget: the check for newer built-ins (compat.mjs) does not find them in its samples");
+  process.exit(1);
+}
 for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
   const found = newerApis(out.outputFiles[0].text);
   if (found.length) {
