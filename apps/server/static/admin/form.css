@@ -108,8 +108,11 @@ fieldset.fm-group .fm-field{font-weight:400}
   .fm-pair>[data-field-error]{grid-row:auto}
   .fm-pair-head{display:none}
 }
-/* What shows only while its setting is on (assistantSources.js): its parts as far apart as a group's fields. */
+/* What shows only while its setting is on (assistantSources.js): its parts as far apart as a group's fields, never
+   wider than the card; a long button label wraps on a phone instead of running past it. */
 fieldset.fm-when{border:0;padding:0;margin:0;display:grid;gap:var(--space-4)}
+fieldset.fm-when,fieldset.fm-when>fieldset{grid-template-columns:minmax(0,1fr)}
+fieldset.fm-when .btn{white-space:normal;text-align:start}
 
 /* What is typed and what a placeholder shows read as values, not as labels: weight 400, while a label keeps 550 (Stripe,
    Material, GOV.UK). A control inherits its label's weight otherwise (admin.css: font:inherit). */
