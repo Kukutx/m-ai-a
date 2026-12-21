@@ -274,6 +274,43 @@ test("a message in a request the person handles shows «New message in a request
   expect(await notifications(page)).toEqual([]);
 });
 
+test("a tab in the background shows no notification of a message the person reads in another tab", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  await prepare(page);
+  await signInAs(page, "owner");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const v = await visitor(page);
+  expect(await asksForPerson(page, v)).toBe(200);
+  const hash = `#/inbox?tab=waiting&c=${v.id}`;
+  await page.goto(`/admin/${hash}`);
+  const open = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
+  await open.locator(".ib-actions").getByRole("button", { name: "Take over" }).click();
+  await expect(open.locator(".ib-head-top .ib-main")).toHaveText("Resolve");
+  // This tab follows the inbox's stream for the person, and goes to the background.
+  await page.goto("/admin/#/inbox?tab=mine");
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.__background(true));
+  // A second tab of the same person (opened from this one: the same sign-in), in front, shows the request.
+  const signedIn = await page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"));
+  const other = await context.newPage();
+  await prepare(other);
+  await other.addInitScript((t) => sessionStorage.setItem("m-ai-a-admin-key", t), signedIn);
+  const mine = `#/inbox?tab=mine&c=${v.id}`;
+  await other.goto(`/admin/${mine}`);
+  await expect(other.locator(`section.page:not(.pending)[data-route="${mine}"] .ib-thread`)).toBeVisible();
+  await other.bringToFront();
+  await clearNotifications(page);
+  expect(await writes(page, v, "Mi legge in un'altra scheda?")).toBe(201);
+  await expect(other.locator(".ib-thread")).toContainText("Mi legge in un'altra scheda?", { timeout: 10_000 });
+  await page.waitForTimeout(2000);
+  expect(await notifications(page)).toEqual([]);
+  expect(await other.evaluate(() => window.__shown)).toEqual([]);
+  // The second tab closed: the one in the background says the next message again.
+  await other.close();
+  expect(await writes(page, v, "Ci sei?")).toBe(201);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([expect.objectContaining({ title: "New message in a request", tag: `m-ai-a-${v.id}` })]);
+});
+
 test("the browser's worker shows a push with no console tab open, controls no page and caches nothing", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["notifications"], { origin: baseURL });
   allowConsoleError(page, /favicon/);

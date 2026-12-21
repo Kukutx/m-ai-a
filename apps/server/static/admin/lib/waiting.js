@@ -111,18 +111,57 @@ function firstToAlert(key) {
   return true;
 }
 
+const inFront = () => document.visibilityState === "visible" && document.hasFocus();
+/** This tab shows the request, in view (also beside another window that has the focus). */
+const showing = (conversationId) =>
+  document.visibilityState === "visible" && location.hash.startsWith("#/inbox") && new URLSearchParams(location.hash.split("?")[1] ?? "").get("c") === conversationId;
+
+// The tabs of this person tell each other which one is in front: an alert is said by the tab in front, or by one that
+// shows its request, never as a notification from a tab in the background while the person reads it in another.
+const FRONT = () => `m-ai-a-admin-front:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+let fronts = null;
+function hearFronts() {
+  if (fronts || !watching() || !("BroadcastChannel" in window)) return;
+  fronts = new BroadcastChannel(FRONT());
+  fronts.addEventListener("message", ({ data }) => {
+    const a = data?.ask;
+    if (!a || !(inFront() || showing(a.conversationId))) return;
+    fronts.postMessage({ mine: a.key });
+    void alertHere(a.kind, a.conversationId, a.widgetId, a.key, true);
+  });
+}
+/** Asks the other tabs whether one is in front or shows the request; that one says it (answers `mine`). */
+function saidElsewhere(alert) {
+  const channel = fronts;
+  if (!channel) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (v) => {
+      clearTimeout(t);
+      channel.removeEventListener("message", hear);
+      resolve(v);
+    };
+    const hear = ({ data }) => data?.mine === alert.key && done(true);
+    const t = setTimeout(() => done(false), 300);
+    channel.addEventListener("message", hear);
+    channel.postMessage({ ask: alert });
+  });
+}
+
 /**
  * Says that a request came (`request`) or that a visitor wrote in one the person handles (`message`): the sound when on;
- * a notification when alerts are on here and this tab is not in front; words for a screen reader otherwise. No visitor
- * text: notifications can show on a locked or shared screen.
+ * a notification when alerts are on here and no tab of this person is in front or shows the request; words for a screen
+ * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `asked`: another tab
+ * handed it to this one, in front.
  */
-async function alertHere(kind, conversationId, widgetId, key) {
-  if (!answers() || !firstToAlert(key)) return;
+async function alertHere(kind, conversationId, widgetId, key, asked = false) {
+  if (!answers()) return;
+  if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere({ kind, conversationId, widgetId, key }))) return;
+  if (!firstToAlert(key)) return;
   if (alertSettings().sound) chime();
   const title = kind === "message" ? tx("New message in a request") : tx("New request");
   const site = widgetId ? await siteName(widgetId) : "";
-  const front = document.visibilityState === "visible" && document.hasFocus();
-  if (front || !alertsOn()) {
+  const front = inFront();
+  if (front || showing(conversationId) || !alertsOn()) {
     if (front) announce([title, site].filter(Boolean).join(": "));
     return;
   }
@@ -238,6 +277,7 @@ export function watchWaiting() {
   }
   const known = readShared();
   show(known && Date.now() - known.at < RECENT ? known : null);
+  hearFronts();
   follow();
   check();
 }
@@ -252,6 +292,8 @@ export function stopWaiting() {
   timer = null;
   stream?.stop();
   stream = null;
+  fronts?.close();
+  fronts = null;
   titleCount("");
 }
 // Someone else signs in: the check of the one before never answers (see changeIdentity), and theirs starts afresh.
