@@ -29,6 +29,7 @@ export default {
   transcriptFile: "розмова",
   clearConfirm: "Видалити цю розмову з цього пристрою? Її не можна буде знову відкрити тут.",
   cancel: "Скасувати",
+  attachedFile: "Доданий файл",
   retry: "Спробувати ще раз",
   thinking: "Готую відповідь…",
   searching: "Шукаю в джерелах…",

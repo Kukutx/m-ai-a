@@ -29,6 +29,7 @@ export default {
   transcriptFile: "conversa",
   clearConfirm: "Apagar esta conversa deste dispositivo? Não será possível voltar a abri-la aqui.",
   cancel: "Cancelar",
+  attachedFile: "Arquivo anexado",
   retry: "Tentar novamente",
   thinking: "Pensando…",
   searching: "Pesquisando…",

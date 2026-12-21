@@ -29,6 +29,7 @@ export default {
   transcriptFile: "conversatie",
   clearConfirm: "Ștergeți această conversație de pe acest dispozitiv? Nu va mai putea fi redeschisă aici.",
   cancel: "Anulați",
+  attachedFile: "Fișier atașat",
   retry: "Încercați din nou",
   thinking: "Pregătesc răspunsul…",
   searching: "Caut în surse…",

@@ -29,6 +29,7 @@ export default {
   transcriptFile: "会話",
   clearConfirm: "この端末からこの会話を削除しますか？削除するとここで再び開くことはできません。",
   cancel: "キャンセル",
+  attachedFile: "添付ファイル",
   retry: "再試行",
   thinking: "考えています…",
   searching: "検索しています…",

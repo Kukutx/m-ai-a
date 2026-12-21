@@ -1,5 +1,6 @@
 /** The list of conversations (History, or the Messages tab), and what the assistant remembers about a signed-in user. */
 import type { ChatController } from "../chat/controller.js";
+import { downloadTranscript, storedMessages } from "../chat/transcript.js";
 import { I, h, loading } from "../dom.js";
 import { errorText } from "../format.js";
 import { tabsOn, type Screen } from "../state.js";
@@ -47,6 +48,20 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
           s.banner(errorText(env.t, err));
         }
       });
+      // Saved as a text file (1.0.55), read from the server as the chat would show it; nothing new is stored.
+      const save = h("button", { class: "ga-icon-btn", type: "button", html: I.download, "aria-label": t.download, title: t.download });
+      save.addEventListener("click", () => {
+        if (save.getAttribute("aria-busy")) return;
+        save.setAttribute("aria-busy", "true");
+        storedMessages(client, conv.id)
+          .then((messages) => {
+            downloadTranscript(env, messages, s.body);
+            s.announce(t.downloaded);
+          })
+          .catch((err: unknown) => s.banner(errorText(env.t, err)))
+          .finally(() => save.removeAttribute("aria-busy"));
+      });
+      del.before(save);
       list.appendChild(row);
     }
     s.body.replaceChildren(list);

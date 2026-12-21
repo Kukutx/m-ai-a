@@ -29,6 +29,7 @@ export default {
   transcriptFile: "对话记录",
   clearConfirm: "要从此设备删除这段对话吗？删除后无法在此重新打开。",
   cancel: "取消",
+  attachedFile: "附加的文件",
   retry: "重试",
   thinking: "思考中…",
   searching: "正在查找相关内容…",

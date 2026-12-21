@@ -29,6 +29,7 @@ export default {
   transcriptFile: "pogovor",
   clearConfirm: "Želite izbrisati ta pogovor iz te naprave? Tu ga ne bo več mogoče odpreti.",
   cancel: "Prekliči",
+  attachedFile: "Priložena datoteka",
   retry: "Poskusi znova",
   thinking: "Pripravljam odgovor …",
   searching: "Iščem po virih …",

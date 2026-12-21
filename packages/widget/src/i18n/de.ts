@@ -29,6 +29,7 @@ export default {
   transcriptFile: "gespraech",
   clearConfirm: "Dieses Gespräch von diesem Gerät löschen? Es kann hier nicht wieder geöffnet werden.",
   cancel: "Abbrechen",
+  attachedFile: "Angehängte Datei",
   retry: "Erneut versuchen",
   thinking: "Denke nach…",
   searching: "Suche…",

@@ -42,6 +42,8 @@ export interface Strings {
   clearConfirm: string;
   /** A button that goes back on a choice: in a notice (keeping, deleting). */
   cancel: string;
+  /** In the downloaded conversation: a file the visitor sent (as attachedImage for a picture). */
+  attachedFile: string;
   retry: string;
   thinking: string;
   searching: string;

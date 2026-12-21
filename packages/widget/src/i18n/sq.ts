@@ -29,6 +29,7 @@ export default {
   transcriptFile: "biseda",
   clearConfirm: "Të fshihet kjo bisedë nga kjo pajisje? Nuk do të mund të hapet më këtu.",
   cancel: "Anulo",
+  attachedFile: "Skedar i bashkëngjitur",
   retry: "Provo sërish",
   thinking: "Po përgatis përgjigjen…",
   searching: "Po kërkoj në burime…",

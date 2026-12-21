@@ -3,7 +3,7 @@
 // new-tab icon kept with its last word (XC-16).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localMessage } from "../src/chat/model.js";
-import { saveTranscript, transcriptName, transcriptText } from "../src/chat/transcript.js";
+import { saveTranscript, storedMessages, transcriptName, transcriptText } from "../src/chat/transcript.js";
 import { link } from "../src/dom.js";
 import { firstSentence } from "../src/format.js";
 import { STRINGS } from "../src/i18n/index.js";
@@ -35,15 +35,48 @@ describe("transcript", () => {
     expect(lines[1]).toMatch(/^=+$/);
     expect(text).toContain(`Tu · ${new Date(2026, 11, 21, 21, 1).toLocaleString("it", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}\nOrari dell'anagrafe?`);
     expect(text).toContain("Assistente del Comune (IA) · ");
-    // Markdown gone, masked data in the visitor's language, the markers out of the text and the sources listed.
-    expect(text).toContain("L'anagrafe è aperta dal lunedì al venerdì. Scrivere a [dato oscurato] per altro.");
-    expect(text).not.toMatch(/\*\*|###|\[1\]\./);
+    // Markdown gone, masked data in the visitor's language, the markers as on screen and the sources listed.
+    expect(text).toContain("L'anagrafe è aperta dal lunedì al venerdì.[1] Scrivere a [dato oscurato] per altro.");
+    expect(text).not.toMatch(/\*\*|###/);
     expect(text).toContain("Fonti:\n[1] Orari degli uffici — https://www.example.com/orari");
     expect(text).toContain("— Richiesta di parlare con un operatore. —");
     expect(text).toContain("Maria Rossi · ");
     expect(text).not.toContain("a metà");
     expect(text).not.toContain("Errore");
     expect(text.endsWith("\n")).toBe(true);
+  });
+
+  it("numbers sources as on screen, then the others; lists the files sent, a stopped answer, and the widget's AI notice", () => {
+    const sources = [3, 6, 8].map((i) => ({ index: i, documentId: `d${i}`, title: `Pagina ${i}`, url: `https://www.example.com/p${i}`, snippet: "" }));
+    const text = transcriptText({
+      t: IT,
+      lang: "it",
+      name: "Assistente",
+      site: "www.example.com",
+      notice: "Le risposte sono generate dall'**IA**.",
+      messages: [
+        localMessage("user", "", { images: [{ name: "foto.png", attachmentId: "a1" }, { name: "modulo.pdf", attachmentId: "a2", file: true }] }),
+        localMessage("assistant", "Prima [6], poi [3].", { citations: sources, status: "cancelled" }),
+      ],
+      now: AT,
+    });
+    expect(text.split("\n").slice(3, 5)).toEqual(["Le risposte sono generate dall'IA.", ""]);
+    expect(text).toContain("[Immagine allegata: foto.png]\n[File allegato: modulo.pdf]");
+    // Markers where the screen shows them: after the punctuation of their clause.
+    expect(text).toContain("Prima,[1] poi.[2]\nRisposta interrotta.");
+    expect(text).toContain("Fonti:\n[1] Pagina 6 — https://www.example.com/p6\n[2] Pagina 3 — https://www.example.com/p3\n[3] Pagina 8 — https://www.example.com/p8");
+  });
+
+  it("reads a conversation of History whole, its pages going back in time", async () => {
+    const msg = (id: string, content: string) => ({ id, conversationId: "c1", role: "user" as const, content, citations: [], status: "complete" as const, feedback: null, createdAt: AT.toISOString() });
+    const pages: Record<string, { items: ReturnType<typeof msg>[]; nextCursor: string | null }> = {
+      "": { items: [msg("m3", "terza"), msg("m4", "quarta")], nextCursor: "m3" },
+      m3: { items: [msg("m1", "prima"), msg("m2", "seconda")], nextCursor: null },
+    };
+    const listMessages = vi.fn(async (_id: string, cursor?: string) => pages[cursor ?? ""]!);
+    const got = await storedMessages({ listMessages } as never, "c1");
+    expect(got.map((m) => m.content)).toEqual(["prima", "seconda", "terza", "quarta"]);
+    expect(listMessages.mock.calls).toEqual([["c1", undefined], ["c1", "m3"]]);
   });
 
   it("names the file by the word for a conversation in the visitor's language, the date and the time", () => {
@@ -70,7 +103,9 @@ describe("transcript", () => {
       expect(clicked[0]!.href).toBe("blob:transcript");
       expect(root.querySelector("a")).toBeNull(); // removed at once
       expect(made[0]!.type).toBe("text/plain;charset=utf-8");
-      expect(await made[0]!.text()).toBe("Tu · 21:01\nCiao\n");
+      // UTF-8 with its byte-order mark, for older editors.
+      expect([...new Uint8Array(await made[0]!.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+      expect((await made[0]!.text()).replace(/^\uFEFF/, "")).toBe("Tu · 21:01\nCiao\n");
       expect(freed).not.toHaveBeenCalled();
       vi.advanceTimersByTime(60_000);
       expect(freed).toHaveBeenCalledWith("blob:transcript");

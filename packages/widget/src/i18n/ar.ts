@@ -29,6 +29,7 @@ export default {
   transcriptFile: "محادثة",
   clearConfirm: "هل تريد حذف هذه المحادثة من هذا الجهاز؟ لن يمكن فتحها هنا مرة أخرى.",
   cancel: "إلغاء",
+  attachedFile: "ملف مرفق",
   retry: "إعادة المحاولة",
   thinking: "جارٍ إعداد الإجابة…",
   searching: "جارٍ البحث في المصادر…",

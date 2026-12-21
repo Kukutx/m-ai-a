@@ -17,7 +17,7 @@ import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
-import { saveTranscript, transcriptName, transcriptText } from "./chat/transcript.js";
+import { downloadTranscript } from "./chat/transcript.js";
 import { Composer } from "./composer.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
@@ -1085,7 +1085,7 @@ class App {
     this.keepBtn.hidden = !id || !days || this.nav.view !== "chat";
     this.clearBtn.hidden = !id || this.nav.view !== "chat";
     // Download: once the conversation on screen has words to put in the file.
-    this.downloadBtn.hidden = this.nav.view !== "chat" || !this.chat.messages.some((m) => m.role !== "notice" && !m.error && !!m.content.trim());
+    this.downloadBtn.hidden = this.nav.view !== "chat" || !this.chat.messages.some((m) => m.role !== "notice" && !m.error && !!(m.content.trim() || m.images?.length));
     const [text, hint] = this.keepBtn.querySelectorAll<HTMLElement>(".ga-menu-text > span");
     text!.textContent = until ? t.keepStop : days === 1 ? t.keepForOne : t.keepFor.replace("{n}", String(days));
     hint!.textContent = until ? t.keptUntil.replace("{date}", this.untilText(until)) : t.keepHint;
@@ -1660,11 +1660,8 @@ class App {
 
   /** The visitor's own copy of the conversation on screen, as a text file (1.0.55, chat/transcript.ts); nothing goes to the server. */
   private downloadChat() {
-    const { env } = this;
-    const now = new Date();
-    const text = transcriptText({ t: env.t, lang: env.lang, name: env.cfg?.assistant.name ?? "", site: location.host, messages: this.chat.messages, now });
-    saveTranscript(text, transcriptName(env.t, now), this.ctx.root);
-    this.announce(env.t.downloaded);
+    downloadTranscript(this.env, this.chat.messages, this.ctx.root);
+    this.announce(this.env.t.downloaded);
   }
 
   /**

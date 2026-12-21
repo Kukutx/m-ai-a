@@ -209,9 +209,41 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
       expect(text).toContain("\nOrari dell'anagrafe\n");
       expect(text).toContain("L'anagrafe è aperta dal lunedì al venerdì");
       expect(text).toContain("[1] Orari — https://www.comune.example.com/orari");
+      expect(text).toContain("\nRisposte automatiche.\n"); // the widget's AI notice
       expect(w.sent.length).toBe(requests);
       await until(() => said.includes("Conversazione scaricata."));
       expect(w.$<HTMLElement>(".ga-menu")!.hidden).toBe(true);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("History: each conversation has its download, read whole from the server; said to screen readers", async () => {
+    const made: Blob[] = [];
+    const spies = [
+      vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript")),
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {}),
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {}),
+    ];
+    try {
+      const old = { id: "msg_t", conversationId: "conv_2", role: "user", content: "Quando si paga la Tari?", citations: [], status: "complete", feedback: null, createdAt: OLD };
+      const w = mount(undefined, {}, (path, method) => {
+        if (path === "/v1/conversations" && method === "GET") return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+        if (path === "/v1/conversations/conv_2/messages") return json({ items: [old], nextCursor: null });
+        return undefined;
+      });
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const live = liveOf(w);
+      menuItem(w, IT.history).click();
+      await until(() => w.$(".ga-history-item"));
+      const save = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.download}"]`)!;
+      expect(save.nextElementSibling!.getAttribute("aria-label")).toBe(IT.deleteConversation);
+      save.click();
+      await until(() => made.length === 1);
+      expect(await made[0]!.text()).toContain("\nQuando si paga la Tari?\n");
+      await until(() => live.includes("Conversazione scaricata."));
+      expect(save.hasAttribute("aria-busy")).toBe(false);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
