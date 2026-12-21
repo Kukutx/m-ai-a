@@ -107,7 +107,10 @@ export function ManagementCard({ customer }: { customer: Customer }) {
       <CardHeader>
         <CardDescription>{t("Management")}</CardDescription>
         <CardTitle>
-          <ManagementBadge value={customer.management} />
+          <span className="flex items-center gap-2">
+            {managed ? <ShieldCheck aria-hidden="true" className="size-5 shrink-0 text-success" /> : <Eye aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />}
+            {t(MANAGEMENT[customer.management])}
+          </span>
         </CardTitle>
       </CardHeader>
       <CardContent>

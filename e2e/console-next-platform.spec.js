@@ -362,6 +362,8 @@ test.describe("how the provider looks after each customer", () => {
   const shot = async (page, name) => {
     if (!SHOTS) return;
     mkdirSync(join(SHOTS, "steps"), { recursive: true });
+    // A dialog that is still fading in would be photographed half-transparent.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
     await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
   };
 

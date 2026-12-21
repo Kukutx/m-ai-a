@@ -92,9 +92,16 @@ export function CustomersPage() {
             aria-label={t("Management")}
             className="flex-wrap"
           >
-            <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
-            <ToggleGroupItem value="managed">{t(MANAGEMENT.managed)}</ToggleGroupItem>
-            <ToggleGroupItem value="status_only">{t(MANAGEMENT.status_only)}</ToggleGroupItem>
+            {/* As wide as its words (not equal thirds), so that on a narrow screen the choices wrap whole. */}
+            <ToggleGroupItem value="all" className="flex-auto">
+              {t("All")}
+            </ToggleGroupItem>
+            <ToggleGroupItem value="managed" className="flex-auto">
+              {t(MANAGEMENT.managed)}
+            </ToggleGroupItem>
+            <ToggleGroupItem value="status_only" className="flex-auto">
+              {t(MANAGEMENT.status_only)}
+            </ToggleGroupItem>
           </ToggleGroup>
           <ToggleGroup
             type="single"
@@ -279,9 +286,10 @@ function CustomerCard({ customer: c }: { customer: Customer }) {
       </CardHeader>
       <CardContent className="grow">{h ? <SignalLines h={h} customerId={c.id} /> : null}</CardContent>
       <CardFooter>
-        <div className="flex w-full flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
+        <div className="@container/foot flex w-full flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
           {h ? <Activity h={h} /> : <span />}
-          <div className="flex flex-col items-end text-muted-foreground">
+          {/* On the right beside the activity; under it, on a narrow card, aligned with it. */}
+          <div className="flex flex-col items-start text-muted-foreground @sm/foot:items-end">
             <span>{counted(i18n, c.usage.conversations, msg("{0} conversation"), msg("{0} conversations"))}</span>
             <span>{h ? t("{0} tokens today", compact(lang, h.tokensToday)) : t("{0} tokens", compact(lang, c.usage.inputTokens + c.usage.outputTokens))}</span>
           </div>
