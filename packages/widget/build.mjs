@@ -197,8 +197,13 @@ for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, loo
 }
 
 // Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there. The
-// check is tried on samples first, so a check that finds nothing cannot pass unseen.
-if (newerApis('a.at(-1); const { hasOwn: h } = Object; const c = structuredClone; /a/v; "b.at(-1)"; f.at + 1;').length !== 4) {
+// check is tried on samples first, so a check that finds nothing cannot pass unseen: one of each kind it finds, none
+// in a string, a field of ours or a use checked for first, and syntax newer than ES2020.
+const sampled = newerApis(
+  'a.at(-1); const { hasOwn: h } = Object; const c = structuredClone; /a/v; "b.at(-1)"; f.at + 1; /(?i:a)/; ' +
+    'globalThis.AbortSignal.timeout(1); new TextDecoderStream(); typeof structuredClone == "function" && structuredClone(c);',
+).map((f) => f.key);
+if (sampled.sort().join() !== "AbortSignal.timeout,TextDecoderStream,at,hasOwn,regex,structuredClone,v" || newerApis("o.k ??= 1").length !== 1) {
   console.error("widget: the check for newer built-ins (compat.mjs) does not find them in its samples");
   process.exit(1);
 }
