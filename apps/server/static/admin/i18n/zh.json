@@ -2023,7 +2023,7 @@
 "Data protection officer or privacy contact": "数据保护官或隐私联系人",
 "A name, an e-mail address or a page.": "姓名、电子邮件地址或网页。",
 "Security contact": "安全联系方式",
-"An e-mail address or an https:// page where people report a vulnerability.": "用于报告漏洞的电子邮件地址或 https:// 网页。",
+"An e-mail address or an https:// page where people report a vulnerability. Published in security.txt and on the page /security.": "用于报告漏洞的电子邮件地址或 https:// 网页。会在 security.txt 和 /security 页面公布。",
 "Support period (months)": "支持期（月）",
 "Security updates for each version.": "每个版本的安全更新期。",
 "Hosting provider": "托管服务商",
@@ -2805,6 +2805,10 @@
 "The playbook “{0}” was deleted. Untick it and save again.": "操作手册“{0}”已被删除。请取消勾选，然后重新保存。",
 "These playbooks were deleted: {0}. Untick them and save again.": "以下操作手册已被删除：{0}。请取消勾选，然后重新保存。",
 "{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.": "{0}：在此期间，此列表中的一项已被删除。请重新保存以忽略它，或关闭此窗口并重新打开。",
+"Security contact published": "已公布安全联系方式",
+"No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.": "尚未设置安全联系方式：服务器不发布 security.txt，/security 页面也没有写明该联系谁。请在“设置”的“供应商信息”中设置；多个组织共用的服务器由服务器运营方设置。",
+"The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).": "服务器的公开地址不是 https：其 security.txt 无法写明自身地址，也无法指向说明规则的 /security 页面。由服务器运营方设置 https 地址（PUBLIC_BASE_URL）。",
+"Published in security.txt and on the page /security.": "已在 security.txt 和 /security 页面公布。",
 "No longer available": "已不可用",
 "The widget “{0}” was deleted meanwhile.": "聊天组件“{0}”在此期间已被删除。",
 "The widget “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.": "聊天组件“{0}”对你已不可用：它已被删除，或已不再是你负责的站点。",
@@ -3032,5 +3036,6 @@
 "optional": "可选",
 "Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）",
 "Headers": "请求头",
-"Context window": "上下文窗口"
+"Context window": "上下文窗口",
+"e.g. {0}": "例如 {0}"
 }

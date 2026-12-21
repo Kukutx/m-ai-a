@@ -86,6 +86,7 @@ function ready(languages: ReadinessLanguages): ReadinessContext {
     evalPassPercent: 80,
     languages,
     suggestions: { lists: [], feed: null },
+    installation: { securityContact: true, publicHttps: true },
   };
 }
 const itemOf = (l: ReadinessLanguages, id: string): ReadinessItem | undefined => evaluate(ready(l), new Map()).find((i) => i.id === id);

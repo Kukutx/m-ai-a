@@ -2023,7 +2023,7 @@
 "Data protection officer or privacy contact": "Responsabile della protezione dei dati (DPO) o contatto privacy",
 "A name, an e-mail address or a page.": "Un nome, un indirizzo e-mail o una pagina.",
 "Security contact": "Contatto per la sicurezza",
-"An e-mail address or an https:// page where people report a vulnerability.": "Un indirizzo e-mail o una pagina https:// a cui segnalare una vulnerabilità.",
+"An e-mail address or an https:// page where people report a vulnerability. Published in security.txt and on the page /security.": "Un indirizzo e-mail o una pagina https:// a cui segnalare una vulnerabilità. Viene pubblicato nel file security.txt e nella pagina /security.",
 "Support period (months)": "Periodo di supporto (mesi)",
 "Security updates for each version.": "Aggiornamenti di sicurezza per versione.",
 "Hosting provider": "Fornitore dell'hosting",
@@ -2805,6 +2805,10 @@
 "The playbook “{0}” was deleted. Untick it and save again.": "La procedura «{0}» è stata eliminata. Togli la spunta e salva di nuovo.",
 "These playbooks were deleted: {0}. Untick them and save again.": "Queste procedure sono state eliminate: {0}. Togli la spunta e salva di nuovo.",
 "{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.": "{0}: nel frattempo è stato eliminato un elemento di questo elenco. Salva di nuovo per continuare senza, oppure chiudi questa finestra e aprila di nuovo.",
+"Security contact published": "Contatto per la sicurezza pubblicato",
+"No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.": "Non c'è un contatto per la sicurezza: il server non pubblica il file security.txt e la pagina /security non indica a chi scrivere. Impostalo in Impostazioni, Dati del fornitore; su un server condiviso da più organizzazioni lo imposta il gestore del server.",
+"The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).": "L'indirizzo pubblico del server non è https: il suo security.txt non può indicare il proprio indirizzo né la pagina /security con le regole. Chi gestisce il server imposta il suo indirizzo https (PUBLIC_BASE_URL).",
+"Published in security.txt and on the page /security.": "Pubblicato nel file security.txt e nella pagina /security.",
 "No longer available": "Non più disponibile",
 "The widget “{0}” was deleted meanwhile.": "Il widget «{0}» è stato eliminato nel frattempo.",
 "The widget “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.": "Il widget «{0}» non è più disponibile per te: è stato eliminato, oppure non è più tra i tuoi siti.",
@@ -3032,5 +3036,6 @@
 "optional": "facoltativo",
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
-"Context window": "Finestra di contesto"
+"Context window": "Finestra di contesto",
+"e.g. {0}": "es. {0}"
 }
