@@ -1122,7 +1122,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
     assistantId: h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name }))),
-    origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3 }),
+    // Not marked optional: it may be saved empty, but the chat then shows nowhere (a warning under it says so).
+    origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3, "data-optional-unmarked": "empty: the chat shows on no site" }),
     access: choice([["everyone", tx("All visitors")], ["signed-in", tx("Only people signed in to the site")]], w?.access ?? "everyone"),
     signInUrl: h("input", { type: "url", value: w?.signInUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/login") }),
     signInMessage: h("input", { value: w?.signInMessage ?? "", maxlength: 200, placeholder: tx("To use the assistant, sign in to the site."), "data-placeholder": "default" }),
@@ -1548,7 +1549,13 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
   accentField.append(...look.warnings);
   // An empty list may be saved (the widget kept, shown nowhere): what it means shows under the field while it is empty.
   const noSites = note(tx("Without allowed websites the chat shows on no site."));
-  const syncNoSites = () => (noSites.hidden = lines(f.origins.value).length > 0);
+  // Only this console's address (a new widget starts with it, for the sample page): the chat is not on the site yet.
+  const consoleOnly = note(tx("Only this console's address is allowed: the chat shows on its sample page, not on your website. Add your website's address."));
+  const syncNoSites = () => {
+    const sites = lines(f.origins.value);
+    noSites.hidden = sites.length > 0;
+    consoleOnly.hidden = !(sites.length === 1 && siteOrigin(sites[0]) === location.origin);
+  };
   f.origins.addEventListener("input", syncNoSites);
   syncNoSites();
   const items = [
@@ -1561,8 +1568,9 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           null,
           null,
           row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
-          field(tx("Allowed websites (optional)"), f.origins, tx("One address per line."), tx("https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
+          field(tx("Allowed websites"), f.origins, tx("The chat shows only on these sites. One address per line."), tx("https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
           noSites,
+          consoleOnly,
         ),
         group(
           tx("Access"),

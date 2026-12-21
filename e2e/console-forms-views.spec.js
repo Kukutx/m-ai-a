@@ -143,7 +143,7 @@ test("no allowed websites: a warning under the field; one site: none", async ({ 
     await expect(page.locator(`tr[data-widget="${id}"]`).getByText("none (blocked everywhere)")).toBeVisible();
     await page.goto(`/admin/#/widgets?open=${id}`);
     const dialog = page.locator("dialog[open]");
-    const sites = dialog.getByLabel("Allowed websites (optional)");
+    const sites = dialog.getByLabel("Allowed websites", { exact: true });
     const warning = dialog.locator(".fm-note", { hasText: "Without allowed websites the chat shows on no site." });
     await expect(sites).toHaveValue("");
     await expect(warning).toBeVisible();
@@ -156,11 +156,27 @@ test("no allowed websites: a warning under the field; one site: none", async ({ 
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await expect(dialog).toHaveCount(0);
     await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
-    await expect(dialog.getByLabel("Allowed websites (optional)")).not.toHaveValue("");
+    await expect(dialog.getByLabel("Allowed websites", { exact: true })).not.toHaveValue("");
     await expect(dialog.locator(".fm-note", { hasText: "Without allowed websites" })).toBeHidden();
   } finally {
     await page.request.delete(`/v1/admin/widgets/${id}`, { headers: auth() });
   }
+});
+
+// A new widget starts with this console's address, for the sample page: the editor says that the chat is not on the
+// website yet. The field is not marked optional: empty, the chat shows nowhere.
+test("a new widget's allowed websites: this console's address, and a line that the website's is still needed", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.getByRole("button", { name: "New widget" }).click();
+  const dialog = page.getByRole("dialog", { name: "New widget" });
+  const sites = dialog.getByLabel("Allowed websites", { exact: true });
+  const own = dialog.locator(".fm-note", { hasText: "Only this console's address is allowed: the chat shows on its sample page, not on your website. Add your website's address." });
+  await expect(sites).toHaveValue(new URL(page.url()).origin);
+  await expect(sites).toHaveAccessibleDescription(/^The chat shows only on these sites\. One address per line\./);
+  await expect(own).toBeVisible();
+  await sites.fill(`${new URL(page.url()).origin}\nhttps://www.example.org`);
+  await expect(own).toBeHidden();
 });
 
 // In English and in Italian, whose labels are longer (the row wrapped there first).
