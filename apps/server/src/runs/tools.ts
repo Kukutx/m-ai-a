@@ -30,6 +30,25 @@ export interface RunTool {
   run?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolOutput>;
 }
 
+/** The longest argument title a confirmation shows. */
+export const LABEL_MAX = 80;
+
+/**
+ * The titles a tool's own schema gives the arguments of a call (`properties.<name>.title`), as written, for the
+ * visitor's confirmation card; undefined when it gives none. An argument without one is shown by its name.
+ */
+export function argumentLabels(def: Pick<ToolDef, "parameters">, input: Record<string, unknown>): Record<string, string> | undefined {
+  const props = def.parameters?.properties;
+  if (!props || typeof props !== "object" || Array.isArray(props)) return undefined;
+  const labels: Record<string, string> = {};
+  for (const name of Object.keys(input)) {
+    const p = Object.hasOwn(props, name) ? (props as Record<string, unknown>)[name] : undefined;
+    const title = p && typeof p === "object" ? (p as { title?: unknown }).title : undefined;
+    if (typeof title === "string" && title.trim()) labels[name] = title.trim().slice(0, LABEL_MAX);
+  }
+  return Object.keys(labels).length ? labels : undefined;
+}
+
 /** The version a question to the visitor is bound to: the tool's source and revision, and what the model was told it does. */
 export function toolVersion(tool: Pick<RunTool, "kind" | "source" | "def">): string {
   return `${tool.source ?? tool.kind}#${digestOf(tool.def)}`;

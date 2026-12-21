@@ -98,7 +98,7 @@ function actionForm(x) {
       class: "mono",
       rows: 7,
       value: noArguments(x?.parameters) ? "" : JSON.stringify(x.parameters, null, 2),
-      placeholder: tx("e.g. {0}", JSON.stringify({ type: "object", properties: { requestId: { type: "string", description: tx("Request number") } }, required: ["requestId"] }, null, 2)),
+      placeholder: tx("e.g. {0}", JSON.stringify({ type: "object", properties: { requestId: { type: "string", title: tx("Request number") } }, required: ["requestId"] }, null, 2)),
     }),
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
@@ -146,7 +146,7 @@ function actionForm(x) {
     row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
-    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. Empty: none.")),
+    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),
     field(
       tx("Headers (optional)"),
       f.headers,

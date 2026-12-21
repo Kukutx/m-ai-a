@@ -50,7 +50,8 @@ export interface ViewMessage {
   retryFiles?: PendingFile[];
   suggestions: string[];
   tools: ToolChip[];
-  confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; busy: boolean } | null;
+  /** A step waiting for the visitor's approval; `labels`: its arguments as the tool's schema titles them (1.0.55). */
+  confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; labels?: Record<string, string> | undefined; busy: boolean } | null;
   handoff: Handoff | null;
   /** Name of the person on the team who wrote this message (null = the AI assistant). */
   author?: string | null;

@@ -854,6 +854,11 @@ export const RunEvent = z.discriminatedUnion("type", [
       title: z.string(),
       kind: z.enum(["client", "confirmation"]),
       input: z.record(z.string(), z.unknown()),
+      /**
+       * A confirmation's argument names as the tool's own schema titles them (`properties.<name>.title`), as written
+       * (1.0.55); only arguments with a title. The widget shows the others by their name.
+       */
+      labels: z.record(z.string(), z.string()).optional(),
       timeoutMs: z.number().int(),
     }),
   }),

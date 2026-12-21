@@ -508,6 +508,35 @@ describe("focus", () => {
   }
   const decided = (w: ReturnType<typeof mount>) => w.sent.filter((r) => r.path === "/v1/runs/run_1/tool-results").map((r) => r.body);
 
+  it("names each argument as the tool's schema titles it, with yes and no in the visitor's language (1.0.55)", async () => {
+    const { w, s } = streaming();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("tool.input_required", {
+      callId: "c1",
+      name: "book_slot",
+      title: "Prenota l'appuntamento",
+      kind: "confirmation",
+      input: { officeID: "A-3", urgent: true, reminder: false, days: ["lun", "mar"], note: "", phone: null, extra: { a: 1 }, constructor: "x" },
+      labels: { officeID: "Ufficio (ID)", urgent: "Urgente" },
+      timeoutMs: 60000,
+    });
+    await until(() => w.$(".ga-confirm"));
+    const rows = [...w.$$(".ga-confirm dt")].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
+    // Titles as written (case kept); names without a title as they are; an empty argument left out.
+    expect(rows).toEqual([
+      ["Ufficio (ID)", "A-3"],
+      ["Urgente", "Sì"],
+      ["reminder", "No"],
+      ["days", "lun, mar"],
+      ["extra", '{"a":1}'],
+      ["constructor", "x"],
+    ]);
+  });
+
   for (const [name, which, approved] of [["Allow", "allow", true], ["Don't allow", "deny", false]] as const) {
     it(`${name} from the keyboard: the card goes away and the focus moves on to the input box, the page not scrolled`, async () => {
       const a = await approval();

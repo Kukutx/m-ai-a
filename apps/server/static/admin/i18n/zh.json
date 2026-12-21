@@ -3046,7 +3046,7 @@
 "Price per million tokens (optional)": "每百万 token 的价格（可选）",
 "In tokens; only for small local models.": "以 token 计；仅用于小型本地模型。",
 "Available until (optional)": "可用至（可选）",
-"A JSON Schema of the arguments the model passes. Empty: none.": "模型传入参数的 JSON Schema。留空：没有参数。",
+"A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.": "模型传入参数的 JSON Schema。属性的 «title» 会作为它在访客确认卡片上显示的名称。留空：没有参数。",
 "Headers (optional)": "请求头（可选）",
 "Description (optional)": "描述（可选）",
 "Must not include (optional)": "不得包含（可选）",

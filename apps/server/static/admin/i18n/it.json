@@ -3046,7 +3046,7 @@
 "Price per million tokens (optional)": "Prezzo per milione di token (facoltativo)",
 "In tokens; only for small local models.": "In token; solo per piccoli modelli locali.",
 "Available until (optional)": "Fine della disponibilità (facoltativa)",
-"A JSON Schema of the arguments the model passes. Empty: none.": "Uno JSON Schema degli argomenti che il modello passa. Vuoto: nessuno.",
+"A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.": "Uno JSON Schema degli argomenti che il modello passa. Il «title» di una proprietà le dà il nome nella scheda in cui i visitatori confermano. Vuoto: nessuno.",
 "Headers (optional)": "Intestazioni (facoltative)",
 "Description (optional)": "Descrizione (facoltativa)",
 "Must not include (optional)": "Non deve contenere (facoltativo)",

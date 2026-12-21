@@ -223,7 +223,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
         description: "Cancel an order.",
         method: "POST",
         url: `${base}/orders/{orderId}/cancel`,
-        parameters: { type: "object", properties: { orderId: { type: "string" }, reason: { type: "string" } }, required: ["orderId"] },
+        // A title for the visitor's card (1.0.55), as written; the reason has none.
+        parameters: { type: "object", properties: { orderId: { type: "string", title: "Order no. (ID)" }, reason: { type: "string" } }, required: ["orderId"] },
         confirm: true,
       }),
       201,
@@ -330,6 +331,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     const run = await ask(token, conv, "Please cancel order A-42");
     const reqd = await waitEvent(run.run.id, "tool.input_required");
     expect(reqd).toMatchObject({ kind: "confirmation", name: "cancel_order", input: { orderId: "A-42" } });
+    // The card names the arguments as the action's schema titles them, case kept; the others by their name.
+    expect(reqd.labels).toEqual({ orderId: "Order no. (ID)" });
     expect(hits).toHaveLength(0);
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token, body: { callId: "call_unknown", approved: true } }), 404);
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token, body: { callId: reqd.callId, approved: true } }), 204);
@@ -359,6 +362,7 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     });
     const reqd = await waitEvent(run.run.id, "tool.input_required");
     expect(reqd).toMatchObject({ kind: "client", name: "get_cart" });
+    expect(reqd.labels).toBeUndefined();
     // Someone else's session cannot answer.
     const other = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "someone-else-abcdefghijklmn" } }), 201)).token;
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token: other, body: { callId: reqd.callId, output: "x" } }), 404);
