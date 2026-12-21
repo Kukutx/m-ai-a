@@ -474,7 +474,8 @@ describe("short follow-ups (unit)", () => {
     // A page of another service the search with the earlier question finds too: not the service's page.
     const lamp = passage("lamp", "Domanda di luce votiva al cimitero.", { documentId: "doc_lamp", title: "Luce votiva" });
     const ask = (question: string, own: SourcePassage[], forModel: boolean) => {
-      const s = stub({ [question]: own, [`${PREVIOUS} ${question}`]: [reductions, lamp, howTo, other], [PREVIOUS]: [reductions, other] });
+      // The lamp page is in the earlier question's own search too: still no page of the waste tax.
+      const s = stub({ [question]: own, [`${PREVIOUS} ${question}`]: [reductions, lamp, howTo, other], [PREVIOUS]: [reductions, lamp, other] });
       return turnPassages(s.find, s.findWords, { query: question, question, history: history(PREVIOUS), forModel });
     };
     const shown = (r: { sources: SourcePassage[] }) => r.sources.map((x) => `${x.chunkId}${x.context ? " (context)" : ""}`);
@@ -611,6 +612,18 @@ describe("short follow-ups (unit)", () => {
       const tr = await turnPassages(t.find, t.findWords, { query: "E per i pensionati?", question: "E per i pensionati?", history: history("Agevolazioni TARI"), forModel });
       expect(tr.sources.map((x) => `${x.chunkId}${x.context ? " (context)" : ""}`)).toEqual(forModel ? ["compost (context)"] : []);
     }
+    // The service is what the title naming most of the earlier subject names («tari», not «casa» of another page),
+    // never a section heading of the site's template («Presa in carico»).
+    const tariPage = passage("tariPage", "La TARI si paga in due rate.", { documentId: "doc_taripage", title: "TARI" });
+    const homes = passage("homes", "Bando per le case popolari.", { documentId: "doc_homes", title: "Casa popolare" });
+    const second = stub({ ["Come pago la TARI della seconda casa? E quanto costa?"]: [tariPage, homes] });
+    const sr = await turnPassages(second.find, second.findWords, { query: "E quanto costa?", question: "E quanto costa?", history: history("Come pago la TARI della seconda casa?") });
+    expect(sr.sources.map((x) => x.chunkId)).toEqual(["tariPage"]);
+    const fines = passage("fines", "La multa si paga entro 60 giorni.", { documentId: "doc_fines", title: "Multe" });
+    const social = passage("social", "Entro 10 giorni.", { documentId: "doc_social", title: "Trasporto sociale", heading: "Presa in carico" });
+    const f = stub({ ["Come pago una multa presa in paese? Entro quando?"]: [social, fines] });
+    const fr = await turnPassages(f.find, f.findWords, { query: "Entro quando?", question: "Entro quando?", history: history("Come pago una multa presa in paese?") });
+    expect(fr.sources.map((x) => x.chunkId)).toEqual(["fines"]);
     // No title names the earlier service: the model gets the earlier topic's own pages as context, never others.
     const HOUSING = "Come faccio a chiedere una casa popolare?";
     const housing = passage("housing", "Bando per gli alloggi di edilizia pubblica.", { documentId: "doc_housing", title: "Alloggi ERP" });
