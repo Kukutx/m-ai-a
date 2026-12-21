@@ -802,6 +802,8 @@ const iconChoice = (t) => (t.icon === "brand" ? "brand" : t.iconUrl ? "url" : (t
  */
 function widgetLook(f, t, assistantsList, mascot = null) {
   const logo = currentBrand().logo;
+  // The picture fields' examples, which the installation's mascot pictures replace while the Mascot style is chosen.
+  const examples = new Map([f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl].map((el) => [el, el.placeholder]));
   const ratio = (n) => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
   const id = () => `widget-hint-${++hintIds}`;
   // Short notes beside the colour (the chat stays readable by itself): what the chat does, with a darker shade in one
@@ -869,9 +871,15 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     // The Mascot style (1.0.55): the installation's pictures where the widget sets none of its own, as the widget shows
     // them; the empty fields say which.
     const m = preset === "mascot" ? (mascot ?? {}) : {};
-    f.headerIconUrl.placeholder = m.header || "https://…/mark.svg";
-    f.messageIconUrl.placeholder = m.message || "https://…/mark-64.png";
-    f.welcomeImageUrl.placeholder = m.welcome || "https://…/welcome-320.png";
+    for (const [el, url] of [
+      [f.headerIconUrl, m.header],
+      [f.messageIconUrl, m.message],
+      [f.welcomeImageUrl, m.welcome],
+    ]) {
+      el.placeholder = url || examples.get(el);
+      if (url) el.dataset.placeholder = "default";
+      else delete el.dataset.placeholder;
+    }
     // The colours the widget will use: the Institutional and Mascot styles darken the accent only where neither white nor
     // dark text reaches 4.5:1 (their header is in it).
     const solid = preset === "institutional" || preset === "mascot";

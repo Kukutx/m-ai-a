@@ -112,20 +112,23 @@ test("the demo page's look switch asks any widget for the Mascot style, and back
   const bar = page.locator("#looks");
   await expect(bar).toBeVisible();
   await expect(bar.locator("a[aria-current=true]")).toHaveText("As set");
-  await expect(page.locator(".ga-launcher")).toBeVisible();
-  expect((await page.evaluate(LOOK)).preset).not.toBe("mascot");
+  // The host carries the design once the chat UI has drawn it (on opening).
+  await openChat(page);
+  expect(await page.evaluate(LOOK)).toMatchObject({ preset: "default", welcome: null });
 
   await bar.getByRole("link", { name: "Mascot" }).click();
   await expect(page).toHaveURL(/[?&]preset=mascot(&|$)/);
   await expect(page).toHaveURL(new RegExp(`[?&]widget=${w.id}(&|$)`));
   await expect(bar.locator("a[aria-current=true]")).toHaveText("Mascot");
   await expect.poll(async () => (await page.evaluate(LOOK)).launcher).toMatchObject({ capsule: true, size: 64, picture: expect.stringMatching(/\/mascot-button(-moving)?\.svg$/) });
-  expect((await page.evaluate(LOOK)).preset).toBe("mascot");
+  await openChat(page);
+  await expect.poll(async () => (await page.evaluate(LOOK)).welcome?.height).toBe(Math.round(Math.min(120, Math.max(72, 768 * 0.16))));
+  expect(await page.evaluate(LOOK)).toMatchObject({ preset: "mascot", header: "solid", avatar: { own: true, src: "https://images.example.test/mascot-mark.svg" } });
 
   await bar.getByRole("link", { name: "As set" }).click();
   await expect(page).not.toHaveURL(/preset=/);
-  await expect(page.locator(".ga-launcher")).toBeVisible();
-  expect((await page.evaluate(LOOK)).preset).not.toBe("mascot");
+  await openChat(page);
+  expect(await page.evaluate(LOOK)).toMatchObject({ preset: "default", welcome: null });
 });
 
 test("on a phone with large text (390 px at 125 %) the character is 96 px above the greeting, nothing wider than the screen", async ({ page }) => {
