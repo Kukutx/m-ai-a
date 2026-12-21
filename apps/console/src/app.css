@@ -1,3 +1,17 @@
 /* The kit's stylesheet (Tailwind and the token theme) and the app's own files for Tailwind to read. */
 @import "@m-ai-a/ui/styles.css";
 @source "./";
+
+/* A row of tiles (shell/TileGrid.tsx): --cols to a row, and a last row with fewer tiles shares the whole width, so no
+   row ends in an empty cell. */
+@layer components {
+  .tile-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .tile-grid > * {
+    flex: 1 1 calc((100% - (var(--cols, 1) - 1) * 1rem) / var(--cols, 1) - 0.05rem);
+    min-width: 0;
+  }
+}

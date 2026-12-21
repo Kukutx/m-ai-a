@@ -177,7 +177,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   return (
     <>
       <Dialog open onOpenChange={(o) => o || saving || guard.leave(onClose)}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
+        {/* A form with a long answer: the whole screen on a phone, so «Save in» shows its choice whole (also with large
+            text); from sm a dialog. */}
+        <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{t("Save as verified answer")}</DialogTitle>
             <DialogDescription>{t("Assistants that read the answers follow this answer over other sources the next time someone asks.")}</DialogDescription>

@@ -353,7 +353,10 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     for (const [sel, body] of rules.filter(([sel]) => sel.includes(".ga-in-accent"))) expect(`${sel}{${body}}`).not.toMatch(/(^|[{;])\s*(background|padding)\s*:/);
     expect(rules.find(([sel]) => sel === ":host([data-ga-header=solid]) .ga-avatar.ga-avatar-img")?.[1]).toContain("background:var(--ga-bg)");
     expect(rules.find(([sel]) => sel === ".ga-avatar.ga-avatar-img")?.[1]).toMatch(/border-radius:var\(--ga-avatar-radius\)/);
-    expect(css).not.toContain("--ga-mark-colour:var(--ga-header-fg)");
+    // Only the institutional preset keeps the picture straight on its header in the header's text colour (as up to 1.0.53).
+    expect(rules.filter(([, body]) => body.includes("--ga-mark-colour:var(--ga-header-fg)")).map(([sel]) => sel)).toEqual([
+      ":host([data-ga-preset=institutional]) .ga-avatar-own .ga-look-img",
+    ]);
   });
 
   it("takes --ga-mark-colour set on the header's picture (a host page's own), and the accent beside answers", async () => {
