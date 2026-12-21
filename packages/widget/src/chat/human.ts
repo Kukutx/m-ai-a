@@ -3,7 +3,7 @@
  * answer, and sending them the visitor's messages. No DOM.
  */
 import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, notTheirs } from "../client.js";
+import { ApiError, needsSignIn, notTheirs, teamGone } from "../client.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
@@ -685,7 +685,15 @@ export class Human {
     // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it.
     const left = () => chat.conversationId !== conversationId;
     if (left()) return false;
-    const r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team)));
+    let r: HandoffResult | null;
+    try {
+      r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team)));
+    } catch (err) {
+      // The group chosen is no longer offered (1.0.55): nobody was asked; the card asks again with the groups of now.
+      if (!teamGone(err)) throw err;
+      if (!left()) await this.regroup(offer);
+      return false;
+    }
     if (!r) return false;
     // A person was asked for: the page hears it, also when the visitor opened another chat meanwhile (then nothing shows there).
     // With operator hours (1.0.49) also whether it was passed on and when the team is back.
@@ -695,7 +703,8 @@ export class Human {
     // a request that failed asked nobody); other offers go by. Before the request's notice.
     if (offer) this.closeOffer(offer, cardTexts(this.d.env, offer.proposal?.texts)?.nobody ? "l" : "y");
     this.closeOffers();
-    const handoff = handoffOf(r);
+    // With the group chosen (1.0.55), which a contact left under it goes to also after a reload (the notice is kept with it).
+    const handoff = handoffOf(r, team);
     chat.append(localMessage("notice", "", { handoff }));
     // Outside operator hours and not passed on (1.0.49): the message and the office's contacts only; nobody is waited for.
     if (r.recorded === false) {
@@ -709,6 +718,25 @@ export class Human {
     view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? t.requestLeft : t.handoffWaiting}.`, lang }]);
     this.follow(conversationId);
     return true;
+  }
+
+  /**
+   * The group chosen is no longer offered (1.0.55: removed, or the assistant offers none now; nothing was recorded): the
+   * settings are read again and the person button's card shows the groups of now, first saying the choice is gone; without
+   * a card to show, that line alone. `card`: the card it was chosen on (an assistant's goes by, the person button's is
+   * drawn again); none from the leave-a-contact form.
+   */
+  async regroup(card?: ViewMessage) {
+    const id = this.chat.conversationId;
+    await this.d.ready(true).catch(() => {});
+    if (id !== this.chat.conversationId || this.chat.destroyed) return;
+    const again = !!cardTexts(this.d.env);
+    if (card?.proposal?.open && (card.role !== "notice" || !again)) this.closeOffer(card);
+    if (!again) return this.chat.append(localMessage("notice", this.d.env.t.teamGone));
+    this.offer(!!card?.proposal?.quiet);
+    const open = this.chat.messages.find((m) => m.proposal?.open)!;
+    open.proposal!.gone = true;
+    this.d.view.changed(open);
   }
 }
 

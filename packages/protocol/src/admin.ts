@@ -2529,7 +2529,8 @@ export const ModelConnection = z.object({
   enabled: z.boolean(),
   /**
    * An outside service trusted with the data of `private` assistants: a contracted provider your
-   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`.
+   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
+   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55).
    */
   trustedPrivate: z.boolean(),
   /**

@@ -266,7 +266,7 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
     const c = checks(json);
     expect(Object.keys(c)).toEqual(["server", "address", "https", "widget-files", "public-url", "admin", "metrics", "config", "other-sites", "session", "streaming"]);
     for (const check of Object.values(c)) expect(check.status, `${check.id}: ${check.message}`).toBe("OK");
-    expect(c["widget-files"]).toMatchObject({ message: `loader.js (cached 5 min) and ${APP} load on other sites`, data: { app: APP } });
+    expect(c["widget-files"]).toMatchObject({ message: `loader.js (checked on every load) and ${APP} load on other sites`, data: { app: APP } });
     expect(c.streaming!.data!.firstDataMs).toBeLessThan(2000);
     expect(c.admin!.message).toMatch(/\/v1\/admin\/widgets 401/);
     expect(c.metrics!.message).toBe("/metrics needs METRICS_TOKEN");

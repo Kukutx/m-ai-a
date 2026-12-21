@@ -153,6 +153,7 @@ export default {
   handoffReleasedPaused: "AI 助手暂时停用。您的请求仍在排队，工作人员仍可在这里回复您。",
   handoffMoved: "你的请求已转给：{team}。对方会尽快在这里回复你。",
   handoffMovedQueue: "你的请求已转给团队的其他人员。对方会尽快在这里回复你。",
+  teamGone: "你选择的选项已不可用。",
   handoffLeft: "工作人员已离开对话。",
   handoffClosedPaused: "您的人工服务请求已结束。",
   handoffMeanwhile: "在此期间，您可以继续向 AI 助手提问，工作人员的回复会显示在这里。",

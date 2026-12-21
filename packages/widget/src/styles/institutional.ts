@@ -9,9 +9,19 @@
 const P = ":host([data-ga-preset=institutional])";
 
 export const INSTITUTIONAL = /* css */ `
-/* header: the picture in a ring of the header's text colour, the header's own image larger and whole */
-${P} .ga-header{gap:6px;padding-block:10px;padding-inline:16px 10px;min-height:64px}
-${P} .ga-title{margin-inline-end:0}
+/* header: the picture in a ring of the header's text colour, the header's own image larger and whole. The buttons close
+   together (on touch screens side by side, panel.ts), so the name has the room for two lines ("Assistente del Comune di
+   …" whole in the 400px panel); on a phone (390px with text at 125% is 312px) also a smaller ring and the name a size
+   smaller. */
+${P} .ga-header{gap:2px;padding-block:10px;padding-inline:16px 6px;min-height:64px}
+${P} .ga-title{margin-inline-end:4px}
+@media (any-pointer:coarse){${P} .ga-header{gap:0}}
+@media (max-width:400px){
+  ${P} .ga-header{padding-inline-start:12px}
+  ${P} .ga-title{gap:8px}
+  ${P} .ga-avatar:not(.ga-avatar-own){width:32px;height:32px}
+  ${P} .ga-title h2{font-size:calc(var(--ga-fs-title) * .9375)}
+}
 ${P} .ga-avatar{width:36px;height:36px;border-radius:var(--ga-avatar-radius);background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
 ${P} .ga-avatar.ga-avatar-img{padding:0;background:transparent;box-shadow:inset 0 0 0 2px currentColor}
 ${P} .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}

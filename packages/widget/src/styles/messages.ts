@@ -12,25 +12,62 @@ export const MESSAGES = /* css */ `
 .ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%;background:var(--ga-bg);box-shadow:0 0 0 1px var(--ga-border)}
 /* The picture on the first answer of a group only (1.0.54). */
 .ga-msg-assistant.ga-with-icon+.ga-msg-assistant.ga-with-icon>.ga-msg-icon{visibility:hidden}
-.ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
+.ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:0 6px;min-height:1.3em;max-width:100%;overflow:hidden;overflow:clip;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
+/* Laid out from its end: the AI tag and the time (.ga-stamp) first, then the name where it fits beside them, else on a
+   line of its own under them, out of view: the name's box adds no height (its margin, panel.ts), so that line has none. The AI
+   tag and the time keep one line wherever the line has the room for it; only where the whole line is narrower (text at
+   200 % in a narrow column) they wrap inside it, the time onto the next line, never cut or wider than the answer. */
+.ga-stamp{order:-1;display:flex;flex-wrap:wrap;gap:0 6px;flex:none;width:max-content;max-width:100%}
+.ga-stamp>time{white-space:normal}
 .ga-meta b{font-weight:400}
+/* A person on the team: the dot and the name stay, the name cut with "…" where it is long (whole on hover, app.ts),
+   about six letters wide at least: where the time does not fit beside that (very large text, a date in the time), it
+   goes onto the next line. Laid out from the start, the name's box with its height. */
+.ga-meta-person{flex-direction:row;justify-content:flex-start}
+.ga-meta-person>.ga-stamp{order:0}
+.ga-meta-person>.ga-who{flex:1 1 6em;max-width:max-content;min-width:0;margin-bottom:0}
+.ga-meta-person b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The line under an answer sits in the row with its copy button (message-view.ts): after the copy and rating icons, or,
+   with rating as text, at the start of the copy button's part, the button at its end. Under the whole answer, in one
+   place for every answer. That part goes under the rating when it does not fit beside it, in both modes, so the line is
+   read whole and nothing moves when it shows. Shown always, the line goes under the icons too when it does not fit
+   beside them (on hover only when its AI tag and time do not, below). With rating as text the line and the copy button keep one
+   line, so the button never stands alone. Where the name does not fit, it goes whole (.ga-who). Without a copy button
+   (a failed or stopped answer, a person's reply) the line is the message's last part, as under a question. A button's
+   focus ring keeps a clear gap from the line's words: 8px at least (the ring is 4px out of the button). */
+/* At most the row's width; never narrower than the AI tag and the time on one line (or the longest word of the name)
+   where the row has that room (its least width as a flex item, the line clipping without being a scroll box): where
+   they do not fit beside the icons, the line goes under them (200% text, a date in the time). */
+.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;max-width:calc(100% - 6px)}
+.ga-actions>.ga-meta>.ga-who{white-space:normal}
+.ga-actions>button:last-of-type{margin-inline-end:4px}
+.ga-copy-row{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0}
+.ga-copy-row>.ga-meta{margin:0;min-width:0}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
-   message, laid over the space under the whole message (the space is its height), so nothing moves when it comes; still
-   read by screen readers. A reply by a person on the team and a question not sent keep theirs in view. */
-:host([data-ga-meta-show=hover]) .ga-msg{position:relative;margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){position:absolute;top:100%;inset-inline:0;margin-top:2px;opacity:0;pointer-events:none;transition:opacity .15s ease}
-:host([data-ga-meta-show=hover]) .ga-msg-user .ga-meta:not(.ga-meta-keep){justify-content:flex-end}
-:host([data-ga-meta-show=hover]) .ga-with-icon .ga-meta:not(.ga-meta-keep){inset-inline-start:38px}
-:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1}
+   message, so nothing moves when it comes; still read by screen readers. A reply by a person on the team and a question
+   not sent keep theirs in view. Beside the icons it takes no room of its own: it takes the room beside them, its name
+   left out where it does not fit; last, it lies over the space kept under every message. The pointer only where it can hover,
+   and not after a touch (.ga-touch, message-view.ts): the hover a tap leaves behind would keep the line once a second
+   tap hid it, so the tap alone shows and hides it there. */
+:host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
+:host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{flex:1 1 0}
+/* Without overflow:clip (Safari 15) the line is a scroll box, with no least width of its own: it goes under the icons
+   where it does not fit beside them whole, name and all, and there it never runs past the answer. */
+@supports not (overflow:clip){:host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{flex-basis:auto}}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
+@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-body:not(.ga-touch) .ga-msg:hover .ga-meta{opacity:1;pointer-events:auto}}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
    the latest answer keeps them in view. A button reached with the keyboard shows them. */
+:host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
+@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-body:not(.ga-touch) .ga-msg:hover>.ga-actions{opacity:1;pointer-events:auto}}
 /* Before a notice (a person took over, a request was sent) the answer keeps its actions in view, and the notice comes
    about 30px under them (1.0.54). */
-:host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
 /* Where :has() is understood only (older browsers would drop the whole rule and show every answer's buttons). */
 @supports selector(:has(a)){:host([data-ga-meta-show=hover]) .ga-msg:has(+.ga-msg-notice)>.ga-actions{opacity:1;pointer-events:auto}
   :host([data-ga-meta-show=hover]) .ga-msg:has(+.ga-msg-notice){margin-bottom:18px}}
-:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
 /* Notices (the visitor's choice, the office's card) have no name or time under them: close to what follows (1.0.54). */
 .ga-msg.ga-msg-notice,:host([data-ga-meta-show=hover]) .ga-msg.ga-msg-notice{margin-bottom:10px}
 
@@ -108,7 +145,7 @@ button.ga-source{font:inherit;font-size:var(--ga-fs-sm);width:100%;text-align:st
 /* Pressed: filled icon and a background, not only another colour. */
 .ga-actions .ga-icon-btn[aria-pressed="true"]{color:var(--ga-accent-link);background:var(--ga-surface)}
 .ga-actions .ga-icon-btn[aria-pressed="true"] svg{fill:currentColor}
-.ga-actions.ga-actions-text{gap:6px 10px;margin-inline-start:0;margin-top:10px}
+.ga-actions.ga-actions-text{gap:6px 12px;margin-inline-start:0;margin-top:10px}
 .ga-actions-text .ga-copy{margin-inline-start:auto}
 .ga-rate{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}
 .ga-rate-btn{display:inline-flex;align-items:center;gap:4px;min-width:48px;justify-content:center;font:inherit;font-weight:600;padding:3px 12px;
@@ -177,9 +214,11 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* the office's contacts, the answers and the note under them as wide as the card, under its icon too: one left edge, a
    value stays on one line as in a notice, and long labels fit (1.0.54) */
 .ga-propose :is(.ga-contacts,.ga-confirm-row,.ga-propose-note,.ga-team-pick){margin-inline-start:-38px}
-/* the groups to write to (1.0.55): their line, then one button each, name first and its mark under it, all starting at one edge */
+/* the groups to write to (1.0.55): their line, then one button each, name first and its marks under it, all starting at one
+   edge; a long name without spaces breaks over lines inside the card */
 .ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
-.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start}
+.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ga-teams .ga-btn>*{min-width:0;max-width:100%}
 .ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
 /* a list of rows to tap: 44 px and more on touch screens and phones, as the suggestions (1.0.55) */
 @media (pointer:coarse),(max-width:640px){.ga-propose .ga-teams .ga-btn{min-height:44px}}
@@ -188,7 +227,9 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 
 .ga-contacts{align-self:stretch;margin-top:2px;font-size:var(--ga-fs-sm)}
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
-/* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset. */
+/* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset; on the visitor's side and
+   at most as wide as the visitor's own message (the bubble's 85%), so a long one wraps there and every one ends at one edge;
+   on a narrow panel with large text, up to the whole width (18em), so a reply keeps a few words per line. */
 .ga-followups{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
 .ga-followups-label{font-size:var(--ga-label-size);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 

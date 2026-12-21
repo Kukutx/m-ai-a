@@ -3,6 +3,7 @@
 // in the chat UI as the loader mounts it, against a scripted API (no server).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
@@ -1081,9 +1082,10 @@ describe("the model's offer answered (1.0.47)", () => {
     w.button(HO.yes)!.click();
     await until(() => s.handoffs().length === 1 && !w.card());
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    // Not between the words and their author line: last, after copy and rating.
+    // Not between the words and the row with their author line: last, after them.
     const order = () => [...w.$(".ga-msg-assistant")!.children].map((c) => c.className).slice(-3);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
+    expect(w.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
     // The request's message, then that the visitor waits, in one announcement.
     await until(() => w.said.some((x) => x.includes("Un operatore ti risponderà qui.")));
     await tick(80);
@@ -1094,7 +1096,7 @@ describe("the model's offer answered (1.0.47)", () => {
     w = tab();
     await until(() => w.$(".ga-msg-assistant .ga-system"));
     expect(w.$(".ga-msg-assistant .ga-system")!.textContent).toBe(IT.offerYes);
-    expect(order()).toEqual(["ga-meta", "ga-actions", "ga-system"]);
+    expect(order()).toEqual(["ga-content", "ga-actions ga-actions-meta", "ga-system"]);
   });
 });
 
@@ -1399,6 +1401,18 @@ describe("operator hours (1.0.49)", () => {
     const v = tab();
     await until(() => v.person()?.hidden === false);
     expect([v.person()!.dataset.open, v.person()!.getAttribute("aria-label")]).toEqual([undefined, IT.talkToHuman]);
+  });
+
+  it("the person button is a headset, not a lone figure (a personal area on many sites); an icon with its name read out", async () => {
+    server({ config: closed() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    const p = w.person()!;
+    expect(p.querySelector("svg")!.outerHTML).toBe(new DOMParser().parseFromString(I.headset, "text/html").body.firstElementChild!.outerHTML);
+    expect(p.innerHTML).not.toContain(I.person);
+    // No words beside it: the header's room is the assistant's name's.
+    expect(p.textContent).toBe("");
+    expect(p.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${BACK}`);
   });
 
   it("not passed on outside hours: the message and the office's contacts only; no wait, nothing kept, the button stays free", async () => {
@@ -2391,7 +2405,7 @@ describe("groups to write to (1.0.55)", () => {
     expect(s.handoffs()[0]!.body).toEqual({ teamId: null });
   });
 
-  it("a run's card proposes a group: first, marked, the visitor still picks; outside the hours in contact mode the card still asks", async () => {
+  it("a run's card proposes a group: first, marked, also as nobody of it can answer now; the visitor still picks; outside the hours in contact mode the card still asks", async () => {
     const proposal = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true };
     const s = server({
       config: config({ teams: TEAMS, availability: { open: false, opensAt: null, closesAt: null, recorded: false } }, { handoff: { ...HO, teams: WORDS } }),
@@ -2407,8 +2421,10 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => w.$(".ga-input"));
     w.type("Devo pagare la TARI, vorrei parlare con qualcuno");
     await until(() => w.$(".ga-msg-assistant .ga-propose"));
-    expect(labels(w)).toEqual(["Tributi Consigliato", "Anagrafe", WORDS.any, HO.no]);
-    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Tributi Consigliato"]);
+    // Proposed and closed: both said, each a line of its own under the name, both in the button's name.
+    expect(labels(w)).toEqual(["Tributi Consigliato Non disponibile ora", "Anagrafe", WORDS.any, HO.no]);
+    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Tributi Consigliato Non disponibile ora"]);
+    expect(w.$$(".ga-teams .ga-btn-primary small").map((m) => m.textContent)).toEqual([WORDS.suggested, WORDS.unavailable]);
     w.$$(".ga-propose button")[1]!.click();
     await until(() => s.handoffs().length === 1);
     expect(s.handoffs()[0]!.body).toEqual({ proposalId: "msg_a", teamId: "team_a" });
@@ -2417,6 +2433,197 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => v.person()?.hidden === false);
     v.person()!.click();
     await until(() => v.$(".ga-team-pick"));
+  });
+
+  const HANDOFF = "/v1/conversations/conv_1/handoff";
+  const CONTACT = "/v1/conversations/conv_1/handoff/contact";
+  const TEAM_PAGE = "https://www.example.com/tributi";
+  const CLOSED_TEAM = "L'ufficio Tributi riapre domani alle 9:00.";
+  const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+  const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+  /** Tributi chosen while closed: nothing passed on, its page and phone, no e-mail of its own (the server's answer, 1.0.55). */
+  const closedTeam = (more: Json = {}): Json => ({
+    message: CLOSED_TEAM,
+    url: TEAM_PAGE,
+    contacts: { phone: "+39 06 5555 0101", email: null },
+    requestedAt: iso(-1000),
+    expiresAt: null,
+    recorded: false,
+    available: false,
+    opensAt: iso(3600_000),
+    ...more,
+  });
+  const withForm = () => {
+    const c = withTeams();
+    (c.features as Json).contactForm = true;
+    return c;
+  };
+  const gone = { error: { code: "conflict", message: "not offered", details: { reason: "team_not_offered" } } };
+  const hrefs = (el: Element | null) => [...(el?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
+  /** Leaves an e-mail in the newest form. */
+  const fill = (w: Tab) => {
+    const form = w.$$(".ga-contact-form").at(-1)!;
+    form.querySelector<HTMLInputElement>("input[type=email]")!.value = "mario.rossi@example.com";
+    form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+  };
+  const reload = () => {
+    for (const handle of mounted.splice(0)) handle.destroy();
+    document.body.innerHTML = "";
+    return tab();
+  };
+  const choose = async (w: Tab, name: string) => {
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => labels(w).some((l) => l!.startsWith(name)));
+    w.$$(".ga-teams .ga-btn").find((b) => b.textContent!.startsWith(name))!.click();
+  };
+
+  it("a group nobody of which can answer: its own contacts in the request's notice, each it lacks the assistant's", async () => {
+    server({ config: withTeams(), route: (path, method) => (path === HANDOFF && method === "POST" ? json(closedTeam()) : undefined) });
+    const w = tab();
+    await choose(w, "Tributi");
+    await until(() => w.$(".ga-handoff a"));
+    expect(w.$(".ga-handoff > span")!.textContent).toBe(CLOSED_TEAM);
+    // Its page and phone; no e-mail of its own: the assistant's.
+    expect(hrefs(w.$(".ga-handoff"))).toEqual([TEAM_PAGE, "tel:+390655550101", "mailto:urp@comune.example.com"]);
+  });
+
+  it("a wait for a group that ended at its limit: the busy text with that group's contacts", async () => {
+    const s = server({
+      config: withTeams(),
+      conversation: conv(),
+      messages: [question],
+      route: (path, method) => (path === HANDOFF && method === "POST" ? json(closedTeam({ recorded: true, available: true, expiresAt: iso(179_000), opensAt: null })) : undefined),
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    await choose(w, "Tributi");
+    await until(() => !w.waitBar().hidden);
+    s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => w.$(".ga-busy a"));
+    expect(hrefs(w.$(".ga-busy"))).toEqual([TEAM_PAGE, "tel:+390655550101", "mailto:urp@comune.example.com"]);
+  });
+
+  it("a contact left under the notice of a group chosen goes to that group, also after a reload", async () => {
+    const s = server({
+      config: withForm(),
+      conversation: conv(),
+      messages: [question],
+      route: (path, method) =>
+        path === HANDOFF && method === "POST"
+          ? json(closedTeam())
+          : path === CONTACT && method === "POST"
+            ? json({ message: "Grazie", url: TEAM_PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null })
+            : undefined,
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const sent = () => s.sent.filter((r) => r.path === CONTACT).map((r) => r.body);
+    let w = tab();
+    await until(() => s.follows.length === 1);
+    await choose(w, "Tributi");
+    await until(() => w.$(".ga-contact-form"));
+    fill(w);
+    await until(() => sent().length === 1);
+    expect(sent()).toEqual([{ email: "mario.rossi@example.com", teamId: "team_t" }]);
+    // After a reload the notice is drawn again with its form: still that group's.
+    w = reload();
+    await until(() => w.$(".ga-contact-form"));
+    fill(w);
+    await until(() => sent().length === 2);
+    expect(sent()[1]).toEqual({ email: "mario.rossi@example.com", teamId: "team_t" });
+    // Then «not sure» on a new card: its form sends the general queue, the older one's still that group.
+    const v = reload();
+    await until(() => v.$(".ga-contact-form") && v.person()?.hidden === false);
+    v.person()!.click();
+    await until(() => v.button(WORDS.any));
+    v.button(WORDS.any)!.click();
+    await until(() => v.$$(".ga-contact-form").length === 2);
+    fill(v);
+    await until(() => sent().length === 3);
+    expect(sent()[2]).toEqual({ email: "mario.rossi@example.com", teamId: null });
+  });
+
+  it("a group no longer offered (409 team_not_offered): the settings read again, the card with the groups of now says so; nothing fails", async () => {
+    let cfg = withTeams();
+    const s = server({
+      route: (path, method, body) => {
+        if (path.endsWith("/config")) return json(cfg);
+        if (path === HANDOFF && method === "POST" && (body as Json).teamId === "team_t") return json(gone, 409);
+        return undefined;
+      },
+    });
+    const w = tab();
+    const reads = () => s.sent.filter((r) => r.path.endsWith("/config")).length;
+    await until(() => w.person()?.hidden === false);
+    const before = reads();
+    // Removed meanwhile: the settings now offer one group.
+    cfg = config({ teams: [TEAMS[0]] }, { handoff: { ...HO, teams: WORDS } });
+    await choose(w, "Tributi");
+    await until(() => w.$(".ga-propose-line")?.textContent === IT.teamGone || w.$$(".ga-propose-line").some((l) => l.textContent === IT.teamGone));
+    expect(reads()).toBeGreaterThan(before);
+    expect(labels(w)).toEqual(["Anagrafe", WORDS.any, HO.no]);
+    const line = w.$$(".ga-propose-line").find((l) => l.textContent === IT.teamGone)!;
+    expect(w.card()!.getAttribute("aria-describedby")!.split(" ")[0]).toBe(line.id);
+    expect([w.$(".ga-banner"), w.$$(".ga-propose").length]).toEqual([null, 1]);
+    await until(() => w.root.activeElement === w.card());
+    // The visitor chooses again: asked.
+    w.button("Anagrafe")!.click();
+    await until(() => s.handoffs().length === 2);
+    expect(s.handoffs()[1]!.body).toEqual({ teamId: "team_a" });
+    await until(() => !w.card());
+  });
+
+  it("a run's card whose group is no longer offered goes by; the person button's card asks again with the groups of now", async () => {
+    let cfg = withTeams();
+    const proposal = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true };
+    const s = server({
+      route: (path, method) => {
+        if (path.endsWith("/config")) return json(cfg);
+        if (path === HANDOFF && method === "POST") return json(gone, 409);
+        return undefined;
+      },
+      runs: [[
+        ["run.started", {}],
+        ["message.started", { messageId: "msg_a" }],
+        ["handoff.proposed", { messageId: "msg_a", ...HO, lang: "it", teams: TEAMS, proposedTeamId: "team_t", teamTexts: WORDS }],
+        ["message.completed", { message: proposal }],
+        ["run.completed", { usage: null }],
+      ]],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("Devo pagare la TARI");
+    await until(() => w.$(".ga-msg-assistant .ga-propose"));
+    // Every group removed: the assistant offers none now.
+    cfg = config();
+    w.$$(".ga-msg-assistant .ga-teams .ga-btn")[0]!.click();
+    await until(() => s.handoffs().length === 1 && w.$$(".ga-propose-line").some((l) => l.textContent === IT.teamGone));
+    expect(w.$$(".ga-msg-assistant .ga-propose button")).toEqual([]);
+    expect(labels(w)).toEqual([HO.yes, HO.no]);
+    expect(w.$(".ga-banner")).toBeNull();
+  });
+
+  it("a contact for a group no longer offered (409 team_not_offered): the form goes, the card asks again with the groups of now", async () => {
+    let cfg = withForm();
+    const s = server({
+      route: (path, method) => {
+        if (path.endsWith("/config")) return json(cfg);
+        if (path === HANDOFF && method === "POST") return json(closedTeam());
+        if (path === CONTACT && method === "POST") return json(gone, 409);
+        return undefined;
+      },
+    });
+    const w = tab();
+    await choose(w, "Tributi");
+    await until(() => w.$(".ga-contact-form"));
+    cfg = config({ teams: [TEAMS[0]] }, { handoff: { ...HO, teams: WORDS } });
+    (cfg.features as Json).contactForm = true;
+    fill(w);
+    await until(() => w.$$(".ga-propose-line").some((l) => l.textContent === IT.teamGone));
+    expect([w.$(".ga-contact-form"), w.$(".ga-contact-sent"), w.$(".ga-banner")]).toEqual([null, null, null]);
+    expect(labels(w)).toEqual(["Anagrafe", WORDS.any, HO.no]);
+    expect(s.sent.filter((r) => r.path === CONTACT)).toHaveLength(1);
   });
 
   it("a request the person moves to another group: the visitor reads where it went, then waits again", async () => {

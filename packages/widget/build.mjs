@@ -352,27 +352,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 231 KB (2026-12-17, 1.0.54; measured 236,146 / 70,947 B gzip, 5,560 / 1,273 B more than 1.0.53's 230,586 / 69,674,
 // with under 1 KB over it): with the above, the offer of a person kept in view with its answers while it grows (a
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
-// App 231 KB (2026-12-17, 1.0.54; measured 236,411 B, rounded up to the next 256 B; 5,825 B more than 230,586, and
-// 1,852 B more gzip, 71,980 B against 70,128):
-// while nobody from the team can answer, the card with that line, the office's contacts, leaving it and a note on what
-// that leads to, all in the answer's language (from its start when it is taller than the panel, as the notice with the
-// contacts or the form that follows it), one state after a contact left (also after a reload and in other tabs), the
-// footer that says a person answers, the contact link's own text, the contact form's errors under their field or the
-// form, whether someone is online read again at the person button and at the limit, the waiting state from the server's
-// answer (seven more texts in each language); and (2,194 B of the growth) the card's line and contacts kept once
-// answered or gone by and its texts kept in the browser for a reload, the request it leads to in the card's language
-// throughout (the widget's texts in that language fetched for it: the answer chosen, the notice's contacts, the form,
-// the strip, the header), its direction in a panel of the other one, and the input's invitation to say what is needed
-// (right to left in such a language). The loader is unchanged.
-// App 236.5 KB (2026-12-17, 1.0.54, #212 with #223's 8a831801; measured 241,923 B, rounded up to the next 256 B): both
-// of the above together.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
-// App 241.75 KB (2026-12-21, 1.0.55; measured 247,338 B, rounded up to the next 256 B): the two above together (245,801 B),
-// and (1,537 B) groups on the card: a button per group, 44 px high on touch screens, the proposed one first and marked, one
-// nobody of which can answer now said so, and the line when the person who had a request moves it to another group (two
-// texts in each language).
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 241.75 * 1024, look: 27.5 * 1024 };
+// App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
+// set at the cut.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

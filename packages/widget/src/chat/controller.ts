@@ -93,8 +93,8 @@ export interface ChatDeps {
    * settings and the language in use, once known; the texts in another language (Env.in).
    */
   env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string; in?(lang?: string | null): [Strings, string] };
-  /** Resolves once the widget's settings are loaded. */
-  ready(): Promise<void>;
+  /** Resolves once the widget's settings are loaded; `fresh`: read again now (not waited for longer than a notice waits). */
+  ready(fresh?: boolean): Promise<void>;
   /** While an open decides whether to ask first about a stored conversation (1.0.50): settles once it has decided. */
   deciding?(): Promise<void> | null;
   view: ChatView;

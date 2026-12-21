@@ -205,7 +205,7 @@ class App {
     // after the view that made it has handled its own error.
     client.onSignInRequired = () => setTimeout(() => this.nav.view !== "signin" && this.showSignIn());
     this.chat = new ChatController(
-      { client, ctx, env: this.env, ready: () => this.ready().then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
+      { client, ctx, env: this.env, ready: (fresh) => (fresh ? this.freshSettings() : this.ready()).then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
       ctx.initial.context,
     );
     // The browser's state was someone else's (see Client.own): nothing of it is shown, or still loading. A
@@ -388,7 +388,7 @@ class App {
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.
       readPaused: () =>
-        Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]).then(() => {
+        this.freshSettings().then(() => {
           this.syncPaused();
           // The paused text with the focus (moved there from the input it replaced) is read as such: not again.
           return this.raw?.paused ? (this.nav.view === "paused" && this.ctx.root.activeElement?.id !== "ga-paused-text" ? this.pausedText() : "") : null;
@@ -487,6 +487,11 @@ class App {
       throw err;
     });
     return this.configPromise;
+  }
+
+  /** The settings read again now, beside those in use; not waited for longer than a notice waits, and never rejects. */
+  private freshSettings(): Promise<unknown> {
+    return Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
   }
 
   /** Reads the settings and applies them. */
@@ -838,7 +843,8 @@ class App {
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
     this.backBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.back, hidden: true, "data-role": "back" });
-    this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.person, hidden: true });
+    // A headset: a lone figure reads as a personal area or a sign-in on many sites.
+    this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.headset, hidden: true });
     // "More" menu: new conversation, history and the language, so the title keeps its room.
     this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
     this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
@@ -867,6 +873,10 @@ class App {
       if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
     });
     body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
+    // What is below the fold changes with content added (a view drawn, an answer written), a picture loaded, a new size.
+    new MutationObserver(() => this.syncLatest()).observe(body, { childList: true, subtree: true, characterData: true });
+    body.addEventListener("load", () => this.syncLatest(), true);
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => this.syncLatest()).observe(body);
     this.bannerSlot = h("div");
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
@@ -934,10 +944,11 @@ class App {
       this.tabBar,
       this.live,
     );
-    // A name cut by CSS (title, subtitle, the name under a message) is shown whole on hover; nothing more is read out.
+    // A name cut by CSS (title, subtitle, a person's name under a reply) is shown whole on hover; nothing more is read
+    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts).
     this.panel.addEventListener("pointerover", (ev) => {
       const e = ev.target as HTMLElement;
-      if (e.matches("h2,.ga-subtitle,.ga-meta b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
+      if (e.matches("h2,.ga-subtitle,.ga-meta-person b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
     });
     // What has the focus in the panel; none once the visitor moves it out (what had it is still there, see showPaused).
     // Checked once the change is over: Chromium tells the removal of what had it as a focusout too.
@@ -1154,6 +1165,7 @@ class App {
     if (!items.length) return;
     this.menu.hidden = false;
     this.menuBtn.setAttribute("aria-expanded", "true");
+    this.syncLatest();
     items[last ? items.length - 1 : 0]!.focus();
   }
 
@@ -1161,6 +1173,7 @@ class App {
     if (!this.built || this.menu.hidden) return;
     this.menu.hidden = true;
     this.menuBtn.setAttribute("aria-expanded", "false");
+    this.syncLatest();
     if (focusButton) this.menuBtn.focus();
   }
 
@@ -1401,7 +1414,10 @@ class App {
 
   // ---------------------------------------------------------------- views
   /** Header buttons, title, composer and tab bar for the current view. */
-  /** The button to the newest content: in the conversation, while what is below the fold is more than a line. */
+  /**
+   * The button to the newest content: in the conversation, while what is below the fold is more than a line, not over
+   * the open menu. The shadow at the bottom of the body: in every view, while anything is below the fold.
+   */
   private syncLatest() {
     if (this.latestFrame || !this.toLatest) return;
     this.latestFrame = requestAnimationFrame(() => {
@@ -1409,7 +1425,8 @@ class App {
       if (!this.toLatest.isConnected) return; // removed from the page meanwhile
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
-      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80;
+      this.panel.classList.toggle("ga-below", below > 2);
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && this.menu.hidden;
       if (show) label(this.toLatest, this.env.t.toLatest);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
       if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
@@ -1443,7 +1460,11 @@ class App {
     this.newBtn.hidden = gate || (tabs && v !== "chat");
     this.historyBtn.hidden = gate || !env.cfg?.features.history || tabs;
     this.syncKeep();
-    this.handoffBtn.hidden = gate || !env.cfg?.handoff?.enabled;
+    // History and Help: no request for a person there (Help's articles too), and no wider panel in their lists (unless
+    // it is wider: its way back, also while it has the focus), so their titles have the room.
+    const list = v === "history" || v === "help";
+    this.handoffBtn.hidden = gate || list || v === "article" || !env.cfg?.handoff?.enabled;
+    if (!this.ctx.options.inline) this.expandBtn.hidden = list && !this.expanded && this.ctx.root.activeElement !== this.expandBtn;
     this.menuBtn.hidden = !this.menuItems().length;
     if (this.menuBtn.hidden) this.closeMenu(false);
     const t = env.t;
@@ -1808,7 +1829,7 @@ class App {
     await this.ready().catch(() => {});
     // With operator hours (1.0.54): whether someone of the team can answer, read again now (it changes at any time), for
     // what the card offers; not waited for longer than a notice waits.
-    if (this.raw?.handoff?.availability) await Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
+    if (this.raw?.handoff?.availability) await this.freshSettings();
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.
     if (human.confirming()) {
       if (this.nav.view !== "chat") this.renderChat();
