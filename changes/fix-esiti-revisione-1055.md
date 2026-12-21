@@ -1,6 +1,6 @@
 ### Changed
 
-- **A model connection's approval for confidential data holds for its provider and server.** A change of the provider, or of the server address to another origin (scheme, host, port), now drops `trustedPrivate` unless the same change sets it again; while the connection serves `private`, such a change without it is refused with `private_external`, as on create. Another path on the same server, or another model, keeps it.
+- **A model connection's approval for confidential data holds for its provider and server.** A change of the provider, or of the server address to another origin (scheme, host, port), now drops `trustedPrivate` unless the same change sets it again; while the connection serves `private`, such a change without it is refused with `private_external`, as on create. Another path on the same server, or another model, keeps it. The check that a `private` connection stays on an approved server now reads the row the change writes, under its lock, so two changes at once cannot pass it one by one.
 
 ### Fixes
 

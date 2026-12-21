@@ -13,7 +13,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
-import { ConnectionSync, connectionLocation, testConnection, trustAfter } from "../src/models/connections.js";
+import { ConnectionSync, connectionLocation, testConnection, trustAfter, updateConnection } from "../src/models/connections.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { auxAlias } from "../src/runs/assist.js";
 import { draftReply } from "../src/runs/draft.js";
@@ -404,6 +404,28 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     // Another provider at the same address is another service too.
     expect(await patch({ provider: "anthropic", baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false });
     expect(await stored()).toEqual({ trusted_private: false, aliases: ["standard"] });
+  });
+
+  it("checks a change against the row it writes, under its lock", async () => {
+    const c = await admin(
+      keyB,
+      "POST",
+      "/model-connections",
+      { name: "Locked", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "big", apiKey: KEY, aliases: ["standard"], trustedPrivate: true },
+      201,
+    );
+    const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM model_connections WHERE id = ${c.id}`;
+    const deps = { sql, key: s.secretsKey, allowPrivate: true };
+    // Another save moved it meanwhile, without the approval, after this change's route read the row.
+    await sql`UPDATE model_connections SET base_url = 'https://other.example.com/v1', trusted_private = false WHERE id = ${c.id}`;
+    await expect(updateConnection(deps, tenant!, c.id, { aliases: ["standard", "private"] })).rejects.toMatchObject({ details: [expect.objectContaining({ reason: "private_external" })] });
+    // An OpenAI-style model left without its address.
+    await expect(updateConnection(deps, tenant!, c.id, { baseUrl: null, apiKey: KEY })).rejects.toThrow(/base URL/);
+    const [row] = await sql<{ aliases: string[]; base_url: string }[]>`SELECT aliases, base_url FROM model_connections WHERE id = ${c.id}`;
+    expect(row).toEqual({ aliases: ["standard"], base_url: "https://other.example.com/v1" });
+    // A row saved before the private rule can still be renamed.
+    await sql`UPDATE model_connections SET aliases = ${["standard", "private"]} WHERE id = ${c.id}`;
+    expect(await updateConnection(deps, tenant!, c.id, { name: "Locked (old)" })).toMatchObject({ name: "Locked (old)" });
   });
 
   it("tells the console where a connection would send the data, by the server's own rule", async () => {

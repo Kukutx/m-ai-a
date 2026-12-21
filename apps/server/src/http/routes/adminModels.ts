@@ -26,6 +26,7 @@ import {
   getConnection,
   listConnections,
   listProviderModels,
+  outsidePrivate,
   privateProblem,
   probeTarget,
   targetProblem,
@@ -51,11 +52,6 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
   const A = "Admin";
   const deps: ConnectionDeps = { sql, key: s.secretsKey, allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS };
   const conflict = (name: string) => conflictBecause(`a model named "${name}" already exists`, "name_taken");
-  const outsidePrivate = () =>
-    badRequest("a model outside your network can serve the private alias only when it is trusted with private data", [
-      { path: "aliases", message: "remove private, or mark the model as trusted with private data", code: "custom", reason: "private_external" },
-    ]);
-
   route(app, {
       method: "get", path: "/v1/admin/model-connections", tag: A, summary: "List the AI models connected in the console",
       description:
