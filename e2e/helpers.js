@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -342,10 +342,14 @@ export async function openCategory(page, name) {
 }
 
 /**
- * The new console's pages and whether each has moved to it, as its page table says now (apps/console/src/shell/nav.ts):
- * a test reads this instead of assuming, so a page moving breaks no unrelated test.
+ * The new console's pages (its menu and the account page, apps/console/src/shell/nav.ts) and whether each has moved to
+ * it, as the code says now: a page has moved when its folder has a page.ts (apps/console/src/pages/registry.ts). A test
+ * reads this instead of assuming, so a page moving breaks no unrelated test.
  */
-export const consolePages = () =>
-  [...readFileSync(join(import.meta.dirname, "..", "apps", "console", "src", "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)",[^}]*?built: (true|false) \}/g)].map(
-    ([, id, built]) => ({ id, built: built === "true" }),
-  );
+export const consolePages = () => {
+  const src = join(import.meta.dirname, "..", "apps", "console", "src");
+  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: \w+, perm: /g)].map(([, id]) => ({
+    id,
+    built: existsSync(join(src, "pages", id, "page.ts")),
+  }));
+};

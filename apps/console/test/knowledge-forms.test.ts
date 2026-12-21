@@ -118,6 +118,27 @@ describe("the source form", () => {
     expect(withType({ ...newSourceForm(), maxPages: "50", sync: 6 }, "suggestions")).toMatchObject({ maxPages: "50", sync: 6 });
   });
 
+  it("keeps a feed's sizing apart: through a feed and back, a site's pages and sync are as they were typed", () => {
+    const drafts = {};
+    const site = { ...newSourceForm(), maxPages: "800", sync: 168 };
+    const feed = withType(site, "suggestions", drafts);
+    expect(feed).toMatchObject({ maxPages: "100", sync: 24 });
+    const back = withType({ ...feed, maxPages: "40" }, "website", drafts);
+    expect(back).toMatchObject({ maxPages: "800", sync: 168 });
+    // And the feed's own sizing comes back with the feed.
+    expect(withType(back, "suggestions", drafts)).toMatchObject({ maxPages: "40", sync: 24 });
+    // Between two types that are not feeds nothing changes.
+    expect(withType(site, "api", drafts)).toMatchObject({ maxPages: "800", sync: 168 });
+  });
+
+  it("sends no page limit for a type without pages, and no description for a feed", () => {
+    const typed = { ...newSourceForm(), name: "Notes", description: "For staff", maxPages: "99999" };
+    expect(createBody({ ...typed, type: "manual" }, undefined)).not.toHaveProperty("maxPages");
+    expect(createBody({ ...typed, type: "answers" }, undefined)).not.toHaveProperty("maxPages");
+    expect(createBody({ ...typed, type: "website" }, undefined)).toMatchObject({ maxPages: 99999, description: "For staff" });
+    expect(createBody({ ...withType(typed, "suggestions"), url: "https://example.com/feed" }, undefined).description).toBeNull();
+  });
+
   it("reads headers only as a JSON object of texts", () => {
     expect(parseHeaders("")).toEqual({ ok: true, value: undefined });
     expect(parseHeaders('{"Authorization":"Bearer x"}')).toEqual({ ok: true, value: { Authorization: "Bearer x" } });

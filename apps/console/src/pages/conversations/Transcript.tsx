@@ -24,7 +24,7 @@ import { actionName, dateTime, maskedText } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { SUBJECT_KINDS, answerState, correction, handedOver, offeredPerson, waitState } from "./conversationText";
+import { SUBJECT_KINDS, answerState, correction, handedOver, inboxLink, inboxTab, offeredPerson, waitState } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -56,6 +56,8 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
   const [saved, setSaved] = React.useState<ReadonlySet<string>>(new Set());
   const wait = waitState({ t, lang }, c);
+  // An open request is handled in the Inbox: one step there, on this request (views/conversations.js).
+  const tab = inboxTab(c);
   const visitor = `${SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · ${c.subjectId}`;
 
   return (
@@ -65,7 +67,20 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
           <DialogTitle dir="auto">{c.title ? maskedText(t, c.title) : t("Conversation")}</DialogTitle>
           <DialogDescription>
             {[fromText(sources, c), visitor].filter(Boolean).join(" · ")}
-            {wait ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
+            {wait ? (
+              <span className="block">
+                {`${t("Request for a person")}: ${wait}`}
+                {tab ? (
+                  <>
+                    {" "}
+                    <a href={inboxLink(c, tab)} target="_blank" rel="noopener" className="text-primary underline underline-offset-4">
+                      {t("Open in the Inbox")}
+                      <span className="sr-only"> {t("(opens in a new tab)")}</span>
+                    </a>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         {messages.isPending || runs.isPending ? (

@@ -26,6 +26,7 @@
   "Download": "Scarica",
   "E-mail": "E-mail",
   "E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.": "E-mail o password errate, oppure troppi tentativi. Attendi qualche minuto e riprova.",
+  "Each code works once.": "Ogni codice vale una sola volta.",
   "Enter one of the recovery codes you saved when you set up two-step verification.": "Inserisci uno dei codici di recupero che hai salvato quando hai attivato la verifica in due passaggi.",
   "Enter one of the recovery codes you saved.": "Inserisci uno dei codici di recupero che hai salvato.",
   "Enter the 6-digit code it shows": "Inserisci il codice di 6 cifre mostrato dall'app",
@@ -50,7 +51,6 @@
   "No account has a password yet: sign in with the admin key. The installation guide says where to find it.": "Nessun account ha ancora una password: accedi con la chiave di amministrazione. La guida di installazione indica dove trovarla.",
   "No problem": "Nessun problema",
   "One more step": "Un ultimo passaggio",
-  "One of the codes you saved when you set up two-step verification. Each works once.": "Uno dei codici che hai salvato quando hai attivato la verifica in due passaggi. Ognuno vale una sola volta.",
   "Open the authenticator app on your phone and enter the 6-digit code it shows.": "Apri l'app di autenticazione sul telefono e inserisci il codice a 6 cifre che mostra.",
   "Open your authenticator app and enter the 6-digit code it shows.": "Apri l'app di autenticazione e inserisci il codice di 6 cifre che mostra.",
   "or": "oppure",
@@ -124,6 +124,6 @@
   "You used a recovery code": "Hai usato un codice di recupero",
   "Your account is in more than one organization: write the one to sign in to.": "Il tuo account fa parte di più organizzazioni: scrivi quella a cui accedere.",
   "Your organization does not allow passwords: sign in with single sign-on, or ask an owner.": "La tua organizzazione non consente le password: accedi con il single sign-on oppure chiedi a un proprietario.",
-  "Your session ended. Sign in again to go on: what you typed is kept.": "La sessione è terminata. Accedi di nuovo per continuare: quello che hai scritto resta.",
-  "Your session ended. Sign in again to go on.": "La sessione è terminata. Accedi di nuovo per continuare."
+  "Your session ended. Sign in again to go on.": "La sessione è terminata. Accedi di nuovo per continuare.",
+  "Your session ended. Sign in again to go on: what you typed is kept.": "La sessione è terminata. Accedi di nuovo per continuare: quello che hai scritto resta."
 }

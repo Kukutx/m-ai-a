@@ -9,10 +9,12 @@ import { cn } from "../../lib/utils"
 function InputGroup({
   icon,
   action,
+  unit,
+  unitId,
   className,
   children,
   ...props
-}: React.ComponentProps<"div"> & { icon?: React.ReactNode; action?: React.ReactNode }) {
+}: React.ComponentProps<"div"> & { icon?: React.ReactNode; action?: React.ReactNode; unit?: React.ReactNode; unitId?: string }) {
   return (
     <div
       data-slot="input-group"
@@ -20,10 +22,22 @@ function InputGroup({
         "relative w-full",
         icon && "[&>[data-slot=input]]:ps-11",
         action && "[&>[data-slot=input]]:pe-22",
+        unit && "[&>[data-slot=input]]:pe-16",
         className
       )}
       {...props}
     >
+      {/* m-ai-a (docs/console-form-pattern.md, rule 8): a unit (a currency, minutes) at the field's end, in its frame;
+          the field names it in its description (unitId), so it is read with the value. */}
+      {unit ? (
+        <span
+          id={unitId}
+          data-slot="input-group-unit"
+          className="pointer-events-none absolute end-3 top-1/2 max-w-12 -translate-y-1/2 truncate text-sm text-muted-foreground"
+        >
+          {unit}
+        </span>
+      ) : null}
       {icon ? (
         <span
           data-slot="input-group-icon"

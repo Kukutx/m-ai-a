@@ -31,6 +31,7 @@ describe("the menu", () => {
   it("shows Channels in Deploy, between Widgets and Webhooks, for roles that read the configuration", () => {
     const deploy = GROUPS.find((g) => g.pages.some((p) => p.id === "widgets"))!;
     expect(deploy.pages.map((p) => p.id)).toEqual(["widgets", "channels", "webhooks"]);
-    expect(deploy.pages[1]).toMatchObject({ title: "Channels", perm: "config:read", built: false });
+    // Built: its folder is in pages/ (pages/channels/page.ts).
+    expect(deploy.pages[1]).toMatchObject({ title: "Channels", perm: "config:read", built: true });
   });
 });

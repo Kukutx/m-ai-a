@@ -99,7 +99,8 @@ export function CodeField({
             aria-describedby={`${id}-hint`}
           />
           <FieldDescription id={`${id}-hint`}>
-            {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
+            {/* The step's own line already says which codes: the hint adds only what it does not. */}
+            {totp ? t("The code changes every 30 seconds.") : t("Each code works once.")}
           </FieldDescription>
         </Field>
         <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
