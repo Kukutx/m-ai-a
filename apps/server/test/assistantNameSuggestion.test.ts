@@ -25,6 +25,19 @@ describe("freeName", () => {
     const long = "x".repeat(100);
     expect(freeName(long, new Set([long]))).toBe(`${"x".repeat(96)} (2)`);
   });
+
+  it("never cuts a character such as an emoji in half, so the stored name still counts as taken", () => {
+    // 100 UTF-16 units with the emoji where « (2)» begins: it goes whole.
+    const stem = `${"a".repeat(95)}\u{1F600}bbb`;
+    const first = freeName(stem, new Set([stem]));
+    expect(first).toBe(`${"a".repeat(95)} (2)`);
+    // As the database gives it back (UTF-8 both ways), the next suggestion sees it and takes the next number.
+    const stored = Buffer.from(first, "utf8").toString("utf8");
+    expect(freeName(stem, new Set([stem, stored]))).toBe(`${"a".repeat(95)} (3)`);
+    // An emoji that fits stays.
+    const fits = `${"a".repeat(94)}\u{1F600}bbbb`;
+    expect(freeName(fits, new Set([fits]))).toBe(`${"a".repeat(94)}\u{1F600} (2)`);
+  });
 });
 
 describe.skipIf(!DB)("a suggested assistant name (postgres)", () => {

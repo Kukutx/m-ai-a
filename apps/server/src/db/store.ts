@@ -854,7 +854,10 @@ export function freeName(name: string, taken: ReadonlySet<string>): string {
   if (!taken.has(name)) return name;
   for (let n = 2; ; n++) {
     const suffix = ` (${n})`;
-    const next = `${name.slice(0, 100 - suffix.length).trimEnd()}${suffix}`;
+    // Never half of a character such as an emoji: a lone surrogate is stored as U+FFFD, and the name would no longer match.
+    let stem = name.slice(0, 100 - suffix.length);
+    if (/[\uD800-\uDBFF]$/.test(stem)) stem = stem.slice(0, -1);
+    const next = `${stem.trimEnd()}${suffix}`;
     if (!taken.has(next)) return next;
   }
 }
