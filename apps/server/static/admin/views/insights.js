@@ -54,7 +54,7 @@ export async function insights(main) {
       stat(tx("Answered from knowledge"), pct(ins.questions - ins.unanswered, ins.questions)),
       stat(tx("Handoffs to people"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
-      stat(tx("Ratings"), tx("Positive: {0} · Negative: {1}", fmtNumber(ins.feedbackUp), fmtNumber(ins.feedbackDown))),
+      stat(tx("Positive / negative ratings"), `${fmtNumber(ins.feedbackUp)} / ${fmtNumber(ins.feedbackDown)}`),
     ),
     // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
     me?.widgetScope

@@ -131,8 +131,8 @@ test("the verified answers dialog: one title with the source under it, plain wor
   }
 });
 
-test("Insights on a wide screen: short lists side by side, the questions at a reading width, ratings in words", async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
+test("Insights on a wide screen: short lists side by side, the questions at a reading width, ratings without emoji", async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 1080 });
   await signIn(page);
   await openPage(page, "insights");
   const shown = page.locator("section.page:not(.pending)");
@@ -148,11 +148,11 @@ test("Insights on a wide screen: short lists side by side, the questions at a re
   const top = await box("Top questions");
   const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
   expect(top.width).toBeLessThanOrEqual(72 * rem + 1);
-  await expect(shown).toContainText(/Positive: \d+ · Negative: \d+/);
+  await expect(shown.locator(".stat", { hasText: "Positive / negative ratings" }).locator(".v")).toHaveText(/^\d+ \/ \d+$/);
   await expect(shown).not.toContainText("👍");
 
-  // Narrower, one under the other.
-  await page.setViewportSize({ width: 1280, height: 900 });
+  // Narrower (1600 px: each would get less than 48rem), one under the other.
+  await page.setViewportSize({ width: 1600, height: 900 });
   const gaps2 = await box("Knowledge gaps");
   const down2 = await box("Answers rated not helpful");
   expect(down2.y).toBeGreaterThan(gaps2.y + gaps2.height - 1);

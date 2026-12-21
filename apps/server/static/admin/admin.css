@@ -753,11 +753,12 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   table.stacked td.row>*{margin:6px 6px 0 0}
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
-/* Insights on a wide screen: two short lists side by side, the lists of questions at a reading width (a question and its
-   count together, not at the two ends of a 2000 px row). */
-.ins-pair{display:grid;gap:var(--space-5);margin-bottom:var(--space-5)}
+/* Insights on a wide screen: two lists side by side once each can have 48rem (at 100 % text from about 1900 px, later
+   with larger text), the lists of questions at a reading width (a question and its count together, not at the two ends
+   of a 2000 px row). */
+.ins-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,48rem),1fr));align-items:start;gap:var(--space-4) var(--space-5);margin-bottom:var(--space-4)}
 .ins-pair>.card{margin:0;min-width:0}
-@media (min-width:1600px){.ins-pair{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.card.ins-read{max-width:72rem}}
+.card.ins-read{max-width:72rem}
 /* Confirmation and error dialogs */
 dialog.narrow{width:min(460px,calc(100vw - 32px))}
 /* A dialog's title and the line under it (modal's subtitle) take at most two lines each: a long name or a visitor's
