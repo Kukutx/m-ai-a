@@ -37,6 +37,15 @@ export const currentPage = () => (location.hash.replace(/^#\//, "") || "overview
  */
 export const fmtDate = (s) =>
   s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0") : "—";
+/** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
+export function fmtShortWhen(s) {
+  if (!s) return "—";
+  const d = new Date(s);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(LANG, { day: "numeric", month: "short" });
+  return d.toLocaleDateString(LANG, { year: "numeric", month: "numeric", day: "numeric" });
+}
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -854,10 +863,11 @@ async function saveBeforeLeaving(form, button) {
 }
 /**
  * Asks what to do with unsaved changes before leaving: «Save» (when one form has them and can be saved from here),
- * «Leave without saving» or «Cancel». Resolves "save", "leave" or null (stay).
+ * «Leave without saving» or «Keep editing». Resolves "save", "leave" or null (stay).
  */
 function leaveChoice(canSave) {
-  if (!canSave) return confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")).then((ok) => (ok ? "leave" : null));
+  // «Keep editing», not «Cancel», which could be read as dropping the changes.
+  if (!canSave) return confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving"), { cancelLabel: tx("Keep editing") }).then((ok) => (ok ? "leave" : null));
   return new Promise((resolve) => {
     let choice = null;
     const pick = (value) => () => {
@@ -867,11 +877,12 @@ function leaveChoice(canSave) {
     const id = `dlg-msg-${++dialogMessages}`;
     const save = h("button", { class: "btn primary", type: "button", text: tx("Save"), onclick: pick("save") });
     const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: pick("leave") });
-    const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
+    const cancel = h("button", { class: "btn", type: "button", text: tx("Keep editing"), onclick: () => dlg.close() });
     const { title, rest } = splitQuestion(tx("Save your changes before leaving? If you leave without saving, they are lost."));
     const dlg = modal(title, h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, h("div", { class: "row end leave-choice" }, leave, h("span", { class: "leave-gap" }), cancel, save)));
     if (rest) dlg.setAttribute("aria-describedby", id);
-    dlg.classList.add("narrow");
+    // Three buttons on one row: a little wider than a yes-or-no question.
+    dlg.classList.add("narrow", "leave-dialog");
     dlg.addEventListener("close", () => resolve(choice));
     // Saving loses nothing: it has the focus, so Enter saves and Escape stays.
     save.focus();
@@ -1106,10 +1117,10 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
  * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
  */
-export function confirmAction(message, actionLabel, { danger = true, details = null } = {}) {
+export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel") } = {}) {
   return new Promise((resolve) => {
     let ok = false;
-    const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
+    const cancel = h("button", { class: "btn", type: "button", text: cancelLabel, onclick: () => dlg.close() });
     const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
     // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message

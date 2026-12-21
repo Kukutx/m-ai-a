@@ -29,7 +29,7 @@ export async function actions(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Action"), tx("Request"), tx("Rules"), ""),
             h(
               "tbody",
@@ -39,10 +39,10 @@ export async function actions(main) {
                   "tr",
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
-                  h("td", { class: "small mono" }, address(`${x.method} ${x.url}`)),
+                  h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   h(
                     "td",
-                    {},
+                    { "data-label": tx("Rules") },
                     x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
                     x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
                     x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,

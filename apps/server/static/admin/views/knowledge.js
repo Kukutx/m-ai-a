@@ -1208,8 +1208,8 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
     out,
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());
@@ -1229,7 +1229,7 @@ async function documentsDialog(s) {
   const filterRow = h("div", { class: "row", style: "margin-bottom:8px" }, filter);
   const count = h("p", { class: "small muted", "aria-live": "polite" });
   const rows = h("tbody");
-  const table = h("table", {}, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
+  const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
   const empty = h("p", { class: "muted", text: tx("No documents.") });
   const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more") });
   const draw = () => {
@@ -1252,8 +1252,8 @@ async function documentsDialog(s) {
       "tr",
       {},
       h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
-      h("td", { text: fmtNumber(d.chunkCount) }),
-      h("td", { class: "small", text: fmtDate(d.updatedAt) }),
+      h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
+      h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),
       canEdit()
         ? h(
             "td",
@@ -1318,7 +1318,7 @@ async function documentsDialog(s) {
           row(field(tx("Title"), f.title), field(tx("URL (optional)"), f.url)),
           field(tx("Content"), f.content),
           msg,
-          h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
+          h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
         );
   const saved = pushForm ? guardUnsaved(pushForm) : () => {};
   try {

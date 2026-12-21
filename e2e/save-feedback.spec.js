@@ -102,7 +102,7 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     // The console's own dialog (not the browser's), Save first in focus: Enter saves, Escape stays.
     await page.locator('.nav [data-view="overview"]').click();
     await expect(ask).toBeVisible();
-    await expect(ask.getByRole("button")).toHaveText(["Leave without saving", "Cancel", "Save"]);
+    await expect(ask.getByRole("button")).toHaveText(["Leave without saving", "Keep editing", "Save"]);
     await expect(ask.getByRole("button", { name: "Save" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(ask).toHaveCount(0);

@@ -59,7 +59,7 @@ export async function webhooks(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Endpoint"), tx("Events"), ""),
             h(
               "tbody",
@@ -78,7 +78,7 @@ export async function webhooks(main) {
                     w.secretUnreadable ? h("div", { class: "small bad", text: tx("Signing secret not readable: rotate it.") }) : null,
                     testOut,
                   ),
-                  h("td", {}, w.events.map((e) => h("span", { class: "badge", title: e, text: eventLabel(e) }))),
+                  h("td", { "data-label": tx("Events") }, w.events.map((e) => h("span", { class: "badge", title: e, text: eventLabel(e) }))),
                   h(
                     "td",
                     { class: "row" },
@@ -213,7 +213,7 @@ async function deliveries(w) {
       rows.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Event"), tx("Status"), tx("Attempts"), tx("Last error"), tx("Created")),
             h(
               "tbody",
@@ -223,10 +223,10 @@ async function deliveries(w) {
                   "tr",
                   {},
                   h("td", {}, h("div", { text: eventLabel(d.event) }), h("code", { class: "small muted", text: d.event })),
-                  h("td", {}, h("span", { class: `badge ${d.status === "succeeded" ? "ok" : d.status === "failed" ? "bad" : "warn"}`, text: DELIVERY_STATUS[d.status] ?? d.status })),
-                  h("td", { text: String(d.attempts) }),
-                  h("td", { class: "small" }, technicalDetails(d.lastError)),
-                  h("td", { class: "small", text: fmtDate(d.createdAt) }),
+                  h("td", { "data-label": tx("Status") }, h("span", { class: `badge ${d.status === "succeeded" ? "ok" : d.status === "failed" ? "bad" : "warn"}`, text: DELIVERY_STATUS[d.status] ?? d.status })),
+                  h("td", { "data-label": tx("Attempts"), text: String(d.attempts) }),
+                  h("td", { class: "small", "data-label": tx("Last error") }, technicalDetails(d.lastError)),
+                  h("td", { class: "small", "data-label": tx("Created"), text: fmtDate(d.createdAt) }),
                 ),
               ),
             ),

@@ -71,7 +71,7 @@ test("Users and access: the single sign-on secret is no sign-in field; typed and
   await clientId.fill(`${was}x`);
   await page.locator('.nav [data-view="overview"]').click();
   await expect(asked(page)).toBeVisible();
-  await asked(page).getByRole("button", { name: "Cancel" }).click();
+  await asked(page).getByRole("button", { name: "Keep editing" }).click();
   await expect(page).toHaveURL(/#\/team$/);
   await expect(clientId).toHaveValue(`${was}x`);
   await page.locator('.nav [data-view="overview"]').click();

@@ -126,8 +126,13 @@ fieldset{min-width:0}
    sideways only for tables: a form's card lets the bar stick to the window. */
 .card:has(.save-bar.sticky){overflow:visible}
 .save-bar.sticky{position:sticky;bottom:0;z-index:4;padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--border)}
-/* A dialog's actions (ui.js formActions) stay at the bottom of its scrolling body, across its width, with «Unsaved
-   changes» on their left while the form has some (guardUnsaved's data-dirty). */
-.dlg-body .form-actions{position:sticky;bottom:0;z-index:2;margin:var(--space-3) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));padding:var(--space-3) var(--space-5);background:var(--panel);border-top:1px solid var(--border)}
+/* A dialog's actions (ui.js formActions, or a form's last row of buttons) stay at the bottom edge of the dialog while its
+   body scrolls, across its width, with «Unsaved changes» on their left while the form has some (guardUnsaved's
+   data-dirty). The body's padding (--dlg-pad-*) is where they reach to. */
+.dlg-body :is(.form-actions,form>.row.end:last-child){position:sticky;bottom:calc(-1 * var(--dlg-pad-b));z-index:2;margin:var(--space-3) calc(-1 * var(--dlg-pad-x)) 0;padding:var(--space-3) var(--dlg-pad-x) calc(var(--space-3) + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--border)}
+/* Last in the dialog: down to its bottom edge also once scrolled to the end. */
+.dlg-body>form:last-child>:is(.form-actions,.row.end):last-child{margin-bottom:calc(-1 * var(--dlg-pad-b))}
+/* A form's bar in a dialog (the verified answers' editor under their list) reaches the dialog's edges the same way. */
+.dlg-body .save-bar.sticky{bottom:calc(-1 * var(--dlg-pad-b));margin:var(--space-4) calc(-1 * var(--dlg-pad-x)) calc(-1 * var(--dlg-pad-b));padding-inline:var(--dlg-pad-x)}
 .form-actions>.save-status{display:none;margin-right:auto}
 form[data-dirty] .form-actions>.save-status{display:inline-flex}

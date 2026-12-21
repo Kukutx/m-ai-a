@@ -186,17 +186,13 @@ function signInPageForm(view) {
 }
 
 /**
- * The installation's look: its theme and its sign-in page. One for the whole server; read-only when the operator of
- * a shared server sets it (platform API).
+ * The installation's look: its theme and its sign-in page, a card each with its own Save (1.0.55: one Save per card).
+ * One for the whole server; read-only when the operator of a shared server sets it (platform API).
  */
-export function appearanceCard(theme, page) {
-  return h(
-    "section",
-    { class: "card set-theme", "aria-labelledby": "appearance-title" },
-    h("h2", { id: "appearance-title", text: tx("Theme and sign-in page") }),
-    !theme.editable || !page.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
-    themeForm(theme),
-    h("h3", { class: "card-part", text: tx("Sign-in page") }),
-    signInPageForm(page),
-  );
+export function appearanceCards(theme, page) {
+  const byOperator = (x) => (!x.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null);
+  return [
+    h("section", { class: "card set-theme", "aria-labelledby": "theme-title" }, h("h2", { id: "theme-title", text: tx("Theme") }), byOperator(theme), themeForm(theme)),
+    h("section", { class: "card set-signin", "aria-labelledby": "signin-title" }, h("h2", { id: "signin-title", text: tx("Sign-in page") }), byOperator(page), signInPageForm(page)),
+  ];
 }

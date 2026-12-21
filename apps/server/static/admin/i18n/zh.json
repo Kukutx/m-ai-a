@@ -2517,7 +2517,6 @@
 "Logo of the service line": "服务说明行的标志",
 "\"Powered by\" name": "“技术支持”名称",
 "\"Powered by\" logo": "“技术支持”标志",
-"Theme and sign-in page": "主题和登录页",
 "Sign-in page": "登录页",
 "Verification code": "验证码",
 "The code changes every 30 seconds.": "验证码每 30 秒更换一次。",
@@ -3063,5 +3062,8 @@
 "{0} can sign in again.": "{0} 可以重新登录了。",
 "{0} is disabled.": "{0} 已停用。",
 "{0} removed.": "{0} 已移除。",
-"e.g. {0}": "例如 {0}"
+"e.g. {0}": "例如 {0}",
+"Keep editing": "继续编辑",
+"{0} message": "{0} 条消息",
+"{0} messages": "{0} 条消息"
 }

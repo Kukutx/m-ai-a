@@ -45,7 +45,7 @@ export async function mcpServers(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Server"), tx("Tools"), tx("Status"), ""),
             h(
               "tbody",
@@ -57,7 +57,7 @@ export async function mcpServers(main) {
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",
-                    { class: "small" },
+                    { class: "small", "data-label": tx("Tools") },
                     x.tools.length
                       ? x.tools.map((t) => {
                           const off = x.allowedTools && !x.allowedTools.includes(t.name);
@@ -77,7 +77,7 @@ export async function mcpServers(main) {
                   ),
                   h(
                     "td",
-                    { class: "small" },
+                    { class: "small", "data-label": tx("Status") },
                     x.headersUnreadable
                       ? h("div", { class: "bad", text: tx("Headers not readable: enter them again.") })
                       : x.lastError

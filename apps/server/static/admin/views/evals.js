@@ -32,7 +32,8 @@ export async function evals(main) {
       suites.items.length
         ? h(
             "table",
-            {},
+            // A phone shows each test set as a card (admin.css table.stacked), each value under its column's name.
+            { class: "stacked" },
             headRow(tx("Test set"), tx("Assistant"), tx("Questions"), tx("Last run"), tx("Score"), ""),
             h(
               "tbody",
@@ -42,10 +43,10 @@ export async function evals(main) {
                   "tr",
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), x.description ? h("div", { class: "small muted", dir: "auto", text: x.description }) : null),
-                  h("td", { class: "small", dir: "auto", text: names.get(x.assistantId) ?? x.assistantId }),
-                  h("td", { text: fmtNumber(x.caseCount) }),
-                  h("td", {}, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
-                  h("td", { text: pctOf(x.lastRun?.score) }),
+                  h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: names.get(x.assistantId) ?? x.assistantId }),
+                  h("td", { "data-label": tx("Questions"), text: fmtNumber(x.caseCount) }),
+                  h("td", { "data-label": tx("Last run") }, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
+                  h("td", { "data-label": tx("Score"), text: pctOf(x.lastRun?.score) }),
                   h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: tx("Open"), onclick: () => (location.hash = `#/evals/${x.id}`) })),
                 ),
               ),
@@ -395,7 +396,7 @@ async function evalSuite(main, id) {
       runs.items.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("When"), tx("Assistant"), tx("Result"), tx("Score"), tx("Tokens"), ""),
             h(
               "tbody",
@@ -405,10 +406,10 @@ async function evalSuite(main, id) {
                   "tr",
                   {},
                   h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", text: r.createdBy ?? "" })),
-                  h("td", { class: "small", dir: "auto", text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
-                  h("td", {}, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
-                  h("td", { text: pctOf(r.score) }),
-                  h("td", { class: "small muted", text: fmtNumber(r.inputTokens + r.outputTokens) }),
+                  h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
+                  h("td", { "data-label": tx("Result") }, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
+                  h("td", { "data-label": tx("Score"), text: pctOf(r.score) }),
+                  h("td", { class: "small muted", "data-label": tx("Tokens"), text: fmtNumber(r.inputTokens + r.outputTokens) }),
                   h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: tx("Results"), onclick: safely(() => evalRunDialog(r.id)) })),
                 ),
               ),
@@ -447,7 +448,7 @@ async function evalSuite(main, id) {
       cases.items.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             h(
               "tbody",
               {},
@@ -585,7 +586,7 @@ async function evalRunDialog(runId) {
       ),
       h(
         "table",
-        {},
+        { class: "stacked" },
         h(
           "tbody",
           {},

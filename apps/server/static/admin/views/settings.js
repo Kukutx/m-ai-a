@@ -7,7 +7,7 @@ import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
-import { appearanceCard } from "./appearanceSettings.js";
+import { appearanceCards } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
@@ -119,7 +119,7 @@ export async function settings(main) {
   main.append(
     h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
     brandCard(st.brand),
-    appearanceCard(theme, signInPage),
+    ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
     keysCard(keys),
     eraseCard(),
@@ -148,11 +148,11 @@ function keysCard(keys) {
       ),
       h(
         "td",
-        {},
+        { "data-label": tx("Scope") },
         k.scopes.map((x) => h("span", { class: "badge", text: SCOPES()[x] ?? x })),
         k.scopes.includes("mcp") ? h("div", { class: "small muted", text: tx("access: {0}", k.access.map(accessLabel).join(", ")) }) : null,
       ),
-      h("td", { class: "small", text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
+      h("td", { class: "small", "data-label": tx("Last used"), text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
       ownerOnly(k.scopes)
         ? h("td", { class: "small muted", text: tx("Only an Owner can change this key.") })
         : h(
@@ -176,7 +176,7 @@ function keysCard(keys) {
     );
   draw(keys);
   const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
-  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
 }
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */

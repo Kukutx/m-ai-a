@@ -98,9 +98,9 @@ export async function auditLog(main) {
       "tr",
       {},
       h("td", { class: "small", text: fmtDate(e.at) }),
-      h("td", {}, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
-      h("td", { class: "small" }, targetName(e) ? h("div", { dir: "auto", text: targetName(e) }) : e.target.id ? h("div", { class: "mono muted", text: e.target.id }) : "—"),
-      h("td", { class: "small", dir: "auto", text: actorName(e.actor) }),
+      h("td", { "data-label": tx("Action") }, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
+      h("td", { class: "small", "data-label": tx("What") }, targetName(e) ? h("div", { dir: "auto", text: targetName(e) }) : e.target.id ? h("div", { class: "mono muted", text: e.target.id }) : "—"),
+      h("td", { class: "small", dir: "auto", "data-label": tx("By"), text: actorName(e.actor) }),
       h(
         "td",
         { class: "row" },
@@ -152,7 +152,7 @@ export async function auditLog(main) {
       filter,
     ),
     status,
-    h("div", { class: "card" }, h("table", {}, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more),
+    h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more),
   );
   await load(true);
 }

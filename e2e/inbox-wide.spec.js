@@ -508,7 +508,7 @@ test("the focus follows the work: the heading of a request opened with Enter, «
   await page.keyboard.press("Escape");
   const ask = page.locator("dialog[open]", { hasText: "Save your changes before leaving?" });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(dlg).toBeVisible();
   // Saved with Enter: the line is drawn again with the name and «Change» keeps the focus.
   await dlg.locator('input[name="publicName"]').press("Enter");
@@ -546,7 +546,7 @@ test("«Unanswered after» in its dialog: Cancel and Save at its foot; a number 
   await page.keyboard.press("Escape");
   const ask = page.locator("dialog[open]", { hasText: "Save your changes before leaving?" });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(dlg).toBeVisible();
   // Cancel is the choice to drop it: closed, nothing saved.
   await dlg.locator(".row.end .btn", { hasText: "Cancel" }).click();

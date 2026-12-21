@@ -2517,7 +2517,6 @@
 "Logo of the service line": "Logo della riga del servizio",
 "\"Powered by\" name": "Nome in «Powered by»",
 "\"Powered by\" logo": "Logo in «Powered by»",
-"Theme and sign-in page": "Tema e pagina di accesso",
 "Sign-in page": "Pagina di accesso",
 "Verification code": "Codice di verifica",
 "The code changes every 30 seconds.": "Il codice cambia ogni 30 secondi.",
@@ -3063,5 +3062,8 @@
 "{0} can sign in again.": "{0} può di nuovo accedere.",
 "{0} is disabled.": "{0}: account disattivato.",
 "{0} removed.": "{0} non ha più accesso alla console.",
-"e.g. {0}": "es. {0}"
+"e.g. {0}": "es. {0}",
+"Keep editing": "Continua a modificare",
+"{0} message": "{0} messaggio",
+"{0} messages": "{0} messaggi"
 }

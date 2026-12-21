@@ -4,7 +4,7 @@
 // widget with the same API calls as the separate pages, then shows the embed code.
 import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, installationLanguage, newAssistantTexts } from "../lib/languages.js";
-import { api, busySubmit, copyButton, errorNotice, guardUnsaved, h, modal, notice } from "../lib/ui.js";
+import { api, busySubmit, copyButton, errorNotice, formActions, guardUnsaved, h, modal, notice } from "../lib/ui.js";
 import { field } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -136,7 +136,7 @@ export async function quickStart(signal) {
     step(2, field(tx("Address of your website (optional)"), f.website, tx("The assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later."))),
     step(3, field(tx("Name of the assistant"), f.name, tx("The chat's title."))),
     msg,
-    h("div", { class: "row end" }, submit),
+    formActions(submit),
   );
   if (signal?.aborted) return;
   const clean = guardUnsaved(form);

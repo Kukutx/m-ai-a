@@ -127,7 +127,7 @@ export function brandCard(saved) {
     preview.style.cssText = t ? Object.entries(t).map(([k, v]) => `${k}:${v}`).join(";") : "";
     preview.replaceChildren(
       h("div", { class: "brand-preview-side" }, brand(tx("Admin console"), withPage(d)), h("span", { class: "nav-item", "aria-current": "page" }, tx("Settings"))),
-      h("div", { class: "brand-preview-main" }, h("span", { class: "btn primary" }, tx("Save")), d.supportContact ? supportLine(d) : h("p", { class: "small muted", text: tx("No support contact.") })),
+      h("div", { class: "brand-preview-main" }, h("span", { class: "btn primary", "aria-hidden": "true" }, tx("Send")), d.supportContact ? supportLine(d) : h("p", { class: "small muted", text: tx("No support contact.") })),
     );
   }
   for (const input of [name, subtitle, contact]) input.addEventListener("input", update);

@@ -224,8 +224,9 @@ export async function answersDialog(s, { answerId = null } = {}) {
     field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
     field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
   );
-  // Save and Cancel with the save's state (lib/saving.js); a new answer can always be sent.
-  const bar = editor ? saveBar(editor, save, { msg, sticky: false, create: true, extra: cancel }) : null;
+  // Save and Cancel with the save's state (lib/saving.js), at the dialog's bottom edge while the editor is on screen
+  // below the list; a new answer can always be sent.
+  const bar = editor ? saveBar(editor, save, { msg, create: true, extra: cancel }) : null;
   editor?.append(bar.el);
   // Closing the dialog with an answer typed but not saved asks first.
   const clean = editor ? guardUnsaved(editor) : () => {};
