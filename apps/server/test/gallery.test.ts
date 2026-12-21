@@ -157,6 +157,11 @@ describe.skipIf(!DB)("demo gallery", () => {
     const def = TEMPLATES.find((t) => t.id === DEMO_SITES[1]!.template)!;
     expect(widget!.features).toMatchObject(def.widget);
     expect(new Set(TEMPLATES.map((t) => t.widget.helpCenter))).toEqual(new Set([true, false]));
+    // And its design preset where it has one: public services in the institutional look (1.0.55).
+    const pa = DEMO_SITES.findIndex((x) => x.template === "public-services");
+    const [paWidget] = await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[pa]!.widgetId}`;
+    expect(paWidget!.theme.preset).toBe("institutional");
+    expect((await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[1]!.widgetId}`)[0]!.theme.preset).toBe("default");
 
     // An operator's assistant with the same name and source is never taken over.
     await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${first[2]!.assistantId}`;
