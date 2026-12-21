@@ -35,6 +35,8 @@ env.SECRET_KEY = "e2e-only-secret-key-not-for-real-use-0123456789";
 const sink = await startMailSink(join(root, "e2e", `.mail${suffix}.jsonl`));
 env.SMTP_URL = `smtp://127.0.0.1:${sink.port}`;
 env.MAIL_FROM = "Console <console@example.com>";
+// No question to the product's public releases from a test server (1.0.55): the specs give the answer they need.
+env.UPDATE_CHECK = "false";
 // The user guide without its notes for customers: once a release writes this version's, the notice of what changed
 // would show above every page for every new user. The specs of the notice (console-help.spec.js) give their own notes.
 const guide = mkdtempSync(join(tmpdir(), "m-ai-a-e2e-guide-"));

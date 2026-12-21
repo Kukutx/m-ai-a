@@ -3144,5 +3144,11 @@
 "What's new": "Novità",
 "Version {0} is installed.": "È installata la versione {0}.",
 "See what changed for you.": "Scopri che cosa cambia per te.",
-"Close the notice": "Chiudi l'avviso"
+"Close the notice": "Chiudi l'avviso",
+"Version {0} is available": "È disponibile la versione {0}",
+"This installation runs version {0}.": "Questa installazione ha la versione {0}.",
+"What changes": "Che cosa cambia",
+"Before updating, read the part «Prima di aggiornare» of the notes.": "Prima di aggiornare, leggi la parte «Prima di aggiornare» delle note.",
+"Whoever manages the server updates it with this command:": "Chi gestisce il server lo aggiorna con questo comando:",
+"Whoever manages the server updates it as the guide of this installation says.": "Chi gestisce il server lo aggiorna come indica la guida di questa installazione."
 }

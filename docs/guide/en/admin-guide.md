@@ -718,6 +718,8 @@ Use it to find who changed an assistant and when, to check exports and erasures 
 
 **What's new in a version.** After an upgrade, a notice with the version installed shows at the top of the pages: **What's new** opens that version's notes for customers (what is new, what changed, what was fixed). The notice shows once per person and version, on any device: it goes when you open the notes or close it. When several versions came out meanwhile, you see the notes of each one you have not seen. The notes stay in your account menu, under your name (**What's new in version …**). They are written in Italian.
 
+**A newer version is available.** When a version newer than the one installed is out, the **Overview** of owners and admins says so at the top: "Version … is available". **What changes** opens the notes for customers of the versions out meanwhile, including the part **Prima di aggiornare** to read first. Below is the command with which whoever manages the server updates it, with **Copy**; when the installation names none, it is updated as that installation's guide says. The server asks the product's public site at most once a day and sends only its version number; `UPDATE_CHECK=false` turns it off (for example on a server without internet). On an installation with several organizations the notice does not show: whoever runs the server updates it.
+
 ## A weekly routine
 
 About half an hour a week keeps the assistant improving:

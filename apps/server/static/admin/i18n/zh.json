@@ -3144,5 +3144,11 @@
 "What's new": "新内容",
 "Version {0} is installed.": "已安装版本 {0}。",
 "See what changed for you.": "查看对你有哪些变化。",
-"Close the notice": "关闭通知"
+"Close the notice": "关闭通知",
+"Version {0} is available": "版本 {0} 已发布",
+"This installation runs version {0}.": "此安装运行的是版本 {0}。",
+"What changes": "有哪些变化",
+"Before updating, read the part «Prima di aggiornare» of the notes.": "更新前，请先阅读说明中的「Prima di aggiornare」部分。",
+"Whoever manages the server updates it with this command:": "服务器管理员使用以下命令更新：",
+"Whoever manages the server updates it as the guide of this installation says.": "服务器管理员按本安装的指南进行更新。"
 }

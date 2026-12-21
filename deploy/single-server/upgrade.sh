@@ -30,6 +30,9 @@ addenv() {
 # the compose file's defaults can change later (1.0.48) without reaching another database or volume.
 grep -q '^POSTGRES_DB=' .env || addenv POSTGRES_DB embed_assistant  # alias until 1.0.48
 grep -q '^COMPOSE_PROJECT_NAME=' .env || addenv COMPOSE_PROJECT_NAME "$(basename "$PWD" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//')"
+# The command the console shows with a newer version (1.0.55), {version} replaced by it. Quoted: backup.sh reads .env
+# as shell, and Docker Compose takes the quotes off.
+grep -q '^UPDATE_COMMAND=' .env || addenv UPDATE_COMMAND "'sudo $PWD/upgrade.sh {version}'"
 
 # The version line is M_AI_A_VERSION; a compose file from before 1.0.45 (not replaced by install.sh
 # since) reads EMBED_ASSISTANT_VERSION only, so that one stays while it is there (until 1.0.48).

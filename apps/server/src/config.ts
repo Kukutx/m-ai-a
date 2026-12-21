@@ -303,6 +303,26 @@ const EnvSchema = z.object({
    */
   GUIDE_DIR: z.string().optional(),
   /**
+   * Whether the server asks, at most once a day, whether a newer version of the product is published, so the console's
+   * Overview can tell owners and admins (1.0.55). Off for servers without internet, or when nobody should be told.
+   */
+  UPDATE_CHECK: bool.default(true),
+  /**
+   * Where the newest published version is read: JSON with `tag_name` (a GitHub release, the default) or `version`. The
+   * request carries nothing but a User-Agent with the running version.
+   */
+  UPDATE_CHECK_URL: z.string().url().default("https://api.github.com/repos/Kukutx/m-ai-a/releases/latest"),
+  /**
+   * The notes for customers of the versions after this one (their «Novità per i clienti»): a novita.md, with `{tag}` and
+   * `{version}` replaced by the newest version's.
+   */
+  UPDATE_NOTES_URL: z.string().default("https://raw.githubusercontent.com/Kukutx/m-ai-a/{tag}/docs/guide/it/novita.md"),
+  /**
+   * The command that updates this installation, shown with the new version, `{version}` replaced by it: each way of
+   * installing sets its own (deploy/single-server sets its `upgrade.sh`). Unset: the console points to the guide.
+   */
+  UPDATE_COMMAND: z.string().trim().min(1).max(500).optional(),
+  /**
    * Enables the platform API (`/v1/platform/*`: create, suspend and delete
    * tenants) for this bearer token. Unset = the platform API does not exist.
    */

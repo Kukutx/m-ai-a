@@ -718,6 +718,8 @@ Usalo per sapere chi ha modificato un assistente e quando, per verificare con il
 
 **Novità della versione.** Dopo un aggiornamento, in cima alle pagine compare un avviso con la versione installata: **Novità** apre le note per i clienti di quella versione (che cosa è nuovo, che cosa cambia, che cosa è stato corretto). L'avviso compare una sola volta per persona e per versione, su qualsiasi dispositivo: sparisce quando apri le note o quando lo chiudi. Se nel frattempo sono uscite più versioni, vedi le note di tutte quelle che non hai ancora visto. Le note restano disponibili nel menu del tuo account, sotto il tuo nome (**Novità della versione …**). Sono scritte in italiano.
 
+**Nuova versione disponibile.** Quando è uscita una versione più nuova di quella installata, la **Panoramica** di proprietari e amministratori lo dice in cima: «È disponibile la versione …». **Che cosa cambia** apre le note per i clienti delle versioni uscite nel frattempo, compresa la parte **Prima di aggiornare** da leggere prima. Sotto c'è il comando con cui chi gestisce il server lo aggiorna, con **Copia**; se l'installazione non ne indica uno, si aggiorna come dice la guida di quell'installazione. Il server controlla al massimo una volta al giorno sul sito pubblico del prodotto e invia solo il numero della sua versione; si spegne con `UPDATE_CHECK=false` (per esempio su un server senza internet). Su un'installazione con più organizzazioni l'avviso non compare: il server lo aggiorna chi lo gestisce.
+
 ## Una routine settimanale
 
 Mezz'ora alla settimana basta per migliorare l'assistente con continuità:

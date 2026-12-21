@@ -31,6 +31,7 @@ import { chatRoutes } from "./routes/chat.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
 import { consoleHelpRoutes } from "./routes/consoleHelp.js";
+import { updatesRoutes } from "./routes/updates.js";
 import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
@@ -56,6 +57,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   searchRoutes(app, s);
   helpRoutes(app, s);
   consoleHelpRoutes(app, s);
+  updatesRoutes(app, s);
   adminRoutes(app, s, widgets);
   adminAgentRoutes(app, s);
   adminMcpRoutes(app, s);
