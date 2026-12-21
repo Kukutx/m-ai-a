@@ -3,7 +3,7 @@
  * the caller is signed in, and a signed-in upload of a large file still passes, with or without Content-Length.
  * Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
-import { KNOWLEDGE_FILE_MAX_BYTES } from "@m-ai-a/protocol";
+import { ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, KNOWLEDGE_FILE_MAX_BYTES } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -18,6 +18,7 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const MB = 1024 * 1024;
+const ORIGIN = "https://www.comune.example.org";
 
 /**
  * A body sent without a length (as chunked), made in 64 KiB parts only as they are read: `taken()` is how many bytes
@@ -58,6 +59,8 @@ describe.skipIf(!DB)("request bodies before and after sign-in (postgres)", () =>
   let adminKey: string;
   let sourceId: string;
   let assistantId: string;
+  let visitor: string;
+  let conversationId: string;
 
   /** A request with a streamed body (no Content-Length unless given in `headers`). */
   const send = (method: string, path: string, body: ReadableStream<Uint8Array>, headers: Record<string, string> = {}) =>
@@ -82,6 +85,16 @@ describe.skipIf(!DB)("request bodies before and after sign-in (postgres)", () =>
     const a = await app.request("/v1/admin/assistants", { method: "POST", headers: auth, body: JSON.stringify({ name: "Sportello" }) });
     expect(a.status).toBe(201);
     assistantId = ((await a.json()) as { id: string }).id;
+    const w = await app.request("/v1/admin/widgets", { method: "POST", headers: auth, body: JSON.stringify({ assistantId, name: "Portale", allowedOrigins: [ORIGIN], features: { attachments: true } }) });
+    expect(w.status).toBe(201);
+    const widgetId = ((await w.json()) as { widget: { id: string } }).widget.id;
+    const visit = { origin: ORIGIN, "content-type": "application/json" };
+    const ses = await app.request("/v1/sessions", { method: "POST", headers: visit, body: JSON.stringify({ widgetId, anonymousId: "body-limits-visitor-abcdefghij" }) });
+    expect(ses.status).toBe(201);
+    visitor = ((await ses.json()) as { token: string }).token;
+    const conv = await app.request("/v1/conversations", { method: "POST", headers: { ...visit, authorization: `Bearer ${visitor}` }, body: "{}" });
+    expect(conv.status).toBe(201);
+    conversationId = ((await conv.json()) as { id: string }).id;
   });
 
   afterAll(async () => {
@@ -129,6 +142,16 @@ describe.skipIf(!DB)("request bodies before and after sign-in (postgres)", () =>
       expect(res.status).toBe(200);
       expect(((await res.json()) as { results: unknown[] }).results).toMatchObject([{ name: "grande.md", documentId: null, code: "file_too_large" }]);
     }
+  });
+
+  it("still bounds a signed-in visitor's attachment sent without a length, reading no more than its limit", async () => {
+    const limit = Math.max(ATTACHMENT_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES);
+    const body = countedBody(30 * MB, 120);
+    const res = await send("POST", `/v1/conversations/${conversationId}/attachments?name=note.txt`, body.stream, { origin: ORIGIN, authorization: `Bearer ${visitor}`, "content-type": "text/plain" });
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("file_too_large");
+    expect(body.taken()).toBeLessThan(limit + MB);
+    await body.stream.cancel().catch(() => {});
   });
 
   it("still bounds what a signed-in caller sends without a length, after sign-in", async () => {
