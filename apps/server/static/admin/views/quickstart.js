@@ -73,7 +73,7 @@ export async function quickStart(signal) {
   const [templates, own, existing] = await Promise.all([
     api("GET", `/assistant-templates?locale=${LANG}`).catch(() => []),
     locale === LANG ? null : api("GET", `/assistant-templates?locale=${locale}`).catch(() => null),
-    // null: not read now; a suggested name is checked again before Create.
+    // Not read: the suggestion is the template's name, which the server makes free as it creates the assistant.
     api("GET", "/assistants").catch(() => null),
   ]);
   const ownOf = (t) => (t.id && own?.find((o) => o.id === t.id)) || t;
@@ -109,7 +109,8 @@ export async function quickStart(signal) {
     while (taken.has(`${name} (${n})`)) n++;
     return `${name} (${n})`;
   };
-  const defaultName = (t) => unique(t?.id ? ownOf(t).name : tx("Assistant"));
+  const baseName = (t) => (t?.id ? ownOf(t).name : tx("Assistant"));
+  const defaultName = (t) => unique(baseName(t));
   const f = {
     website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: tx("e.g. {0}", "https://www.example.com") }),
     name: h("input", { required: true, maxlength: 100, value: defaultName(picked) }),
@@ -134,20 +135,13 @@ export async function quickStart(signal) {
             msg.replaceChildren(notice(tx("That does not look like a web address. Try something like https://www.example.com."), true));
             return f.website.focus();
           }
-          // A suggested name is checked again: another setup may have taken it meanwhile, or the list was not read when
-          // the dialog opened. A new suggestion is shown, and Create used again, before anything is created.
-          if (!made.assistant && f.name.value === defaultName(picked)) {
-            for (const a of (await api("GET", "/assistants").catch(() => null)) ?? []) taken.add(a.name);
-            const fresh = defaultName(picked);
-            if (fresh !== f.name.value) {
-              f.name.value = fresh;
-              msg.replaceChildren(notice(tx("Another assistant has this name now. Suggested instead: {0}. Press Create to use it.", fresh)));
-              return f.name.focus();
-            }
-          }
+          // The suggestion, left as it is, goes as one: the server takes its first free «name (n)» in the same step as it
+          // creates the assistant, so another setup meanwhile, or a list not read, never gives two assistants one name,
+          // and nothing waits in between. A name typed is created as typed.
+          const suggested = f.name.value === defaultName(picked);
           msg.replaceChildren(notice(tx("Creating…")));
           try {
-            const result = await create(ownOf(picked), s, f.name.value.trim(), made, textsLanguage);
+            const result = await create(ownOf(picked), s, suggested ? baseName(picked) : f.name.value.trim(), made, textsLanguage, suggested);
             clean();
             const shown = done(result, s);
             form.replaceWith(shown);
@@ -181,7 +175,7 @@ export async function quickStart(signal) {
  * Knowledge, then the assistant that answers from it, then the widget that shows it. Each step
  * is kept in `made`, so a retry after a failure skips what already exists.
  */
-async function create(t, s, name, made, templateLanguage) {
+async function create(t, s, name, made, templateLanguage, suggested = false) {
   made.sourceIds ??= s ? [(await api("POST", "/sources", { name: s.host.slice(0, 100), type: "website", url: s.url, maxPages: 200, syncIntervalHours: 168 })).id] : [];
   const sourceIds = made.sourceIds;
   const x = t.assistant;
@@ -191,6 +185,7 @@ async function create(t, s, name, made, templateLanguage) {
   const starting = newAssistantTexts();
   made.assistant ??= await api("POST", "/assistants", {
     name,
+    ...(suggested ? { nameIsSuggestion: true } : {}),
     sourceIds,
     // The language its texts are written in: the template's, else the installation's.
     mainLanguage: x ? templateLanguage : language,
@@ -227,7 +222,8 @@ async function create(t, s, name, made, templateLanguage) {
   const origins = [...new Set([...(s ? [s.origin] : []), location.origin])];
   const widget = await api("POST", "/widgets", {
     assistantId: assistant.id,
-    name: (s ? s.host : name).slice(0, 100),
+    // The name the server gave the assistant: a suggestion it numbered names the widget the same way.
+    name: (s ? s.host : assistant.name).slice(0, 100),
     allowedOrigins: origins,
     // A template's own choice, else the language of the assistant's texts (the installation's without a template):
     // a template without texts in the installation's language gives an English widget, not mixed languages.

@@ -833,6 +833,13 @@ const suggestsAny = (r: AssistantRow) => {
 };
 
 export async function createAssistant(sql: Tx, tenantId: string, given: AssistantInput, meta: ChangeMeta = {}): Promise<AssistantRow> {
+  // A suggested name is checked and inserted under one lock per tenant: two setups at once never get the same one.
+  if (given.nameIsSuggestion) {
+    if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => createAssistant(tx, tenantId, given, meta));
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`assistant-name:${tenantId}`}, 0))`;
+    const taken = new Set((await sql<{ name: string }[]>`SELECT name FROM assistants WHERE tenant_id = ${tenantId}`).map((r) => r.name));
+    given = { ...given, name: freeName(given.name, taken) };
+  }
   const input = { ...given, handoff: storedHandoff(given.handoff), guardrails: storedGuardrails(given.guardrails) };
   const id = newId("ast");
   const rows = await sql<AssistantRow[]>`
@@ -852,6 +859,19 @@ export async function createAssistant(sql: Tx, tenantId: string, given: Assistan
   await recordVersion(sql, rows[0]!, meta);
   if (suggestsAny(rows[0]!)) await requestSuggestionCheck(sql, tenantId, id);
   return rows[0]!;
+}
+
+/** `name`, or when another has it the first free «name (n)», n from 2, as the console suggests; within 100 characters. */
+export function freeName(name: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(name)) return name;
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`;
+    // Never half of a character such as an emoji: a lone surrogate is stored as U+FFFD, and the name would no longer match.
+    let stem = name.slice(0, 100 - suffix.length);
+    if (/[\uD800-\uDBFF]$/.test(stem)) stem = stem.slice(0, -1);
+    const next = `${stem.trimEnd()}${suffix}`;
+    if (!taken.has(next)) return next;
+  }
 }
 
 export async function updateAssistant(
