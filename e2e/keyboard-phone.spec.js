@@ -126,7 +126,7 @@ test.describe("a landscape phone with its keyboard open", () => {
   });
 
   for (const preset of ["default", "institutional"]) {
-    test(`${preset}: a question of many lines leaves the header and the send button in view at 160-240 px`, async ({ page }) => {
+    test(`${preset}: a question of many lines, files and a hint leave the header and the send button in view at 160-240 px`, async ({ page }) => {
       const w = await town.widget(page.request, { preset });
       await page.addInitScript(fakeViewport);
       await page.setViewportSize({ width: 800, height: 400 });
@@ -136,7 +136,25 @@ test.describe("a landscape phone with its keyboard open", () => {
       await expect(panel).toHaveClass(/ga-open/);
       const input = panel.getByRole("textbox").last();
       await input.fill(Array.from({ length: 9 }, (_, i) => `Line ${i + 1} of a long question`).join("\n"));
-      for (const visible of [160, 200, 240]) {
+      // Files waiting to be sent, the hint under them and an upload error, as the widget draws them (put in the page
+      // here: the built-in answers take no files).
+      await panel.evaluate((p) => {
+        const tray = p.querySelector(".ga-tray");
+        tray.hidden = false;
+        for (let i = 0; i < 3; i++) {
+          const item = document.createElement("div");
+          item.className = "ga-tray-item";
+          tray.appendChild(item);
+        }
+        const error = document.createElement("div");
+        error.className = "ga-tray-error";
+        error.textContent = "One file could not be sent.";
+        tray.appendChild(error);
+        const hint = p.querySelector(".ga-attach-hint");
+        hint.hidden = false;
+        hint.textContent = "Pictures and PDF files up to 10 MB.";
+      });
+      for (const visible of [160, 180, 200, 240]) {
         await page.evaluate(([v]) => window.__keyboard(v, 0), [visible]);
         await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(visible);
         const fit = await panel.evaluate((p) => {
@@ -144,12 +162,23 @@ test.describe("a landscape phone with its keyboard open", () => {
           const send = p.querySelector(".ga-send").getBoundingClientRect();
           const head = p.querySelector(".ga-header").getBoundingClientRect();
           const field = p.querySelector(".ga-input").getBoundingClientRect();
-          return { bottom: r.bottom, send: send.bottom, sendTop: send.top, head: head.bottom, field: field.height };
+          const footer = p.querySelector(".ga-footer");
+          return {
+            bottom: r.bottom,
+            send: send.bottom,
+            sendTop: send.top,
+            head: head.bottom,
+            field: field.height,
+            footerFits: footer.scrollHeight <= footer.clientHeight + 1,
+            footerScrolls: getComputedStyle(footer).overflowY === "auto" && footer.scrollHeight > footer.clientHeight,
+          };
         });
         expect(fit.send, `${visible}px`).toBeLessThanOrEqual(fit.bottom + 0.5);
         expect(fit.sendTop, `${visible}px`).toBeGreaterThanOrEqual(fit.head);
         // The box still shows at least a line of what is being written.
         expect(fit.field, `${visible}px`).toBeGreaterThanOrEqual(24);
+        // The files are not lost: their part of the footer scrolls.
+        expect(fit.footerScrolls || fit.footerFits, `${visible}px`).toBe(true);
       }
     });
   }

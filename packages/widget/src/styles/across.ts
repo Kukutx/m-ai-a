@@ -24,12 +24,15 @@ export const ACROSS = /* css */ `
    visible part of the page: 100dvh, and with a keyboard open the visual viewport (viewport-fit.ts), so the message
    box stays above the keyboard. Full screen, the height does not animate (a conversation kept at its end would slip
    while it did), and the message box grows at most to what leaves the header, the send button and a little of the
-   conversation in view (a landscape phone with its keyboard open has 160-240px). Keep the full-screen query in sync
-   with FULLSCREEN in app.ts. */
+   conversation in view (a landscape phone with its keyboard open has 160-240px). When even then the footer has more
+   than fits (files waiting to be sent, a hint, an error), it scrolls in its own box and the message box with the send
+   button stays at its bottom. Keep the full-screen query in sync with FULLSCREEN in app.ts. */
 @media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
 @media (max-width:640px),(max-height:500px){
   .ga-panel:not(.ga-inline){height:100dvh;transition-property:opacity,transform}
   .ga-panel:not(.ga-inline) .ga-input{max-height:max(36px,min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
+  .ga-panel:not(.ga-inline) .ga-footer{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  .ga-panel:not(.ga-inline) .ga-composer{position:sticky;bottom:0;z-index:1}
   .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
   @supports selector(:has(a)){.ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
     .ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}}
