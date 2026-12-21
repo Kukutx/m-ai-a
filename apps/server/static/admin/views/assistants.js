@@ -209,11 +209,13 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   };
   for (const [k, path] of Object.entries(PATHS)) f[k].name = path;
   // New assistants can start from a template for a common use; it only fills the fields below.
-  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("Blank assistant") }));
+  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("General assistant") }));
+  // The template's name the form filled in: saved unchanged, it goes as a suggestion the server numbers when taken.
+  let filledName = null;
   // The field's hint (lib/form.js field), changed with the template chosen.
   const templateHint = h("span", { text: tx("Fills instructions, texts and settings for a common use. You can change everything afterwards.") });
   if (templatePick) {
-    // "Blank assistant" puts back what the form started with.
+    // "General assistant" puts back what the form started with.
     const blank = {
       name: f.name.value, mainLanguage: f.mainLanguage.value, instructions: f.instructions.value, greeting: f.greeting.value, suggestions: f.suggestions.value,
       placeholder: f.placeholder.value, disclaimer: f.disclaimer.value, handoffEnabled: f.handoffEnabled.checked,
@@ -240,6 +242,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             for (const k of ["mainLanguage", "instructions", "greeting", "suggestions", "placeholder", "disclaimer", "handoffMessage", "handoffAgentName", "tone", "length", "blockedTopics", "refusalMessage"]) f[k].value = blank[k];
             for (const k of ["handoffEnabled", "redactPii", "promptInjection", "moderation"]) f[k].checked = blank[k];
             if (names.has(f.name.value)) f.name.value = blank.name;
+            filledName = null;
             templateHint.textContent = blank.hint;
             templatePick.dispatchEvent(new Event("input", { bubbles: true }));
             return;
@@ -252,7 +255,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           // The main texts' language is the one the template's texts are in (English when it has none in the chosen one).
           f.mainLanguage.value = listed ? locale : LANG;
           const x = own.assistant;
-          if (!f.name.value.trim() || names.has(f.name.value)) f.name.value = own.name;
+          if (!f.name.value.trim() || names.has(f.name.value)) f.name.value = filledName = own.name;
           f.instructions.value = x.instructions;
           f.greeting.value = x.greeting;
           f.suggestions.value = x.suggestions.join("\n");
@@ -306,7 +309,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // A feed of suggested questions holds no knowledge: it is chosen under "Also show".
   const sourceChecks = sources.filter((s) => s.type !== "suggestions").map((s) => {
     const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
-    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge", text: s.access.join(", ") }));
+    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", text: s.access.join(", ") }));
   });
   /** Assigned items the form has no box for that the server said no longer exist: left out of the next save. */
   const gone = new Set();
@@ -680,6 +683,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             ...(f.changeNote.value.trim() ? { changeNote: f.changeNote.value.trim() } : {}),
             // The template it starts from: the readiness check compares its safeguards with the template's.
             ...(templatePick?.value ? { templateId: templatePick.value } : {}),
+            ...(filledName && f.name.value.trim() === filledName ? { nameIsSuggestion: true } : {}),
           };
           if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
           if (JSON.stringify(body.handoff.messages) === openedMessages) delete body.handoff.messages;
