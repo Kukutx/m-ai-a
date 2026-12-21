@@ -83,6 +83,8 @@ describe("presets", () => {
     expect(presetName("PA")).toBe("institutional");
     expect(presetName("unknown")).toBe("default");
     expect(presetName("toString")).toBe("default");
+    // Only the presets' own names: none that every object inherits.
+    for (const inherited of ["constructor", "__proto__", "hasOwnProperty", "valueOf"]) expect(presetName(inherited), inherited).toBe("default");
     expect(presetName(undefined)).toBe("default");
   });
 
@@ -269,6 +271,18 @@ describe("theme resolution", () => {
     expect(resolveTheme({ preset: "institutional", zIndex: 99 }, undefined, false, "#2563eb").zIndex).toBe(99);
     expect(resolveTheme({}, undefined, false, "#2563eb").zIndex).toBe(DEFAULT_Z_INDEX);
     expect(resolveTheme({ zIndex: -5 }, { zIndex: 1.5 }, false, "#2563eb").zIndex).toBe(DEFAULT_Z_INDEX);
+  });
+
+  it("offsets: embed option > saved, each a whole number from 0 to 400, and 0 is a value", () => {
+    const at = (o: Parameters<typeof resolveTheme>[0], saved?: Parameters<typeof resolveTheme>[1]) => {
+      const s = resolveTheme(o, saved, false, "#2563eb");
+      return [s.offsetX, s.offsetY];
+    };
+    expect(at({ offsetX: 0, offsetY: 400 }, { offsetX: 30, offsetY: 40 })).toEqual([0, 400]);
+    expect(at({}, { offsetX: 30, offsetY: 0 })).toEqual([30, 0]);
+    expect(at({ offsetX: 401, offsetY: -1 }, { offsetX: 30, offsetY: 40 })).toEqual([30, 40]);
+    expect(at({ offsetX: 1.5 }, { offsetX: null, offsetY: 2.5 })).toEqual([undefined, undefined]);
+    expect(at({}, undefined)).toEqual([undefined, undefined]);
   });
 
   it("open panel z-index: embed option > saved > preset > default, apart from the button's (chat UI only)", () => {
