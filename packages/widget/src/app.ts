@@ -690,9 +690,10 @@ class App {
     this.keepCard = null;
   }
 
-  /** A person is asked for or answers in the conversation on screen. */
+  /** A person is asked for (also a request still on its way) or answers in the conversation on screen. */
   private helped(): boolean {
-    return this.chat.human.mode === "human" || this.chat.human.pending;
+    const { human } = this.chat;
+    return human.mode === "human" || human.pending || human.requesting;
   }
 
   /** The question removed with the banners of a view the visitor left: a Yes still waiting writes nothing. */
@@ -1179,9 +1180,11 @@ class App {
       // With the close question on, the server closes this tab's id to it first (Client.keep); one kept on this device.
       const replaces = client.replacesKept(id);
       client.asked(id); // chosen: not asked at the close, also while the server answers
-      // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile.
+      // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile
+      // (also one still on its way, or one that failed or ended since).
       const was = this.helped();
-      const current = () => this.chat.conversationId === id && this.helped() === was;
+      const began = this.chat.human.began;
+      const current = () => this.chat.conversationId === id && this.helped() === was && this.chat.human.began === began;
       const until = await client.keep(id, current);
       if (!current()) return;
       if (until === null) return void (this.syncKeep(), this.showBanner(t.errorGeneric)); // or storage full or blocked meanwhile
@@ -1739,6 +1742,7 @@ class App {
       !chat.isHeld &&
       chat.human.mode !== "human" &&
       !chat.human.pending &&
+      !chat.human.requesting &&
       // An answer (the assistant's or a person's) means a question before it.
       chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && !!v.content) &&
       this.client.mayAskKeep(id)
@@ -1770,12 +1774,14 @@ class App {
       h("div", { class: "ga-confirm-row" }, yes, no),
     ));
     let saving = false;
+    // Requests for a person begun so far: one begun while the card asks (also one on its way, failed or ended) decides.
+    const began = chat.human.began;
     yes.addEventListener("click", () => {
       if (saving) return;
       saving = true;
       // Written only while this choice stands when the server answers: the card still asks (not after No, a close, New
       // conversation, a request for a person or another view), about this conversation.
-      const current = () => this.keepCard === card && chat.conversationId === id && !this.helped();
+      const current = () => this.keepCard === card && chat.conversationId === id && !this.helped() && chat.human.began === began;
       void client.keep(id, current).then((until) => {
         saving = false;
         if (!current()) return;
@@ -1791,8 +1797,8 @@ class App {
       });
     });
     no.addEventListener("click", () => {
-      // A person took it up meanwhile: it stays.
-      const human = chat.human.mode === "human" || chat.human.pending;
+      // A person took it up meanwhile, or was asked for: it stays.
+      const human = this.helped() || chat.human.began !== began;
       if (!human && chat.conversationId === id) this.clearChat();
       if (close) this.close();
       // A Yes still waiting for the server writes nothing now.

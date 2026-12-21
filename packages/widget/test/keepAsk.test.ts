@@ -48,6 +48,9 @@ let closeGate: Promise<void> | null = null;
 let configExtra: Json = {};
 /** revoke-identity's next answers, in turn (0: no network; 401: the session past its time); then it ends the id. */
 let revokeFails: number[] = [];
+/** A request for a person is answered when this resolves, else at once; `handoffFails`: refused (a server error). */
+let handoffGate: Promise<void> | null = null;
+let handoffFails = false;
 
 /** The server; `conv`: more of conv_1 (a person asked for or answering); `theme`: more of the widget's look; `failing`: no answer comes. */
 function server(features: Json, conv: Json = {}, theme: Json = {}, failing = false) {
@@ -90,7 +93,11 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
         closedIds[anon] = "conv_1";
         return json({ conversationId: "conv_1", until: new Date(Date.now() + 7 * 86_400_000).toISOString() });
       }
-      if (path === "/v1/conversations/conv_1/handoff" && method === "POST") return json({ message: "Richiesta inoltrata.", url: null, requestedAt: OLD, expiresAt: null });
+      if (path === "/v1/conversations/conv_1/handoff" && method === "POST") {
+        if (handoffGate) await handoffGate;
+        if (handoffFails) return json({ error: { code: "internal_error", message: "no" } }, 500);
+        return json({ message: "Richiesta inoltrata.", url: null, requestedAt: OLD, expiresAt: null });
+      }
       // The conversation's own events: open, nothing comes.
       if (path === "/v1/conversations/conv_1/events") return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start() {} }) } as unknown as Response;
       if (path === "/v1/conversations/conv_1/revoke-identity") {
@@ -204,6 +211,8 @@ beforeEach(() => {
   closeGate = null;
   configExtra = {};
   revokeFails = [];
+  handoffGate = null;
+  handoffFails = false;
 });
 
 afterEach(() => {
@@ -1027,6 +1036,64 @@ describe("the choice to keep, answered late by the server (1.0.55)", () => {
     await until(() => closing(sent) === 1);
     w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
     await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+    await settle();
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  /** The request for a person held until the returned function is called (a slow network). */
+  const holdHandoff = () => {
+    let release!: () => void;
+    handoffGate = new Promise<void>((r) => (release = r));
+    return () => release();
+  };
+  const askPerson = async (w: W, sent: { path: string }[]) => {
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+  };
+
+  it("the menu's Keep, then a request for a person still on its way when Keep is answered: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    const sent = server(ASK);
+    const release = hold();
+    const handoff = holdHandoff();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    await askPerson(w, sent);
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    handoff();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("Yes, then a request for a person still on its way when Yes is answered: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    const { w, sent, release } = await yesPending();
+    const handoff = holdHandoff();
+    await askPerson(w, sent);
+    release();
+    await settle();
+    expect(kept()).toEqual([]);
+    handoff();
+    await settle();
+    expect(kept()).toEqual([]);
+  });
+
+  it("the menu's Keep, then a request for a person that failed before Keep is answered: nothing is written", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    handoffFails = true;
+    const sent = server(ASK);
+    const release = hold();
+    const w = mount();
+    await ask(w);
+    (await keepItem(w)).click();
+    await until(() => closing(sent) === 1);
+    await askPerson(w, sent);
     await settle();
     release();
     await settle();
