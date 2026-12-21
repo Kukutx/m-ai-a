@@ -399,6 +399,28 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("two moves from the same view: the first stands, the stale one is 409 changed with where the request is now", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    const sociale = await team("Sociale");
+    try {
+      const { conv } = await waiting("main", tributi.id);
+      // Both saw it waiting in Tributi.
+      const seen = { fromTeamId: tributi.id, ifHandledBy: null };
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, note: "Certificato", ...seen }, 200, people.tributi.token);
+      const stale = await admin("POST", `/conversations/${conv}/transfer`, { teamId: sociale.id, ...seen }, 409, people.anagrafe.token);
+      expect(stale.error.details).toMatchObject({ reason: "changed", team: { id: anagrafe.id, name: "Anagrafe" } });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: anagrafe.id, name: "Anagrafe" });
+      const moves = (await admin("GET", `/conversations/${conv}/teams`, undefined, 200)).filter((e: { kind: string }) => e.kind === "transferred");
+      expect(moves.map((e: { team: { id: string } }) => e.team.id)).toEqual([anagrafe.id]);
+      // From where it is now: moved.
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: sociale.id, fromTeamId: anagrafe.id }, 200, people.anagrafe.token);
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
   it("alerts a group's request to its members (to everyone when none of them may answer it), and the new group's on a move", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     const empty = await team("Anagrafe");

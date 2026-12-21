@@ -602,6 +602,11 @@ export const TransferInput = z.object({
    * changes, 409 `already_handled`. Left out: no check.
    */
   ifHandledBy: Id.nullable().optional(),
+  /**
+   * The group the caller saw the request in (null: the general queue). Moved meanwhile by someone else: nothing
+   * changes, 409 `changed` with the group it is in now (`team`). Left out: no check.
+   */
+  fromTeamId: Id.nullable().optional(),
 });
 export type TransferInput = z.infer<typeof TransferInput>;
 
