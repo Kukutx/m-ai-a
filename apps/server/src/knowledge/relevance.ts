@@ -144,7 +144,12 @@ function matchOf(q: { words: Term[]; cjk: string[] }, p: Judged, similarity: num
     if (place === 2) inHead += weight;
     else if (place === 1) inText += weight;
   };
-  for (const t of q.words) count(1, Math.max(placeOf(t, head, body), equivalentPlace(t, p.equivalents, head, body)) as Place);
+  // A glossary term counts only for a word the passage lacks: it bridges another wording, it never moves a word the
+  // passage has in its text up to its title ("città" in a title is not "comune" in it).
+  for (const t of q.words) {
+    const own = placeOf(t, head, body);
+    count(1, own || equivalentPlace(t, p.equivalents, head));
+  }
   for (const piece of q.cjk) for (const place of cjkPlaces(piece, head, body)) count(CJK_CHAR, place);
   if (!total) return { topic: null, similarity };
   // Rounded, so a share such as 3/4 compares with the floor exactly.
@@ -152,18 +157,23 @@ function matchOf(q: { words: Term[]; cjk: string[] }, p: Judged, similarity: num
 }
 
 /**
- * Where the passage holds a search glossary term that stands for the question's word (1.0.55, retrieve.ts): in the
- * title or heading when all its words are there, as text when they are in the passage, 0 without one.
+ * Where the passage holds a search glossary term that stands for the question's word (1.0.55, retrieve.ts), for a word
+ * it does not hold itself: in the title or heading when all its words are there, else 0. A term only in the text is too weak a sign that the passage
+ * is about the question ("con SPID o CIE" in an answer about signing in), so it counts for nothing.
  */
-function equivalentPlace(t: Term, equivalents: Judged["equivalents"], head: Words, body: Words): Place {
-  let place: Place = 0;
+function equivalentPlace(t: Term, equivalents: Judged["equivalents"], head: Words): Place {
   const word = stripAccents(t.word);
   for (const e of equivalents ?? []) {
     if (!e.stands.some((s) => stripAccents(stem(s)) === word || stripAccents(s) === word)) continue;
     if (e.words.every((w) => found(w, head))) return 2;
-    if (e.words.every((w) => found(w, head) || found(w, body))) place = 1;
   }
-  return place;
+  return 0;
+}
+
+/** Whether the passage's title or heading (a verified answer's question lines too) holds a search glossary term it carries. */
+function equivalentInHead(p: Judged): boolean {
+  const head = words(`${p.title} ${p.heading ?? ""} ${p.verified ? questionPart(p) : ""}`);
+  return (p.equivalents ?? []).some((e) => e.words.every((w) => found(w, head)));
 }
 
 /** How an answer that only quotes passages judges them. */
@@ -186,7 +196,15 @@ export interface QuoteRules {
 export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): SourcePassage[] {
   if (rules.floor <= 0) return passages;
   const q = questionParts(rules.query);
-  const fits = (p: SourcePassage) => quotable(matchOf(q, p, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+  const judged = (p: SourcePassage, glossary: boolean) =>
+    quotable(matchOf(q, glossary ? p : { ...p, equivalents: undefined }, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+  // The search glossary (1.0.55) helps only an answer that would quote nothing without it: when the question's own
+  // passages, judged by their own words, give something to quote, the answer quotes as without a glossary. Then a
+  // passage only the glossary found is quoted only when its title or heading holds the glossary's term: else it may be
+  // about something else that its words share with the question ("quanto costa" a certificate).
+  const own = (p: SourcePassage) => !p.glossary && judged(p, false);
+  const bridged = !passages.some((p) => own(p) || !!p.copies?.some(own));
+  const fits = (p: SourcePassage) => (bridged ? (!p.glossary || equivalentInHead(p)) && judged(p, true) : own(p));
   const key = (p: SourcePassage) => `${p.documentId} ${p.content}`;
   const quoted = new Set<string>();
   const out: SourcePassage[] = [];

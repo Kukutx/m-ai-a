@@ -66,7 +66,8 @@ export async function checkText(deps: CheckDeps, a: AssistantRow, text: string, 
   return {
     answered: true,
     quotesReady: words.length > 0,
-    verifiedAnswerId: first.verified ? await verifiedAnswerOf(deps.sql, a.tenant_id, first) : null,
+    // A verified answer only the search glossary found answers another question sharing a term: not this one's answer.
+    verifiedAnswerId: first.verified && !first.glossary ? await verifiedAnswerOf(deps.sql, a.tenant_id, first) : null,
     targetFound: targetUrl ? now.some((p) => sameUrl(p.url, targetUrl)) : null,
   };
 }

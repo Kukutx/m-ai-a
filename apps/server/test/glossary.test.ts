@@ -28,8 +28,9 @@ import {
 } from "../src/knowledge/glossary.js";
 import { indexedText, questionLines } from "../src/knowledge/answerText.js";
 import { quotablePassages } from "../src/knowledge/relevance.js";
-import { GLOSSARY_EXTRA, GLOSSARY_TIME, glossaryHits, retrieve, withinTime } from "../src/knowledge/retrieve.js";
-import { quotedPassages } from "../src/models/extractive.js";
+import { GLOSSARY_EXTRA, GLOSSARY_TIME, glossaryHits, retrieve, withGlossaryPassages, withinTime } from "../src/knowledge/retrieve.js";
+import { ExtractiveChat, quotedPassages } from "../src/models/extractive.js";
+import type { ChatRequest } from "../src/models/types.js";
 import type { SourcePassage } from "../src/models/types.js";
 import { checkText } from "../src/suggestions/check.js";
 import { searchTokens, stem } from "../src/knowledge/tokenize.js";
@@ -115,12 +116,24 @@ describe("glossaryExpansion", () => {
     expect(alternatives("is the IT office open", it_)).toEqual([{ words: "informatica", stands: ["it"] }]);
   });
 
-  it("reads a capital dotted I and accents typed apart as the letters they are", () => {
-    const g = [group(["istanbul", "metropolis"]), group(["città vecchia", "old town"])];
-    expect(searchTokens("İstanbul İSTANBUL")).toEqual(["istanbul", "istanbul"]);
-    expect(alternatives("İstanbul", g)).toEqual([{ words: "metropolis", stands: ["istanbul"] }]);
-    expect(alternatives("İSTANBUL hours", g)).toEqual([{ words: "metropolis", stands: ["istanbul"] }]);
+  it("reads a word as the stored pages do, and accents typed apart as the letters they are", () => {
+    const g = [group(["città vecchia", "old town"])];
+    // The pages were indexed with this reading (a capital dotted I included): a question reads the same.
+    expect(searchTokens("İstanbul")).toEqual(searchTokens("İSTANBUL"));
+    expect(searchTokens("İstanbul")).toEqual(["i\u0307stanbul"]);
     expect(alternatives("citta\u0300 vecchia", g)).toEqual([{ words: "old town", stands: ["città", "vecchia"] }]);
+  });
+
+  it("counts a matched term as one part of the question, with only the words the search keeps", () => {
+    const cie = [group(["CIE", "carta d'identità elettronica"])];
+    // «d'» is no word of the question: never a word a passage with «CIE» is credited.
+    expect(expand("ho perso il pin della carta d'identità elettronica", cie).alternatives).toMatchObject([
+      { words: ["cie"], stands: ["carta", "identità", "elettronica"], units: [["carta", "identità", "elettronica"]] },
+    ]);
+    // Overlapping terms of two groups are one part; a term made only of common words keeps its words.
+    const two = [group(["ufficio anagrafe", "registry office"]), group(["anagrafe", "servizi demografici"])];
+    expect(expand("orari ufficio anagrafe", two).units).toEqual([["ufficio", "anagrafe"]]);
+    expect(expand("is the IT office open", [group(["IT", "informatica"])]).units).toEqual([["it"]]);
   });
 
   it("shares the budget among groups with the same term, whatever their order, and names the term when saved", () => {
@@ -182,8 +195,9 @@ describe("alternativesQuery and glossaryCredit", () => {
   it("credits the question's words to a passage holding an alternative, as whole words, with or without accents", () => {
     const a = expand("old town hours", [group(["old town", "città vecchia"]), group(["oracle", "art"])]).alternatives;
     const credit = glossaryCredit(a, (w) => stem(w));
-    expect([...credit(searchTokens("Visite alla citta vecchia"))].sort()).toEqual(["old", "town"]);
-    expect([...credit(searchTokens("Visite alla Città Vecchia"))].sort()).toEqual(["old", "town"]);
+    // The term the question holds, as one part.
+    expect([...credit(searchTokens("Visite alla citta vecchia"))]).toEqual(["old town"]);
+    expect([...credit(searchTokens("Visite alla Città Vecchia"))]).toEqual(["old town"]);
     const b = expand("oracle", [group(["oracle", "art"])]).alternatives;
     expect([...glossaryCredit(b, (w) => stem(w))(searchTokens("An article"))]).toEqual([]);
     expect([...glossaryCredit(b, (w) => stem(w))(searchTokens("Modern art"))]).toEqual(["oracle"]);
@@ -202,24 +216,71 @@ describe("glossaryHits", () => {
   });
 });
 
+describe("withGlossaryPassages", () => {
+  const held: Record<string, number> = { o1: 1, o2: 1, o3: 2, g1: 2, g2: 1, m1: 2, m2: 3 };
+  const merge = (own: string[], extra: string[], moving: string[]) =>
+    withGlossaryPassages(own, extra, (x) => held[x]!, (x) => moving.includes(x));
+
+  it("puts a passage that moves before the first of the question's own that does not and holds fewer, and the others after", () => {
+    expect(merge(["o1", "o2"], ["g1", "g2"], ["g1", "g2"])).toEqual(["g1", "o1", "o2", "g2"]);
+    // One that does not move goes after the question's own, whatever it holds.
+    expect(merge(["o1", "o2"], ["g1"], [])).toEqual(["o1", "o2", "g1"]);
+    // Ties: the question's own first.
+    expect(merge(["o3", "o1"], ["g1"], ["g1"])).toEqual(["o3", "g1", "o1"]);
+  });
+
+  it("moves one of the question's own only up, so its place is the same whoever found it", () => {
+    expect(merge(["o1", "o2", "m1"], [], ["m1"])).toEqual(["m1", "o1", "o2"]);
+    // Never down: above one that holds more it stays where it was.
+    expect(merge(["o1", "m1", "o3"], [], ["m1"])).toEqual(["m1", "o1", "o3"]);
+    expect(merge(["o3", "m1", "o1"], [], ["m1"])).toEqual(["o3", "m1", "o1"]);
+    expect(merge(["o3", "o1", "m2"], ["g1"], ["m2", "g1"])).toEqual(["m2", "o3", "g1", "o1"]);
+  });
+});
+
 describe("quotes and the glossary", () => {
   const passage = (title: string, content: string, more: Partial<SourcePassage> = {}): SourcePassage => ({
     index: 1, chunkId: title, documentId: title, sourceId: "s", title, url: null, heading: title, content, published: null, modified: null, ...more,
   });
   const municipality = [{ words: ["municipality"], stands: ["registry"] }];
 
-  it("counts a question's word as held where the passage holds a glossary term for it, by the same weights", () => {
+  it("counts a glossary term in the title or heading as the question's word it stands for, only for a word the passage lacks", () => {
     const office = passage("Municipality office", "Certificates, Monday to Friday.");
     // Without the glossary's term, the passage has none of the question's words: not quoted.
     expect(quotablePassages([office], { query: "registry", floor: 0.25 })).toEqual([]);
     const held = { ...office, equivalents: municipality };
     expect(quotablePassages([held], { query: "registry", floor: 0.25 })).toEqual([held]);
-    // In the text only, as the question's own word there: half, and nothing without one in the title or heading.
-    const inText = passage("Office", "The municipality issues certificates.", { equivalents: municipality });
-    expect(quotablePassages([inText], { query: "registry certificates", floor: 0.25 })).toEqual([]);
-    expect(quotablePassages([{ ...inText, title: "Certificates", heading: "Certificates" }], { query: "registry certificates", floor: 0.75 })).toHaveLength(1);
+    // In the text only it counts for nothing ("con SPID o CIE" in an answer about signing in).
+    const inText = passage("Certificates", "The municipality issues certificates.", { equivalents: municipality });
+    expect(quotablePassages([inText], { query: "registry certificates", floor: 0.75 })).toEqual([]);
+    // It never moves a word the passage has in its text up to its title.
+    expect(quotablePassages([passage("Municipality office", "The registry is here.", { equivalents: municipality })], { query: "registry", floor: 0.25 })).toEqual([]);
     // A term for another word does not count.
     expect(quotablePassages([{ ...office, equivalents: [{ words: ["municipality"], stands: ["town"] }] }], { query: "registry", floor: 0.25 })).toEqual([]);
+  });
+
+  it("helps only an answer that would quote nothing without it, and quotes a glossary passage only with its term in the title or heading", () => {
+    const own = passage("Registry", "Certificates, Monday to Friday.");
+    const found = passage("Municipality office", "Certificates.", { glossary: true, equivalents: municipality });
+    // The question's own give something to quote: as without a glossary.
+    expect(quotablePassages([own, found], { query: "registry", floor: 0.25 }).map((p) => p.title)).toEqual(["Registry"]);
+    expect(quotablePassages([found, own], { query: "registry", floor: 0.25 }).map((p) => p.title)).toEqual(["Registry"]);
+    // They give nothing: the glossary's passage with its term in its heading is quoted, not one with it in its text only.
+    const elsewhere = passage("Certificates", "Ask the municipality.", { glossary: true, equivalents: municipality });
+    expect(quotablePassages([elsewhere, found], { query: "registry", floor: 0.25 }).map((p) => p.title)).toEqual(["Municipality office"]);
+  });
+
+  it("never quotes a verified answer only the glossary found alone", async () => {
+    const va = passage("Municipality office hours?", "Municipality office hours?\n\nMonday to Friday.", { verified: true, glossary: true, equivalents: municipality });
+    const page = passage("Municipality office", "Certificates, Monday to Friday.", { index: 2, equivalents: municipality });
+    const cited = async (sources: SourcePassage[]) => {
+      const req = { sources, question: "registry", quotesFloor: 0.25, language: "en", signal: new AbortController().signal, messages: [] } as unknown as ChatRequest;
+      for await (const c of new ExtractiveChat().stream(req)) if (c.type === "sources") return c.sources.map((s) => s.title);
+      return [];
+    };
+    expect(await cited([va, page])).toEqual(["Municipality office hours?", "Municipality office"]);
+    // The same answer found by the question's own words is the team's answer: quoted alone.
+    expect(await cited([{ ...va, glossary: undefined }, page])).toEqual(["Municipality office hours?"]);
   });
 
   it("judges a verified answer by every way its question is asked, glossary terms included", () => {
@@ -518,6 +579,77 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect((await t.save([group(["registry", "municipality"])])).status).toBe(200);
     expect(await quoted()).toEqual(["Municipality office"]);
     expect(await checked()).toBe(true);
+  });
+
+  /** Every source of a test organization, and a keyword search over them with the given access (no models). */
+  const allSources = async (tenantId: string) => (await sql<{ id: string }[]>`SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} ORDER BY id`).map((r) => r.id);
+  const keywordOnlyModels = { embeddings: null, reranker: null };
+  const silent = createLogger("silent");
+  const find = async (tenantId: string, query: string, more: { access?: string[]; exclude?: string[]; reranker?: unknown } = {}) =>
+    retrieve(sql, { embeddings: null, reranker: (more.reranker ?? null) as null }, silent, {
+      tenantId, sourceIds: await allSources(tenantId), access: more.access ?? ["public"], query, ...(more.exclude ? { exclude: more.exclude } : {}),
+    });
+  const marked = (list: SourcePassage[]) => list.map((x) => (x.glossary ? `+${x.title}` : x.title));
+
+  it("never lets a glossary term quote another service's page or put it first: one «CIE» is one term, not four", async () => {
+    const t = await tenant([{ title: "Ristampa PIN della carta d'identità elettronica", content: "Per la ristampa del PIN della carta d'identità elettronica si va allo sportello con un documento." }]);
+    const answers = await t.call("POST", "/sources", { name: "Risposte", type: "answers" });
+    const va = { question: "Come entro nei servizi online con SPID o CIE?", answer: "Dall'area personale, con SPID o CIE." };
+    expect((await t.call("PUT", `/sources/${answers.body.id as string}/answers`, va)).status).toBe(200);
+    expect((await t.save([group(["CIE", "carta d'identità elettronica", "carta di identità"])])).status).toBe(200);
+    const q = "ho perso il pin della carta d'identità elettronica";
+    const found = await find(t.tenantId, q);
+    expect(found[0]!.title).toBe("Ristampa PIN della carta d'identità elettronica");
+    expect(quotedPassages({ sources: found, question: q, quotesFloor: 0.25 }).map((x) => x.title)).toEqual(["Ristampa PIN della carta d'identità elettronica"]);
+    // The check of a suggested question names no verified answer for it.
+    const both = await t.call("POST", "/assistants", { name: "Both", sourceIds: await allSources(t.tenantId) });
+    const assistant = (await getAssistant(sql, t.tenantId, both.body.id as string))!;
+    const quotesOn = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] }, quotesMinRelevance: 0.25 });
+    expect(await checkText({ sql, models: quotesOn, log: silent }, assistant, q)).toMatchObject({ answered: true, verifiedAnswerId: null });
+  });
+
+  it("gives a page only the glossary finds only when it covers the question, and none of a source the caller may not read or of chunks already given", async () => {
+    const t = await tenant([
+      { title: "Refuse collection", content: "Bins are emptied every Tuesday morning." },
+      { title: "Reading room and refuse collection", content: "The reading room has a refuse collection point." },
+    ]);
+    const staff = await t.call("POST", "/sources", { name: "Crews", type: "manual", access: ["staff"] });
+    expect((await t.call("PUT", `/sources/${staff.body.id as string}/documents`, { title: "Crew rota", content: "Refuse collection rota for the crews." })).status).toBe(200);
+    expect((await t.save([group(["rubbish", "refuse collection"]), group(["library", "reading room"])])).status).toBe(200);
+    // Three terms: a page with one of them through the glossary does not cover the question; one with two does.
+    expect(marked(await find(t.tenantId, "rubbish library hours"))).toEqual(["+Reading room and refuse collection"]);
+    // The staff's source only for those who may read it.
+    expect(marked(await find(t.tenantId, "rubbish"))).not.toContain("+Crew rota");
+    expect(marked(await find(t.tenantId, "rubbish", { access: ["staff"] }))).toContain("+Crew rota");
+    // A follow-up's search leaves out the chunks the answer already gave, the glossary's too.
+    const first = await find(t.tenantId, "rubbish");
+    const given = first.filter((x) => x.glossary).map((x) => x.chunkId);
+    expect(given.length).toBeGreaterThan(0);
+    const again = await find(t.tenantId, "rubbish", { exclude: given });
+    expect(again.map((x) => x.chunkId).filter((id) => given.includes(id))).toEqual([]);
+  });
+
+  it("adds no page that lacks the question's other words when its own passages already hold every term", async () => {
+    const t = await tenant([
+      { title: "Civil records", content: "Civil records telephone 0123 45 67." },
+      { title: "Registry office listing", content: "Registry office: every service in a list." },
+      { title: "Registry office contacts", content: "Registry office telephone 0123 45 68." },
+    ]);
+    expect((await t.save([group(["civil records", "registry office"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "civil records telephone"))).toEqual(["Civil records", "+Registry office contacts"]);
+  });
+
+  it("moves a page up by its terms only without a ranking by meaning: after a reranker's it stays where the reranker put it", async () => {
+    const t = await tenant([
+      { title: "Library", content: "Opening hours, opening hours: nine to twelve. Opening hours in summer: nine to eleven." },
+      { title: "Municipality office", content: "Opening hours: Monday to Friday." },
+    ]);
+    expect(marked(await find(t.tenantId, "registry opening hours"))).toEqual(["Library", "Municipality office"]);
+    expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
+    // The office's page holds every term through the glossary: it goes first.
+    expect(marked(await find(t.tenantId, "registry opening hours"))).toEqual(["Municipality office", "Library"]);
+    const asListed = { id: "rerank", model: "same", rerank: async (_q: string, docs: string[], top: number) => docs.map((_, i) => i).slice(0, top) };
+    expect(marked(await find(t.tenantId, "registry opening hours", { reranker: asListed }))).toEqual(["Library", "Municipality office"]);
   });
 
   it("answers with the question's own passages when the glossary's search is ended by the database or waited for too long", async () => {

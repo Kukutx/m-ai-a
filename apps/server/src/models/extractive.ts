@@ -34,11 +34,13 @@ export class ExtractiveChat implements ChatModel {
     // Passages that fit the question too weakly are not quoted: an unrelated question gets the "nothing found" text.
     const fitting = quotedPassages(req);
     const best = fitting[0];
-    // A verified answer ranked first is the team's own answer to this question: quote only that.
-    const top = best?.verified ? [best] : fitting.slice(0, 3);
+    // A verified answer ranked first is the team's own answer to this question: quote only that. Not one only the
+    // search glossary found: it answers a question that shares a term with this one, perhaps not this one.
+    const alone = !!best?.verified && !best.glossary;
+    const top = alone ? [best] : fitting.slice(0, 3);
     const t = messages(req.language);
     let text: string;
-    if (best?.verified) {
+    if (alone) {
       text = `${answerPart(best)} [${best.index}]`;
     } else if (top.length === 0) {
       text = t.extractiveNothing;

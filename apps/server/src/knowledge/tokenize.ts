@@ -55,10 +55,10 @@ export function cjkPairs(run: string): string[] {
 }
 
 /**
- * A word in lower case. The capital dotted İ lowercases to i and a combining dot, which would end the word there
- * ("İstanbul" read as "i" and "stanbul"): it reads as i.
+ * A word in lower case, as the stored pages were indexed: questions, glossary terms and pages must read a word the same
+ * way (a capital dotted İ lowercases to i and a combining dot, which ends the word there, in all three alike).
  */
-const lower = (word: string): string => word.toLowerCase().replace(/i\u0307/g, "i");
+const lower = (word: string): string => word.toLowerCase();
 
 /** Words and CJK runs of a text, in order, lowercased (NFKC); `cased`: the same as written. */
 function* pieces(text: string): Generator<{ cjk: boolean; text: string; cased: string }> {

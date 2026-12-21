@@ -88,23 +88,33 @@ function indexOf(words: string[], phrase: string[]): number {
   return -1;
 }
 
-/** An alternative to search for, and the question's words (as written) it stands for. */
+/**
+ * An alternative to search for, and the question's words (as written) it stands for: the words the search keeps of the
+ * terms it matched ("carta d'identità elettronica": carta, identità, elettronica), or all of them for a term made only
+ * of common words (IT). `units`: those terms, each as its words: a term counts as one part of the question, however
+ * many words it has.
+ */
 export interface GlossaryAlternative {
   words: string[];
   folded: string[];
   stands: string[];
+  units: string[][];
   /**
    * For each word, whether pages are searched for it without its accents too (default yes): not when the question
    * holds that spelling itself (its own search looks for it), nor, for a one-word term, when it is a common word.
    */
   foldedToo?: boolean[];
 }
-/** What the glossary adds to a question: its alternatives, and every word of the question a term matched. */
+/**
+ * What the glossary adds to a question: its alternatives, every word of the question a term matched (as `stands`), and
+ * those terms as parts of the question (`units`, see GlossaryAlternative).
+ */
 export interface GlossaryExpansion {
   alternatives: GlossaryAlternative[];
   matched: string[];
+  units: string[][];
 }
-export const NO_EXPANSION: GlossaryExpansion = { alternatives: [], matched: [] };
+export const NO_EXPANSION: GlossaryExpansion = { alternatives: [], matched: [], units: [] };
 
 /**
  * The alternatives for a question: the other terms of each group one of whose terms the question holds, as whole words
@@ -115,7 +125,7 @@ export const NO_EXPANSION: GlossaryExpansion = { alternatives: [], matched: [] }
  */
 export function glossaryExpansion(question: string, groups: readonly ReadyGroup[], language: string | null): GlossaryExpansion {
   if (!groups.length) return NO_EXPANSION;
-  const { found, matched, asked } = candidates(question, groups, language);
+  const { found, matched, asked, units } = candidates(question, groups, language);
   const kept: Found[] = [];
   let words = 0;
   for (const f of found) {
@@ -135,44 +145,73 @@ export function glossaryExpansion(question: string, groups: readonly ReadyGroup[
       const folded = f.term.folded[i]!;
       return folded !== w && !again && !own.has(folded) && (!one || isSearchWord(folded));
     });
-    return { words: f.term.words, folded: f.term.folded, stands: [...f.stands], foldedToo };
+    return { words: f.term.words, folded: f.term.folded, stands: [...f.stands], units: [...f.units].map((u) => units[u]!), foldedToo };
   });
-  return { alternatives, matched: [...matched] };
+  return { alternatives, matched: [...matched], units };
 }
 
-type Found = { term: Term; stands: Set<string>; weight: number; rank: number; order: number };
+type Found = { term: Term; stands: Set<string>; units: Set<number>; weight: number; rank: number; order: number };
 
 /**
  * Every alternative a question gets before the budget, in the order the budget takes them: those of longer matched
  * terms first; of equal ones, each group's first, then each group's second and so on, so that groups sharing a term
  * share the budget; then by the groups' order.
  */
-function candidates(question: string, groups: readonly ReadyGroup[], language: string | null): { found: Found[]; matched: Set<string>; asked: string[] } {
+function candidates(
+  question: string,
+  groups: readonly ReadyGroup[],
+  language: string | null,
+): { found: Found[]; matched: Set<string>; asked: string[]; units: string[][] } {
   const { words: asked, cased } = casedTokens(question, MAX_QUESTION_WORDS);
   const askedFolded = asked.map(stripAccents);
-  // The terms the question holds, by group: from each of its words, the terms that go on with its next words.
-  const held = new Map<number, { stands: Set<string>; weight: number }>();
+  // The terms the question holds, by group (where in the question, from its word `at` to before `end`): from each of
+  // its words, the terms that go on with its next words.
+  const held = new Map<number, { spans: { at: number; end: number; searchable: boolean }[]; weight: number }>();
   const root = termTree(groups);
   for (let at = 0; at < askedFolded.length; at++) {
     let node = root.next.get(askedFolded[at]!);
     for (let j = 1; node; j++) {
       for (const { group, term } of node.ends) {
         if (!term.searchable && !term.cased.every((w, k) => cased[at + k] === w)) continue;
-        const h = held.get(group) ?? { stands: new Set<string>(), weight: 0 };
-        for (const w of asked.slice(at, at + j)) h.stands.add(w);
+        const h = held.get(group) ?? { spans: [], weight: 0 };
+        h.spans.push({ at, end: at + j, searchable: term.searchable });
         h.weight = Math.max(h.weight, j);
         held.set(group, h);
       }
       node = at + j < askedFolded.length ? node.next.get(askedFolded[at + j]!) : undefined;
     }
   }
+  const applies = (i: number) => {
+    const g = groups[i]!;
+    return held.has(i) && !(g.language && language && g.language !== language);
+  };
+  // The terms matched, as parts of the question: overlapping ones are one part ("ufficio anagrafe" and "anagrafe").
+  // A part is the words the search keeps, so a single letter or a common word ("d'", "di") never counts as one of the
+  // question's words; a term made only of them (IT) keeps its words.
+  const spans = [...held.entries()].filter(([i]) => applies(i)).flatMap(([, h]) => h.spans).sort((a, b) => a.at - b.at || b.end - a.end);
+  const parts: { at: number; end: number; searchable: boolean }[] = [];
+  for (const s of spans) {
+    const last = parts[parts.length - 1];
+    if (last && s.at < last.end) {
+      last.end = Math.max(last.end, s.end);
+      last.searchable ||= s.searchable;
+    } else parts.push({ ...s });
+  }
+  const units = parts.map((u) => {
+    const words = asked.slice(u.at, u.end);
+    const kept = u.searchable ? words.filter(isSearchWord) : words;
+    return kept.length ? kept : words;
+  });
+  const partOf = (at: number) => parts.findIndex((u) => u.at <= at && at < u.end);
   const found = new Map<string, Found>();
   const matched = new Set<string>();
   let order = 0;
   for (const [i, g] of groups.entries()) {
     const h = held.get(i);
-    if (!h || (g.language && language && g.language !== language)) continue;
-    const { stands, weight } = h;
+    if (!h || !applies(i)) continue;
+    const { weight } = h;
+    const mine = new Set(h.spans.map((s) => partOf(s.at)));
+    const stands = new Set([...mine].flatMap((u) => units[u]!));
     for (const w of stands) matched.add(w);
     // Every spelling saved is searched (citta and città are two), but the one the question itself holds as written,
     // which its own search already looks for.
@@ -183,13 +222,14 @@ function candidates(question: string, groups: readonly ReadyGroup[], language: s
       const had = found.get(key);
       if (had) {
         for (const w of stands) had.stands.add(w);
+        for (const u of mine) had.units.add(u);
         had.weight = Math.max(had.weight, weight);
         had.rank = Math.min(had.rank, rank);
-      } else found.set(key, { term: t, stands: new Set(stands), weight, rank, order: order++ });
+      } else found.set(key, { term: t, stands: new Set(stands), units: new Set(mine), weight, rank, order: order++ });
       rank++;
     }
   }
-  return { found: [...found.values()].sort((a, b) => b.weight - a.weight || a.rank - b.rank || a.order - b.order), matched, asked };
+  return { found: [...found.values()].sort((a, b) => b.weight - a.weight || a.rank - b.rank || a.order - b.order), matched, asked, units };
 }
 
 /**
@@ -234,12 +274,15 @@ export function heldAlternatives(alternatives: readonly GlossaryAlternative[], p
   return alternatives.filter((a) => indexOf(words, a.folded) >= 0);
 }
 
+/** A matched term as one part of the question, its words folded with `fold` as the search's terms are (glossaryCredit). */
+export const unitKey = (unit: readonly string[], fold: (w: string) => string): string => unit.map(fold).join(" ");
+
 /**
- * The question's words (folded with `fold`, as the search's terms are) a passage covers through the glossary: those an
- * alternative it holds stands for.
+ * The parts of the question (unitKey: a matched term counts as one, whatever its words) a passage covers through the
+ * glossary: those an alternative it holds stands for.
  */
 export function glossaryCredit(alternatives: readonly GlossaryAlternative[], fold: (w: string) => string): (passageWords: string[]) => Set<string> {
-  return (passageWords) => new Set(heldAlternatives(alternatives, passageWords).flatMap((a) => a.stands.map(fold)));
+  return (passageWords) => new Set(heldAlternatives(alternatives, passageWords).flatMap((a) => a.units.map((u) => unitKey(u, fold))));
 }
 
 /** A term as kept: trimmed, spaces collapsed, compared as written in lower case (two spellings with and without accents both stay). */

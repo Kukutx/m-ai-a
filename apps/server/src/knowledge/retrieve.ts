@@ -5,8 +5,8 @@ import type { EmbeddingModel, SourcePassage } from "../models/types.js";
 import { indexedText, questionLines } from "./answerText.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
 import { textLanguage } from "../i18n/messages.js";
-import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary } from "./glossary.js";
-import { foldLanguage, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
+import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary, unitKey, type GlossaryAlternative } from "./glossary.js";
+import { foldLanguage, queryParts, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
 
 export interface RetrieveParams {
   tenantId: string;
@@ -25,9 +25,9 @@ export interface RetrieveParams {
   exclude?: string[];
   /**
    * Where passages only the search glossary finds may go (1.0.55): "added" (default, answers and the console's Test
-   * search) in the places the question's own leave free and up to GLOSSARY_EXTRA past `limit`, each before the
-   * question's own passages that hold fewer of its terms; "free" (the API's search) only in free places, after the
-   * question's own, never past `limit`.
+   * search) in the places the question's own leave free and up to GLOSSARY_EXTRA past `limit`, placed as
+   * withGlossaryPassages says; "free" (the API's search) only in free places, after the question's own, never past
+   * `limit`.
    */
   glossaryPlaces?: "added" | "free";
 }
@@ -65,48 +65,78 @@ export const coversQuestion = (hit: number, words: number) => words > 0 && hit *
  * the terms it holds through the search glossary (glossaryCredit), for the glossary's own search.
  */
 const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => coversQuestion(termsHeld(c, terms, credit), terms.size);
-/** How many of the terms a passage holds, as coversTerms counts them. */
+/**
+ * How many of the terms a passage holds, as coversTerms counts them. A term of several words (a glossary term the
+ * question holds, unitKey) is held when all its words are, or through the glossary (`credit`).
+ */
 const termsHeld = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => {
   if (terms.size === 0) return 0;
   const list = searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`);
   const words = new Set(list);
   const credited = credit?.(list);
   let hit = 0;
-  for (const t of terms) if (termMatches(t, words) || credited?.has(t)) hit++;
+  for (const t of terms) if (credited?.has(t) || t.split(" ").every((w) => termMatches(w, words))) hit++;
   return hit;
 };
 
 /**
- * The hits of a question's glossary search (1.0.55) that cover the question through it (`terms` with the words its
- * matched terms stand for, `credit`), in their order. retrieve() adds them to the question's own passages, which they
- * never replace: an exact match is never pushed out by pages that only use another term of a group.
+ * How many of `plain` (the question's words no glossary term matched, folded as the search's terms are) a passage holds
+ * as whole words: "perso" is not held by "personale".
+ */
+const plainHeld = (c: PassageText, plain: readonly string[]): number => {
+  if (!plain.length) return 0;
+  const stems = new Set(searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`).map((w) => stem(w)));
+  return plain.filter((t) => stems.has(t)).length;
+};
+/** Whether a passage holds every one of the question's other words (plainHeld); true without any. */
+export const holdsEveryPlainWord = (c: PassageText, plain: readonly string[]): boolean => plainHeld(c, plain) === plain.length;
+
+/** Whether a passage's title or heading (a verified answer's: its question) holds one of the alternatives. */
+const headAlternatives = (alternatives: readonly GlossaryAlternative[], c: PassageText): boolean =>
+  heldAlternatives(alternatives, searchTokens(`${c.title} ${c.heading ?? ""}`)).length > 0;
+
+/**
+ * The hits of a question's glossary search (1.0.55) that cover the question through it (`terms`: the question's other
+ * words, and each glossary term it holds as one however many words it has; `credit`), in their order. retrieve() adds
+ * them to the question's own passages, which they never replace: an exact match is never pushed out.
  */
 export function glossaryHits<T extends PassageText>(found: T[], terms: Set<string>, credit: (words: string[]) => Set<string>): T[] {
   return found.filter((c) => coversTerms(c, terms, credit));
 }
 
 /**
- * The question's own passages with those of its glossary (1.0.55): every one of its own, in their order; a glossary
- * passage goes before the first of them that holds fewer of the question's terms than it does through the glossary
- * (an office's page for "anagrafe opening hours" before pages that only have "opening hours"), else after them. On a
- * tie the question's own come first. The glossary's keep their order.
+ * The question's own passages with those of its glossary (1.0.55). `held`: how many of the question's terms a passage
+ * holds, the glossary's credit counted for every passage alike; `moves`: whether a passage is placed by that count (in
+ * retrieve(): its title or heading holds an alternative, it holds one of the question's other words, and the list was
+ * not ranked by meaning). A passage that moves goes before the first of the question's own that does not and holds
+ * fewer (an office's page for "anagrafe opening hours" before pages that only have "opening hours"); one of the
+ * question's own only ever moves up, so its place does not depend on whether its own search or the glossary's found it.
+ * The others keep their order; a glossary passage that does not move goes after them. On a tie the question's own come
+ * first; the glossary's keep their order.
  */
-export function withGlossaryPassages<T>(
-  own: T[],
-  extra: T[],
-  terms: Set<string>,
-  credit: (words: string[]) => Set<string>,
-  text: (x: T) => PassageText = (x) => x as PassageText,
-): T[] {
-  const out: T[] = [];
-  const held = extra.map((c) => termsHeld(text(c), terms, credit));
-  let next = 0;
-  for (const c of own) {
-    const mine = termsHeld(text(c), terms);
-    while (next < extra.length && held[next]! > mine) out.push(extra[next++]!);
-    out.push(c);
+export function withGlossaryPassages<T>(own: T[], extra: T[], held: (x: T) => number, moves: (x: T) => boolean): T[] {
+  const out = [...own];
+  const stays = new Set(own.filter((x) => !moves(x)));
+  const counts = new Map([...own, ...extra].map((x) => [x, held(x)] as const));
+  const target = (x: T, before: number) => {
+    for (let j = 0; j < before; j++) if (stays.has(out[j]!) && counts.get(out[j]!)! < counts.get(x)!) return j;
+    return -1;
+  };
+  for (const x of own) {
+    if (stays.has(x)) continue;
+    const i = out.indexOf(x);
+    const j = target(x, i);
+    if (j < 0) continue;
+    out.splice(i, 1);
+    out.splice(j, 0, x);
   }
-  return [...out, ...extra.slice(next)];
+  const after: T[] = [];
+  for (const x of extra) {
+    const j = moves(x) ? target(x, out.length) : -1;
+    if (j < 0) after.push(x);
+    else out.splice(j, 0, x);
+  }
+  return [...out, ...after];
 }
 /** Glossary passages a search adds when the question's own filled its places (retrieve), at most as many as its limit. */
 export const GLOSSARY_EXTRA = 2;
@@ -436,7 +466,12 @@ export async function retrieve(
         ORDER BY ts_rank_cd(c.tsv, r, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
         LIMIT ${PER_SOURCE_LIMIT}`;
     });
-    return { found, terms: new Set([...tokens, ...standing]), credit: glossaryCredit(expansion.alternatives, (w) => stem(w)), alternatives: expansion.alternatives };
+    // The question's terms: its words that say what it is about ("dell'", "come" do not) and no glossary term matched,
+    // and each glossary term it holds as one, however many words it has; for every passage alike.
+    const fold = (w: string) => stem(w);
+    const plain = [...new Set(queryParts(p.query).words.filter((t) => !standing.has(t)))];
+    const terms = new Set([...plain, ...expansion.units.map((u) => unitKey(u, fold))]);
+    return { found, terms, plain, credit: glossaryCredit(expansion.alternatives, fold), alternatives: expansion.alternatives };
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
@@ -548,6 +583,8 @@ export async function retrieve(
   // the sources the question is about join in (read while the reranker runs).
   const before = recentBefore();
   const recentP = recencyIntent(p.query) ? newestDocuments(sql, log, p, recencySources(fused, before) ?? p.sourceIds, before) : Promise.resolve([]);
+  // Ranked by meaning (vectors or a reranker): the glossary's passages then never move by a count of words (below).
+  const byMeaning = vector.length > 0 || (!!reranker && ranked.length > 1);
   // Passages moved up take places in the reranker's window: it widens by as many, so the best fused ones still reach it.
   if (reranker && ranked.length > 1) ranked = await rerankCandidates(reranker, log, p.modelQuery ?? p.query, ranked, RERANK_CANDIDATES + lift);
   const recent = await recentP;
@@ -637,20 +674,38 @@ export async function retrieve(
     const seen = new Set(picked.map((x) => x.c.id));
     for (const c of ranked) if (!seen.has(c.id) && picked.length < limit) consider(c);
   }
-  // The glossary's passages (1.0.55) join the question's own, which stay as they are without a glossary: the same
-  // passages in the same order, none left out. They fill the places the question's own left free, or add up to
-  // GLOSSARY_EXTRA when it filled them; a passage already given, a copy of one or a third of its document is not added.
-  // Each goes before the first of the question's own that holds fewer of its terms (withGlossaryPassages).
+  // The glossary's passages (1.0.55) join the question's own, which are the same passages as without a glossary, none
+  // left out. They fill the places the question's own left free, or add up to GLOSSARY_EXTRA when it filled them; a
+  // passage already given, a copy of one or a third of its document is not added, nor one that holds less than half the
+  // question's other words (rounded down: a page that says "città" is not about "il patrocinio del comune per una
+  // festa"), or none of them when one of the question's own holds all its terms (not five listings of the office for
+  // "telefono servizi demografici"). A passage whose title or heading holds an alternative, that holds a term of the
+  // question only through it and every other word of the question goes before the question's own that hold fewer of
+  // its terms (withGlossaryPassages),
+  // unless the list was ranked by meaning: the best passage of the vector search or the reranker often holds few words.
   const fromGlossary = new Set<string>();
-  if (extras.length && glossary) {
+  const moves = (c: Candidate) =>
+    !!glossary &&
+    !byMeaning &&
+    p.glossaryPlaces !== "free" &&
+    headAlternatives(glossary.alternatives, c) &&
+    holdsEveryPlainWord(c, glossary.plain) &&
+    // One of the question's own moves only for a term it holds through the glossary alone: else it stays where its own
+    // words ranked it, as without a glossary.
+    (fromGlossary.has(c.id) || termsHeld(c, glossary.terms, glossary.credit) > termsHeld(c, glossary.terms));
+  if (glossary) {
     const free = p.glossaryPlaces === "free";
     // The places left free, or GLOSSARY_EXTRA more when the question's own filled them all, never both.
     const most = free || picked.length < limit ? limit : limit + Math.min(GLOSSARY_EXTRA, limit);
     const given = new Set(picked.flatMap((x) => [x.c.id, ...x.alike.map((a) => a.id)]));
+    const complete = picked.some((x) => termsHeld(x.c, glossary.terms, glossary.credit) === glossary.terms.size);
     const added: Copy[] = [];
     for (const c of extras) {
       if (picked.length + added.length >= most) break;
       if (given.has(c.id) || (perDoc.get(c.document_id) ?? 0) >= (c.verified ? 1 : 2)) continue;
+      // At least half the question's other words (rounded down), and one when its own already answer it.
+      const need = Math.floor(glossary.plain.length / 2);
+      if (plainHeld(c, glossary.plain) < (complete && glossary.plain.length ? Math.max(1, need) : need)) continue;
       const next: Copy = { c, tokens: shingles(c.content), alike: [] };
       // Not a copy of one given: the same words (a short passage too, in any document), or most of them on another page.
       const words = norm(c.content);
@@ -660,17 +715,21 @@ export async function retrieve(
       fromGlossary.add(c.id);
       added.push(next);
     }
+    // Also without any added: one of the question's own holding an alternative in its title or heading moves up as it
+    // would have had the glossary's search found it (with a higher limit the question's own search finds it).
     if (free) picked.push(...added);
-    else if (added.length) {
-      const merged = withGlossaryPassages(picked, added, glossary.terms, glossary.credit, (x) => x.c);
+    else if (added.length || picked.some((x) => moves(x.c))) {
+      const merged = withGlossaryPassages(picked, added, (x) => termsHeld(x.c, glossary.terms, glossary.credit), (x) => moves(x.c));
       picked.splice(0, picked.length, ...merged);
     }
   }
   // How close each vector hit is to the question (answers that only quote passages use it).
   const similarity = new Map(vector.map((c) => [c.id, 1 - Number(c.distance)]));
-  // The glossary's terms each passage holds, for answers that only quote passages (relevance.ts).
+  // The glossary's terms each passage holds, for answers that only quote passages (relevance.ts): only a passage that
+  // also holds every other word of the question, so the glossary never makes a page about something else quotable.
   const equivalents = (c: Candidate) => {
-    const held = glossary ? heldAlternatives(glossary.alternatives, searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`)) : [];
+    const held =
+      glossary && holdsEveryPlainWord(c, glossary.plain) ? heldAlternatives(glossary.alternatives, searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`)) : [];
     return held.length ? { equivalents: held.map((a) => ({ words: a.words, stands: a.stands })) } : {};
   };
   const passage = (c: Candidate, index: number): SourcePassage => ({
