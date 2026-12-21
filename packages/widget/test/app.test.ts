@@ -1601,6 +1601,57 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(btn.hidden).toBe(true);
   });
 
+  it("the round button never lies over the open menu; a shadow at the body's foot while anything is below it (1.0.55)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    const body = w.$(".ga-body")!;
+    const panel = w.$(".ga-panel")!;
+    const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
+    let top = 0;
+    Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    expect(panel.classList.contains("ga-below")).toBe(true);
+    const more = w.$<HTMLButtonElement>("[aria-haspopup=menu]")!;
+    more.click();
+    expect(w.$(".ga-menu")!.hidden).toBe(false);
+    await until(() => btn.hidden);
+    more.click();
+    await until(() => !btn.hidden);
+    // A line below: no button, the shadow still; at the end, neither.
+    top = 650;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => btn.hidden);
+    expect(panel.classList.contains("ga-below")).toBe(true);
+    top = 700;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !panel.classList.contains("ga-below"));
+  });
+
+  it("History has no person button and no expand button, so its title has the room; the chat has both again (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), handoff: { enabled: true, url: null, label: null } }) : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const person = w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!;
+    const expand = w.$<HTMLButtonElement>(".ga-expand")!;
+    expect([person.hidden, expand.hidden]).toEqual([false, false]);
+    w.$$<HTMLButtonElement>("[role=menuitem]")[1]!.click(); // History
+    await until(() => w.$(".ga-header h2")!.textContent === IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([true, true]);
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => w.$(".ga-header h2")!.textContent !== IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([false, false]);
+    // Wider already: its way back stays.
+    expand.click();
+    w.$$<HTMLButtonElement>("[role=menuitem]")[1]!.click();
+    await until(() => w.$(".ga-header h2")!.textContent === IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([true, false]);
+  });
+
   it("closing the chat stops following; opening it again picks up what came meanwhile", async () => {
     // The second follow: the take-over made while the chat was closed.
     const { follows, route } = unasked((n) => (n === 1 ? takeover(8) : ""));
