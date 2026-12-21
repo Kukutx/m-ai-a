@@ -137,10 +137,9 @@ background, a coloured footer included. If you change `--ga-focus`, set `--ga-fo
 
 Dark mode has its own values for the colour tokens: target `[data-m-ai-a][data-ga-scheme=dark]`.
 
-Before 1.0.45 the tokens were `--ea-*`, the host element `[data-embed-assistant]` and the variants `data-ea-*`.
-Until 1.0.48 at the earliest the widget still reads each `--ea-*` token where no `--ga-*` one is set, and the host
-element carries both attribute names, so a site's stylesheet keeps working; switch it to the new names. The classes
-inside the widget changed from `ea-*` to `ga-*` in 1.0.45 with no alias: a script or test that selects them must switch.
+Before 1.0.45 the tokens were `--ea-*`, the host element `[data-embed-assistant]` and the variants `data-ea-*`; since
+1.0.54 the widget no longer reads or sets them, so a site's stylesheet must use the new names. The classes inside the
+widget are `ga-*` since 1.0.45 (`ea-*` before).
 
 ## Layout variants
 

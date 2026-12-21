@@ -49,25 +49,25 @@ describe.skipIf(!DB)("locks (postgres)", () => {
     }
   });
 
-  it("leaves a periodic task to an instance before 1.0.45 that holds its old lock (alias until 1.0.48)", async () => {
+  it("leaves a periodic task, and the weekly digests, to the instance that holds their lock", async () => {
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     let taken!: () => void;
     const ready = new Promise<void>((r) => (taken = r));
     const old = sql.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtextextended('embed-assistant:old-lock', 0)), pg_advisory_xact_lock(hashtextextended('embed-assistant:digests', 0))`; // alias until 1.0.48
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('m-ai-a:held-lock', 0)), pg_advisory_xact_lock(hashtextextended('m-ai-a:digests', 0))`;
       taken();
       await held;
     });
     await ready;
     try {
-      expect(await withMaintenanceLock(sql, "old-lock", async () => 1)).toBeNull();
+      expect(await withMaintenanceLock(sql, "held-lock", async () => 1)).toBeNull();
       expect(await scheduleDigests(sql)).toBe(0);
     } finally {
       release();
       await old;
     }
-    expect(await withMaintenanceLock(sql, "old-lock", async () => 1)).toBe(1);
+    expect(await withMaintenanceLock(sql, "held-lock", async () => 1)).toBe(1);
   });
 
   it("keeps headers re-encrypted by a rotation that ran during a source change", async () => {

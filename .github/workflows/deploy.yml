@@ -69,13 +69,14 @@ jobs:
           }
           if [ -n "$ACTION" ]; then gate; exit; fi
           # Without DEPLOY_ACTION: m-ai-a; on a server set up before 1.0.45 whose key may run only the old name,
-          # embed-assistant (until 1.0.48). The gate refuses an action before anything runs.
+          # embed-assistant, until the last such server is moved (docs/operations.md, servers set up before 1.0.45).
+          # The gate refuses an action before anything runs.
           ACTION=m-ai-a
           status=0
           gate 2>~/gate.err || status=$?
           cat ~/gate.err >&2
           if [ "$status" = 2 ] && grep -qE '^(this key may not run|unknown action): m-ai-a$' ~/gate.err; then
-            ACTION=embed-assistant  # alias until 1.0.48
+            ACTION=embed-assistant  # until the last server set up before 1.0.45 is moved
             gate
           else
             exit "$status"

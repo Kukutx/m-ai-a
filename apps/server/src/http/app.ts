@@ -247,9 +247,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       cors: true,
       cacheControl: widgetCacheControl,
     });
-    // Type declarations under their name before 1.0.45 too, until 1.0.48.
-    const widgetFile = (rel: string) => (rel === "embed-assistant.d.ts" ? "m-ai-a.d.ts" : rel); // alias until 1.0.48
-    app.get("/widget/*", async (c) => (await serveWidget(c, widgetFile(c.req.path.slice("/widget/".length)))) ?? c.notFound());
+    app.get("/widget/*", async (c) => (await serveWidget(c, c.req.path.slice("/widget/".length))) ?? c.notFound());
   }
 
   if (s.cfg.SERVE_CONSOLE) {
