@@ -5,7 +5,7 @@ alle loro richieste di assistenza e aggiorna i dati del fornitore. Non servono c
 da operatore con un ruolo della piattaforma e la verifica in due passaggi.
 
 Indice: [Come si apre](#come-si-apre) · [Clienti](#clienti) · [La pagina di un cliente](#la-pagina-di-un-cliente) ·
-[Accesso di assistenza](#accesso-di-assistenza) · [Operatori del fornitore](#operatori-del-fornitore) ·
+[Gestito da noi o solo stato](#gestito-da-noi-o-solo-stato) · [Accesso di assistenza](#accesso-di-assistenza) · [Operatori del fornitore](#operatori-del-fornitore) ·
 [Registro della piattaforma](#registro-della-piattaforma) · [Impostazioni del fornitore](#impostazioni-del-fornitore) ·
 [Che cosa non vedi](#che-cosa-non-vedi)
 
@@ -26,8 +26,10 @@ ruolo ed **Esci**.
 
 ## Clienti
 
-Tutte le organizzazioni che servi, 50 alla volta (**Mostra altri** per le successive). Puoi cercare per nome oppure
-mostrare solo quelle attive o sospese. Ogni riga riporta:
+Tutte le organizzazioni che servi, 50 alla volta (**Mostra altri** per le successive). Di norma le vedi come schede,
+in due colonne: **Gestito da noi** e **Solo stato** (vedi [Gestito da noi o solo stato](#gestito-da-noi-o-solo-stato));
+con **Elenco** le vedi in una tabella. Puoi cercare per nome, mostrare solo quelle attive o sospese e solo quelle
+gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni riga dell'elenco, riporta:
 
 - **Stato**: attivo, sospeso (con il motivo, se indicato) o eliminazione programmata.
 - **Ultima attività**: l'ultima conversazione e l'ultimo accesso alla console. Un cliente fermo da settimane su
@@ -42,7 +44,8 @@ mostrare solo quelle attive o sospese. Ogni riga riporta:
 
 Apri un cliente dal suo nome. Le schede:
 
-- **Panoramica**: cosa controllare, i numeri principali e l'ultima attività.
+- **Panoramica**: come seguiamo il cliente (gestito da noi o solo stato), cosa controllare, i numeri principali e
+  l'ultima attività.
 - **Persone**: quante persone possono accedere, i proprietari, i proprietari ancora senza verifica in due passaggi.
   Solo numeri.
 - **Siti**: ogni sito web o canale di messaggistica, la sua verifica (pronto, oppure quanti punti bloccanti e consigli
@@ -56,12 +59,40 @@ Apri un cliente dal suo nome. Le schede:
 - **Impostazioni**: nome, il tuo identificativo, etichette, stato, eliminazione e la regola di accesso del cliente,
   entro il minimo valido per tutti i clienti.
 
+## Gestito da noi o solo stato
+
+Ogni cliente è seguito in uno di due modi, concordato con lui:
+
+- **Solo stato** (il modo iniziale): il cliente si gestisce da sé. Ne vedi lo stato e l'andamento; per entrare nella
+  sua console serve una richiesta di accesso di assistenza approvata da un suo proprietario.
+- **Gestito da noi**: il cliente ci ha affidato la gestione. Puoi entrare nella sua console quando serve, senza
+  chiedere ogni volta.
+
+Per cambiarlo apri la **Panoramica** del cliente e scegli **Cambia gestione**. Per passare a **Gestito da noi** ti
+viene chiesto il codice dell'app di autenticazione; tornando a **Solo stato**, i nostri accessi alla sua console
+finiscono subito, anche quelli aperti. Ogni cambio compare nel registro della piattaforma e nel registro attività del
+cliente.
+
+Per entrare nella console di un cliente gestito da noi scegli **Entra nella console** nella sua Panoramica:
+
+1. Scegli cosa puoi fare: **Configurazione, con modifiche** (assistenti, conoscenza, playbook e test di qualità) o
+   **Configurazione, in sola lettura**. Le conversazioni, i widget, le persone, le chiavi e le impostazioni restano
+   fuori.
+2. Scrivi il motivo (il cliente lo legge nel suo registro) e il codice dell'app di autenticazione.
+3. Scegli **Entra**: la console del cliente si apre in una nuova scheda del browser. In alto una fascia ricorda di chi
+   è la console, chi sta operando e fino a quando; **Esci** chiude l'accesso e la scheda.
+
+Il cliente resta padrone: ogni pagina che apri e ogni modifica compaiono nel suo registro attività, i suoi proprietari
+ricevono un'e-mail quando entri, e se disattiva l'accesso di assistenza nessuno entra più. Un cliente sospeso non si
+può aprire.
+
 ## Accesso di assistenza
 
 Per guardare dentro la console di un cliente devi chiederlo, e un proprietario del cliente deve approvare, per un
 ambito (configurazione, conversazioni) e per un numero di ore. Questa pagina elenca ogni richiesta, la risposta e la
 durata; il cliente vede lo stesso elenco. Su una nuova installazione l'accesso di assistenza resta disattivato finché
-non supera la verifica di sicurezza: la pagina lo dice.
+non supera la verifica di sicurezza: la pagina lo dice. Per i clienti gestiti da noi l'accesso funziona comunque, come
+descritto sopra.
 
 ## Operatori del fornitore
 
