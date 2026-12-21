@@ -252,7 +252,6 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
   host.addEventListener("message", onMessage);
   return {
     give: (started) => {
-      if (over) return;
       token = started.token;
       send();
     },
