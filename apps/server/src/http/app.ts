@@ -40,7 +40,7 @@ import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from 
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
-import { serveDir } from "./static.js";
+import { serveDir, widgetCacheControl } from "./static.js";
 import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -260,8 +260,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     const serveWidget = serveDir({
       root: widgetDir,
       cors: true,
-      // Content-hashed bundles are immutable; the loader and unhashed aliases revalidate quickly.
-      cacheControl: (rel) => (/\.[0-9a-f]{8,}\.js$/.test(rel) ? "public, max-age=31536000, immutable" : "public, max-age=300"),
+      cacheControl: widgetCacheControl,
     });
     // Type declarations under their name before 1.0.45 too, until 1.0.48.
     const widgetFile = (rel: string) => (rel === "embed-assistant.d.ts" ? "m-ai-a.d.ts" : rel); // alias until 1.0.48
