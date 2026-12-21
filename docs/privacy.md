@@ -262,8 +262,11 @@ A conversation stays on the device as the widget's storage says (above). What a 
   anonymous id (and session). When the visitor keeps one, by the card or the menu, the server first closes its id to
   it, and only while that id has no other conversation, counted under the same lock that starts a conversation: from
   then on the id starts no other conversation and reads no other, whoever holds it, so what the device keeps reaches
-  that conversation and no other. The closure is never lifted. Past its days, or once the visitor deletes the
-  kept conversation from the device (**Delete conversation**), the id gets no session any more. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing,
+  that conversation and no other. The closure is never lifted. Past its days, once the visitor deletes the kept
+  conversation from the device (**Delete conversation**), or at **No**, the id ends on the server, kept or not: it gets
+  no session any more, the sessions it has are refused at once, and a chat open with it elsewhere (a copy of the tab)
+  receives nothing more. The server keeps that record (the anonymous id, the conversation's id and its dates) while
+  the id owns a conversation, or for its days; retention then deletes it, and so does erasing the visitor's data. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing,
   a new conversation, a sign-in or a request for a person) keeps nothing. A record kept on the device without that
   closure (before 1.0.55, or one the server does not hold) is dropped and not taken up, and the visitor starts under a
   new id. **No** and **Delete conversation** drop the conversation's id and session from the tab at once; the language
@@ -276,8 +279,8 @@ A conversation stays on the device as the widget's storage says (above). What a 
   - The language chosen and the privacy acknowledgement stay for the next conversation.
   - A request for a person followed in the tab keeps its id, also after **New conversation**, so the conversation the
     team answers stays in History; a conversation started meanwhile shares that id and is not offered for keeping.
-  - The server's answers on a visitor's session, files included, carry `Cache-Control: no-store`, and the widget reads
-    them past the browser's cache: a conversation deleted from the device leaves no copy there.
+  - The server's answers on a visitor's session, files and errors included, carry `Cache-Control: no-store`, and the
+    widget reads them past the browser's cache: a conversation deleted from the device leaves no copy there.
 
 None of these deletes the conversation on the server. On kiosks and public computers, keep the conversation only in the
 open tab (`features.storage: "session"`) and leave keeping off. The *Public services* template sets tab storage and `new`

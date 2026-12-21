@@ -229,8 +229,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "short-lived session token. Without a user token the visitor is anonymous and can only read `public` knowledge; " +
         "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`. An anonymous " +
         "visitor id closed to one conversation (POST /v1/conversations/{id}/close-identity, 1.0.55) says so in `closedTo`; " +
-        "past its days, or once the visitor deleted that conversation from their device, it gets no session (409 " +
-        "`conflict`, `details.reason` `identity_ended`): start with a new id.",
+        "its sessions end with its days (`expiresAt`); past them, or once the visitor ended it (POST " +
+        "/v1/conversations/{id}/revoke-identity), it gets no session (409 `conflict`, `details.reason` `identity_ended`): " +
+        "start with a new id.",
       auth: "none",
       body: CreateSessionRequest,
       response: { status: 201, schema: Session },
@@ -283,6 +284,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // An id closed to one conversation: only within its days, and never once the visitor deleted it from the device.
       const closure = subjectKind === "anonymous" && body.anonymousId ? await identityClosure(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }) : null;
       if (closure?.ended) throw conflictBecause("this visitor id has ended: start with a new one", "identity_ended");
+      // Its sessions end with its days too.
+      if (closure) maxExp = Math.min(maxExp ?? Number.MAX_SAFE_INTEGER, Math.floor(closure.until.getTime() / 1000));
 
       const { token, expiresAt } = await s.sessions.sign(
         {

@@ -5,14 +5,14 @@ import { hashAdminKey, hasKeyPrefix, ADMIN_KEY_PREFIX } from "../auth/adminKey.j
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
 import { isOriginAllowed } from "../auth/origin.js";
 import { scopable } from "../auth/permissions.js";
-import { findAdminKey, getWidgetById, type WidgetRow } from "../db/store.js";
+import { findAdminKey, getWidgetById, identityClosure, type Owner, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
 import { randomUlid } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import type { Sql } from "../db/pool.js";
 import { isIP } from "node:net";
 import { isPrivateAddress } from "../knowledge/safeFetch.js";
-import { cookieAdminAuth, sessionCookie } from "./consoleSession.js";
+import { cookieAdminAuth, noStoreOnResponse, sessionCookie } from "./consoleSession.js";
 import { signIns } from "./routes/signIn.js";
 
 const isLoopback = (ip: string) => /^(127\.|::1$)/.test(ip);
@@ -244,18 +244,28 @@ export function sessionAuth(s: Services, widgets: WidgetCache): MiddlewareHandle
     assertOrigin(c, widget);
     // Also ends anonymous sessions started before the widget was limited to signed-in users.
     if (widget.access === "signed-in" && claims.subjectKind === "anonymous") throw signInRequired();
+    if (claims.subjectKind === "anonymous" && (await anonymousIdEnded(s.sql, claims))) throw identityEnded();
     c.set("session", claims);
     c.set("widget", widget);
     await next();
-    // An answer on a visitor's session holds that visitor's conversation: no browser or cache on the way keeps it.
-    if (!/\bno-store\b/i.test(c.res.headers.get("cache-control") ?? "")) {
-      try {
-        c.res.headers.set("Cache-Control", "no-store");
-      } catch {
-        c.res = new Response(c.res.body, c.res);
-        c.res.headers.set("Cache-Control", "no-store");
-      }
-    }
+  };
+}
+
+/** An anonymous visitor id past the days it was kept, or ended by the visitor (store.ts identityClosure): every session of it ends. */
+export async function anonymousIdEnded(sql: Sql, owner: Owner): Promise<boolean> {
+  return !!(await identityClosure(sql, { tenantId: owner.tenantId, widgetId: owner.widgetId, subjectId: owner.subjectId }))?.ended;
+}
+
+export const identityEnded = (): ApiError => new ApiError(ErrorCode.Unauthorized, "this visitor id has ended: start with a new one", { reason: "identity_ended" });
+
+/**
+ * Answers on the visitor API's sessions and conversations hold a visitor's conversation, or say why not: no browser or
+ * cache on the way keeps any of them, errors included (registered before body limits and authentication).
+ */
+export function visitorNoStore(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    await next();
+    if (!/\bno-store\b/i.test(c.res.headers.get("cache-control") ?? "")) noStoreOnResponse(c);
   };
 }
 
