@@ -39,9 +39,9 @@ export function brandCard(saved) {
   const withPage = (b) => ({ ...b, page: page() });
   // Named by their place in the API's body, so a refused save marks the field at fault.
   // An empty name or subtitle shows the default, which their placeholders show.
-  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }) });
+  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }), "data-placeholder": "default" });
   const pageLogoHint = h("p", { class: "hint", text: tx("Without one: the logo of the sign-in page.") });
-  const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console") });
+  const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console"), "data-placeholder": "default" });
   const contact = h("input", { name: "brand.supportContact", value: saved.supportContact ?? "", maxlength: 120, placeholder: tx("e.g. IT help desk, ext. 1234") });
   const msg = h("div");
 
@@ -73,7 +73,7 @@ export function brandCard(saved) {
 
   // Accent colour: a picker and the same colour as text, kept in step.
   const picker = h("input", { type: "color", value: accent ?? defaultAccent(), "aria-label": tx("Pick a color") });
-  const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: defaultAccent(), spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
+  const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: defaultAccent(), "data-placeholder": "default", spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
   const resetAccent = h("button", { class: "btn", type: "button", text: tx("Default"), onclick: (e) => { accent = null; code.value = ""; picker.value = defaultAccent(); update(); changed(e); } });
   picker.addEventListener("input", () => { accent = picker.value; code.value = accent; update(); });
   code.addEventListener("input", () => {

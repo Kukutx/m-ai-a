@@ -19,9 +19,9 @@ export function vendorCard(view) {
   const text = (name, max, placeholder) => h("input", { name, value: v[name] ?? "", maxlength: max, readonly: ro, placeholder });
   const f = {
     legalName: text("legalName", 200, tx("e.g. Example S.r.l.")),
-    address: text("address", 500, tx("Street, postcode, town, country")),
+    address: text("address", 500, tx("e.g. {0}", tx("Street, postcode, town, country"))),
     privacyContact: text("privacyContact", 300, tx("e.g. dpo@example.com")),
-    securityContact: text("securityContact", 300, "security@example.com"),
+    securityContact: text("securityContact", 300, tx("e.g. {0}", "security@example.com")),
     supportPeriodMonths: h("input", { name: "supportPeriodMonths", type: "number", min: 1, max: 600, step: 1, inputmode: "numeric", value: v.supportPeriodMonths ?? "", readonly: ro }),
     // Its hint says what it can be: no placeholder to say it again.
     hostingProvider: text("hostingProvider", 200),

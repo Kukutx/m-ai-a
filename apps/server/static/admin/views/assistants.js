@@ -130,6 +130,8 @@ export async function assistants(main) {
   }
 }
 
+/** Visitor texts that are sentences: on two lines in the editor, the main one and each language's. */
+const SENTENCES = new Set(["disclaimer", "refusalMessage"]);
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 /** The lists of items an assistant uses, by their names in the API's body. */
@@ -154,7 +156,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     suggestions: h("textarea", { value: (a?.suggestions ?? []).join("\n"), rows: 3, dir: "auto" }),
     placeholder: h("input", { value: a?.placeholder ?? "", maxlength: 120, dir: "auto" }),
     // New assistants say that visitors talk to an AI assistant (AI Act art. 50), in words the readiness check knows; editable.
-    disclaimer: h("input", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, dir: "auto" }),
+    // Sentences a visitor reads get two lines, so the person reads them whole (the refusal too).
+    disclaimer: h("textarea", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, rows: 2, class: "sentence", dir: "auto" }),
     // The language of the main texts; a new assistant's are in the installation's.
     mainLanguage: choice([["", tx("Each widget's language")], ...interfaceLanguages()], a ? (a.mainLanguage ?? "") : (installationLanguage() ?? "")),
     groundedOnly: h("input", { type: "checkbox", checked: a ? a.groundedOnly : true }),
@@ -167,25 +170,25 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffEnabled: h("input", { type: "checkbox", checked: a?.handoff?.enabled ?? false }),
     // Built-in texts show in the console's language; left as they are, each visitor reads them in their own.
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
-    handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: "https://example.com/contact" }),
-    handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), dir: "auto" }),
+    handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: tx("e.g. {0}", "https://www.example.com/contacts") }),
+    handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
-    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), dir: "auto" }),
+    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
-    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: "+39 06 1234 5678", dir: "ltr" }),
-    handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: "info@example.com", dir: "ltr" }),
+    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", "+39 06 1234 5678"), dir: "ltr" }),
+    handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: tx("e.g. {0}", "info@example.com"), dir: "ltr" }),
     blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3 }),
     blockedTopics: h("textarea", { value: (a?.guardrails?.blockedTopics ?? []).join("\n"), rows: 3, placeholder: tx("e.g. medical diagnosis\ncompetitor products") }),
     moderation: h("input", { type: "checkbox", checked: a?.guardrails?.moderation ?? false }),
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
-    refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
+    refusalMessage: h("textarea", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, rows: 2, class: "sentence", dir: "auto" }),
     changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
-    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: "Europe/Rome", list: "ga-timezones" }),
+    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("e.g. {0}", "Europe/Rome"), list: "ga-timezones" }),
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
@@ -345,7 +348,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   const version = (code) => {
     const s = a?.texts?.[code] ?? {};
     const line = (key, label, max, main, opts = {}) => {
-      const control = h("input", { value: s[key] ?? "", maxlength: max });
+      // The sentences of the main texts on two lines (the disclaimer, the refusal), as there.
+      const control = SENTENCES.has(key) ? h("textarea", { value: s[key] ?? "", maxlength: max, rows: 2, class: "sentence" }) : h("input", { value: s[key] ?? "", maxlength: max });
       return versionField(code, { label, control, path: `texts.${code}.${key}`, value: () => control.value.trim() || undefined, main, ...opts });
     };
     const typed = (input) => () => input.value.trim();

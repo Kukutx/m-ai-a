@@ -295,7 +295,7 @@ function greetingCard(g) {
   // Every language the server greets in (and any with a text of its own), the console's first: saving sends them all.
   const langs = [...new Set([...Object.keys(g.defaults), ...Object.keys(g.texts)])].sort((a, b) => Number(b === LANG) - Number(a === LANG));
   const enabled = h("input", { type: "checkbox", checked: g.enabled, disabled: !canEdit });
-  const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", lang: code, placeholder: g.defaults[code] ?? "", disabled: !canEdit })]));
+  const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", lang: code, placeholder: g.defaults[code] ?? "", "data-placeholder": "default", disabled: !canEdit })]));
   for (const code of langs) texts[code].value = g.texts[code] ?? "";
   // The example in the console's language, as saved: its own text, else the built-in one.
   const exampleOf = (own) => (own || g.defaults[LANG] || "").replace("{operator}", "Marco");
