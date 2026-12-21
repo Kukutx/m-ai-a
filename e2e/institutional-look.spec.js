@@ -158,6 +158,8 @@ test("on a laptop with a touch screen the header's buttons are 44 px boxes of th
   });
   expect(boxes.length).toBeGreaterThanOrEqual(3);
   for (const b of boxes) expect(b, b.label).toMatchObject({ width: 44, height: 44, own: true });
+});
+
 // The desktop panel (400 px): the buttons close together give the assistant's name 180 px at least (the header's alone,
 // whatever the font), so a name such as "Assistente virtuale del Comune di Valdoria" takes two lines, never cut where two
 // lines hold it. History: no person or expand button, its title on one line. The "More" menu at least 260 px wide, as
