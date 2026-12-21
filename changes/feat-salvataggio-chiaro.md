@@ -1,0 +1,42 @@
+### Before you upgrade
+
+- **Migration 090 adds one table, `answer_links`**, for the marks below. It is additive: an older version ignores it, and going back loses only the marks. It waits at most 5 seconds for its locks.
+
+### New
+
+- **Every save in the console says what it did, where the person looks.** A short «Saved.» at the bottom of the screen and «Saved at 15:32» beside the Save button; before a change the button says «No changes» (a click saves nothing), after one «Unsaved changes»; a save the server refuses keeps everything typed and says why. Saves that only screen readers heard (your name in the inbox, operator hours, the greeting, a person's sites and role, keys, sign-in methods, quick replies) now show it too.
+- **A knowledge gap answered says so.** «Write the answer» in Insights saves a verified answer linked to the gap: the gap moves to «Answered», with the date and «See the answer», also after the page is read again and on other computers. Asked again without an answer, it is open again.
+- **A corrected reply says so in Conversations.** Under a reply corrected with «Correct this answer»: «Corrected on … · See the answer». Replies corrected before this version are marked when exactly one verified answer has the same question and the conversation's assistant reads it; when more than one could match, none is marked. Saving a verified answer says that it is used from the next question.
+- **API:** a verified answer's `PUT` takes `origin` (the reply or gap it is written for); `/insights` gaps carry `gapKey`, `assistantIds` and `answer`, rated-down answers `corrected`; a transcript carries `corrections` ([api.md](docs/api.md)).
+
+### Changed
+
+- **Save stays in reach.** A long settings form keeps its Save bar at the bottom of the window; every dialog keeps its buttons at the bottom of the dialog, on a 1366×768 laptop and on a phone with large text alike. Quick setup gains «Cancel».
+- **Leaving a page with unsaved changes asks «Save your changes before leaving?»** in the page, with «Leave without saving», «Keep editing» and «Save» (Save first); closing the browser tab still gets the browser's own question.
+- **Phones:** Team and Knowledge rows show the name, the state and the actions, the rest after «Details», with buttons of 44 px; quality tests, the activity log, the overview tables, actions, MCP servers, models, webhooks and documents are a list of cards; Conversations shows each one as a compact item (title, then the channel, the messages and the time on one line), opened with a tap anywhere on it.
+- **Team on a computer:** one action per person, the others behind «⋯».
+- **Settings:** «Theme» and «Sign-in page» are two cards; the preview of the console's look shows a sample «Send» button instead of a second «Save».
+- **The assistant editor in a short window** (a laptop at 200 % zoom, a phone sideways): the categories scroll away with the form and the footer keeps to one row.
+
+### Fixes
+
+- **Phone tables no longer cover their values with the action buttons**, and long addresses and labels wrap inside their card.
+
+## Per i clienti
+
+### Novità
+
+- **Ogni salvataggio nella console dice cosa ha fatto, dove la persona guarda.** Un breve «Salvato.» in basso e «Salvato alle 15:32» accanto al pulsante Salva; prima di una modifica il pulsante dice «Nessuna modifica», dopo «Modifiche non salvate»; se il salvataggio non riesce, quanto scritto resta e il motivo è indicato. Anche i salvataggi che prima erano annunciati solo ai lettori di schermo (nome nella casella delle richieste, orari, saluto, siti e ruolo di una persona, chiavi, metodi di accesso, risposte rapide) ora si vedono.
+- **Una lacuna con la risposta scritta lo dice.** «Scrivi la risposta» in Analisi salva una risposta verificata collegata alla lacuna, che passa in «Risolte» con la data e «Vedi la risposta», anche ricaricando la pagina o da un altro computer. Se la domanda torna senza risposta, la lacuna si riapre.
+- **Una risposta corretta lo dice in Conversazioni:** «Corretta il … · Vedi la risposta». Le correzioni fatte prima di questa versione sono segnate solo quando una sola risposta verificata ha la stessa domanda; nel dubbio non viene segnato nulla. Il salvataggio di una risposta verificata dice che vale dalla domanda successiva.
+
+### Modifiche
+
+- **Il pulsante Salva resta a portata di mano:** nelle impostazioni lunghe la barra di salvataggio resta in fondo allo schermo, nelle finestre di dialogo i pulsanti restano in fondo alla finestra, anche su un portatile 1366×768 e su un telefono con caratteri grandi.
+- **Uscendo da una pagina con modifiche non salvate** la console chiede «Salvare le modifiche prima di uscire?» con «Esci senza salvare», «Continua a modificare» e «Salva».
+- **Sul telefono** le righe di Utenti e Base di conoscenza mostrano nome, stato e azioni, il resto dopo «Dettagli»; le altre tabelle diventano schede; Conversazioni mostra ogni conversazione in forma compatta e si apre toccandola.
+- **Impostazioni:** «Tema» e «Pagina di accesso» sono due schede distinte; l'anteprima dell'aspetto non mostra più un secondo «Salva».
+
+### Correzioni
+
+- **Sul telefono i pulsanti delle tabelle non coprono più i valori**, e indirizzi ed etichette lunghi vanno a capo dentro la scheda.

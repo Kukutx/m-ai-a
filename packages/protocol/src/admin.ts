@@ -2048,7 +2048,7 @@ export const VerifiedAnswerInput = z.object({
   ...EditRevision,
   /**
    * What the answer is written for (1.0.55), so Insights and the conversation can say it was done: `messageId`, the
-   * assistant reply it corrects (and so the question before it); `gapKey`, the `key` of a knowledge gap of Insights.
+   * assistant reply it corrects (and so the question before it); `gapKey`, the `gapKey` of a knowledge gap of Insights.
    * Kept as a link to the answer; an id of another organisation or an unknown key links nothing. Not part of the answer.
    */
   origin: z.object({ messageId: Id.optional(), gapKey: z.string().regex(/^[0-9a-f]{1,64}$/).optional() }).optional(),

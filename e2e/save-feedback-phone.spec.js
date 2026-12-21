@@ -1,7 +1,8 @@
 // On a phone 390 px wide with the text at 125 % (1.0.55): a Team or Knowledge row shows its name, its status and its
 // actions, the rest after «Details»; every control there is big enough for a finger; nothing is wider than the screen;
 // a long page form keeps Save at the bottom of the screen.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, seed, signIn, test } from "./helpers.js";
+import { goTo } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -22,7 +23,7 @@ test("a Team row on a phone: name, status and actions; the rest after «Details�
   const user = await (await page.request.post("/v1/admin/users", { headers: headers(), data: { email, name: "Phone row e2e", role: "viewer" } })).json();
   try {
     await signIn(page);
-    await openPage(page, "team");
+    await goTo(page, "team");
     const person = shown(page).getByRole("row").filter({ hasText: email });
     const details = person.getByRole("button", { name: "Details of Phone row e2e" });
     const signInCell = person.locator('td[data-label="Last sign-in"]');
@@ -49,7 +50,7 @@ test("a Knowledge source row on a phone: the rest after «Details», nothing wid
   const source = await (await page.request.post("/v1/admin/sources", { headers: headers(), data: { name, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json();
   try {
     await signIn(page);
-    await openPage(page, "knowledge");
+    await goTo(page, "knowledge");
     const row = shown(page).getByRole("row").filter({ hasText: name });
     const details = row.getByRole("button", { name: `Details of ${name}` });
     const access = row.locator('td[data-label="Access"]');
@@ -66,7 +67,7 @@ test("a Knowledge source row on a phone: the rest after «Details», nothing wid
 
 test("a long page form on a phone keeps Save at the bottom of the screen", async ({ page }) => {
   await signIn(page);
-  await openPage(page, "settings");
+  await goTo(page, "settings");
   const forms = shown(page).locator("form:has(.save-bar.sticky)");
   const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   const longest = forms.nth(heights.indexOf(Math.max(...heights)));
