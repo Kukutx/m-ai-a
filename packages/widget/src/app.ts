@@ -48,6 +48,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
+import { fitViewport } from "./viewport-fit.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -97,6 +98,8 @@ class App {
   private mediaDark = window.matchMedia?.("(prefers-color-scheme: dark)");
   private mediaFull = window.matchMedia?.(FULLSCREEN);
   private mediaCoarse = window.matchMedia?.("(pointer: coarse)");
+  /** While open: stops the full-screen panel following the visible part of the page (viewport-fit.ts). */
+  private unfit: (() => void) | null = null;
   /** The last input was a pointer (mouse, touch), not the keyboard; `touchInput`: a finger or a pen, not a mouse. */
   private pointerInput = false;
   private touchInput = false;
@@ -329,6 +332,7 @@ class App {
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
       this.mediaFull?.removeEventListener?.("change", this.onFull);
+      this.unfit?.();
       this.panel?.remove();
     },
     isOpen: () => this.opened,
@@ -515,6 +519,7 @@ class App {
     this.applyTheme();
     this.panel.classList.add("ga-open");
     this.panel.setAttribute("aria-hidden", "false");
+    this.unfit = fitViewport(this.panel, () => this.body, () => !this.ctx.options.inline && !!this.mediaFull?.matches);
     this.syncLauncher();
     this.pushHistory();
     this.ctx.emit("open");
@@ -641,6 +646,8 @@ class App {
     this.panel.querySelector(".ga-viewer")?.remove();
     this.panel.classList.remove("ga-open");
     this.panel.setAttribute("aria-hidden", "true");
+    this.unfit?.();
+    this.unfit = null;
     this.syncLauncher();
     this.popHistory();
     this.ctx.emit("close");

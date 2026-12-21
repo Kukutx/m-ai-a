@@ -19,6 +19,17 @@ export const ACROSS = /* css */ `
   .ga-notes-btn{display:grid}
   .ga-disclaimer:not(.ga-notes-open){display:none}
 }
+/* Room for the conversation (1.0.55): on a window under 600px high, and in the full-screen panel while the visitor writes
+   (a phone's keyboard is open), the AI notice folds behind the same button. The full-screen panel is as high as the
+   visible part of the page: 100dvh, and with a keyboard open the visual viewport (viewport-fit.ts), so the message
+   box stays above the keyboard. Keep the full-screen query in sync with FULLSCREEN in app.ts. */
+@media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
+@media (max-width:640px),(max-height:500px){
+  .ga-panel:not(.ga-inline){height:100dvh}
+  .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
+  @supports selector(:has(a)){.ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
+    .ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}}
+}
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
 @media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}
   .ga-tab[aria-current=page],.ga-actions [aria-pressed=true],.ga-rate-btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:1px}

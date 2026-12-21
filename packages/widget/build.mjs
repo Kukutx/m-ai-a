@@ -357,7 +357,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 236.25 KB (2026-12-21, 1.0.55; measured 241,852 B, 1,744 B more than 240,108, rounded up to the next 256 B):
 // answer tables as cards in a narrow panel (the 400 px panel, a phone) and with scroll shadows in a wide one, short
 // cells on one line.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.25 * 1024, look: 27.5 * 1024 };
+// App 237.75 KB (2026-12-21, 1.0.55; measured 243,358 / 72,932 B gzip, 1,506 B more than 241,852, rounded up to the
+// next 256 B): the full-screen panel as high as the visible page with a phone's keyboard open (viewport-fit.ts), the AI
+// notice folded while writing there and on windows under 600 px high.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 237.75 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
