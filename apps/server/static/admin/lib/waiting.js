@@ -33,12 +33,12 @@ let audio = null;
 const watching = () => !!me && allowed("conversations:read");
 const hidden = () => document.visibilityState === "hidden";
 
-/** The sound, as chosen in this browser (off at first). `notify`: the browser notification of 1.0.54, now alerts.js. */
+/** The sound, as chosen in this browser (off at first). The browser notification of 1.0.54 is alerts.js now, per person. */
 export function alertSettings() {
   try {
-    return { sound: false, notify: false, ...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") };
+    return { sound: false, ...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") };
   } catch {
-    return { sound: false, notify: false };
+    return { sound: false };
   }
 }
 export function saveAlertSettings(changes) {

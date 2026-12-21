@@ -183,16 +183,13 @@ export async function turnAlertsOff() {
 const OLD_SETTINGS = "m-ai-a-admin-inbox-alerts";
 
 /**
- * 1.0.54's «Browser notification» turned on in this browser carries over, once, to the first person who signs in here and
- * answers requests, while the browser still allows notifications; then it is gone (the sound stays).
+ * 1.0.54's «Browser notification» was a setting of this browser, whoever signed in: it does not carry over. Each person
+ * turns alerts on with their own click; a permission the browser gave then is not asked again. The sound stays.
  */
-function carryOver() {
+function forgetOldNotification() {
   try {
     const old = JSON.parse(localStorage.getItem(OLD_SETTINGS) ?? "{}");
     if (!old || typeof old !== "object" || !("notify" in old)) return;
-    const allowedHere = notificationsSupported() && Notification.permission === "granted";
-    if (old.notify === true && allowedHere && !answers()) return;
-    if (old.notify === true && allowedHere && localStorage.getItem(onKey()) === null) setOn(true);
     delete old.notify;
     localStorage.setItem(OLD_SETTINGS, JSON.stringify(old));
   } catch {}
@@ -209,7 +206,7 @@ export async function resumeAlerts() {
     owner = localStorage.getItem(OWNER);
   } catch {}
   if (owner && owner !== ownerId()) await dropSubscription();
-  carryOver();
+  forgetOldNotification();
   if (alertsOn()) await connectPush();
 }
 

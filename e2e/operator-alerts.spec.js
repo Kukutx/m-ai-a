@@ -208,7 +208,7 @@ test("a push and the tab's own notification of the same request make one", async
   expect(await notifications(page)).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
 });
 
-test("1.0.54's «Browser notification» turned on in this browser carries over once to the person who answers, the sound kept", async ({ page, context, baseURL }) => {
+test("1.0.54's «Browser notification» does not turn alerts on for whoever signs in: each person turns them on, the sound kept", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["notifications"], { origin: baseURL });
   await prepare(page);
   // The Inbox's settings as 1.0.54 left them in this browser, before the first page of this version.
@@ -220,15 +220,13 @@ test("1.0.54's «Browser notification» turned on in this browser carries over o
   });
   await signInAs(page, "agent");
   await page.goto("/admin/#/inbox?tab=waiting");
-  await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: on for this computer");
-  await expect(page.locator("section.page:not(.pending) .ib-alerts-offer")).toHaveCount(0);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("m-ai-a-admin-inbox-alerts")))).toEqual({ sound: true });
-  // Once: turned off, it stays off.
-  await page.locator("section.page:not(.pending) .ib-bell").click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Turn off" }).click();
-  await page.reload();
   await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: off for this computer");
+  await expect(page.locator("section.page:not(.pending) .ib-alerts-offer")).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("m-ai-a-admin-inbox-alerts")))).toEqual({ sound: true });
+  // On with the person's own click; the browser's permission, given before, is not asked again.
+  await turnOn(page);
+  await page.reload();
+  await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: on for this computer");
 });
 
 test("a test that does not reach the computer says so, and shows nothing in its place", async ({ page, context, baseURL }) => {
