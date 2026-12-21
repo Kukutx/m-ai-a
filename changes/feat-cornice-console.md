@@ -10,6 +10,7 @@
 ### Fixes
 
 - **A password reset link opens the console it was asked from.** A reset asked from the new console (preview) opens it, and one asked from the classic console opens that one, as before; with the preview off every link opens the classic console.
+- **The current menu entry is readable in every theme and with any organisation colour.** Its text reached 4.12-4.44:1 on what the classic console paints under it in the institutional theme and with several organisation colours; it now reaches 4.5:1, and the theme test checks that painted pair for every theme, scheme and colour.
 - **A change the platform makes for every organisation is saved whole.** Changing the vendor, the sign-in page or the theme for every organisation writes the setting and each organisation's audit entry together, so a failure halfway leaves neither.
 - **The new console's sign-in (preview) ignores an answer that comes after the person moved on.** A verification answer that arrives after **Cambia account** or another link is dropped, and switching between the app code and a recovery code clears the old error. A set-password link works where the browser refuses storage, and a new link pasted in the same tab starts clean.
 
@@ -22,3 +23,7 @@
 ### Modifiche
 
 - **Pagina di accesso più sobria.** Fondo uniforme e, accanto al modulo, la mascotte più piccola e ferma su un riquadro tenue, senza fumetto né sfumature; la scritta sopra il titolo è testo semplice e sugli schermi molto larghi la pagina resta raccolta al centro. Loghi, testi e immagini scelti restano gli stessi.
+
+### Correzioni
+
+- **La voce del menu della pagina aperta è sempre leggibile.** Con il tema istituzionale e con alcuni colori dell'organizzazione il testo era poco contrastato; ora rispetta il contrasto minimo richiesto per l'accessibilità.
