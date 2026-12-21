@@ -21,6 +21,8 @@ export const LAW_TOOL = "read_law_article";
 
 /** Articles in one call. */
 const PER_CALL = 3;
+/** A comma's number as a request may name it: up to 4 digits, with a Latin suffix (`5-bis`, `1 quater`); 16 characters at most. */
+const COMMA_SHAPE = /^(?=.{1,16}$)\d{1,4}(?:[\s-]?[a-z]{2,12})?$/i;
 /** How long one call of the tool may take, its articles together: then those not read are said as such. */
 export const CALL_WAIT_MS = 20_000;
 
@@ -68,7 +70,8 @@ export function lawToolDef(provider: LawProvider, articles: readonly LawArticleR
 /** What the model asked for, as a request; a string saying what is wrong when it cannot be one. */
 export function lawRequestOf(provider: LawProvider, input: unknown, listed: readonly LawArticleRef[]): LawArticleRequest | string {
   const x = (input ?? {}) as Record<string, unknown>;
-  const commi = Array.isArray(x.commi) ? x.commi.slice(0, 12).map((c) => String(c).trim()).filter(Boolean) : [];
+  // Only commi shaped as a comma's number («738», «5-bis»): they are kept with the citation (at most 16 characters).
+  const commi = Array.isArray(x.commi) ? x.commi.map((c) => String(c).trim()).filter((c) => COMMA_SHAPE.test(c)).slice(0, 12) : [];
   const ref = typeof x.ref === "string" ? x.ref.trim() : "";
   if (ref) {
     const known = listed.find((a) => a.ref.toLowerCase() === ref.toLowerCase()) ? provider.parseRef(ref) : null;

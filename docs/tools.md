@@ -229,8 +229,10 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   and wait their turn: each tenant has its own queue and the tenants take turns, visitors before previews and quality
   tests, so one busy tenant never holds the others' places; a request whose answer is stopped leaves its queue, and one
   that would wait more than 12 seconds for its turn is not queued (the text «could not be read now»). One call of the
-  tool reads its articles together and takes at most 20 seconds; those not read by then are said as such. After a 5xx
-  the API is not asked again for 5 minutes; acts and articles are kept for a day. Normattiva receives only the act's
+  tool reads its articles together and takes at most 20 seconds; those not read by then are said as such. An act and
+  robots.txt are asked once however many reads need them at the same time. After a 5xx the API is not asked again for 5
+  minutes, also by the reads already waiting their turn (they read the page); acts and articles are kept for a day.
+  Commi the model names are kept only when shaped as a comma's number («738», «5-bis»). Normattiva receives only the act's
   kind, number and year and the article, each checked against the shape an act has before anything is sent (a year from
   1800 to next year, a number of at most 5 digits, an article of at most 4 digits with its Latin suffix, an annex from 1
   to 20): nothing of the visitor, digits of a phone number or a tax code included.
