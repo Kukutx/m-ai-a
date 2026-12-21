@@ -1,3 +1,7 @@
+### Changed
+
+- **The chat header's button to ask for a person is a headset.** A lone figure, the icon it had, reads as a personal area or a sign-in on many sites. In the expanded panel on a computer the button also shows its name in words ("Talk to a person", or the label set for it); on a phone and in the narrow panel it stays an icon, so the assistant's name keeps its room. Its name for screen readers, its dot for the team's hours and what it does are unchanged.
+
 ### Fixes
 
 - **The line under an answer sits right under it.** The line with the author and the time ("Assistant · AI · 21:05") now sits in the answer's row with its copy button: after the copy and rating icons, or, with rating as text, at the start of the copy button's part. Before, it came under the whole message, below the sources and the quick replies, far from the answer it belongs to. On hover (the default) it takes no room of its own, so nothing moves when it shows. The assistant's name shows whole or not at all: where it does not fit, the line reads "AI · 21:05". While an answer is written it has no line; it comes with the copy button. The quick replies under an answer and the suggested questions on the start screen are at most as wide as the visitor's own messages (the whole width on a narrow panel with large text).
@@ -6,6 +10,10 @@
 - **Phone numbers in answers can be tapped to call.** A number the answer names as a phone number ("Telefono: 035 000000", "chiama il numero verde 800 000 000", a "Telefono" column of a table, a number after ☎ or 📞, or one written with its country code, "+39 …") opens the phone app, in place; a link the model writes to a `tel:` address works too. A number alone stays text, as do dates, years, prices, fax numbers, tax ids and case numbers: a number with nothing that names it as a phone number may be anything. A link to call named by another number shows the number it calls.
 
 ## Per i clienti
+
+### Modifiche
+
+- **Il pulsante per parlare con un operatore ha l'icona delle cuffie.** L'icona con la sagoma di una persona, usata finora, su molti siti indica l'area personale o l'accesso. Nella chat allargata su computer il pulsante mostra anche la scritta «Parla con un operatore» (o il testo impostato); sul telefono e nella chat stretta resta solo l'icona, per lasciare spazio al nome dell'assistente.
 
 ### Correzioni
 

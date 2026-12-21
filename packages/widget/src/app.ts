@@ -828,7 +828,8 @@ class App {
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
     this.backBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.back, hidden: true, "data-role": "back" });
-    this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.person, hidden: true });
+    // A headset (a lone figure reads as a personal area); its name in words too where the header has room (styles).
+    this.handoffBtn = h("button", { class: "ga-icon-btn ga-handoff-btn", type: "button", html: I.headset, hidden: true }, h("span", { class: "ga-handoff-text" }));
     // "More" menu: new conversation, history and the language, so the title keeps its room.
     this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
     this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
@@ -1284,6 +1285,7 @@ class App {
     const team = requested ? null : availability(this.env);
     const name = this.env.cfg?.handoff?.label || t.talkToHuman;
     label(this.handoffBtn, requested ? t.handoffRequested : team ? `${name}. ${team.text}` : name);
+    this.handoffBtn.lastElementChild!.textContent = requested ? t.handoffRequested : name;
     if (team) this.handoffBtn.dataset.open = String(team.open);
     else delete this.handoffBtn.dataset.open;
     if (requested) {

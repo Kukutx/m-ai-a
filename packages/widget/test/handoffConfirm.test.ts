@@ -3,6 +3,8 @@
 // in the chat UI as the loader mounts it, against a scripted API (no server).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { I } from "../src/dom.js";
+import { STYLES } from "../src/styles.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
@@ -428,6 +430,8 @@ describe("the wait, its limit and cancelling (1.0.47)", () => {
     const w = tab();
     await until(() => !w.waitBar().hidden && s.follows.length === 1);
     expect(w.$(".ga-wait-text")!.textContent).toBe(IT.handoffWaitingFor.replace("{n}", "1"));
+    // The button's words (shown where the header has room) say the same as its name.
+    expect(w.person()!.textContent).toBe(IT.handoffRequested);
     w.$<HTMLButtonElement>(".ga-wait button")!.click();
     await until(() => w.waitBar().hidden);
     expect(s.sent.filter((r) => r.path.endsWith("/handoff/cancel"))).toHaveLength(1);
@@ -437,6 +441,7 @@ describe("the wait, its limit and cancelling (1.0.47)", () => {
     expect(w.notices().filter((n) => n === IT.handoffCancelled)).toHaveLength(1);
     expect(w.person()!.getAttribute("aria-disabled")).toBeNull();
     expect(w.person()!.getAttribute("aria-label")).toBe(IT.talkToHuman);
+    expect(w.person()!.textContent).toBe(IT.talkToHuman);
   });
 
   it("at the limit, two tabs on the conversation both show the busy text and the office's contacts, each once", async () => {
@@ -1400,6 +1405,25 @@ describe("operator hours (1.0.49)", () => {
     const v = tab();
     await until(() => v.person()?.hidden === false);
     expect([v.person()!.dataset.open, v.person()!.getAttribute("aria-label")]).toEqual([undefined, IT.talkToHuman]);
+  });
+
+  it("the person button is a headset, not a lone figure (a personal area on many sites); its words only where the header has room", async () => {
+    server({ config: closed() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    const p = w.person()!;
+    expect(p.querySelector("svg")!.outerHTML).toBe(new DOMParser().parseFromString(I.headset, "text/html").body.firstElementChild!.outerHTML);
+    expect(p.innerHTML).not.toContain(I.person);
+    // Its words: the name without the hours (those are in its name and its dot), the name read out unchanged.
+    expect(p.textContent).toBe(IT.talkToHuman);
+    expect(p.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${BACK}`);
+    // Hidden, but in the expanded panel of a screen that is not a phone (styles/panel.ts), and never on a hidden button.
+    const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toContain(".ga-handoff-text{display:none}");
+    const wide = /@media \(min-width:641px\) and \(min-height:501px\)\{([^@]*?\}\s*)\}/.exec(css)?.[1] ?? "";
+    expect(wide).toContain(".ga-expanded .ga-handoff-text{display:block");
+    expect(wide).toContain(".ga-expanded .ga-handoff-btn:not([hidden]){width:auto;display:flex");
+    expect(css.replace(wide, "")).not.toMatch(/\.ga-handoff-text\{display:(?!none)/);
   });
 
   it("not passed on outside hours: the message and the office's contacts only; no wait, nothing kept, the button stays free", async () => {
