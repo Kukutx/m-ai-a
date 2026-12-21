@@ -81,11 +81,20 @@ test("a webhook is created on the form pattern, its secret shown once, edited, a
   await expect(table.getByRole("row").filter({ hasText: address })).toHaveCount(0);
 });
 
-test("on a phone with the text at 125 % the page and the new webhook's window fit the screen", async ({ page }) => {
+test("on a phone with the text at 125 % the list and the new webhook's window fit the screen", async ({ page, request, baseURL }) => {
+  // A webhook with a long address and description, off, so the list has a row to fit.
+  const headers = { authorization: `Bearer ${seed(preview.state).adminKey}`, origin: baseURL };
+  const made = await request.post("/v1/admin/webhooks", {
+    headers,
+    data: { url: `https://hooks.example.org/a-rather-long-path/for-the-help-desk/${Date.now().toString(36)}`, description: "Requests for a person, to the help desk of the front office", events: ["handoff.requested", "conversation.created"], enabled: false },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { webhook } = await made.json();
   await page.setViewportSize({ width: 390, height: 844 });
   await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
   await signIn(page);
   const sideways = () => page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+  await expect(page.getByText(webhook.url, { exact: true }).filter({ visible: true })).toHaveCount(1);
   expect(await sideways()).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "New webhook" }).first().click();
   const create = page.getByRole("dialog", { name: "New webhook" });
@@ -97,4 +106,5 @@ test("on a phone with the text at 125 % the page and the new webhook's window fi
       .map((c) => c.id || c.textContent?.trim()),
   );
   expect(outside).toEqual([]);
+  await request.delete(`/v1/admin/webhooks/${webhook.id}`, { headers });
 });
