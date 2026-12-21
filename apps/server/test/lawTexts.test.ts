@@ -786,6 +786,8 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     // As «D.M. 37/2008» would be: it relies on no law text read.
     expect(lawUnitVerdict(text, { sources: [page, READ_10BIS], provider: site })).toBe("plain");
     expect(lawUnitVerdict(text.replace("decreto", "D.M."), { sources: [page, READ_10BIS], provider: site })).toBe("plain");
+    // The page it cites states them, another own page names the shape: as «D.M. 37/2008 … [1]» would stay.
+    kept("Secondo il decreto 37/2008 la dichiarazione di conformità va rilasciata entro 30 giorni [1].", [own(1, "La dichiarazione di conformità va rilasciata entro 30 giorni."), own(4, "Il D.M. 37/2008 disciplina la certificazione degli impianti."), READ_10BIS]);
     // Next to a law read, the page that names the shape states its numbers too.
     kept("Secondo il decreto 37/2008 la dichiarazione va rilasciata entro 30 giorni e secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [1][2].", [page, READ_10BIS]);
   });
@@ -793,6 +795,9 @@ describe("what the check keeps that release kept, and what it takes out", () => 
   it("matches «decreto N/YYYY» only with a decree, named by the organisation's pages or a page the sentence cites", () => {
     const uncited = { ...own(3, "La legge 37/2008 riguarda altro."), official: "example.org" };
     kept("Secondo il decreto 37/2008 l'impianto va certificato [1].", [own(1, "Il D.M. 37/2008 disciplina la certificazione degli impianti."), READ_10BIS, uncited]);
+    // The decree an own page names, not the one of a page the sentence does not cite.
+    const two = [own(1, "Il D.P.R. 37/2008 prevede 30 giorni."), READ_10BIS, { ...own(3, "Il D.Lgs. 37/2008 riguarda altro."), official: "example.org" }];
+    expect(lawUnitVerdict("Secondo il decreto 37/2008 hai 30 giorni [1].", { sources: two, provider: site })).toBe("law");
     // A law read is no decree.
     gone("Secondo il decreto 241/1990 hai dieci giorni per presentare le osservazioni [2].", SOURCES);
   });
