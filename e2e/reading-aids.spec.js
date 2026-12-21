@@ -227,8 +227,8 @@ const EIGHT = Object.fromEntries(
   ].map(([lang, name, greeting]) => [lang, { name, greeting }]),
 );
 
-test("eight languages at Extra large: the menu stays inside the chat and scrolls, every item reachable by keyboard", async ({ page, request }) => {
-  // Two screens, each with an answer to make the menu its longest.
+test("eight languages at Extra large: the menu stays inside the chat and scrolls, every item reachable by keyboard", async ({ browser, request }) => {
+  // Two screens, each a new visitor with an answer to make the menu its longest.
   test.setTimeout(120_000);
   const w = await italianAssistant(request, { preset: "institutional" }, EIGHT);
   try {
@@ -236,8 +236,9 @@ test("eight languages at Extra large: the menu stays inside the chat and scrolls
       [1366, 768, 1],
       [390, 844, 1.25],
     ]) {
-      await page.setViewportSize({ width, height });
-      const cdp = await page.context().newCDPSession(page);
+      const context = await browser.newContext({ viewport: { width, height }, baseURL: test.info().project.use.baseURL, locale: "it-IT" });
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * textScale), fixed: Math.round(13 * textScale) } });
       const panel = await open(page, w.widget.id);
       // In a conversation, where the menu has the most to offer.
@@ -274,7 +275,7 @@ test("eight languages at Extra large: the menu stays inside the chat and scrolls
       expect(await inView(), `${width}px, Normale`).toBe(true);
       await page.keyboard.press("Enter");
       await expect(normal).toHaveAttribute("aria-checked", "true");
-      await cdp.detach();
+      await context.close();
     }
   } finally {
     await w.remove();
