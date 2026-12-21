@@ -15,6 +15,8 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
   let frame = 0;
   let settle = 0;
   let late = 0;
+  // Each measurement and each event counts up: a correction left from an earlier one does nothing.
+  let generation = 0;
   // The height the panel was given (px), null while it has the window's.
   let fitted: number | null = null;
   const clear = () => {
@@ -31,11 +33,15 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     b.scrollTop = b.scrollHeight;
     b.style.scrollBehavior = smooth;
   };
-  const apply = () => {
-    frame = 0;
-    // A newer measurement: the correction still waiting for the next frame is for the one before.
+  // A newer event or measurement: the correction still waiting for its frame is for the one before.
+  const supersede = () => {
+    generation++;
     cancelAnimationFrame(settle);
     settle = 0;
+  };
+  const apply = () => {
+    frame = 0;
+    supersede();
     const lost = window.innerHeight - vv.height;
     // Only the keyboard (or the browser's own bars) took room: at the page's normal scale, shorter than the window.
     const fit = full() && Math.abs(vv.scale - 1) < 0.01 && lost > 1;
@@ -57,14 +63,17 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     if (!atEnd || !b) return;
     toEnd(b);
     // Once more after the layout has settled (the notice folding, a late reflow), unless the visitor has scrolled up
-    // since: content that grew leaves the position where it was, scrolling up makes it smaller.
+    // since (content that grew leaves the position where it was, scrolling up by any amount makes it smaller) or a
+    // newer event came.
     const pinned = b.scrollTop;
+    const mine = generation;
     settle = requestAnimationFrame(() => {
       settle = 0;
-      if (b.scrollTop >= pinned - 1) toEnd(b);
+      if (mine === generation && b.scrollTop >= pinned) toEnd(b);
     });
   };
   const later = () => {
+    supersede();
     if (!frame) frame = requestAnimationFrame(apply);
   };
   // The keyboard closing (the focus leaving the panel, not moving inside it) and a turned phone, again a moment later.

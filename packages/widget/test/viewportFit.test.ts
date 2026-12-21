@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fitViewport } from "../src/viewport-fit.js";
 
 /** A visual viewport the test moves: a phone's keyboard opening shrinks it, a pinch zoom scales it. */
@@ -222,6 +222,50 @@ describe("the full-screen panel follows the visible part of the page (1.0.55)", 
     await frame();
     expect(body.scrollTop).toBe(600);
     stop();
+  });
+
+  it("an event before the second correction drops it, kept in the order the browser runs frames; any scrolling up drops it", () => {
+    // Frames run in the order they were asked for, as in a browser, when the test says so.
+    const queue = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    const ask = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => (queue.set(++next, cb), next));
+    const drop = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => void queue.delete(id));
+    const run = () => {
+      const now = [...queue.values()];
+      queue.clear();
+      for (const cb of now) cb(0);
+    };
+    try {
+      const panel = document.createElement("div");
+      const body = conversation(700);
+      const stop = fitViewport(panel, () => body, () => true);
+      vv.height = 420;
+      vv.dispatchEvent(new Event("resize"));
+      run();
+      expect(body.scrollTop).toBe(1000);
+      // The answer grows by 200 px, and the page scrolls under the keyboard before the next frame: the correction
+      // asked for before that event runs first, and must not move the conversation.
+      Object.defineProperty(body, "scrollHeight", { value: 1200, configurable: true });
+      vv.offsetTop = 10;
+      vv.dispatchEvent(new Event("scroll"));
+      run();
+      run();
+      expect(body.scrollTop).toBe(1000);
+      expect(panel.style.getPropertyValue("--ga-vv-top")).toBe("10px");
+      // A new height with the visitor at the end, then 1 px up before the second correction: it stays there.
+      vv.height = 400;
+      vv.dispatchEvent(new Event("resize"));
+      run();
+      expect(body.scrollTop).toBe(1200);
+      Object.defineProperty(body, "scrollHeight", { value: 1400, configurable: true });
+      body.scrollTop = 1199;
+      run();
+      expect(body.scrollTop).toBe(1199);
+      stop();
+    } finally {
+      ask.mockRestore();
+      drop.mockRestore();
+    }
   });
 
   it("a browser without visualViewport: nothing to follow", () => {
