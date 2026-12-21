@@ -252,9 +252,9 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     expect(await rootOf(six.subjectId)).toBeNull();
     expect(await rootOf(seven.subjectId)).toBe(five.subjectId);
 
-    // Migration 094 runs again safely: the links stay.
+    // Migration 100 runs again safely: the links stay.
     const links = await sql`SELECT * FROM visitor_links ORDER BY subject_id`;
-    await sql.begin((tx) => tx.unsafe(readFileSync(join(MIGRATIONS_DIR, "094_visitor_links.sql"), "utf8")));
+    await sql.begin((tx) => tx.unsafe(readFileSync(join(MIGRATIONS_DIR, "100_visitor_links.sql"), "utf8")));
     expect(await sql`SELECT * FROM visitor_links ORDER BY subject_id`).toEqual(links);
   });
 

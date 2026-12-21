@@ -4,6 +4,8 @@
 -- most used verified answers count one person once (suggestions/answersUsed.ts). Never sent to a client, never used
 -- to read anything. Deleted with erasure of either id (adminAgent.ts) and by retention once the id owns no
 -- conversation (lib/retention.ts). Safe to run again. The lock is waited for at most 5 s (see 057).
+-- Numbered 100 while 095-099 are other changes' (some ship later): it needs only tenants and widgets, so it holds
+-- whichever of them run before or after it.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE IF NOT EXISTS visitor_links (
   tenant_id       text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
