@@ -44,8 +44,10 @@ Each customer has a management mode, agreed with it and set by an operator (`ten
 | `status_only`, «Status only» (the default) | The customer manages itself. | See its state and health. Entering its console takes a support request one of its owners approves, where `SUPPORT_ACCESS` is on. |
 | `managed`, «Managed by us» | The customer entrusted its management to the provider. | Enter its console at once, without a request, to read or change its configuration. |
 
-`PUT /v1/platform/tenants/{id}/management` `{ management }` sets it (`platform:tenants.write`). Opening a customer's
-console to the provider asks the operator's code again; going back to `status_only` asks nothing and ends at once
+`PUT /v1/platform/tenants/{id}/management` `{ management }` sets it (`platform:tenants.write`). Only a named operator
+sets `managed`, with the code again (a platform key or the shared token gets `403 operator_required`; they may set
+`status_only`). The server stores who set the mode and when, shows it in the customer's **What the provider can see and when** section in Settings, and
+e-mails the customer's owners when the management starts and when it ends. Going back to `status_only` asks nothing and ends at once
 every grant the management opened (with `SUPPORT_ACCESS` off, every grant of that customer) and their sessions. Each
 change is `tenant.management` in the platform log and in the customer's own audit log, with the mode before and the
 grants it ended. `GET /v1/platform/tenants?management=` filters by it.
@@ -56,17 +58,28 @@ knowledge, playbooks and quality tests, also changed); never conversations, whic
 never widgets, people, keys or settings. The server approves a grant for the operator at once, or takes the
 operator's active one that covers the scope, opens a support session and answers its token. The customer's audit log
 gets `support.request` and `support.approve` (marked `management: true`, nobody is asked by e-mail) and
-`support.enter`; its owners get the e-mail that says support access started. Inside, every page the operator opens
+`support.enter`; its owners get the e-mail that says support access started. Each grant says what approved it
+(`approvedBy`: `owner`, `standing` or `management`, with who set the management and when). A grant approved by the
+management never reads quality-test cases and runs, which hold visitors' words. Inside, every page the operator opens
 and every change is in the customer's audit log as actor type `support`.
 
 The console opens the customer's console in a new tab (`/console/assistenza`). The token passes from the operator's
 page to that tab only, by a message between the two pages on the same origin, never through the address or the
-browser's storage, and is forgotten after two minutes if the tab never asks for it. The tab shows a banner across the
-top: whose console it is, who acts, until when, and **Leave**, which ends the support session and closes the tab.
+browser's storage, and is forgotten after two minutes if the tab never asks for it. The operator's page listens from
+the moment the tab opens, and the tab asks again every half second until the token comes, so a tab that loads before
+the server answers is not missed. A blocked tab asks the server nothing (no session, no log entry, no e-mail), and a
+tab closed before the answer has its session ended at once. Once in, the tab lets go of the operator's page
+(`window.opener`). The tab shows a banner across the top: whose console it is, who acts, until when, and **Leave**,
+which ends the support session and closes the tab. A support session unused for `SUPPORT_IDLE_MINUTES` (30) ends; the
+tab then says so and offers to close. Operators need an authenticator app: every entry and every change of
+management is confirmed with its code, which a passkey alone cannot give.
 
 The customer stays in charge: its support rule `off` refuses every entry (`403 support_off`) and ends open sessions;
-its **Support access** page lists every grant, the management's included; a suspended customer is never entered
-(`409 tenant_suspended`). A customer that is `status_only` answers `409 not_managed`.
+its **What the provider can see and when** section in Settings lists every grant, the management's included, and keeps its history in every mode; a
+suspended customer is never entered (`409 tenant_suspended`). A customer that is `status_only` answers
+`409 not_managed`. When an owner or admin revokes an entry of the management, the management pauses: entering answers
+`409 management_paused` until an owner chooses **Allow entries again** (`POST /v1/admin/support/management/allow`) or
+the provider sets `status_only` and then `managed` again; the owners are e-mailed each time.
 
 ## Health
 
