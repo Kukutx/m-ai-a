@@ -663,15 +663,55 @@ export function clearOfFooter(el) {
 // Any control that gets the focus (Tab, a label clicked) is not left under a form's sticky footer either.
 document.addEventListener("focusin", (e) => nextFrame(() => e.target instanceof Element && clearOfFooter(e.target)));
 
-// A field the browser finds invalid inside a closed fold: the browser cannot point at it, so Save seemed to do nothing.
-// The fold opens and the browser's message shows on the field, in every form.
+/**
+ * What a control the browser refuses lacks, in the console's language and words (the browser's own bubble speaks the
+ * browser's language, hides when the field scrolls, and cannot point into a closed fold).
+ */
+export function validityText(el) {
+  const v = el.validity;
+  if (v.customError) return el.validationMessage;
+  if (v.valueMissing) {
+    if (el.type === "checkbox") return tx("Tick this box to go on.");
+    if (el.type === "radio" || el.tagName === "SELECT") return tx("Choose one of the options.");
+    if (el.type === "file") return tx("Choose a file.");
+    return tx("Fill in this field.");
+  }
+  if (v.typeMismatch && el.type === "email") return tx("Enter an e-mail address, such as name@example.com.");
+  if (v.typeMismatch && el.type === "url") return tx("Enter a full address, starting with https://.");
+  // explainPattern's words (its title), else a general reason.
+  if (v.patternMismatch || v.typeMismatch) return el.title || tx("This value is not in the expected form.");
+  if (v.tooShort) return tx("At least {0} characters.", fmtNumber(el.minLength));
+  if (v.tooLong) return tx("At most {0} characters.", fmtNumber(el.maxLength));
+  if (v.rangeUnderflow) return tx("At least {0}.", el.min);
+  if (v.rangeOverflow) return tx("At most {0}.", el.max);
+  if (v.stepMismatch) return Number.isInteger(Number(el.step || 1)) && Number(el.step || 1) === 1 ? tx("Enter a whole number.") : tx("Enter a value in steps of {0}.", el.step);
+  if (v.badInput && el.type === "number") return tx("Enter a number.");
+  return tx("Enter a complete value.");
+}
+
+// A form the browser refuses (Save with a required field empty, a value of the wrong form): each refused control is
+// marked as the server's refusals are, its reason next to it in the console's language, instead of the browser's
+// bubble; the first in the page's order gets the focus, with the folds and tabs around it opened (a field under
+// «Advanced settings» seemed to make Save do nothing). The browser sends one "invalid" per control, in that order, in
+// one go; the hidden-tab handlers (languages.js, sections.js) show the first one's tab during it, so the focus moves
+// once they are done.
+let refused = null;
 document.addEventListener(
   "invalid",
   (e) => {
     const el = e.target;
-    if (!el.closest?.("details:not([open])")) return;
-    reveal(el);
-    requestAnimationFrame(() => el.reportValidity());
+    if (!(el instanceof HTMLElement)) return;
+    e.preventDefault();
+    // One mark for a group of radio buttons, under the group's first.
+    if (el.type === "radio" && refused?.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
+    markField(el, validityText(el), el.type === "checkbox" || el.type === "radio" ? (el.closest("label") ?? el) : el);
+    if (refused) return void refused.push(el);
+    refused = [el];
+    setTimeout(() => {
+      const [first] = refused;
+      refused = null;
+      if (first.isConnected) reveal(first);
+    });
   },
   true,
 );
