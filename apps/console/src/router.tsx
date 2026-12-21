@@ -48,6 +48,9 @@ function Home() {
 
 const indexRoute = createRoute({ getParentRoute: () => tenantRoute, path: "/", component: Home });
 
+/** Where an operator's support tab lands once signed in (platform/SupportEntry.tsx): the customer's home. */
+const supportEntryRoute = createRoute({ getParentRoute: () => tenantRoute, path: "assistenza", component: () => <Navigate to="/" replace /> });
+
 /** A built page (its folder in pages/, pages/registry.ts); every other known page says it is still in the classic console. */
 function PageById() {
   const { pageId } = pageRoute.useParams();
@@ -123,7 +126,7 @@ const platformSettings = createRoute({
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
-    tenantRoute.addChildren([indexRoute, pageRoute]),
+    tenantRoute.addChildren([indexRoute, supportEntryRoute, pageRoute]),
     platformRoute.addChildren([platformCustomers, platformCustomerHome, platformCustomer, platformAccess, platformOperators, platformLog, platformSettings]),
     galleryRoute,
     signInGalleryRoute,

@@ -43,6 +43,7 @@ export const GRANT_SCOPE: Record<SupportScope, string> = {
 export const LOG_ACTION: Record<string, string> = {
   "tenant.create": msg("Customer created"),
   "tenant.update": msg("Customer changed"),
+  "tenant.management": msg("Management changed"),
   "tenant.suspend": msg("Customer suspended"),
   "tenant.reactivate": msg("Customer reactivated"),
   "tenant.delete": msg("Customer deleted"),

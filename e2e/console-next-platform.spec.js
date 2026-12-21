@@ -3,7 +3,9 @@
 // operator's pages are drawn from the platform API's answers, given here by the test (the preview server runs without
 // the platform API, whose own tests are the server's): every page opens and fits the screen at 1366×768 and on a phone
 // with text at 125 %. With PLATFORM_SHOTS set to a folder, also on a 4K screen at 150 %, each in light and dark, and
-// each page is photographed there.
+// each page is photographed there. How we look after each customer («Managed by us» or «Status only») shows on the
+// customers' board and changes with the operator's code; entering a managed customer's console opens a new tab that
+// signs in from the page that opened it, under a banner that says so.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { clearSignInLimits, expect, seed, test as base } from "./helpers.js";
@@ -98,12 +100,14 @@ const tenant = (i, name, over = {}) => ({
   suspensionReason: null,
   deletion: null,
   dailyTokenCeiling: null,
+  management: "status_only",
   ...over,
 });
 const site = (id, name, over = {}) => ({ id, name, kind: "website", paused: false, ready: true, open: { blocking: 0, advice: 1 }, tokensToday: 91_000, dailyBudget: 500_000, ...over });
 
 const CUSTOMERS = [
   tenant(1, "Comune di esempio", {
+    management: "managed",
     dailyTokenCeiling: 2_000_000,
     health: health({
       people: { active: 14, owners: 3, ownersWithoutSecondFactor: 1 },
@@ -123,6 +127,7 @@ const CUSTOMERS = [
   tenant(3, "Azienda sanitaria di esempio", { health: health({ sites: { total: 4, paused: 1, notReady: null, blockingSteps: null }, budgetUsedToday: 1.08, sitesOverBudget: 1, tokensToday: 1_240_000 }) }),
   tenant(4, "Camera di commercio di esempio", { health: health({ people: { active: 2, owners: 0, ownersWithoutSecondFactor: 0 }, lastConversationAt: at(40 * DAY), lastSignInAt: null, tokensToday: 0, budgetUsedToday: 0 }) }),
   tenant(5, "Ente parco di esempio", {
+    management: "managed",
     status: "suspended",
     suspendedAt: at(6 * DAY),
     suspensionReason: { category: "contract_ended", text: "Contratto scaduto il 30 novembre" },
@@ -189,8 +194,18 @@ const KEYS = [
   { id: "pk_2", name: "Monitoraggio", role: "viewer", prefix: "ga_pk_77c1", createdAt: at(120 * DAY), createdBy: null, expiresAt: at(-30 * DAY), lastUsedAt: null, revokedAt: at(5 * DAY) },
 ];
 
-/** The platform API as the test gives it, and the console's own `/me` as an operator's. */
+/** The token of the support session the test's platform API opens (example only). */
+const SUPPORT_SESSION = "ga_sp_e2e_example";
+
+/**
+ * The platform API as the test gives it, and the console's own `/me` as an operator's. What the console sent to change
+ * a customer's management or to enter its console is in the answer's `changed` and `entered`.
+ */
 async function asOperator(page) {
+  const changed = [];
+  const entered = [];
+  const managementOf = new Map();
+  const now = (c) => ({ ...c, management: managementOf.get(c.id) ?? c.management });
   await page.route("**/v1/admin/me", async (route) => {
     const res = await route.fetch();
     if (!res.ok()) return route.fulfill({ response: res });
@@ -205,15 +220,35 @@ async function asOperator(page) {
     if (p === "/tenants") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status");
-      const items = CUSTOMERS.filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!status || c.status === status)).map((c) => ({ ...c, health: { ...c.health, siteList: undefined } }));
+      const management = url.searchParams.get("management");
+      const items = CUSTOMERS.map(now)
+        .filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!status || c.status === status) && (!management || c.management === management))
+        .map((c) => ({ ...c, health: { ...c.health, siteList: undefined } }));
       return json({ items, nextCursor: null });
+    }
+    const act = /^\/tenants\/([^/]+)\/(management|enter)$/.exec(p);
+    if (act) {
+      const c = CUSTOMERS.find((x) => x.id === act[1]);
+      if (!c) return notFound();
+      const req = route.request();
+      const call = { id: c.id, body: req.postDataJSON(), code: req.headers()["x-m-ai-a-code"] ?? null };
+      if (act[2] === "management" && req.method() === "PUT") {
+        changed.push(call);
+        managementOf.set(c.id, call.body.management);
+        return json(now(c));
+      }
+      if (act[2] === "enter" && req.method() === "POST") {
+        entered.push(call);
+        return json({ token: SUPPORT_SESSION, expiresAt: at(-4 * HOUR), grant: { ...GRANTS[0], scope: call.body.scope } }, 201);
+      }
+      return notFound();
     }
     const one = /^\/tenants\/([^/]+)(\/sign-in-policy)?$/.exec(p);
     if (one) {
       const c = CUSTOMERS.find((x) => x.id === one[1]);
       if (!c) return notFound();
       if (one[2]) return json({ policy: { ...RULES, preset: "standard" }, chosen: false, floor: RULES, presets: PRESETS, withoutSecondFactor: 3 });
-      return json(c);
+      return json(now(c));
     }
     if (p === "/support-grants") {
       const t = url.searchParams.get("tenantId");
@@ -231,6 +266,7 @@ async function asOperator(page) {
     if (p === "/keys") return json({ items: KEYS });
     return notFound();
   });
+  return { changed, entered };
 }
 
 /** Nothing is wider than the screen. */
@@ -241,6 +277,7 @@ async function fits(page, label) {
 
 const PAGES = [
   ["customers", "/console/platform", /^(Customers|Clienti)$/],
+  ["customers-list", "/console/platform?view=list", /^(Customers|Clienti)$/],
   ["customer-overview", "/console/platform/customers/ten_e2e_1/overview", /^Comune di esempio$/],
   ["customer-people", "/console/platform/customers/ten_e2e_1/people", /^Comune di esempio$/],
   ["customer-sites", "/console/platform/customers/ten_e2e_1/sites", /^Comune di esempio$/],
@@ -296,6 +333,7 @@ test.describe("the provider console's customers", () => {
   test("say what needs a look, and each problem leads to the tab that shows it", async ({ page }) => {
     await asOperator(page);
     await signIn(page, "/console/");
+    await go(page, "/console/platform?view=list");
     const row = (name) => page.getByRole("row").filter({ hasText: name }).first();
     await expect(row("Comune di esempio")).toContainText("1 proprietario senza verifica in due passaggi");
     await expect(row("Comune di esempio")).toContainText("1 sito non pronto");
@@ -304,5 +342,119 @@ test.describe("the provider console's customers", () => {
     await row("Comune di esempio").getByRole("link", { name: "1 sito non pronto" }).click();
     await expect(page).toHaveURL(/\/console\/platform\/customers\/ten_e2e_1\/sites$/);
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");
+  });
+});
+
+test.describe("how the provider looks after each customer", () => {
+  test.use({ locale: "it-IT" });
+  const CODE = "Codice dell'app di autenticazione";
+
+  test("the board shows the customers we manage apart from the others, and the filter keeps one column", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const managed = page.getByRole("region", { name: /^Gestito da noi/ });
+    const statusOnly = page.getByRole("region", { name: /^Solo stato/ });
+    const card = (column, name) => column.getByRole("link", { name, exact: true });
+    await expect(card(managed, "Comune di esempio")).toBeVisible();
+    await expect(card(managed, "Ente parco di esempio")).toBeVisible();
+    await expect(card(managed, "Unione dei comuni di esempio")).toHaveCount(0);
+    await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
+    await expect(card(statusOnly, "Comune di esempio")).toHaveCount(0);
+    await page.getByRole("group", { name: "Gestione" }).getByRole("radio", { name: "Solo stato" }).click();
+    await expect(page).toHaveURL(/management=status_only/);
+    await expect(managed).toHaveCount(0);
+    await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Comune di esempio", exact: true })).toHaveCount(0);
+    // The list says it too.
+    await page.getByRole("group", { name: "Vista" }).getByRole("radio", { name: "Elenco" }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Unione dei comuni di esempio" })).toContainText("Solo stato");
+  });
+
+  test("an operator changes it: opening the customer's console to us asks for a code, closing it does not", async ({ page }) => {
+    const sent = await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_2/overview");
+    await expect(page.getByRole("heading", { level: 1, name: "Unione dei comuni di esempio" })).toBeVisible();
+    const enter = page.getByRole("button", { name: "Entra nella console" });
+    await expect(enter).toHaveCount(0);
+    await page.getByRole("button", { name: "Cambia gestione" }).click();
+    const dialog = page.getByRole("dialog");
+    const save = dialog.getByRole("button", { name: "Salva" });
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("radio", { name: "Gestito da noi" }).click();
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel(CODE).fill("12 34 56");
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(dialog).toBeHidden();
+    expect(sent.changed).toEqual([{ id: "ten_e2e_2", body: { management: "managed" }, code: "123456" }]);
+    await expect(enter).toBeVisible();
+
+    await page.getByRole("button", { name: "Cambia gestione" }).click();
+    await dialog.getByRole("radio", { name: "Solo stato" }).click();
+    await expect(dialog.getByText("Il nostro accesso alla sua console termina subito, sessioni aperte comprese.")).toBeVisible();
+    await expect(dialog.getByLabel(CODE)).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Salva" }).click();
+    await expect(dialog).toBeHidden();
+    expect(sent.changed[1]).toEqual({ id: "ten_e2e_2", body: { management: "status_only" }, code: null });
+    await expect(enter).toHaveCount(0);
+  });
+
+  test("a suspended customer's console cannot be entered, even one we manage", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_5/overview");
+    await expect(page.getByRole("heading", { level: 1, name: "Ente parco di esempio" })).toBeVisible();
+    await expect(page.getByText("Finché il cliente è sospeso non si può entrare nella sua console.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Entra nella console" })).toHaveCount(0);
+  });
+
+  test("entering a managed customer's console opens a new tab, signed in from the page that opened it, under a banner", async ({ page, context }) => {
+    const sent = await asOperator(page);
+    // Inside the support session the test's platform API opened, the customer's console answers as it does to the
+    // admin key, and only to that session's token; the banner's own answer is the test's.
+    await context.route("**/v1/admin/**", async (route) => {
+      const req = route.request();
+      if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
+      const path = new URL(req.url()).pathname;
+      if (path === "/v1/admin/me/support-session") {
+        return route.fulfill({
+          json: { grantId: "spg_1", scope: "write", sites: null, operator: { id: "usr_op1", name: "Operatrice di esempio" }, provider: "Fornitore di esempio", tenantName: "Comune di esempio", expiresAt: at(-4 * HOUR) },
+        });
+      }
+      if (path === "/v1/admin/logout") return route.fulfill({ status: 204 });
+      const res = await route.fetch({ headers: { ...req.headers(), authorization: `Bearer ${key()}` } });
+      if (path === "/v1/admin/me" && res.ok()) return route.fulfill({ response: res, json: { ...(await res.json()), type: "support" } });
+      return route.fulfill({ response: res });
+    });
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await page.getByRole("button", { name: "Entra nella console" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Motivo")).toHaveValue("Gestione per conto del cliente");
+    const enterNow = dialog.getByRole("button", { name: "Entra", exact: true });
+    await expect(enterNow).toBeDisabled();
+    await dialog.getByLabel(CODE).fill("654321");
+    const opened = page.waitForEvent("popup");
+    await enterNow.click();
+    const tab = await opened;
+    const banner = tab.getByRole("region", { name: "Accesso di assistenza" });
+    await expect(banner).toContainText("Accesso di assistenza a Comune di esempio");
+    await expect(banner).toContainText("Operatrice di esempio");
+    await expect(dialog).toBeHidden();
+    expect(sent.entered).toEqual([{ id: "ten_e2e_1", body: { scope: "write", reason: "Gestione per conto del cliente" }, code: "654321" }]);
+    // The token passed between the two pages only: never in the address.
+    expect(tab.url()).not.toContain(SUPPORT_SESSION);
+    expect(tab.url()).not.toContain("assistenza");
+    // Leaving ends the session and closes the tab.
+    const closed = tab.waitForEvent("close");
+    await banner.getByRole("button", { name: "Esci" }).click();
+    await closed;
+  });
+
+  test("the entry tab opened on its own signs nobody in and says where to start", async ({ page }) => {
+    await page.goto("/console/assistenza");
+    await expect(page.getByText("Questa pagina si apre dalla console del fornitore")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Vai alla console" })).toBeVisible();
   });
 });

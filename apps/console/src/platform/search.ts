@@ -8,10 +8,19 @@ export type CustomerTab = (typeof CUSTOMER_TABS)[number];
 export const CUSTOMER_STATUSES = ["active", "suspended"] as const;
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
 
-/** The customers' list: a name to look for, a status. */
+export const CUSTOMER_MANAGEMENTS = ["managed", "status_only"] as const;
+export type CustomerManagement = (typeof CUSTOMER_MANAGEMENTS)[number];
+
+/** How the customers are shown: as cards in a column per management (the default), or as a table. */
+export const CUSTOMER_VIEWS = ["board", "list"] as const;
+export type CustomerView = (typeof CUSTOMER_VIEWS)[number];
+
+/** The customers' list: a name to look for, a status, how we look after them, and the view. */
 export interface CustomersSearch {
   q?: string;
   status?: CustomerStatus;
+  management?: CustomerManagement;
+  view?: CustomerView;
 }
 
 const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -20,7 +29,9 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined 
 export function customersSearch(s: Record<string, unknown>): CustomersSearch {
   const q = text(s.q, 200);
   const status = oneOf(s.status, CUSTOMER_STATUSES);
-  return { ...(q ? { q } : {}), ...(status ? { status } : {}) };
+  const management = oneOf(s.management, CUSTOMER_MANAGEMENTS);
+  const view = oneOf(s.view, CUSTOMER_VIEWS);
+  return { ...(q ? { q } : {}), ...(status ? { status } : {}), ...(management ? { management } : {}), ...(view ? { view } : {}) };
 }
 
 export const GRANT_STATUSES = ["requested", "active", "denied", "cancelled", "expired", "revoked", "ended"] as const;

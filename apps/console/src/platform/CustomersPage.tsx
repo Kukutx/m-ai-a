@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import type { TenantHealth } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
@@ -16,15 +17,16 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Search } from "lucide-react";
+import { Building2, CircleCheck, Columns2, List, Search } from "lucide-react";
 import { formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
 import { type Customer, ShareBar, StatusBadge, signals } from "./health";
+import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, ManagementBadge } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
-import type { CustomersSearch, CustomerStatus } from "./search";
+import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
 import { ago, compact, counted, fullTime } from "./words";
 
 interface CustomerPage {
@@ -43,7 +45,13 @@ export function CustomersPage() {
   const list = useInfiniteQuery({
     queryKey: key("platform", "customers", search),
     queryFn: ({ pageParam, signal }) => {
-      const q = new URLSearchParams({ health: "true", limit: String(PAGE), ...(search.q ? { q: search.q } : {}), ...(search.status ? { status: search.status } : {}) });
+      const q = new URLSearchParams({
+        health: "true",
+        limit: String(PAGE),
+        ...(search.q ? { q: search.q } : {}),
+        ...(search.status ? { status: search.status } : {}),
+        ...(search.management ? { management: search.management } : {}),
+      });
       if (pageParam) q.set("cursor", pageParam);
       return api<CustomerPage>(`/v1/platform/tenants?${q}`, { signal });
     },
@@ -53,7 +61,8 @@ export function CustomersPage() {
   });
   const go = (change: CustomersSearch) => void navigate({ to: "/platform", search: clean({ ...search, ...change }), replace: true });
   const rows = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
-  const filtered = Boolean(search.q || search.status);
+  const filtered = Boolean(search.q || search.status || search.management);
+  const view = search.view ?? "board";
 
   return (
     <>
@@ -74,6 +83,33 @@ export function CustomersPage() {
             <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
             <ToggleGroupItem value="active">{t("Active")}</ToggleGroupItem>
             <ToggleGroupItem value="suspended">{t("Suspended")}</ToggleGroupItem>
+          </ToggleGroup>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={search.management ?? "all"}
+            onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
+            aria-label={t("Management")}
+          >
+            <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
+            <ToggleGroupItem value="managed">{t(MANAGEMENT.managed)}</ToggleGroupItem>
+            <ToggleGroupItem value="status_only">{t(MANAGEMENT.status_only)}</ToggleGroupItem>
+          </ToggleGroup>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={view}
+            onValueChange={(v) => v && go({ view: v === "board" ? undefined : "list" })}
+            aria-label={t("View")}
+          >
+            <ToggleGroupItem value="board">
+              <Columns2 aria-hidden="true" />
+              {t("Cards")}
+            </ToggleGroupItem>
+            <ToggleGroupItem value="list">
+              <List aria-hidden="true" />
+              {t("List")}
+            </ToggleGroupItem>
           </ToggleGroup>
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             {list.isPlaceholderData ? (
@@ -107,7 +143,7 @@ export function CustomersPage() {
           </Empty>
         ) : (
           <>
-            <CustomerTable rows={rows} />
+            {view === "board" ? <CustomerBoard rows={rows} only={search.management} /> : <CustomerTable rows={rows} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {list.hasNextPage
@@ -150,6 +186,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       ),
     },
     { head: t("State"), cell: (c) => <StatusBadge customer={c} /> },
+    { head: t("Management"), cell: (c) => <ManagementBadge value={c.management} /> },
     {
       head: t("Last activity"),
       stack: true,
@@ -177,6 +214,80 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     },
   ];
   return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide />;
+}
+
+/**
+ * The customers as cards, in a column for each way we look after them (those we manage first), as a board: each card
+ * its state, what needs a look, its activity and today's use. On a narrow screen the columns follow each other.
+ */
+function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: CustomerManagement | undefined }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const groups = boardColumns(rows, only);
+  return (
+    <div className={`grid grid-cols-1 gap-4 ${groups.length > 1 ? "lg:grid-cols-2" : ""}`}>
+      {groups.map(({ management: m, items }) => (
+        <section key={m} aria-labelledby={`board-${m}`} className="@container/column flex min-w-0 flex-col gap-3 rounded-xl bg-muted/50 p-3">
+          <header className="flex flex-col gap-1 px-1">
+            <h2 id={`board-${m}`} className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
+              {t(MANAGEMENT[m])}
+              <Badge variant="count" aria-label={counted(i18n, items.length, msg("{0} customer"), msg("{0} customers"))}>
+                {items.length}
+              </Badge>
+            </h2>
+            <p className="text-sm text-muted-foreground">{t(MANAGEMENT_HINT[m])}</p>
+          </header>
+          {items.length ? (
+            <ul className="grid grid-cols-1 gap-3 @2xl/column:grid-cols-2">
+              {items.map((c) => (
+                <li key={c.id} className="min-w-0">
+                  <CustomerCard customer={c} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-1 pb-2 text-sm text-muted-foreground">{m === "managed" ? t("No customer has entrusted us its management yet.") : t("Every customer here is managed by us.")}</p>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function CustomerCard({ customer: c }: { customer: Customer }) {
+  const i18n = useI18n();
+  const { t, lang } = i18n;
+  const h = c.health;
+  return (
+    <Card size="sm" className="h-full">
+      <CardHeader>
+        <CardTitle className="min-w-0">
+          <Link
+            to="/platform/customers/$tenantId/$tab"
+            params={{ tenantId: c.id, tab: "overview" }}
+            className="font-semibold wrap-anywhere text-primary underline-offset-4 hover:underline"
+          >
+            {c.name}
+          </Link>
+        </CardTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge customer={c} />
+          {h ? <span className="text-sm text-muted-foreground">{counted(i18n, h.sites.total, msg("{0} site"), msg("{0} sites"))}</span> : null}
+        </div>
+        <Labels customer={c} />
+      </CardHeader>
+      <CardContent className="flex grow flex-col gap-3">
+        {h ? <Signals h={h} customerId={c.id} /> : null}
+      </CardContent>
+      <CardFooter className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
+        {h ? <Activity h={h} /> : <span />}
+        <div className="flex flex-col items-end text-muted-foreground">
+          <span>{counted(i18n, c.usage.conversations, msg("{0} conversation"), msg("{0} conversations"))}</span>
+          <span>{h ? t("{0} tokens today", compact(lang, h.tokensToday)) : t("{0} tokens", compact(lang, c.usage.inputTokens + c.usage.outputTokens))}</span>
+        </div>
+      </CardFooter>
+    </Card>
+  );
 }
 
 /** The customer's own identifier and its labels, small under its name. */

@@ -1,9 +1,12 @@
 // The provider console's menu per platform role, its addresses, the filters read from an address, what an operator is
-// asked to look at, and the vendor details sent on save.
-import { describe, expect, it } from "vitest";
+// asked to look at, the vendor details sent on save, the customers' board, and how a support session's token reaches
+// the tab opened for it.
+import { describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformPermission, PlatformRole, type TenantHealth } from "@m-ai-a/protocol";
 import { PLATFORM_GROUPS, platformPageOf } from "../src/shell/nav";
 import { signals } from "../src/platform/health";
+import { boardColumns, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_TOKEN } from "../src/platform/management";
+import { tokenFrom } from "../src/platform/SupportEntry";
 import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
 import { vendorPatch } from "../src/platform/SettingsPage";
 import { LOG_ACTION } from "../src/platform/words";
@@ -43,6 +46,9 @@ describe("filters read from an address", () => {
     expect(customersSearch({ q: "  Comune  ", status: "suspended" })).toEqual({ q: "Comune", status: "suspended" });
     expect(customersSearch({ q: "   ", status: "deleted" })).toEqual({});
     expect(customersSearch({ q: "x".repeat(300) }).q).toHaveLength(200);
+    expect(customersSearch({ management: "managed", view: "list" })).toEqual({ management: "managed", view: "list" });
+    expect(customersSearch({ management: "status_only", view: "board" })).toEqual({ management: "status_only", view: "board" });
+    expect(customersSearch({ management: "everything", view: "grid" })).toEqual({});
     expect(grantsSearch({ status: "active" })).toEqual({ status: "active" });
     expect(grantsSearch({ status: "approved" })).toEqual({});
     expect(logSearch({ tenantId: "ten_abc", action: "operators." })).toEqual({ tenantId: "ten_abc", action: "operators." });
@@ -112,5 +118,94 @@ describe("the vendor details sent on save", () => {
       supportPeriodMonths: 36,
     });
     expect(vendorPatch(before, { ...before, address: "Via Roma 1 " })).toEqual({});
+  });
+});
+
+describe("the customers' board", () => {
+  const rows = [
+    { id: "a", management: "status_only" as const },
+    { id: "b", management: "managed" as const },
+    { id: "c", management: "status_only" as const },
+  ];
+
+  it("puts those we manage first, then the others, each in the list's order", () => {
+    expect(boardColumns(rows)).toEqual([
+      { management: "managed", items: [rows[1]] },
+      { management: "status_only", items: [rows[0], rows[2]] },
+    ]);
+  });
+
+  it("shows one column under a filter, and empty columns as such", () => {
+    expect(boardColumns(rows, "managed")).toEqual([{ management: "managed", items: [rows[1]] }]);
+    expect(boardColumns([], undefined).map((c) => c.items)).toEqual([[], []]);
+  });
+});
+
+describe("a support session's token between the two tabs", () => {
+  const ORIGIN = "https://console.example.org";
+
+  function host() {
+    const listeners = new Set<(e: MessageEvent) => void>();
+    const h: HandOverHost = {
+      location: { origin: ORIGIN },
+      addEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.add(l)) as HandOverHost["addEventListener"],
+      removeEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.delete(l)) as HandOverHost["removeEventListener"],
+    };
+    const send = (source: unknown, origin: string, data: unknown) => {
+      for (const l of [...listeners]) l({ source, origin, data } as MessageEvent);
+    };
+    return { h, send, listening: () => listeners.size };
+  }
+
+  it("goes to the tab opened for it, once, when that tab says it is ready", () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    handOver(tab, { token: "ga_sp_example" }, h);
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    expect(tab.postMessage).toHaveBeenCalledTimes(1);
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_example" }, ORIGIN);
+    expect(listening()).toBe(0);
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    expect(tab.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to nobody else: another window, another origin, another message", () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    const other = { postMessage: vi.fn() };
+    handOver(tab, { token: "ga_sp_example" }, h);
+    send(other, ORIGIN, { type: SUPPORT_READY });
+    send(tab, "https://elsewhere.example.org", { type: SUPPORT_READY });
+    send(tab, ORIGIN, { type: "something-else" });
+    send(tab, ORIGIN, null);
+    expect(tab.postMessage).not.toHaveBeenCalled();
+    expect(other.postMessage).not.toHaveBeenCalled();
+    expect(listening()).toBe(1);
+  });
+
+  it("is forgotten after two minutes if the tab never says it is ready", () => {
+    vi.useFakeTimers();
+    try {
+      const { h, send, listening } = host();
+      const tab = { postMessage: vi.fn() };
+      handOver(tab, { token: "ga_sp_example" }, h);
+      vi.advanceTimersByTime(120_000);
+      expect(listening()).toBe(0);
+      send(tab, ORIGIN, { type: SUPPORT_READY });
+      expect(tab.postMessage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is taken by the new tab only from the page that opened it, on the same origin", () => {
+    const opener = {};
+    const token = { type: SUPPORT_TOKEN, token: "ga_sp_example" };
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: token }, opener, ORIGIN)).toBe("ga_sp_example");
+    expect(tokenFrom({ source: {} as MessageEventSource, origin: ORIGIN, data: token }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: "https://elsewhere.example.org", data: token }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_READY, token: "x" } }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_TOKEN, token: "" } }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: null, origin: ORIGIN, data: token }, null, ORIGIN)).toBeNull();
   });
 });

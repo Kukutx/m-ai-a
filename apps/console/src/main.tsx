@@ -15,6 +15,10 @@ import { holdMoves } from "./shell/unsaved";
 import { SignIn } from "./signin/SignIn";
 import { SignInAgain } from "./signin/SignInAgain";
 
+/** The tab an operator opens to enter a customer's console (platform/management.tsx): it signs in from its opener. */
+const atSupportEntry = () => /^\/console\/assistenza\/?$/.test(window.location.pathname);
+const SupportEntry = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEntry })));
+
 // Before the first paint: light or dark as the person chose.
 applyTheme(savedTheme());
 
@@ -33,7 +37,14 @@ function Root() {
   const expired = state.status === "signed-in" && state.expired === true;
   // Under the sign-in, the pages stay where they are: Back and every other move do nothing until someone signs in.
   React.useEffect(() => (expired ? holdMoves(router.history) : undefined), [expired]);
-  if (state.status !== "signed-in") return <SignIn ended={state.ended} />;
+  if (state.status !== "signed-in")
+    return atSupportEntry() && !state.ended ? (
+      <React.Suspense fallback={null}>
+        <SupportEntry />
+      </React.Suspense>
+    ) : (
+      <SignIn ended={state.ended} />
+    );
   return (
     <>
       {/* Drawn afresh for another person; for the same one signing in again, it stays as it was. */}

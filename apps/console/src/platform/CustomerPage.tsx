@@ -24,6 +24,7 @@ import { Section } from "../shell/Section";
 import { GrantsList } from "./GrantsPage";
 import { type Customer, SUSPENSION_REASON, ShareBar, StatusBadge, signals } from "./health";
 import { LogList } from "./LogPage";
+import { ManagementBadge, ManagementCard } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
 import { usePlatformCan } from "./platformSession";
 import { CUSTOMER_TABS, type CustomerTab, isCustomerTab } from "./search";
@@ -90,6 +91,7 @@ export function CustomerPage() {
         meta={
           <>
             <StatusBadge customer={c} />
+            <ManagementBadge value={c.management} />
             {c.externalId ? <span className="font-mono text-sm wrap-anywhere text-muted-foreground">{c.externalId}</span> : null}
             <span className="text-sm text-muted-foreground">{t("Customer since {0}", day(lang, c.createdAt))}</span>
           </>
@@ -145,6 +147,7 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
   const tokens30 = c.usage.inputTokens + c.usage.outputTokens;
   return (
     <div className="flex flex-col gap-6">
+      <ManagementCard customer={c} />
       {list.length ? (
         <Alert variant="warning">
           <Info />

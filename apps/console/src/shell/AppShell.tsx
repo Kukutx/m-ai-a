@@ -40,6 +40,7 @@ import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
+import { SupportBanner } from "../platform/SupportBanner";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
 import { GROUPS, currentPageId } from "./nav";
@@ -79,6 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <AppSidebar me={me} />
       <SidebarInset>
+        {me.type === "support" ? <SupportBanner /> : null}
         <PhoneBar me={me} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's. */}

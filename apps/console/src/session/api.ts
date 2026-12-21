@@ -54,11 +54,13 @@ export interface CallOptions {
   signal?: AbortSignal;
   /** Development bridge: a credential to check before it is signed in (its refusal ends no session). */
   credential?: string;
+  /** Headers of this call only (a confirmation code); never Authorization or the console's own. */
+  headers?: Readonly<Record<string, string>>;
 }
 
 /** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
 async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
-  const headers: Record<string, string> = { Accept: accept, [CONSOLE_HEADER]: "1" };
+  const headers: Record<string, string> = { ...opts.headers, Accept: accept, [CONSOLE_HEADER]: "1" };
   // A FormData body (files) goes as is: the browser writes its multipart Content-Type with the boundary.
   const form = opts.body instanceof FormData;
   if (opts.body !== undefined && !form) headers["Content-Type"] = "application/json";

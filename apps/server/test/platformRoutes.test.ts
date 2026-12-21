@@ -41,6 +41,8 @@ const PLATFORM_ORGANIZATION_ROUTES = [
   "GET /v1/admin/audit-log",
   "GET /v1/admin/me",
   "GET /v1/admin/me/security",
+  // A support session's banner: 404 outside a support session, so to an operator's own console too.
+  "GET /v1/admin/me/support-session",
   "GET /v1/admin/settings",
   "GET /v1/admin/settings/vendor",
   "GET /v1/admin/sso",
