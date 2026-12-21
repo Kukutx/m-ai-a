@@ -278,7 +278,8 @@ function describe(item) {
     case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
     case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
-    case "model:quotes_only": return tx("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", p.alias);
+    // The alias is named in AI models, not here: office staff read this.
+    case "model:quotes_only": return tx("No AI model answers this assistant's questions: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok": return tx("A language model writes the answers.");
     // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
     case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
