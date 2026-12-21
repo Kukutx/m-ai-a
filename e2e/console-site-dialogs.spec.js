@@ -6,7 +6,8 @@ const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
 test("Embed, Edit and Pause name the site under their title, on a phone too", async ({ page }) => {
   const t = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const name = `Sito del Comune ${t} con i servizi online, gli uffici, gli orari e le notizie per cittadini e imprese`;
+  // At most 100 characters, as the API allows.
+  const name = `Portale dei servizi online ${t}: uffici, orari e notizie per cittadini e imprese`;
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: auth() })).json();
   const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name, assistantId: assistant.id, allowedOrigins: ["https://www.example.com"] } });
   expect(res.ok(), await res.text()).toBe(true);
@@ -14,7 +15,7 @@ test("Embed, Edit and Pause name the site under their title, on a phone too", as
   try {
     await signIn(page);
     await openPage(page, "widgets");
-    const row = page.locator("section.page:not(.pending) tr", { hasText: `Sito del Comune ${t}` });
+    const row = page.locator("section.page:not(.pending) tr", { hasText: `Portale dei servizi online ${t}` });
     await expect(row).toBeVisible();
     for (const [button, title] of [
       ["Embed", "Embed"],
