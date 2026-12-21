@@ -84,9 +84,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
   const changeForEveryTenant = <T extends { changed: boolean }>(
     c: Context<AppEnv>,
     write: (tx: Tx) => Promise<T | null>,
-    action: string,
-    body: unknown,
-    target: { type: string; id: string | null },
+    { action, body, target }: { action: string; body: unknown; target: { type: string; id: string | null } },
   ): Promise<T> =>
     sql.begin(async (tx) => {
       // The operator's change is never refused (no tenant check applies to it).
@@ -174,7 +172,11 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       // Every tenant sees them, so every tenant's audit log says who changed them, as for its own change.
-      const saved = await changeForEveryTenant(c, (tx) => writeVendor(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }), "vendor.update", body, { type: "vendor", id: null });
+      const saved = await changeForEveryTenant(c, (tx) => writeVendor(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }), {
+        action: "vendor.update",
+        body,
+        target: { type: "vendor", id: null },
+      });
       if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: vendor settings changed");
       return c.json(vendorView(saved, true, null));
     });
@@ -196,9 +198,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       const saved = await changeForEveryTenant(
         c,
         (tx) => writeSignInPage(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
-        "sign-in-page.update",
-        body,
-        { type: "sign-in-page", id: null },
+        { action: "sign-in-page.update", body, target: { type: "sign-in-page", id: null } },
       );
       if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: sign-in page changed");
       return c.json(signInPageView(saved, true, null));
@@ -218,9 +218,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       const saved = await changeForEveryTenant(
         c,
         (tx) => writeConsoleTheme(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
-        "console-theme.update",
-        body,
-        { type: "console-theme", id: null },
+        { action: "console-theme.update", body, target: { type: "console-theme", id: null } },
       );
       // Pages read it again once it is committed.
       forgetConsoleTheme();
@@ -243,9 +241,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       const saved = await changeForEveryTenant(
         c,
         (tx) => writeConsoleFrame(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
-        "console-frame.update",
-        body,
-        { type: "console-frame", id: null },
+        { action: "console-frame.update", body, target: { type: "console-frame", id: null } },
       );
       // The consoles read it again once it is committed.
       forgetConsoleFrame();
