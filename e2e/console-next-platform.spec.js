@@ -269,10 +269,17 @@ async function asOperator(page) {
   return { changed, entered };
 }
 
-/** Nothing is wider than the screen. */
+/** Nothing is wider than the screen; when something is, the message names the innermost parts that stick out. */
 async function fits(page, label) {
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(over, `${label}: wider than the screen by ${over}px`).toBeLessThanOrEqual(0);
+  const { over, out } = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const over = document.documentElement.scrollWidth - width;
+    const sticking = over > 0 ? [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > width + 0.5) : [];
+    const innermost = sticking.filter((e) => !sticking.some((o) => o !== e && e.contains(o)));
+    const name = (e) => `${e.tagName.toLowerCase()}[${String(e.getAttribute("class") ?? "").slice(0, 80)}] "${(e.textContent ?? "").trim().slice(0, 40)}" right ${Math.round(e.getBoundingClientRect().right)}`;
+    return { over, out: innermost.slice(0, 6).map(name) };
+  });
+  expect(over, `${label}: wider than the screen by ${over}px; sticking out: ${out.join(" | ")}`).toBeLessThanOrEqual(0);
 }
 
 const PAGES = [
@@ -292,12 +299,15 @@ const PAGES = [
 
 const SIZES = [
   ["1366", { viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 }],
+  ["1920", { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }],
+  ["2576", { viewport: { width: 2576, height: 1449 }, deviceScaleFactor: 1 }],
   ["4k-150", { viewport: { width: 2553, height: 1382 }, deviceScaleFactor: 1.5 }],
   ["phone-125", { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, textScale: 1.25 }],
+  ["phone-390-125", { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, textScale: 1.25 }],
 ];
 
 // On CI: the smallest desktop and the phone, light; with PLATFORM_SHOTS: every size, light and dark.
-for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s !== "4k-150")) {
+for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || s === "phone-125")) {
   for (const scheme of SHOTS ? ["light", "dark"] : ["light"]) {
     test.describe(`the provider console, ${size}, ${scheme}`, () => {
       test.use({ ...use, colorScheme: scheme, locale: "it-IT" });
@@ -348,6 +358,12 @@ test.describe("the provider console's customers", () => {
 test.describe("how the provider looks after each customer", () => {
   test.use({ locale: "it-IT" });
   const CODE = "Codice dell'app di autenticazione";
+  /** With PLATFORM_SHOTS: a picture of this step, in its folder's "steps". */
+  const shot = async (page, name) => {
+    if (!SHOTS) return;
+    mkdirSync(join(SHOTS, "steps"), { recursive: true });
+    await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
+  };
 
   test("the board shows the customers we manage apart from the others, and the filter keeps one column", async ({ page }) => {
     await asOperator(page);
@@ -360,13 +376,13 @@ test.describe("how the provider looks after each customer", () => {
     await expect(card(managed, "Unione dei comuni di esempio")).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
     await expect(card(statusOnly, "Comune di esempio")).toHaveCount(0);
-    await page.getByRole("group", { name: "Gestione" }).getByRole("radio", { name: "Solo stato" }).click();
+    await page.getByRole("radio", { name: "Solo stato" }).click();
     await expect(page).toHaveURL(/management=status_only/);
     await expect(managed).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
     await expect(page.getByRole("link", { name: "Comune di esempio", exact: true })).toHaveCount(0);
     // The list says it too.
-    await page.getByRole("group", { name: "Vista" }).getByRole("radio", { name: "Elenco" }).click();
+    await page.getByRole("radio", { name: "Elenco" }).click();
     await expect(page.getByRole("row").filter({ hasText: "Unione dei comuni di esempio" })).toContainText("Solo stato");
   });
 
@@ -385,6 +401,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(save).toBeDisabled();
     await dialog.getByLabel(CODE).fill("12 34 56");
     await expect(save).toBeEnabled();
+    await shot(page, "management-dialog");
     await save.click();
     await expect(dialog).toBeHidden();
     expect(sent.changed).toEqual([{ id: "ten_e2e_2", body: { management: "managed" }, code: "123456" }]);
@@ -435,12 +452,15 @@ test.describe("how the provider looks after each customer", () => {
     const enterNow = dialog.getByRole("button", { name: "Entra", exact: true });
     await expect(enterNow).toBeDisabled();
     await dialog.getByLabel(CODE).fill("654321");
+    await shot(page, "enter-dialog");
     const opened = page.waitForEvent("popup");
     await enterNow.click();
     const tab = await opened;
     const banner = tab.getByRole("region", { name: "Accesso di assistenza" });
     await expect(banner).toContainText("Accesso di assistenza a Comune di esempio");
     await expect(banner).toContainText("Operatrice di esempio");
+    await expect(tab.getByRole("heading", { level: 1 })).toBeVisible();
+    await shot(tab, "support-tab");
     await expect(dialog).toBeHidden();
     expect(sent.entered).toEqual([{ id: "ten_e2e_1", body: { scope: "write", reason: "Gestione per conto del cliente" }, code: "654321" }]);
     // The token passed between the two pages only: never in the address.
@@ -456,5 +476,6 @@ test.describe("how the provider looks after each customer", () => {
     await page.goto("/console/assistenza");
     await expect(page.getByText("Questa pagina si apre dalla console del fornitore")).toBeVisible();
     await expect(page.getByRole("link", { name: "Vai alla console" })).toBeVisible();
+    await shot(page, "entry-alone");
   });
 });
