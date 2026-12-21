@@ -1,0 +1,348 @@
+// @vitest-environment happy-dom
+// Reading aids (1.0.55, access.ts): larger text chosen in the chat's menu and kept on the device, and answers read aloud
+// by a voice installed on the device, with a way to stop; both only on widgets that offer them, fetched in a file of
+// their own.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../src/app.js";
+import { deviceVoice, parts, spokenText, start, stopReading } from "../src/access.js";
+import { STRINGS } from "../src/i18n/index.js";
+import { languageFile } from "./language-files.js";
+
+type Json = Record<string, unknown>;
+const OLD = "2025-11-20T10:39:00.000Z";
+const IT = STRINGS.it;
+const BOTH = { feedback: true, sources: true, history: true, largerText: true, readAloud: true };
+const ANSWER = "L'anagrafe è aperta dal lunedì al venerdì.\n\n- Mattina: 9-12\n- Pomeriggio: 15-17";
+
+const json = (body: unknown, status = 200) =>
+  ({ ok: status < 400, status, statusText: "", headers: new Headers(), json: async () => body, blob: async () => new Blob() }) as unknown as Response;
+
+function sse(text: string): Response {
+  const events: [string, Json][] = [
+    ["message.started", { messageId: "msg_a" }],
+    ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: text, citations: [], status: "complete", feedback: null, createdAt: OLD } }],
+    ["run.completed", { usage: null }],
+  ];
+  const body = events.map(([type, data], i) => `id: ${i + 1}\nevent: ${type}\ndata: ${JSON.stringify({ seq: i + 1, runId: "run_1", ts: OLD, type, data })}\n\n`).join("");
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode(body));
+      c.close();
+    },
+  });
+  return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
+}
+
+function server(features: Json) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const file = languageFile(path);
+      if (file) return file;
+      const method = init?.method ?? "GET";
+      const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (path.endsWith("/config"))
+        return json({
+          widgetId: "wgt_1",
+          assistant: { name: "Assistente", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: "Risposte automatiche." },
+          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16 },
+          defaultLocale: "it",
+          features,
+          protocolVersion: "1",
+        });
+      if (path === "/v1/sessions") {
+        const { anonymousId } = body as { anonymousId: string };
+        return json({ token: `tok_${anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${anonymousId}`, kind: "anonymous", name: null } });
+      }
+      if (path === "/v1/conversations" && method === "POST") return json({ id: "conv_1", title: "Orari", createdAt: OLD, updatedAt: OLD });
+      if (path === "/v1/conversations/conv_1/runs") {
+        const { content } = body as { content: string };
+        return json({
+          run: { id: "run_1", conversationId: "conv_1", status: "running", createdAt: OLD },
+          userMessage: { id: "msg_u", conversationId: "conv_1", role: "user", content, citations: [], status: "complete", feedback: null, createdAt: OLD },
+        });
+      }
+      if (path === "/v1/runs/run_1/events") return sse(ANSWER);
+      return json({ error: { code: "not_found", message: "no" } }, 404);
+    }),
+  );
+}
+
+/** The browser's speech synthesis with these voices; what it was asked to say, and how often to stop. */
+function speech(voices: Partial<SpeechSynthesisVoice>[]) {
+  const said: { text: string; voice: unknown; lang: string; onend: (() => void) | null }[] = [];
+  const heard: (() => void)[] = [];
+  const s = {
+    cancels: 0,
+    getVoices: () => voices,
+    speak: (u: (typeof said)[number]) => said.push(u),
+    cancel: () => s.cancels++,
+    addEventListener: (_: string, f: () => void) => heard.push(f),
+  };
+  vi.stubGlobal("speechSynthesis", s);
+  vi.stubGlobal(
+    "SpeechSynthesisUtterance",
+    class {
+      voice: unknown = null;
+      lang = "";
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(public text: string) {}
+    },
+  );
+  return {
+    said,
+    synth: s,
+    /** The browser lists other voices (Chrome lists them after the page loads). */
+    list(next: Partial<SpeechSynthesisVoice>[]) {
+      voices.splice(0, voices.length, ...next);
+      heard.forEach((f) => f());
+    },
+  };
+}
+const ITALIAN = { lang: "it-IT", name: "Elsa", localService: true, default: false };
+
+async function until(test: () => unknown, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!test()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+const mounted: { destroy(): void }[] = [];
+function mount(nonce?: string) {
+  const host = document.createElement("div");
+  host.setAttribute("data-m-ai-a", "wgt_1");
+  document.body.appendChild(host);
+  const root = host.attachShadow({ mode: "open" });
+  const handle = window.__mAiAMount!({
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale: "it", launcher: false, open: false, pageContext: false, nonce } as never,
+    root,
+    host,
+    launcher: null,
+    emit: () => {},
+    initial: { context: {}, identify: null },
+    tools: new Map(),
+  });
+  mounted.push(handle);
+  const $ = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s);
+  const $$ = (s: string) => [...root.querySelectorAll<HTMLElement>(s)];
+  return { root, host, handle, $, $$ };
+}
+type W = ReturnType<typeof mount>;
+
+/** The panel's style rules, from its constructed sheets or its <style> elements. */
+const styles = (w: W) =>
+  [...w.root.adoptedStyleSheets].map((s) => [...s.cssRules].map((r) => r.cssText).join("")).join("") +
+  [...w.root.querySelectorAll("style")].map((s) => s.textContent).join("");
+const menuBtn = (w: W) => w.$<HTMLButtonElement>("[aria-haspopup=menu]")!;
+const sizeItems = (w: W) => w.$$(".ga-text-group [role=menuitemradio]");
+const speakBtn = (w: W) => w.$<HTMLButtonElement>(".ga-msg-assistant .ga-speak")!;
+
+async function ask(w: W) {
+  await until(() => w.$(".ga-suggestion"));
+  w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+  await until(() => w.$(".ga-msg-assistant .ga-actions"));
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  vi.stubGlobal("__ACCESS_FILE__", "access.0123456789.js");
+});
+
+afterEach(() => {
+  stopReading();
+  for (const h of mounted.splice(0)) h.destroy();
+  document.body.innerHTML = "";
+  document.head.querySelectorAll("script").forEach((s) => s.remove());
+  window.__mAiAAccess = start;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("larger text", () => {
+  it("three sizes in the menu, named in the visitor's language; the choice sizes the panel's texts and stays on the device", async () => {
+    server({ ...BOTH, readAloud: false });
+    const w = mount();
+    w.handle.open();
+    await until(() => sizeItems(w).length);
+    const group = w.$(".ga-text-group")!;
+    expect(group.getAttribute("role")).toBe("group");
+    expect(group.getAttribute("aria-label")).toBe(IT.textSize);
+    expect(sizeItems(w).map((b) => b.textContent)).toEqual([IT.textNormal, IT.textLarge, IT.textLarger]);
+    expect(sizeItems(w).map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(w.host.hasAttribute("data-ga-text")).toBe(false);
+
+    // By keyboard: the menu's own keys reach the sizes; the last item is the largest.
+    menuBtn(w).click();
+    w.root.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(w.root.activeElement).toBe(sizeItems(w)[2]);
+    (w.root.activeElement as HTMLElement).click();
+    expect(w.host.getAttribute("data-ga-text")).toBe("larger");
+    expect(sizeItems(w).map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+    // The menu stays open, so another size is one more press.
+    expect(w.$("#ga-menu")!.hidden).toBe(false);
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:textSize")).toBe("larger");
+
+    // Every text size of the panel takes the factor (the tokens it computes on the host), the button's do not.
+    const sheet = styles(w);
+    expect(sheet).toMatch(/:host\(\[data-ga-text=larger\]\)\s*\{\s*--ga-reader:[^;}]*1\.3/);
+    for (const token of ["--ga-fs", "--ga-fs-sm", "--ga-fs-xs", "--ga-fs-title", "--ga-fs-heading"]) expect(sheet).toMatch(new RegExp(`:host\\(\\[data-ga-text\\]\\)[^}]*${token}:[^;]*var\\(--ga-reader\\)`));
+
+    sizeItems(w)[0]!.click();
+    expect(w.host.hasAttribute("data-ga-text")).toBe(false);
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:textSize")).toBeNull();
+    sizeItems(w)[1]!.click();
+    w.handle.destroy();
+
+    // The next page: the chat opens in the size chosen.
+    server({ ...BOTH, readAloud: false });
+    const again = mount();
+    again.handle.open();
+    await until(() => sizeItems(again).length);
+    expect(again.host.getAttribute("data-ga-text")).toBe("large");
+    expect(sizeItems(again)[1]!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("the menu offers them also where it had nothing else (the start screen with tabs)", async () => {
+    server({ ...BOTH, readAloud: false, helpCenter: true });
+    const w = mount();
+    w.handle.open();
+    await until(() => sizeItems(w).length);
+    expect(menuBtn(w).hidden).toBe(false);
+  });
+});
+
+describe("answers read aloud", () => {
+  it("a speaker button beside the copy button reads the answer with the device's voice, and stops", async () => {
+    const tts = speech([{ lang: "en-US", name: "Network", localService: false }, ITALIAN]);
+    server({ ...BOTH, largerText: false });
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    await until(() => speakBtn(w));
+    const b = speakBtn(w);
+    expect(b.previousElementSibling!.classList.contains("ga-copy")).toBe(true);
+    expect(b.hidden).toBe(false);
+    expect(b.getAttribute("aria-label")).toBe(IT.readAloud);
+    expect(b.title).toBe(IT.readAloud);
+    expect(b.tagName).toBe("BUTTON");
+
+    b.click();
+    // A line per paragraph and item, the voice installed on the device for the panel's language.
+    expect(tts.said.map((u) => u.text)).toEqual(["L'anagrafe è aperta dal lunedì al venerdì.", "Mattina: 9-12", "Pomeriggio: 15-17"]);
+    expect(tts.said.every((u) => u.voice === ITALIAN && u.lang === "it-IT")).toBe(true);
+    expect(speakBtn(w).getAttribute("aria-label")).toBe(IT.stopReading);
+    expect(w.$(".ga-msg-assistant")!.classList.contains("ga-reading")).toBe(true);
+
+    // Pressed again: it stops.
+    speakBtn(w).click();
+    expect(tts.synth.cancels).toBeGreaterThan(0);
+    expect(speakBtn(w).getAttribute("aria-label")).toBe(IT.readAloud);
+    expect(w.$(".ga-msg-assistant")!.classList.contains("ga-reading")).toBe(false);
+
+    // The end of the last part puts the button back too.
+    speakBtn(w).click();
+    tts.said.at(-1)!.onend!();
+    expect(speakBtn(w).getAttribute("aria-label")).toBe(IT.readAloud);
+  });
+
+  it("stops when the chat is closed", async () => {
+    const tts = speech([ITALIAN]);
+    server(BOTH);
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    await until(() => speakBtn(w));
+    speakBtn(w).click();
+    const before = tts.synth.cancels;
+    w.handle.close();
+    await until(() => tts.synth.cancels > before);
+    expect(speakBtn(w).getAttribute("aria-label")).toBe(IT.readAloud);
+  });
+
+  it("no button while the device has no voice for the language; it shows once the browser lists one", async () => {
+    const tts = speech([{ lang: "it-IT", name: "Online", localService: false }]);
+    server(BOTH);
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    await until(() => speakBtn(w));
+    expect(speakBtn(w).hidden).toBe(true);
+    tts.list([ITALIAN]);
+    expect(speakBtn(w).hidden).toBe(false);
+  });
+});
+
+describe("only for the widgets that offer them, in a file of their own", () => {
+  it("without them: nothing fetched, no sizes, no speaker", async () => {
+    speech([ITALIAN]);
+    server({ feedback: true, sources: true, history: true });
+    delete window.__mAiAAccess;
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    expect(document.head.querySelector("script")).toBeNull();
+    expect(w.$(".ga-text-group")).toBeNull();
+    expect(w.$(".ga-speak")).toBeNull();
+  });
+
+  it("with one of them: the file beside the chat UI, with the page's nonce; started once it loads", async () => {
+    server({ ...BOTH, readAloud: false });
+    delete window.__mAiAAccess;
+    // Held, not loaded (this test DOM loads no files): the test says when it has loaded.
+    const added: Node[] = [];
+    vi.spyOn(document.head, "appendChild").mockImplementation(<T extends Node>(n: T) => (added.push(n), n));
+    const w = mount("n0nce");
+    w.handle.open();
+    await until(() => added.length);
+    const s = added[0] as HTMLScriptElement;
+    expect(s.tagName).toBe("SCRIPT");
+    expect(s.getAttribute("src")).toBe("https://api.example/widget/access.0123456789.js");
+    expect(s.getAttribute("nonce")).toBe("n0nce");
+    expect(s.getAttribute("crossorigin")).toBe("anonymous");
+    expect(w.$(".ga-text-group")).toBeNull();
+    window.__mAiAAccess = start;
+    s.onload!(new Event("load"));
+    await until(() => sizeItems(w).length === 3);
+  });
+});
+
+describe("what is read", () => {
+  it("the words as shown, without source numbers, a line per paragraph, item or table row", () => {
+    const c = document.createElement("div");
+    c.innerHTML =
+      '<p>Serve la carta d’identità <a class="ga-cite" href="#">1</a> e il codice fiscale.</p><ul><li>Online</li><li>Allo sportello <button class="ga-cite">2</button></li></ul>' +
+      "<table><tr><th>Giorno</th><th>Orario</th></tr><tr><td>Lunedì</td><td>9-12</td></tr></table>";
+    expect(parts(spokenText(c))).toEqual(["Serve la carta d’identità e il codice fiscale.", "Online", "Allo sportello", "Giorno, Orario", "Lunedì, 9-12"]);
+    expect(spokenText(null)).toBe("");
+  });
+
+  it("a long line in parts cut after a sentence, else a word", () => {
+    const sentence = "Questa è una frase di prova abbastanza lunga. ";
+    const out = parts(sentence.repeat(10), 120);
+    expect(out.every((p) => p.length <= 120 && p.endsWith("."))).toBe(true);
+    expect(out.join(" ")).toBe(sentence.repeat(10).trim());
+    const words = parts("parola ".repeat(40), 50);
+    expect(words.every((p) => p.length <= 50 && !p.startsWith(" "))).toBe(true);
+    expect(words.join(" ")).toBe("parola ".repeat(40).trim());
+  });
+
+  it("only a voice installed on the device, the language's own region first", () => {
+    speech([
+      { lang: "it-CH", name: "Svizzera", localService: true },
+      { lang: "it-IT", name: "Online", localService: false },
+      { lang: "it_IT", name: "Elsa", localService: true },
+      { lang: "en-GB", name: "Kate", localService: true, default: true },
+    ]);
+    expect(deviceVoice("it")?.name).toBe("Elsa");
+    expect(deviceVoice("it-CH")?.name).toBe("Svizzera");
+    expect(deviceVoice("en")?.name).toBe("Kate");
+    expect(deviceVoice("de")).toBeNull();
+    vi.stubGlobal("speechSynthesis", undefined);
+    expect(deviceVoice("it")).toBeNull();
+  });
+});

@@ -943,6 +943,11 @@ export const WidgetIconChoice = z.enum([...WidgetIcon.options, "brand"]);
 export const BRAND_ICON_FALLBACK = "chat";
 /** Widget design: default; institutional (public administration, Bootstrap Italia look, the site's brand colour); minimal; rounded. */
 export const WidgetPreset = z.enum(["default", "institutional", "minimal", "rounded"]);
+/**
+ * Whether larger text and answers read aloud are on for a widget (1.0.55): its own setting (`features.largerText`,
+ * `features.readAloud`) when saved, else on with the institutional design and off with the others.
+ */
+export const readingAidOn = (saved: boolean | undefined, preset: string | undefined): boolean => saved ?? preset === "institutional";
 /** Icon of a start-screen link. */
 export const LinkIcon = z.enum(["link", "doc", "calendar", "user", "alert", "phone", "mail", "pin"]);
 /** Where the widget keeps the visitor's conversation and session: `session` forgets them when the tab closes (shared PCs). */
@@ -1328,6 +1333,16 @@ export const Widget = z.object({
     keep: z.boolean().optional(),
     /** Absent = KEEP_DAYS_DEFAULT (7). */
     keepDays: KeepDays.optional(),
+    /**
+     * Larger text (1.0.55): the chat's menu offers visitors a larger text size, kept on their device. Absent = on with the
+     * institutional design, off with the others (readingAidOn).
+     */
+    largerText: z.boolean().optional(),
+    /**
+     * Answers read aloud (1.0.55): a speaker button under each answer reads it with a voice installed on the visitor's
+     * device (the browser's speech synthesis), so the text is not sent anywhere. Absent = as `largerText`.
+     */
+    readAloud: z.boolean().optional(),
   }),
   /** Daily cap of model tokens for this widget; null = tenant default. */
   dailyTokenBudget: z.number().int().positive().nullable(),
@@ -1434,6 +1449,10 @@ const FeaturesInput = z.object({
   keep: z.boolean().optional(),
   /** Absent = KEEP_DAYS_DEFAULT (7). */
   keepDays: KeepDays.optional(),
+  /** Larger text in the chat's menu (1.0.55). Absent = on with the institutional design, off with the others. */
+  largerText: z.boolean().optional(),
+  /** Answers read aloud by a voice on the visitor's device (1.0.55). Absent = as `largerText`. */
+  readAloud: z.boolean().optional(),
 });
 
 const WidgetFields = {

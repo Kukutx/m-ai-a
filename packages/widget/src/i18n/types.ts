@@ -133,6 +133,14 @@ export interface Strings {
   moreActions: string;
   /** Heading of the language choices in the header menu (widgets with texts in more than one language). */
   language: string;
+  /** Heading of the text sizes in the header menu (features.largerText), and the three sizes. */
+  textSize: string;
+  textNormal: string;
+  textLarge: string;
+  textLarger: string;
+  /** The speaker button under an answer (features.readAloud), and the same button while it reads. */
+  readAloud: string;
+  stopReading: string;
   /** Handoff button after the request. */
   handoffRequested: string;
   /** Header subtitle while waiting for a person. */

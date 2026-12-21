@@ -275,6 +275,16 @@ export const PublicWidgetConfig = z.object({
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
     contactForm: z.boolean().optional(),
+    /**
+     * Larger text (1.0.55): the chat's menu offers a larger text size, which the widget keeps on the visitor's device.
+     * Absent or false: no such choice.
+     */
+    largerText: z.boolean().optional(),
+    /**
+     * Answers read aloud (1.0.55): a speaker button under each answer, read by a voice installed on the device (the
+     * browser's speech synthesis; nothing is sent anywhere). Absent or false: no button.
+     */
+    readAloud: z.boolean().optional(),
   }),
   /**
    * `signed-in`: only users the site signs in may use the assistant (anonymous sessions get 403

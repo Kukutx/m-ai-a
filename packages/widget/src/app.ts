@@ -104,6 +104,8 @@ class App {
   private autoOpen: boolean;
   /** Marker of the history entry pushed while the full-screen chat is open. */
   private historyMark: string | null = null;
+  /** The reading aids' file (access.ts), once a widget offers them: see readingAids. */
+  private aids?: Promise<void>;
   /** View changes when the banner was shown: it goes away on the next one. */
   private bannerMoves = -1;
   /** The banner of a request for a person that failed: it goes once the visitor waits (asked in another tab). */
@@ -1218,6 +1220,26 @@ class App {
     this.applyTheme();
     this.applyLabels();
     this.chrome();
+    this.readingAids();
+  }
+
+  /**
+   * Larger text and answers read aloud (access.ts, 1.0.55): their file is fetched beside this one once the settings offer
+   * one of them, and started again after each change of settings or language (it names its parts in the language in use).
+   */
+  private readingAids() {
+    const f = this.env.cfg?.features;
+    if (!f?.largerText && !f?.readAloud && !this.aids) return;
+    const o = this.ctx.options;
+    this.aids ??=
+      typeof window.__mAiAAccess == "function"
+        ? Promise.resolve()
+        : new Promise<void>((done) => {
+            const s = h("script", { src: `${HOME ?? `${o.apiBase}/widget/`}${__ACCESS_FILE__}`, crossorigin: "anonymous", nonce: o.nonce });
+            s.onload = s.onerror = () => done();
+            document.head.appendChild(s);
+          });
+    void this.aids.then(() => window.__mAiAAccess?.(this.ctx.root, this.env, this.client));
   }
 
   /**
