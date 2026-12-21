@@ -42,32 +42,45 @@ type Step =
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar (as the classic console). */
 const LINK_KEY = "m-ai-a-set-password";
+/** The same token in this page's memory: the link works also where the browser refuses storage (kept there best-effort). */
+let heldToken: string | null = null;
 
 /**
  * The token of a set-password link this tab opened: taken from the address (`#/set-password?token=…`), which then
  * loses it, and kept in this tab until the link is used or left; null without one.
  */
 export function takeLinkToken(): string | null {
-  try {
-    if (location.hash.startsWith("#/set-password")) {
-      const token = new URLSearchParams(location.hash.slice(location.hash.indexOf("?") + 1)).get("token");
+  if (location.hash.startsWith("#/set-password")) {
+    const token = new URLSearchParams(location.hash.slice(location.hash.indexOf("?") + 1)).get("token");
+    // Out of the address bar first, whatever storage does.
+    try {
       history.replaceState(history.state, "", location.pathname + location.search);
+    } catch {
+      // A browser that refuses: the token stays in the address, the link still works.
+    }
+    heldToken = token;
+    try {
       if (token) sessionStorage.setItem(LINK_KEY, token);
       else sessionStorage.removeItem(LINK_KEY);
-      return token;
+    } catch {
+      // Storage off: the page's memory holds it (a reload then shows the sign-in).
     }
-    return sessionStorage.getItem(LINK_KEY);
+    return token;
+  }
+  try {
+    return sessionStorage.getItem(LINK_KEY) ?? heldToken;
   } catch {
-    return null;
+    return heldToken;
   }
 }
 
 /** The link is used or left: this tab forgets it. */
 function forgetLinkToken() {
+  heldToken = null;
   try {
     sessionStorage.removeItem(LINK_KEY);
   } catch {
-    // Storage off: nothing was kept.
+    // Storage off: nothing was kept there.
   }
 }
 
@@ -191,6 +204,8 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     case "set-password":
       return (
         <SetPasswordLink
+          // A new link pasted in this tab starts clean: nothing of the previous one (refused, its pending save) carries over.
+          key={current.token}
           token={current.token}
           forgotPassword={methods.data.password.forgotPassword}
           onAnswer={follow}
@@ -228,27 +243,42 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   }
 }
 
-/** Runs one request at a time for a form: busy state, the error message, and no double submit. */
+/**
+ * Runs one request at a time for a form: busy state, the error message, and no double submit. An answer that comes
+ * after the form left the screen (another account, back to the sign-in, another link) is dropped: `fn` gets `live()`
+ * and applies its answer only while it is true. `quiet()`: the form shows another way now (a recovery code in place of
+ * the app's), so the call under way may still succeed, but its error is not shown there.
+ */
 function useSubmit() {
   const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const generation = React.useRef(0);
+  const errors = React.useRef(0);
+  React.useEffect(() => () => void generation.current++, []);
   /** Runs a sign-in call; false when it failed (its message is shown). */
-  const run = async (fn: () => Promise<void>, onError?: (err: unknown) => boolean): Promise<boolean> => {
+  const run = async (fn: (live: () => boolean) => Promise<void>, onError?: (err: unknown) => boolean): Promise<boolean> => {
     if (busy) return false;
+    const mine = generation.current;
+    const mineErrors = errors.current;
+    const live = () => mine === generation.current;
     setBusy(true);
     setError(null);
     try {
-      await fn();
+      await fn(live);
       return true;
     } catch (err) {
-      if (!onError?.(err)) setError(signInMessage(err, t));
+      if (live() && mineErrors === errors.current && !onError?.(err)) setError(signInMessage(err, t));
       return false;
     } finally {
-      setBusy(false);
+      if (live()) setBusy(false);
     }
   };
-  return { busy, error, setError, run };
+  const quiet = () => {
+    errors.current++;
+    setError(null);
+  };
+  return { busy, error, setError, run, quiet };
 }
 
 /** Puts focus back in a field after a refused try, its text selected for retyping. */
@@ -494,11 +524,15 @@ function SecondFactorStep({
   onMode: (mode: "totp" | "recovery") => void;
 }) {
   const { t } = useI18n();
-  const { busy, error, setError, run } = useSubmit();
+  const { busy, error, setError, run, quiet } = useSubmit();
   const recovery = step.mode === "recovery";
   const submit = (code: string) =>
     run(
-      async () => onAnswer(await api<SignInStep>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } })),
+      async (live) => {
+        const answer = await api<SignInStep>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
+        // "Change account" or "Back to sign-in" meanwhile: this sign-in is over, its answer goes nowhere.
+        if (live()) await onAnswer(answer);
+      },
       (err) => {
         if (mustRestart(err)) {
           onRestart(signInMessage(err, t));
@@ -511,9 +545,10 @@ function SecondFactorStep({
         return false;
       },
     );
-  // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round.
+  // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round, also
+  // when it comes late. A code under way that the server accepts still signs in: the same sign-in, now done.
   const switchTo = (mode: "totp" | "recovery") => {
-    setError(null);
+    quiet();
     onMode(mode);
   };
   return (
@@ -657,8 +692,10 @@ function SetPasswordLink({
   const link = info.data;
   const submit = (password: string) =>
     void run(
-      async () => {
+      async (live) => {
         const answer = await api<SignInStep>("/auth/password-link", { method: "POST", body: { token, password } });
+        // Left meanwhile (another link, back to the sign-in): this answer is not for the screen now.
+        if (!live()) return;
         forgetLinkToken();
         // The code step names this link's account, not one typed earlier in this tab.
         await onAnswer(answer, link.email);

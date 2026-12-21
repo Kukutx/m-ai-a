@@ -19,7 +19,13 @@ const METHODS: AuthMethods = { password: { enabled: true, forgotPassword: true }
 const json = (body: unknown, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refused = (status: number, reason: string) => json({ error: { code: "x", message: "x", details: { reason } } }, status);
 
-type Answer = (body: Record<string, unknown>) => Response;
+type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
+/** An answer the test sends when it chooses (a slow connection). */
+function later() {
+  let send!: (r: Response) => void;
+  const answer = new Promise<Response>((r) => (send = r));
+  return { answer, send };
+}
 /** The server's answers by path; every call is kept with its body. */
 function server(answers: Record<string, Answer>) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
@@ -95,6 +101,48 @@ describe("the code step", () => {
   });
 });
 
+describe("an answer that comes late", () => {
+  const toCodeStep = async (answers: Record<string, Answer>) => {
+    server({ "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp", "recovery"] }), ...answers });
+    signIn();
+    await passwordSignIn();
+    fireEvent.change(await screen.findByLabelText("Verification code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+  };
+
+  it("for an app code does not put its error on the recovery code chosen meanwhile", async () => {
+    const slow = later();
+    await toCodeStep({ "/auth/second-factor": () => slow.answer });
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
+    const recovery = await screen.findByLabelText("Recovery code");
+    slow.send(refused(401, "code_wrong"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verify" }).hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(recovery.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("after Change account goes nowhere: the sign-in stays on the e-mail and password", async () => {
+    const slow = later();
+    await toCodeStep({ "/auth/second-factor": () => slow.answer });
+    fireEvent.click(screen.getByRole("button", { name: "Change account" }));
+    await screen.findByLabelText("Password");
+    slow.send(json({ next: "setup", pending: "p9", postponable: false, dueAt: null }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("heading", { level: 1, name: "Set up two-step verification" })).toBeNull();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("that accepts the app code still goes on after switching to a recovery code: the same sign-in, now done", async () => {
+    const slow = later();
+    await toCodeStep({ "/auth/second-factor": () => slow.answer });
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
+    await screen.findByLabelText("Recovery code");
+    slow.send(json({ next: "setup", pending: "p2", postponable: false, dueAt: null }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Set up two-step verification" })).toBeTruthy();
+  });
+});
+
 describe("focus", () => {
   it("goes to the heading of the authenticator app's setup, as to every step's", async () => {
     server({
@@ -149,6 +197,43 @@ describe("a set-password link", () => {
     expect(screen.getByText("sam@example.com")).toBeTruthy();
     expect(calls.find((c) => c.path === "/auth/password-link")?.body).toEqual({ token: "tok_1", password: pw });
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("works where the browser refuses storage: the token stays in the page's memory", async () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_mem");
+    // As a browser that blocks site data: reading sessionStorage itself throws.
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    });
+    expect(() => sessionStorage.setItem("x", "y")).toThrow();
+    const calls = server({ "/auth/password-link/check": () => json(LINK) });
+    signIn();
+    expect(await screen.findByRole("heading", { level: 1, name: "Choose a new password" })).toBeTruthy();
+    expect(location.hash).toBe("");
+    expect(calls.find((c) => c.path === "/auth/password-link/check")?.body).toEqual({ token: "tok_mem" });
+    // Left: the page's memory forgets it too.
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign-in" }));
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+
+  it("a new link pasted in the tab after a refused one starts clean", async () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_a");
+    server({
+      "/auth/password-link/check": () => json(LINK),
+      "/auth/password-link": () => refused(410, "link_invalid"),
+    });
+    signIn();
+    await screen.findByRole("heading", { level: 1, name: "Choose a new password" });
+    const pw = "a long walk by the quiet river";
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: pw } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: pw } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the password" }));
+    await screen.findByRole("heading", { level: 1, name: "This link no longer works" });
+    // The newer link from the e-mail, pasted in the same tab: only the fragment changes.
+    history.replaceState(null, "", "/console/#/set-password?token=tok_b");
+    dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Choose a new password" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 1, name: "This link no longer works" })).toBeNull();
   });
 
   it("says when the link no longer works, with a new one through Forgot password?", async () => {
