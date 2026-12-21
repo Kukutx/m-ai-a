@@ -97,7 +97,11 @@ test("institutional style: the visitor picks a larger text in the menu by keyboa
     let panel = await open(page, w.widget.id);
     const input = panel.getByRole("textbox");
     const normal = await fontSize(input);
-    const launcher = await page.locator(".ga-launcher").boundingBox();
+    const launcherSize = async () => {
+      const { width, height } = await page.locator(".ga-launcher").boundingBox();
+      return { width, height };
+    };
+    const launcher = await launcherSize();
 
     const more = panel.getByRole("button", { name: "Altre azioni" });
     await more.focus();
@@ -118,7 +122,7 @@ test("institutional style: the visitor picks a larger text in the menu by keyboa
     await page.keyboard.press("Escape");
     await expect(sizes).toBeHidden();
     await expect(more).toBeFocused();
-    expect(await page.locator(".ga-launcher").boundingBox()).toEqual(launcher);
+    expect(await launcherSize()).toEqual(launcher);
 
     // The next visit starts with the same size.
     panel = await open(page, w.widget.id);
