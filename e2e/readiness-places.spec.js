@@ -1,5 +1,5 @@
 // The readiness check sends a person to where an item is fixed (1.0.55): the text names the widget editor's category by
-// the editor's own label, and «Open Widgets» opens the editor on that category, with the field in view.
+// the editor's own label, and «Open Widgets» opens the editor on that category, with the field in view and focused.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -27,7 +27,10 @@ test("the privacy notice item names «Texts for visitors» and opens the widget 
     const editor = page.locator("dialog[open]");
     await expect(editor.locator("h2")).toContainText(`Edit ${name}`);
     await expect(editor.getByRole("tablist", { name: "Settings categories" }).getByRole("tab", { name: /^Texts for visitors/ })).toHaveAttribute("aria-selected", "true");
-    await expect(editor.getByRole("textbox", { name: /^Privacy notice/ }).first()).toBeVisible();
+    // The field itself in view, with the focus: not only its category.
+    const privacy = editor.getByRole("textbox", { name: /^Privacy notice/ }).first();
+    await expect(privacy).toBeFocused();
+    await expect(privacy).toBeInViewport();
   } finally {
     await done();
   }

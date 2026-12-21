@@ -16,6 +16,11 @@ const categories = new Map([...read("views/widgets.js").matchAll(/\bkey: "([a-z]
 /** The categories the readiness links open, item → category key (WIDGET_SECTIONS in lib/readiness.js). */
 const sections = Object.fromEntries([...(readiness.match(/WIDGET_SECTIONS = \{([^}]*)\}/)?.[1] ?? "").matchAll(/(\w+): "(\w+)"/g)].map((m) => [m[1]!, m[2]!]));
 
+/** The fields the links bring into view, item → name of the editor's control (WIDGET_FIELDS). */
+const fields = Object.fromEntries([...(readiness.match(/WIDGET_FIELDS = \{([^}]*)\}/)?.[1] ?? "").matchAll(/(\w+): "(\w+)"/g)].map((m) => [m[1]!, m[2]!]));
+/** The widget form's controls, by name: `f.<name>`, each made as `<name>: h(` in views/widgets.js. */
+const controls = new Set([...read("views/widgets.js").matchAll(/^ {4}(\w+): h\(/gm)].map((m) => m[1]!));
+
 describe("readiness texts and links that name a part of the widget editor", () => {
   it("reads the editor's categories and the links' sections", () => {
     expect(categories.size).toBeGreaterThan(5);
@@ -25,6 +30,14 @@ describe("readiness texts and links that name a part of the widget editor", () =
 
   it("opens a category the editor has", () => {
     for (const [item, key] of Object.entries(sections)) expect(categories.has(key), `${item} → ${key}`).toBe(true);
+  });
+
+  it("brings into view a field the editor has, for an item whose link opens a category", () => {
+    expect(Object.keys(fields).length).toBeGreaterThan(0);
+    for (const [item, name] of Object.entries(fields)) {
+      expect(sections[item], `${item}: a field without a category`).toBeTruthy();
+      expect(controls.has(name), `${item} → f.${name}`).toBe(true);
+    }
   });
 
   it("names a category by its label, the one its link opens", () => {

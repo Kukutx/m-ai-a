@@ -129,12 +129,13 @@ export async function widgets(main) {
     ),
   );
   // Links from the readiness check and the overview: open the widget (?open=<id>) or its readiness (?readiness=<id>), once.
-  // A link may name the category to open (?open=<id>&section=appearance).
+  // A link may name the category to open (?open=<id>&section=appearance), and the field there (&field=privacyUrl).
   const open = list.find((w) => w.id === hashParam("open"));
   const section = hashParam("section");
+  const fieldName = hashParam("field");
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
-  if (open) opener((e, signal) => edit(open, signal, section), forms)();
+  if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
   else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
 }
 
@@ -1525,8 +1526,13 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   // Pause and Resume act at once, apart from Save: the list behind follows.
   if (w) pauseSlot.append(pauseBox(w, done, showNotice));
+  // A field a link names (the readiness check's): its category and language shown, the field in view with the focus.
+  const showField = (name) => {
+    const control = name && Object.hasOwn(f, name) ? f[name] : null;
+    if (control && cats.reveal(control)) texts.bar.reveal(control);
+  };
   const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
-  return { showNotice };
+  return { showNotice, showField };
 }
 
 /**

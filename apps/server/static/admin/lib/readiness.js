@@ -396,13 +396,16 @@ const STATE = () => ({
 
 /** The category of the widget editor where an item is fixed (its key in views/widgets.js): the link opens it there. */
 export const WIDGET_SECTIONS = { allowed_websites: "general", privacy_notice: "texts" };
+/** The field there, which the editor brings into view with the focus (views/widgets.js, showField). */
+const WIDGET_FIELDS = { allowed_websites: "origins", privacy_notice: "privacyUrl" };
 
 /** Where the item is fixed: its page, the item opened there and, in the widget editor, the category with the field. */
 export function fixHref(fix, itemId = null) {
   if (!fix?.page) return null;
   if (fix.page === "evals" && fix.id) return `#/evals/${encodeURIComponent(fix.id)}`;
   const section = fix.page === "widgets" ? WIDGET_SECTIONS[itemId] : null;
-  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}${section ? `&section=${section}` : ""}`;
+  const place = section ? `&section=${section}${WIDGET_FIELDS[itemId] ? `&field=${WIDGET_FIELDS[itemId]}` : ""}` : "";
+  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}${place}`;
   return `#/${fix.page}`;
 }
 
