@@ -276,14 +276,14 @@ function CustomerCard({ customer: c }: { customer: Customer }) {
         </div>
         <Labels customer={c} />
       </CardHeader>
-      <CardContent className="flex grow flex-col gap-3">
-        {h ? <Signals h={h} customerId={c.id} /> : null}
-      </CardContent>
-      <CardFooter className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
-        {h ? <Activity h={h} /> : <span />}
-        <div className="flex flex-col items-end text-muted-foreground">
-          <span>{counted(i18n, c.usage.conversations, msg("{0} conversation"), msg("{0} conversations"))}</span>
-          <span>{h ? t("{0} tokens today", compact(lang, h.tokensToday)) : t("{0} tokens", compact(lang, c.usage.inputTokens + c.usage.outputTokens))}</span>
+      <CardContent className="grow">{h ? <Signals h={h} customerId={c.id} /> : null}</CardContent>
+      <CardFooter>
+        <div className="flex w-full flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
+          {h ? <Activity h={h} /> : <span />}
+          <div className="flex flex-col items-end text-muted-foreground">
+            <span>{counted(i18n, c.usage.conversations, msg("{0} conversation"), msg("{0} conversations"))}</span>
+            <span>{h ? t("{0} tokens today", compact(lang, h.tokensToday)) : t("{0} tokens", compact(lang, c.usage.inputTokens + c.usage.outputTokens))}</span>
+          </div>
         </div>
       </CardFooter>
     </Card>

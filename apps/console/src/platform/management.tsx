@@ -85,7 +85,7 @@ function CodeInput({ id, value, onChange }: { id: string; value: string; onChang
         autoComplete="one-time-code"
         pattern="[0-9]{6}"
         required
-        className="w-40 font-mono tracking-widest"
+        className="w-40"
         value={value}
         onChange={(e) => onChange(codeOf(e.target.value))}
         aria-describedby={`${id}-hint`}
@@ -106,26 +106,28 @@ export function ManagementCard({ customer }: { customer: Customer }) {
     <Card size="sm">
       <CardHeader>
         <CardDescription>{t("Management")}</CardDescription>
-        <CardTitle className="flex flex-wrap items-center gap-2">
+        <CardTitle>
           <ManagementBadge value={customer.management} />
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <p className="max-w-prose text-muted-foreground">{t(MANAGEMENT_HINT[customer.management])}</p>
-        {managed && customer.status !== "active" ? <p className="text-sm text-muted-foreground">{t("Its console cannot be entered while the customer is suspended.")}</p> : null}
-        <div className="flex flex-wrap gap-2">
-          {mayEnter ? (
-            <Button onClick={() => setDialog("enter")}>
-              <LogIn aria-hidden="true" />
-              {t("Enter its console")}
-            </Button>
-          ) : null}
-          {can("platform:tenants.write") ? (
-            <Button variant="outline" onClick={() => setDialog("mode")}>
-              <Pencil aria-hidden="true" />
-              {t("Change management")}
-            </Button>
-          ) : null}
+      <CardContent>
+        <div className="flex flex-col gap-3">
+          <p className="max-w-prose text-muted-foreground">{t(MANAGEMENT_HINT[customer.management])}</p>
+          {managed && customer.status !== "active" ? <p className="text-sm text-muted-foreground">{t("Its console cannot be entered while the customer is suspended.")}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {mayEnter ? (
+              <Button onClick={() => setDialog("enter")}>
+                <LogIn aria-hidden="true" />
+                {t("Enter its console")}
+              </Button>
+            ) : null}
+            {can("platform:tenants.write") ? (
+              <Button variant="outline" onClick={() => setDialog("mode")}>
+                <Pencil aria-hidden="true" />
+                {t("Change management")}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </CardContent>
       {dialog === "mode" ? <ManagementDialog customer={customer} onClose={() => setDialog(null)} /> : null}
