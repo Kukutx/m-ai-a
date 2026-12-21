@@ -231,13 +231,15 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
   const origin = host.location.origin;
   let ready = false;
   let token: string | null = null;
+  let over = false;
   const done = () => {
+    over = true;
     host.removeEventListener("message", onMessage);
     clearTimeout(timer);
     token = null;
   };
   const send = () => {
-    if (!ready || token === null) return;
+    if (over || !ready || token === null) return;
     tab.postMessage({ type: SUPPORT_TOKEN, token }, origin);
     done();
   };
@@ -250,6 +252,7 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
   host.addEventListener("message", onMessage);
   return {
     give: (started) => {
+      if (over) return;
       token = started.token;
       send();
     },
