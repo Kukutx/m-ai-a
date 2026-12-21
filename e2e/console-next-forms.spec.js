@@ -83,10 +83,22 @@ const audit = (root) =>
       if (!shown(c) || c.type === "checkbox" || c.type === "radio") continue;
       const head = c.closest('[data-slot="field"]')?.querySelector(':scope > [data-slot="field-head"]');
       if (!head?.querySelector("label")) found.push(`${named(c)}: its label is not in the field's head`);
+      // One rule with the classic console: optional said in the label (or its group's legend), required by
+      // `required` and never by «*» or «(required)», and no placeholder that repeats the label or gives an instruction.
+      const label = (c.labels?.[0]?.textContent ?? "").trim();
+      const legend = c.closest("fieldset")?.querySelector(":scope > legend")?.textContent ?? "";
+      const exempt = c.tagName === "SELECT" || c.disabled || c.readOnly || c.closest("[data-all-optional]");
+      if (!exempt && !c.required && !/\((optional|facoltativ[oaie])\)/i.test(`${label} ${legend}`)) found.push(`${named(c)}: not required, and its label does not say «(facoltativo)»`);
+      if (/\*\s*$|\((required|obbligatori[oaie])\)/i.test(label)) found.push(`${named(c)}: required said in the label, not by \`required\``);
+      const example = (c.getAttribute("placeholder") ?? "").trim();
+      if (example && (example.toLowerCase() === label.toLowerCase() || /[.!:]$|=|\b(optional|required|leave|empty|enter|write|choose|select|separated|facoltativ\w*|obbligatori\w*|lascia|vuoto|scrivi|inserisci|scegli|separat\w*)\b/i.test(example)))
+        found.push(`${named(c)}: its placeholder «${example}» repeats the label or gives an instruction`);
       const placeholder = (c.getAttribute("placeholder") ?? "").trim().toLowerCase();
+      // As words: a placeholder «id» is not repeated by «identify».
+      const within = (text, part) => new RegExp(`(^|[^\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u").test(text);
       for (const id of (c.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)) {
         const hint = document.getElementById(id)?.textContent?.trim().toLowerCase();
-        if (placeholder && hint && (hint.includes(placeholder) || placeholder.includes(hint))) found.push(`${named(c)}: its hint repeats the placeholder`);
+        if (placeholder && hint && (within(hint, placeholder) || within(placeholder, hint))) found.push(`${named(c)}: its hint repeats the placeholder`);
       }
     }
     for (const help of root.querySelectorAll('[data-slot="field-help"]')) {
@@ -114,12 +126,20 @@ const audit = (root) =>
         const [a, b] = fields.map((f) => f.querySelector("input, select, textarea").getBoundingClientRect());
         const beside = Math.abs(a.top - b.top) < a.height;
         if (beside && (Math.abs(a.top - b.top) > 1 || Math.abs(a.height - b.height) > 1)) found.push("two fields of a row are not level");
+        // At half the row, a select shows each of its choices whole (else the row stacks: FormRow `whole`).
+        for (const select of beside ? row.querySelectorAll("select") : []) {
+          const style = getComputedStyle(select);
+          const context = document.createElement("canvas").getContext("2d");
+          context.font = style.font;
+          const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          for (const option of select.options) if (context.measureText(option.text).width > room + 1) found.push(`${named(select)}: «${option.text}» cut at half the row`);
+        }
       }
     }
     // Nothing shown under a field: no empty line taking a gap under its control.
     for (const below of root.querySelectorAll('[data-slot="field-below"]'))
       if (getComputedStyle(below).display !== "none" && ![...below.children].some(shown)) found.push(`${named(below.closest('[data-slot="field"]').querySelector("input, select, textarea"))}: an empty line under the field`);
-    for (const fold of root.querySelectorAll('details[data-slot="advanced"]')) if (fold.open) found.push("«Advanced settings» open before anything asks for it");
+    for (const fold of root.querySelectorAll('details[data-slot="advanced"]')) if (fold.open && !fold.dataset.opened) found.push("«Advanced settings» open before anything asks for it");
     return found;
   });
 
@@ -342,4 +362,132 @@ test("an assistant's name that half a row would cut: Assistant and Language one 
   expect(l.y).toBeGreaterThan(a.y + a.height);
   expect(Math.abs(a.width - l.width)).toBeLessThanOrEqual(1);
   expect(await audit(suggested)).toEqual([]);
+});
+
+/** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
+async function openAdvanced(dialog) {
+  const summary = dialog.locator('details[data-slot="advanced"] > summary');
+  await summary.click();
+  await summary.evaluate((s) => (s.parentElement.dataset.opened = "yes"));
+}
+
+/** The names of the fields under «Advanced settings», in order. */
+const folded = (dialog) =>
+  dialog.locator('details[data-slot="advanced"]').evaluate((d) => [...d.querySelectorAll("input, select, textarea")].map((c) => c.labels?.[0]?.textContent?.trim()));
+
+for (const width of [1366, 2576]) {
+  test(`Knowledge's source form at ${width} px: basics in view, the rest folded in the same place for every type, on the pattern`, async ({ page, request, baseURL }) => {
+    await setUp(request, baseURL);
+    await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+    await signIn(page);
+    await openFromMenu(page, "knowledge");
+    await page.getByRole("button", { name: "Add knowledge" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add knowledge" });
+    await expect(dialog.getByRole("textbox", { name: "URL", exact: true })).toBeFocused();
+    for (const [type, first, more] of [
+      ["website", "Max pages", []],
+      ["api", "Max items", ["ID field (optional)", "Pagination"]],
+      ["suggestions", "Max items", ["Rank field (optional)"]],
+    ]) {
+      await dialog.getByRole("combobox", { name: "Type" }).selectOption(type);
+      expect(await audit(dialog), type).toEqual([]);
+      const names = await folded(dialog);
+      expect(names.slice(0, 2), type).toEqual([first, "Keep in sync"]);
+      for (const name of more) expect(names, type).toContain(name);
+      await openAdvanced(dialog);
+      expect(await audit(dialog), `${type}, opened`).toEqual([]);
+      await dialog.locator('details[data-slot="advanced"] > summary').click();
+    }
+    // An API's Test says why it is off until there is an address.
+    await dialog.getByRole("combobox", { name: "Type" }).selectOption("api");
+    await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("");
+    await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Test" })).toHaveAccessibleDescription("Write the URL first.");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const leave = page.getByRole("button", { name: "Leave without saving" });
+    if (await leave.isVisible().catch(() => false)) await leave.click();
+    await expect(dialog).toBeHidden();
+  });
+}
+
+test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the pattern, folded and opened, no sideways scrolling", async ({ page, request, baseURL }) => {
+  await setUp(request, baseURL);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await signIn(page, "it");
+  await openFromMenu(page, "knowledge");
+  await page.getByRole("button", { name: "Aggiungi una fonte" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Aggiungi una fonte" });
+  await dialog.getByRole("combobox", { name: "Tipo" }).selectOption("api");
+  expect(await audit(dialog)).toEqual([]);
+  await openAdvanced(dialog);
+  // Opened just above the footer, the fold brings its first setting into view (not under the footer); the focus stays
+  // on the toggle.
+  const first = dialog.locator('details[data-slot="advanced"] > div > *').first();
+  const footer = dialog.locator('[data-slot="dialog-footer"]');
+  await expect
+    .poll(async () => {
+      const [f, b] = await Promise.all([first.boundingBox(), footer.boundingBox()]);
+      return f.y >= 0 && f.y + f.height <= b.y + 1;
+    })
+    .toBe(true);
+  await expect(dialog.locator('details[data-slot="advanced"] > summary')).toBeFocused();
+  expect(await audit(dialog)).toEqual([]);
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+});
+
+test("Knowledge's other forms at 1366 px: documents, upload, search, a verified answer, on the pattern", async ({ page, request, baseURL }) => {
+  await setUp(request, baseURL);
+  const admin = { authorization: `Bearer ${seed(preview.state).adminKey}` };
+  const made = await request.post("/v1/admin/sources", { headers: admin, data: { name: "Forms audit answers", type: "answers", url: null, access: ["public"], maxPages: 1 } });
+  expect(made.ok()).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openFromMenu(page, "knowledge");
+  const row = (name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
+
+  await row("Getting started (demo)").getByRole("button", { name: "Documents" }).click();
+  const documents = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
+  await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeVisible();
+  // Opened on a list: on its title, not in the filter.
+  await expect(documents.getByRole("heading", { name: "Getting started (demo) · documents" })).toBeFocused();
+  expect(await audit(documents.locator("form"))).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(documents).toBeHidden();
+
+  await row("Getting started (demo)").getByRole("button", { name: "More actions for Getting started (demo)" }).click();
+  await page.getByRole("menuitem", { name: "Upload files" }).click();
+  const upload = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
+  await expect(upload).toBeVisible();
+  expect(await audit(upload)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(upload).toBeHidden();
+
+  await page.getByRole("button", { name: "Test search" }).first().click();
+  const search = page.getByRole("dialog", { name: "Test search" });
+  await expect(search).toBeVisible();
+  expect(await audit(search)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+
+  await row("Forms audit answers").getByRole("button", { name: "Answers", exact: true }).click();
+  const answers = page.getByRole("dialog", { name: "Forms audit answers · verified answers" });
+  await expect(answers.getByRole("heading", { name: "Forms audit answers · verified answers" })).toBeFocused();
+  await answers.getByRole("button", { name: "Add an answer" }).click();
+  await expect(answers.getByRole("textbox", { name: "Question" })).toBeFocused();
+  expect(await audit(answers.locator("form").filter({ has: page.getByRole("textbox", { name: "Question" }) }))).toEqual([]);
+  await page.keyboard.press("Escape");
+  const leave = page.getByRole("button", { name: "Leave without saving" });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  if (await answers.isVisible().catch(() => false)) await page.keyboard.press("Escape");
+  await expect(answers).toBeHidden();
+
+  await openFromMenu(page, "insights");
+  const write = page.getByRole("button", { name: /^Write the answer/ }).first();
+  await write.scrollIntoViewIfNeeded();
+  await write.click();
+  const verify = page.getByRole("dialog", { name: "Save as verified answer" });
+  await expect(verify.getByRole("textbox", { name: "Answer", exact: true })).toBeVisible();
+  expect(await audit(verify)).toEqual([]);
 });

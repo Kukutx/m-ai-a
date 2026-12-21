@@ -20,7 +20,8 @@ import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
-import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "./fields";
+import { FORM_STACK, FormRow } from "../../shell/form";
+import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "../../shell/formFields";
 import { useKnowledgeRights } from "./rights";
 
 const PAGE = 500;
@@ -73,7 +74,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   return (
     <>
       <Dialog open onOpenChange={(o) => o || close()}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
+        <DialogContent opensOn="title" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
               {t("{0} · documents", s.name)}
@@ -269,7 +270,7 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
   return (
     <form
       ref={box}
-      className="flex flex-col gap-4"
+      className={FORM_STACK}
       aria-labelledby="document-form-title"
       onSubmit={(e) => {
         e.preventDefault();
@@ -279,10 +280,10 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
       <h3 id="document-form-title" className="font-heading font-semibold text-heading">
         {t("Add or replace a document")}
       </h3>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <FormRow>
         <TextField form={FORM} path="title" label={t("Title")} required maxLength={500} dir="auto" value={form.title} onChange={(title) => set({ title })} refused={refused} />
-        <TextField form={FORM} path="url" label={t("URL")} type="url" maxLength={2048} placeholder={t("optional")} value={form.url} onChange={(url) => set({ url })} refused={refused} />
-      </div>
+        <TextField form={FORM} path="url" label={t("URL (optional)")} type="url" maxLength={2048} value={form.url} onChange={(url) => set({ url })} refused={refused} />
+      </FormRow>
       <AreaField
         form={FORM}
         path="content"
@@ -290,10 +291,9 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
         required
         rows={8}
         dir="auto"
-        placeholder={t("Markdown or plain text")}
         value={form.content}
         onChange={(content) => set({ content })}
-        hint={t("A document with the same title replaces the one there.")}
+        hint={t("Markdown or plain text. A document with the same title replaces the one there.")}
         refused={refused}
       />
       {save.error ? <ErrorNotice error={save.error} labels={labels} /> : null}

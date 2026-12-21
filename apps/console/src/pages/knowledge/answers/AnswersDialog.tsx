@@ -31,7 +31,8 @@ import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
-import { AreaField, focusRefused, labelsIn, refusedOf } from "../fields";
+import { FORM_STACK } from "../../../shell/form";
+import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { useKnowledgeRights } from "../rights";
 
 const FORM = "answer";
@@ -538,7 +539,7 @@ function AnswerEditor({
   return (
     <form
       ref={form}
-      className="flex flex-col gap-4"
+      className={FORM_STACK}
       aria-labelledby="answer-form-title"
       onSubmit={(e) => {
         e.preventDefault();
@@ -550,29 +551,32 @@ function AnswerEditor({
       <h3 id="answer-form-title" className="font-heading font-semibold text-heading">
         {answer ? t("Edit answer") : t("Add an answer")}
       </h3>
-      <AreaField
-        form={FORM}
-        path="question"
-        label={t("Question")}
-        required
-        autoFocus
-        rows={3}
-        maxLength={VERIFIED_QUESTION_MAX}
-        dir="auto"
-        placeholder={t("How do I reset my password?")}
-        value={draft.question}
-        onChange={(question) => setDraft((d) => ({ ...d, question }))}
-        hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
-        refused={refused}
-      />
-      <p role="status" className="flex items-start gap-2 text-sm font-medium">
-        {visitors ? (
-          <>
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-            {t(VISITOR_WORDS)}
-          </>
-        ) : null}
-      </p>
+      {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
+      <div className="flex flex-col">
+        <AreaField
+          form={FORM}
+          path="question"
+          label={t("Question")}
+          required
+          autoFocus
+          rows={3}
+          maxLength={VERIFIED_QUESTION_MAX}
+          dir="auto"
+          placeholder={t("How do I reset my password?")}
+          value={draft.question}
+          onChange={(question) => setDraft((d) => ({ ...d, question }))}
+          hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
+          refused={refused}
+        />
+        <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
+          {visitors ? (
+            <>
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+              {t(VISITOR_WORDS)}
+            </>
+          ) : null}
+        </p>
+      </div>
       <AreaField
         form={FORM}
         path="answer"
@@ -581,7 +585,7 @@ function AnswerEditor({
         rows={8}
         maxLength={VERIFIED_ANSWER_MAX}
         dir="auto"
-        placeholder={t("The answer, as the assistant should give it. Markdown is fine.")}
+        hint={t("As the assistant should give it. Markdown is fine.")}
         value={draft.answer}
         onChange={(text) => setDraft((d) => ({ ...d, answer: text }))}
         refused={refused}

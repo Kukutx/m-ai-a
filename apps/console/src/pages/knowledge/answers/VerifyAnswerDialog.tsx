@@ -14,10 +14,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VERIFIED_ANSWER_MAX, VERIFIED_QUESTION_MAX, type Assistant, type KnowledgeSource, type VerifiedAnswer } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
-import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, AlertTriangle } from "lucide-react";
@@ -25,9 +23,10 @@ import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../kn
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
+import { CheckField, FORM_STACK } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
-import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../fields";
+import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
 
 const FORM = "verify";
 const NEW = "";
@@ -192,7 +191,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {t("Loading…")}
             </div>
           ) : (
-            <form id="verify-form" ref={box} className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
+            <form id="verify-form" ref={box} className={FORM_STACK} onSubmit={(e) => void submit(e)}>
               <SelectField
                 form={FORM}
                 path="sourceId"
@@ -201,27 +200,30 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                 onChange={setPick}
                 options={[...answerSources.map((s) => [s.id, s.name] as const), [NEW, t("New: {0}", t("Verified answers"))] as const]}
               />
-              <AreaField
-                form={FORM}
-                path="question"
-                label={t("Question")}
-                required
-                rows={2}
-                maxLength={VERIFIED_QUESTION_MAX}
-                dir="auto"
-                value={question}
-                onChange={setQuestion}
-                hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
-                refused={refused}
-              />
-              <p role="status" className="flex items-start gap-2 text-sm font-medium">
-                {visitors ? (
-                  <>
-                    <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                    {t(VISITOR_WORDS)}
-                  </>
-                ) : null}
-              </p>
+              {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
+              <div className="flex flex-col">
+                <AreaField
+                  form={FORM}
+                  path="question"
+                  label={t("Question")}
+                  required
+                  rows={2}
+                  maxLength={VERIFIED_QUESTION_MAX}
+                  dir="auto"
+                  value={question}
+                  onChange={setQuestion}
+                  hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
+                  refused={refused}
+                />
+                <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
+                  {visitors ? (
+                    <>
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                      {t(VISITOR_WORDS)}
+                    </>
+                  ) : null}
+                </p>
+              </div>
               <AreaField
                 form={FORM}
                 path="answer"
@@ -230,7 +232,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                 rows={8}
                 maxLength={VERIFIED_ANSWER_MAX}
                 dir="auto"
-                placeholder={t("The answer, as the assistant should give it. Markdown is fine.")}
+                hint={t("As the assistant should give it. Markdown is fine.")}
                 value={answer}
                 onChange={setAnswer}
                 refused={refused}
@@ -238,19 +240,17 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {assistants.data?.length ? (
                 <FieldSet>
                   <FieldLegend variant="label">{t("Used by")}</FieldLegend>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-3">
                     {assistants.data.map((a) => (
-                      <div key={a.id} className="flex items-center gap-2">
-                        <Checkbox
-                          id={`verify-use-${a.id}`}
-                          checked={uses(a)}
-                          disabled={reads(a)}
-                          onCheckedChange={(v) => setChosen((c) => ({ ...c, [a.id]: v === true }))}
-                        />
-                        <Label variant="option" htmlFor={`verify-use-${a.id}`}>
-                          {a.name}
-                        </Label>
-                      </div>
+                      <CheckField
+                        key={a.id}
+                        id={`verify-use-${a.id}`}
+                        label={a.name}
+                        checked={uses(a)}
+                        disabled={reads(a)}
+                        reason={reads(a) ? t("It already reads these answers.") : undefined}
+                        onChange={(v) => setChosen((c) => ({ ...c, [a.id]: v }))}
+                      />
                     ))}
                   </div>
                 </FieldSet>
