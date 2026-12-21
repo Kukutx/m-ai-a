@@ -1234,7 +1234,7 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
 
 /**
  * Anonymous id `owner.subjectId` follows `previous`, an earlier anonymous id of the same widget the visitor's tab held
- * (1.0.55, migration 094): it is linked to the first id of that chain, for counting visitors only (answersUsed.ts). The
+ * (1.0.55, migration 100): it is linked to the first id of that chain, for counting visitors only (answersUsed.ts). The
  * first link of an id holds; an id is never linked to itself.
  */
 export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Promise<void> {

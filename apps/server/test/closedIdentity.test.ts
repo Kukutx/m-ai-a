@@ -397,6 +397,8 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     const res = await end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id });
     expect(res.status, await res.clone().text()).toBe(204);
     expect(res.headers.get("cache-control") ?? "").toMatch(/\bno-store\b/);
+    // The widget reads the answer from the site's page.
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
     await refusedEverywhere(copy, { id: a.id, attachmentId: "att_none" });
     expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
