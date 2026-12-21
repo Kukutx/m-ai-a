@@ -2911,6 +2911,48 @@ describe("phones", () => {
     expect(rule).toContain("font-size");
     expect(winningFontSize(rule + STYLES.replace(rule, ""), ".ga-input", phone)).toBe("inherit");
   });
+
+  it("full screen and short of room, the message box keeps one line of its own text at any size: no fixed 36 px (1.0.55)", () => {
+    // 1.5em of line and 12px of padding: 55.5px at 200 % text, where 36px cut the line being written.
+    const floor = "calc(1.5em + 12px)";
+    expect(STYLES.match(/\.ga-panel:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},min(150px,calc(var(--ga-vv-height,100vh) - 160px)))`);
+    expect(STYLES.match(/\.ga-panel\.ga-short:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},calc(var(--ga-vv-height,100vh) - 180px))`);
+    expect(STYLES).not.toMatch(/\.ga-input\{max-height:max\(36px/);
+  });
+
+  it("the footer's sizes are measured in the next frame, not in the observer, so the host page logs no ResizeObserver loop (1.0.55)", async () => {
+    // Observers as the browser has them, called here by hand.
+    const observers: { call: () => void; targets: Element[] }[] = [];
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      targets: Element[] = [];
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ call: () => cb([], this as never), targets: this.targets });
+      }
+      observe(el: Element) {
+        this.targets.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const footer = w.$(".ga-footer")!;
+      const panel = w.$(".ga-panel")!;
+      const watching = observers.filter((o) => o.targets.includes(footer));
+      expect(watching.length).toBeGreaterThan(0);
+      const before = [footer.getAttribute("style"), footer.className, panel.className];
+      for (const o of watching) o.call();
+      // Nothing written while the observer is delivering.
+      expect([footer.getAttribute("style"), footer.className, panel.className]).toEqual(before);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      expect(footer.style.getPropertyValue("--ga-footer-min")).toMatch(/px$/);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
+  });
 });
 
 describe("a paused widget (1.0.45)", () => {

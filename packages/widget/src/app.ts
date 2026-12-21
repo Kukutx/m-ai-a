@@ -49,7 +49,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
-import { fitViewport } from "./viewport-fit.js";
+import { fitViewport, watchRoom } from "./viewport-fit.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -555,7 +555,15 @@ class App {
     this.applyTheme();
     this.panel.classList.add("ga-open");
     this.panel.setAttribute("aria-hidden", "false");
-    this.unfit = fitViewport(this.panel, () => this.body, () => !this.ctx.options.inline && !!this.mediaFull?.matches);
+    // Full screen, the panel follows the visible part of the page; not part of the page, it folds what it must for the
+    // message box to stay in it.
+    const full = () => !this.ctx.options.inline && !!this.mediaFull?.matches;
+    const room = this.ctx.options.inline ? null : watchRoom(this.panel, () => this.body, full);
+    const unfit = fitViewport(this.panel, () => this.body, full, room?.check);
+    this.unfit = () => {
+      unfit();
+      room?.stop();
+    };
     this.syncLauncher();
     this.pushHistory();
     this.ctx.emit("open");

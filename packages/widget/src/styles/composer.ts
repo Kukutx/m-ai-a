@@ -67,8 +67,10 @@ export const COMPOSER = /* css */ `
 @keyframes ga-pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}}
 
 /* The AI notice in full, the privacy link on its last line, in the faint colour (4.5:1 and more in every preset): at
-   least 12px, larger with the visitor's text size (1.0.55; 10.2px on a computer before, and capped at 11.75px). */
-.ga-disclaimer{margin:6px -8px 0;font-size:max(calc(12px * var(--ga-text-scale)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
+   least 12px, also with a smaller text size, and larger with the visitor's (1.0.55; 10.2px on a computer before, and
+   capped at 11.75px). A long address or word in it wraps, so the footer never pans sideways. */
+.ga-disclaimer{margin:6px -8px 0;font-size:max(12px,calc(12px * var(--ga-text-scale)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align);
+  overflow-wrap:anywhere}
 .ga-disclaimer a,.ga-ack-text a,.ga-keep-d a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 

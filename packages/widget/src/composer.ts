@@ -164,10 +164,14 @@ export class Composer {
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
     const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
     this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
-    // Full screen, the footer scrolls when it holds more than fits and the message box stays at its bottom
-    // (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it.
+    // Full screen and short of room, the footer scrolls when it holds more than fits and the message box stays at its
+    // bottom (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it. Measured in
+    // the next frame, not in the observer: the footer's minimum changed there would resize an observed box again, a
+    // loop the host page's error log would show.
     if (typeof ResizeObserver === "function") {
+      let frame = 0;
       const sized = () => {
+        frame = 0;
         const f = getComputedStyle(this.footer);
         const high = row.offsetHeight;
         this.footer.style.setProperty("--ga-row", `${high}px`);
@@ -175,7 +179,9 @@ export class Composer {
         // No room for a control above the row (about 44px).
         this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + parseFloat(f.paddingTop) + parseFloat(f.paddingBottom));
       };
-      const watch = new ResizeObserver(sized);
+      const watch = new ResizeObserver(() => {
+        if (!frame) frame = requestAnimationFrame(sized);
+      });
       watch.observe(row);
       watch.observe(this.footer);
     }

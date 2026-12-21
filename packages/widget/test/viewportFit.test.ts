@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fitViewport } from "../src/viewport-fit.js";
+import { fitViewport, watchRoom } from "../src/viewport-fit.js";
 
 /** A visual viewport the test moves: a phone's keyboard opening shrinks it, a pinch zoom scales it. */
 class FakeViewport extends EventTarget {
@@ -274,5 +274,113 @@ describe("the full-screen panel follows the visible part of the page (1.0.55)", 
     const stop = fitViewport(panel, () => null, () => true);
     expect(panel.classList.contains("ga-vv")).toBe(false);
     stop();
+  });
+});
+
+/**
+ * A panel of the widget's parts with the heights a browser would give them (no layout here): the header, the
+ * conversation, the line of a request waiting for a person, the error's slot and the footer with the message box's row.
+ * Folded (ga-short), the waiting line and the error take one line each. `heights` changes them.
+ */
+function panelOf(heights: { panel: number; header?: number; wait?: number; error?: number; row?: number; footer?: number }) {
+  const h = { header: 64, wait: 0, error: 0, row: 68, footer: 120, ...heights };
+  const panel = document.createElement("div");
+  const part = (cls: string) => panel.appendChild(Object.assign(document.createElement("div"), { className: cls }));
+  const header = part("ga-header");
+  const body = part("ga-body");
+  // Two lines of the conversation: 48 px.
+  body.style.lineHeight = "24px";
+  const wait = part("ga-wait");
+  const slot = part("ga-banner-slot");
+  const footer = part("ga-footer");
+  const row = footer.appendChild(Object.assign(document.createElement("div"), { className: "ga-composer" }));
+  const folded = () => panel.classList.contains("ga-short");
+  const high = (el: HTMLElement, px: () => number) => Object.defineProperty(el, "offsetHeight", { get: px, configurable: true });
+  high(panel, () => h.panel);
+  Object.defineProperty(panel, "clientHeight", { get: () => h.panel, configurable: true });
+  high(header, () => h.header);
+  high(wait, () => (h.wait && folded() ? 40 : h.wait));
+  high(slot, () => (h.error && folded() ? 40 : h.error));
+  high(row, () => h.row);
+  high(footer, () => h.footer);
+  document.body.appendChild(panel);
+  return { panel, body, footer, h, folded };
+}
+
+describe("the panel folds the lines above the message box when it is short of room (1.0.55)", () => {
+  it("full screen above 320 px: a waiting line and an error that leave the conversation under two lines fold, measured at full size", () => {
+    // 200 % text on a 390 px phone with its keyboard open: the waiting line 269 px, an error 94 px, 440 px in view.
+    const p = panelOf({ panel: 440, wait: 269, error: 94 });
+    const room = watchRoom(p.panel, () => p.body, () => true);
+    expect(p.folded()).toBe(true);
+    // Folded they would fit (64 + 40 + 40 + 68 + two lines): measured again at full size, they stay folded.
+    room.check();
+    expect(p.folded()).toBe(true);
+    // The error gone: 64 + 269 + 68 + 48 = 449 px still more than 440.
+    p.h.error = 0;
+    room.check();
+    expect(p.folded()).toBe(true);
+    // A taller panel (the keyboard closed) holds them at full size.
+    p.h.panel = 480;
+    room.check();
+    expect(p.folded()).toBe(false);
+    // Under 320 px it is short whatever it holds.
+    p.h.wait = 0;
+    p.h.panel = 300;
+    room.check();
+    expect(p.folded()).toBe(true);
+    room.stop();
+    expect(p.folded()).toBe(false);
+  });
+
+  it("the floating panel too, with its footer counted whole (it does not scroll there until folded)", () => {
+    const p = panelOf({ panel: 500, wait: 269, error: 94, footer: 160 });
+    const room = watchRoom(p.panel, () => p.body, () => false);
+    expect(p.folded()).toBe(true);
+    // Only the footer: 64 + 160 + 48, room enough.
+    p.h.wait = 0;
+    p.h.error = 0;
+    room.check();
+    expect(p.folded()).toBe(false);
+    // Not full screen, under 320 px but with room: left alone.
+    p.h.panel = 300;
+    room.check();
+    expect(p.folded()).toBe(false);
+    room.stop();
+  });
+
+  it("measuring at full size leaves the footer where it was scrolled", () => {
+    const p = panelOf({ panel: 440, wait: 269, error: 94 });
+    let top = 0;
+    // A layout at full size moves the footer's scroll (its box is a different height there).
+    Object.defineProperty(p.footer, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    Object.defineProperty(p.panel.querySelector(".ga-header")!, "offsetHeight", {
+      get: () => {
+        if (!p.folded()) top = 0;
+        return 64;
+      },
+      configurable: true,
+    });
+    const room = watchRoom(p.panel, () => p.body, () => true);
+    expect(p.folded()).toBe(true);
+    top = 30;
+    room.check();
+    expect(p.folded()).toBe(true);
+    expect(top).toBe(30);
+    room.stop();
+  });
+
+  it("a panel with no layout is left alone, and the keyboard's new height is measured once the panel has it", async () => {
+    const p = panelOf({ panel: 0, wait: 269 });
+    const room = watchRoom(p.panel, () => p.body, () => true);
+    expect(p.folded()).toBe(false);
+    const heights: string[] = [];
+    const stop = fitViewport(p.panel, () => null, () => true, () => heights.push(p.panel.style.getPropertyValue("--ga-vv-height")));
+    vv.height = 420;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    expect(heights).toEqual(["420px"]);
+    stop();
+    room.stop();
   });
 });
