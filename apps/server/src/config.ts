@@ -325,8 +325,13 @@ const EnvSchema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
-  /** Serve the new console (React, preview) at /console/ as well. Off: the path does not exist. Needs SERVE_CONSOLE. */
-  CONSOLE_PREVIEW: bool.default(false),
+  /**
+   * Serve the new console (React, preview) at /console/ as well. Needs SERVE_CONSOLE. `true`: for everyone, with its
+   * session in the browser's cookie. `platform`: for the provider's operators and the support sessions they open
+   * only; anyone else who signs in there is sent to the classic console, and the session in the cookie stays off, as
+   * with `false`. `false`: the path does not exist. Read as two flags below.
+   */
+  CONSOLE_PREVIEW: z.enum(["true", "false", "1", "0", "yes", "no", "platform"]).default("false"),
   /** Directory holding the new console's built files (default: apps/console/dist). */
   CONSOLE_NEXT_DIST_DIR: z.string().optional(),
   /** Run the background job worker in this process. */
@@ -338,7 +343,13 @@ const EnvSchema = z.object({
    * within what a timer can wait.
    */
   JOB_MAX_RUN_MS: z.coerce.number().int().min(60_000).max(7 * 24 * 3_600_000).default(JOB_MAX_RUN_MS_DEFAULT),
-});
+}).transform(({ CONSOLE_PREVIEW: preview, ...cfg }) => ({
+  ...cfg,
+  /** The new console for everyone, with its session in the browser's cookie (`CONSOLE_PREVIEW=true`). */
+  CONSOLE_PREVIEW: preview === "true" || preview === "1" || preview === "yes",
+  /** The new console for the provider's operators and their support sessions only (`CONSOLE_PREVIEW=platform`). */
+  CONSOLE_PREVIEW_PLATFORM: preview === "platform",
+}));
 
 export type Config = z.infer<typeof EnvSchema>;
 
