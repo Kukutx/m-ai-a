@@ -28,6 +28,7 @@ const WRITES: Record<string, string> = {
 /** The GETs not reached with data here, with why. Each is checked to answer an error, and fails once it does not. */
 const UNREACHED: Record<string, string> = {
   "GET /auth/brand/logo": "no sign-in logo is set here (consoleBrand.test.ts): it reads the logo",
+  "GET /v1/admin/me/support-session": "a support session's own banner: a person gets 404 (supportAccess.test.ts reads it inside one)",
 };
 
 /** The GETs not walked: they never read the console's cookie. */
@@ -94,7 +95,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
   const given: Record<string, string> = {};
 
   beforeAll(async () => {
-    t = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", SERVE_CONSOLE: "true" });
+    // SUPPORT_ACCESS on: the customer's support access page is among the GETs.
+    t = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", SERVE_CONSOLE: "true", SUPPORT_ACCESS: "true" });
     const { sql } = t;
     const owner = await t.user("owner");
     const token = owner.token;

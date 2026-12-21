@@ -42,6 +42,9 @@ function adminRoutes(): Op[] {
 }
 
 /** What a viewer may call: reading configuration and analytics, and the routes open to anyone signed in. */
+/** Viewer routes that only a support session (whose role is viewer) reads: anyone else gets 404. */
+const SUPPORT_SESSION_ONLY = new Set(["GET /v1/admin/me/support-session"]);
+
 const VIEWER_ROUTES = [
   "GET /v1/admin/actions",
   "GET /v1/admin/actions/{id}",
@@ -74,6 +77,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/mcp-servers/{id}/tools",
   "GET /v1/admin/me",
   "GET /v1/admin/me/security",
+  // A support session's own banner (its role is viewer): the customer's name, the operator, the scope and the end; no visitors' words.
+  "GET /v1/admin/me/support-session",
   // Each person's own sign-in (password, second factor, sessions): every role, viewers included.
   "PUT /v1/admin/me/password",
   // The name visitors see when the person answers (1.0.51).
@@ -370,7 +375,9 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
       const failed: string[] = [];
       for (const r of reads) {
         const res = await viewer("GET", fill(r.path));
-        if (res.status !== 200) failed.push(`${r.path} → ${res.status} ${JSON.stringify(res.body)}`);
+        // Only inside a support session (supportAccess.test.ts): a person gets 404.
+        const expected = SUPPORT_SESSION_ONLY.has(`${r.method} ${r.path}`) ? 404 : 200;
+        if (res.status !== expected) failed.push(`${r.path} → ${res.status} ${JSON.stringify(res.body)}`);
       }
       expect(failed).toEqual([]);
     });
