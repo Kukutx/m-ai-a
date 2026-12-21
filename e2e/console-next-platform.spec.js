@@ -8,7 +8,7 @@
 // signs in from the page that opened it, under a banner that says so.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { clearSignInLimits, expect, seed, test as base } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const test = base.extend({
@@ -67,6 +67,7 @@ test("a customer's person who opens the provider console finds no page, and noth
 
 test("with CONSOLE_PREVIEW=platform, a customer's person who signs in to the new console ends up in the classic one", async ({ page }) => {
   // The server's answer under platform mode (its own test: consolePlatformMode.test.ts), here for the sign-in's first call.
+  allowConsoleError(page, /status of 403 .*\/v1\/admin\/me/);
   const loggedOut = [];
   await page.route("**/v1/admin/me", (route) =>
     route.request().headers()["x-m-ai-a-console"] === "1"
@@ -533,6 +534,8 @@ test.describe("how the provider looks after each customer", () => {
     const tab = await opened;
     await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
     expect(await tab.evaluate(() => window.opener)).toBeNull();
+    await tab.close();
+    await context.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("a blocked new tab asks nothing of the server: no session, no log entry, no e-mail", async ({ page }) => {
