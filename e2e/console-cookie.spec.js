@@ -518,6 +518,9 @@ test("on the cookie, Sign in again closed with Esc comes back at the next Create
     await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(again).toHaveCount(0);
+    // A check in the background meanwhile (the waiting count) does not ask again: only the next step does.
+    await page.evaluate(() => import("/admin/lib/waiting.js").then((w) => w.checkWaitingNow()));
+    await expect(again).toHaveCount(0);
     await expect(form.getByRole("textbox", { name: /^Name\b/ }).first()).toHaveValue(typed);
   }
 
