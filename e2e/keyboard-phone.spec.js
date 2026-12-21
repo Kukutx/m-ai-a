@@ -325,8 +325,8 @@ const loops = () => {
 };
 
 /**
- * At 200 % text (the browser's default font 32 px), a request for a person waiting and a question that could not be
- * sent: the panel opened in Italian with both lines above the message box. Returns its panel and message box.
+ * At 200 % text (the browser's default font 32 px), a request for a person waiting and an error: the panel opened in
+ * Italian with both lines above the message box. Returns its panel and message box.
  */
 async function waitingWithError(page, widgetId) {
   const { panel, person } = await openChat(page, widgetId);
@@ -334,15 +334,25 @@ async function waitingWithError(page, widgetId) {
   if (!(await card.isVisible())) await person.click();
   await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
   await expect(panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" })).toBeVisible();
-  // The reply to the request written in full: Enter sends again.
-  await expect(panel.locator(".ga-send")).toHaveAttribute("aria-label", "Invia");
-  await page.route((url) => url.pathname.endsWith("/messages"), (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
-  allowConsoleError(page, /Failed to load resource|ERR_FAILED/);
-  const input = panel.getByRole("textbox").last();
-  await input.fill("Una domanda che non parte");
-  await input.press("Enter");
+  // The network error, as the widget draws it (app.ts, showBanner): while a request waits with no one on duty, a
+  // question goes to the assistant, so no request of this test can fail into a banner by itself.
+  await panel.evaluate((p) => {
+    const banner = document.createElement("div");
+    banner.className = "ga-banner";
+    banner.setAttribute("role", "alert");
+    const text = document.createElement("span");
+    text.className = "ga-banner-text";
+    text.textContent = "Problema di rete: verificare la connessione a internet e riprovare.";
+    const close = document.createElement("button");
+    close.className = "ga-icon-btn";
+    close.type = "button";
+    close.setAttribute("aria-label", "Chiudi");
+    close.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg>';
+    banner.append(text, close);
+    p.querySelector(".ga-banner-slot").replaceChildren(banner);
+  });
   await expect(panel.locator(".ga-banner")).toBeVisible();
-  return { panel, input };
+  return { panel, input: panel.getByRole("textbox").last() };
 }
 
 /** The message box and Send can be seen and pressed, and the box shows a whole line of its own text. */
@@ -376,7 +386,10 @@ test.describe("at 200 % text, a request waiting for a person and an error above 
         // Lines typed one by one: the box grows while the footer is at its smallest.
         await input.fill("");
         await input.focus();
-        for (let i = 0; i < 3; i++) await page.keyboard.type(i ? `\nRiga ${i + 1}` : "Riga 1");
+        for (let i = 0; i < 3; i++) {
+          if (i) await page.keyboard.press("Shift+Enter");
+          await page.keyboard.type(`Riga ${i + 1}`);
+        }
         await page.waitForTimeout(100);
         await usable(panel, at);
         const cancel = await panel.locator(".ga-wait .ga-link-btn").evaluate((el) => window.__reach(el));

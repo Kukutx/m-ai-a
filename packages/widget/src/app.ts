@@ -559,7 +559,11 @@ class App {
     // message box to stay in it.
     const full = () => !this.ctx.options.inline && !!this.mediaFull?.matches;
     const room = this.ctx.options.inline ? null : watchRoom(this.panel, () => this.body, full);
-    const unfit = fitViewport(this.panel, () => this.body, full, room?.check);
+    // A new height: folded or not, then the footer's row measured, in the same frame (no frame with the old minimum).
+    const unfit = fitViewport(this.panel, () => this.body, full, () => {
+      room?.check();
+      this.composer.measureRow();
+    });
     this.unfit = () => {
       unfit();
       room?.stop();
