@@ -831,8 +831,9 @@ function modelForm(x, names, markings, first, taken = []) {
   // Taken back for another key as its field was left by pressing Save (whose click comes after the field's change) or
   // by Enter, so not read yet: that Save waits for a second one.
   let keyApprovalUnread = false;
-  // What another key took back, and the key it was given for: given back once that key is back (the field cleared,
-  // the removal unticked), as nothing then changes. Not after the person ticked or unticked them, nor another server.
+  // What another key took back, as it was ticked for the key it was given with: given back once that key is back (the
+  // field cleared, the removal unticked), as nothing then changes; a tick given meanwhile was for the other key, gone
+  // with it. Not on another server: what was given for this one stays there.
   let keyTook = null;
   /** Unticks what was given for other details; says whether anything ticked was taken back. */
   const approvalsFollow = () => {
@@ -844,6 +845,7 @@ function modelForm(x, names, markings, first, taken = []) {
       syncPrivate();
       if (privateBox) privateBox.checked = keyTook.private;
       approved();
+      keyTook = null;
       return false;
     }
     // Another server: the approval and Private. Another key: the approval, and Private where it needs it (syncPrivate).
@@ -862,7 +864,6 @@ function modelForm(x, names, markings, first, taken = []) {
     approvalNote.remove();
     keyApprovalNote.remove();
     keyApprovalUnread = false;
-    keyTook = null;
   };
   /**
    * After the server's address was changed and left: what was given or found for another server goes, a key typed

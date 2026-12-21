@@ -802,11 +802,17 @@ test.describe("the form pattern", () => {
     }
   });
 
-  test("a save read before another save changed the key is refused", async ({ page }) => {
+  test("a save read before another save changed the key, or took the approval back, is refused", async ({ page }) => {
     const saved = await (
       await page.request.post("/v1/admin/model-connections", {
         headers: auth(),
         data: { name: "Forms key changed meanwhile", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    const approved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approval taken back", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
       })
     ).json();
     try {
@@ -831,8 +837,24 @@ test.describe("the form pattern", () => {
       const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
       expect(now).toMatchObject({ name: "Forms key changed meanwhile", apiKeyHint: "9876" });
       await closeDialog(page);
+
+      // Another tab takes the approval back, with the same key: this window, which shows it given, cannot give it again.
+      await page.locator("main tr", { hasText: "Forms approval taken back" }).getByRole("button", { name: "Edit" }).click();
+      const withdrawn = await page.request.patch(`/v1/admin/model-connections/${approved.id}`, { headers: auth(), data: { trustedPrivate: false, aliases: ["standard"] } });
+      expect(withdrawn.status()).toBe(200);
+      await unfold(dialog);
+      await expect(dialog.getByRole("checkbox", { name: "Approved for confidential data" })).toBeChecked();
+      await dialog.getByLabel("Name", { exact: true }).fill("Forms approval taken back (renamed)");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.locator(".notice.error")).toHaveText(
+        "Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.",
+      );
+      const still = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === approved.id);
+      expect(still).toMatchObject({ name: "Forms approval taken back", trustedPrivate: false, aliases: ["standard"] });
+      await closeDialog(page);
     } finally {
       await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+      await page.request.delete(`/v1/admin/model-connections/${approved.id}`, { headers: auth() });
     }
   });
 
@@ -993,6 +1015,34 @@ test.describe("the form pattern", () => {
       expect(saves.at(-1)).toMatchObject({ trustedPrivate: true, aliases: ["standard", "private"] });
       expect(saves.at(-1)).not.toHaveProperty("apiKey");
 
+      // Ticked again for another key, then that key cleared: the tick was for the key gone; the saved key's come back.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-ticked-then-cleared-0004");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).not.toBeChecked();
+      await approval.check();
+      await expect(said).toHaveCount(0);
+      await dialog.getByLabel(/^API key/).fill("");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).toBeChecked();
+      await expect(privateBox).toBeChecked();
+      await expect(said).toHaveCount(0);
+      // Unticked by hand for the saved key before another key: back to the saved key, it stays unticked.
+      await privateBox.uncheck();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-unticked-then-cleared-0005");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).not.toBeChecked();
+      await dialog.getByLabel(/^API key/).fill("");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      await expect(said).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ trustedPrivate: true, aliases: ["standard"] });
+      expect(saves.at(-1)).not.toHaveProperty("apiKey");
+
       // Another key, its field left for the next one: taken back at once, read there, and saved with one Save.
       await row.getByRole("button", { name: "Edit" }).click();
       await unfold(dialog);
@@ -1014,6 +1064,42 @@ test.describe("the form pattern", () => {
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog).toHaveCount(0);
       expect(saves.at(-1)).toMatchObject({ apiKey: null, trustedPrivate: false, aliases: ["standard"] });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("what another key took back is not given back on another server", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approved, then moved", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await recordProbes(page);
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms approved, then moved" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await unfold(dialog);
+      const approval = dialog.getByRole("checkbox", { name: "Approved for confidential data" });
+      const privateBox = dialog.getByRole("checkbox", { name: "Private", exact: true });
+      const key = dialog.getByLabel(/^API key/);
+      // Another key here takes the approval back; then another server.
+      await key.fill("sk-e2e-typed-at-the-first-0006");
+      await key.press("Tab");
+      await expect(approval).not.toBeChecked();
+      await dialog.getByLabel("Server address").fill("https://other.example.com/v1");
+      await dialog.getByLabel("Server address").press("Tab");
+      // There, a key typed and cleared: what was given for the first server is not ticked for this one.
+      await key.fill("sk-e2e-typed-at-the-second-0007");
+      await key.press("Tab");
+      await key.fill("");
+      await key.press("Tab");
+      await expect(approval).not.toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      await closeDialog(page);
     } finally {
       await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
     }
