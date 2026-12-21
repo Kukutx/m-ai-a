@@ -53,6 +53,9 @@ export function WebhooksPage() {
   const write = can("config:write");
   const webhooks = useQuery({ queryKey: key("webhooks"), queryFn: ({ signal }) => api<Webhook[]>("/v1/admin/webhooks", { signal }) });
   const [open, setOpen] = React.useState<Open>(null);
+  /** The dialog open now: one that replaces another (the signing secret after a save) keeps the focus. */
+  const shown = React.useRef<Open>(null);
+  shown.current = open;
   const [tests, setTests] = React.useState<Record<string, Test>>({});
   /** The control a dialog was opened from, which gets focus back when it closes (a menu entry is gone by then). */
   const opener = React.useRef<HTMLElement | null>(null);
@@ -63,11 +66,13 @@ export function WebhooksPage() {
   const close = () => setOpen(null);
   const returnFocus = (e: Event) => {
     e.preventDefault();
+    if (shown.current) return;
     const el = opener.current;
     if (el?.isConnected && el.getClientRects().length) el.focus();
     else (visible("[data-webhook-main]") ?? document.querySelector<HTMLElement>("main h1"))?.focus();
   };
 
+  const forgetTest = (id: string) => setTests((all) => Object.fromEntries(Object.entries(all).filter(([at]) => at !== id)));
   const sendTest = async (w: Webhook) => {
     setTests((all) => ({ ...all, [w.id]: { busy: true } }));
     try {
@@ -121,7 +126,9 @@ export function WebhooksPage() {
           webhook={open.kind === "edit" ? open.webhook : null}
           onClose={close}
           onCloseAutoFocus={returnFocus}
-          // The signing secret comes next, once; closing it gives the focus back to «New webhook».
+          onSaved={(w) => forgetTest(w.id)}
+          // The signing secret comes next, once; closing it gives the focus back to «New webhook», or to the new row's
+          // Edit when the list was empty (its «New webhook» is gone).
           onCreated={({ secret }) => show({ kind: "secret", title: t("Webhook created"), secret })}
         />
       ) : null}
@@ -136,7 +143,7 @@ export function WebhooksPage() {
             const r = await api<{ webhook: Webhook; secret: string }>(`/v1/admin/webhooks/${encodeURIComponent(open.webhook.id)}/rotate-secret`, { method: "POST" });
             void queryClient.invalidateQueries({ queryKey: key("webhooks") });
             // The last test's result was about the old secret.
-            setTests((all) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== open.webhook.id)));
+            forgetTest(open.webhook.id);
             show({ kind: "secret", title: t("New signing secret"), secret: r.secret });
           }}
           onClose={close}
@@ -146,7 +153,7 @@ export function WebhooksPage() {
       {open?.kind === "delete" ? (
         <Confirm
           title={t("Delete webhook")}
-          text={t("Delete this webhook?")}
+          text={t("Delete the webhook for {0}? Nothing more is sent to that address.", open.webhook.url)}
           action={t("Delete")}
           danger
           run={async () => {

@@ -14,7 +14,7 @@
   "Close without copying": "Chiudi senza copiare",
   "Close without copying the signing secret? It is not shown again.": "Chiudere senza copiare il segreto di firma? Non verrà più mostrato.",
   "Created": "Creato",
-  "Delete this webhook?": "Eliminare questo webhook?",
+  "Delete the webhook for {0}? Nothing more is sent to that address.": "Eliminare il webhook per {0}? A quell'indirizzo non verrà più inviato nulla.",
   "Delete webhook": "Elimina il webhook",
   "delivered": "inviato",
   "Deliveries": "Invii",

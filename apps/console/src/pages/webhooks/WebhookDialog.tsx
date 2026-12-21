@@ -27,10 +27,13 @@ export function WebhookDialog({
   webhook,
   onClose,
   onCreated,
+  onSaved,
   onCloseAutoFocus,
 }: {
   webhook: Webhook | null;
   onClose: () => void;
+  /** An edit was saved: what was said about the webhook before (a test's result) may no longer hold. */
+  onSaved?: (webhook: Webhook) => void;
   /** A new webhook was saved: its signing secret is shown next, once. */
   onCreated: (created: { webhook: Webhook; secret: string }) => void;
   onCloseAutoFocus: (e: Event) => void;
@@ -69,9 +72,10 @@ export function WebhookDialog({
     setBusy(true);
     try {
       if (webhook) {
-        await api<Webhook>(`/v1/admin/webhooks/${encodeURIComponent(webhook.id)}`, { method: "PATCH", body: webhookBody(form) });
+        const saved = await api<Webhook>(`/v1/admin/webhooks/${encodeURIComponent(webhook.id)}`, { method: "PATCH", body: webhookBody(form) });
         void queryClient.invalidateQueries({ queryKey: key("webhooks") });
         guard.allowNextMove();
+        onSaved?.(saved);
         onClose();
       } else {
         const created = await api<{ webhook: Webhook; secret: string }>("/v1/admin/webhooks", { method: "POST", body: webhookBody(form) });
@@ -108,7 +112,8 @@ export function WebhookDialog({
               maxLength={2048}
               placeholder={t("e.g. {0}", "https://hooks.example.org/assistant")}
               readOnly={!write}
-              autoFocus={write}
+              // A new webhook opens on its address; an edit on its title, so the keyboard of a phone does not rise unasked.
+              autoFocus={write && !webhook}
               value={form.url}
               onChange={(url) => set({ url })}
               refused={refused}
@@ -127,6 +132,8 @@ export function WebhookDialog({
             />
             <FieldSet id={fieldId(FORM, "events")} aria-describedby={noEvents ? EVENTS_ERROR : undefined} aria-invalid={noEvents || undefined}>
               <FieldLegend variant="label">{t("Events")}</FieldLegend>
+              {/* Above the eleven choices, in sight where the focus goes (the first one). */}
+              {noEvents ? <FieldError id={EVENTS_ERROR}>{t("Choose at least one event.")}</FieldError> : null}
               <div className="flex flex-col gap-3">
                 {EVENTS.map(([code, words]) => (
                   <CheckField
@@ -148,7 +155,6 @@ export function WebhookDialog({
                   />
                 ))}
               </div>
-              {noEvents ? <FieldError id={EVENTS_ERROR}>{t("Choose at least one event.")}</FieldError> : null}
             </FieldSet>
             <CheckField
               id={fieldId(FORM, "enabled")}

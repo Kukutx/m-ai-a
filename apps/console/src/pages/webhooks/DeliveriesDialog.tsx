@@ -54,7 +54,8 @@ export function DeliveriesDialog({ webhook, onClose, onCloseAutoFocus }: { webho
   ];
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-4xl">
+      {/* A list to read: it opens on its title, not on Close or a «Technical details» in the middle of it. */}
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} opensOn="title" className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{t("Recent deliveries")}</DialogTitle>
           <DialogDescription>{t("Events sent with Send test are not listed here: their result shows under the webhook's address.")}</DialogDescription>
