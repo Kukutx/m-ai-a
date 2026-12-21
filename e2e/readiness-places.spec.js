@@ -86,3 +86,24 @@ test("confirming an item as intended asks what is confirmed, and can be cancelle
     await page.request.delete(`/v1/admin/assistants/${assistant.id}`, { headers: auth() });
   }
 });
+
+test("a link naming another field, or none the editor has, opens the editor and nothing else", async ({ page }) => {
+  const name = `Field link e2e ${Date.now().toString(36)}`;
+  const { widget, done } = await widgetWithoutPrivacy(page.request, name);
+  try {
+    await signIn(page);
+    // Parts of the editor that are no single control (the links, the privacy question), and names it does not have.
+    for (const field of ["links", "privacyAck", "constructor", "nothing"]) {
+      await page.goto(`/admin/#/widgets?open=${widget.id}&section=general&field=${field}`);
+      const editor = page.locator("dialog[open]");
+      await expect(editor.locator("h2")).toContainText(`Edit ${name}`);
+      // The category the link names stays open: the field name moves nothing.
+      await expect(editor.getByRole("tablist", { name: "Settings categories" }).getByRole("tab", { name: /^General/ }), field).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
+    // A script error on the way fails the test (helpers.js).
+  } finally {
+    await done();
+  }
+});

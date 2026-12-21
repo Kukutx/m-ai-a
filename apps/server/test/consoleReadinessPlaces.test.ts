@@ -20,6 +20,8 @@ const sections = Object.fromEntries([...(readiness.match(/WIDGET_SECTIONS = \{([
 const fields = Object.fromEntries([...(readiness.match(/WIDGET_FIELDS = \{([^}]*)\}/)?.[1] ?? "").matchAll(/(\w+): "(\w+)"/g)].map((m) => [m[1]!, m[2]!]));
 /** The widget form's controls, by name: `f.<name>`, each made as `<name>: h(` in views/widgets.js. */
 const controls = new Set([...read("views/widgets.js").matchAll(/^ {4}(\w+): h\(/gm)].map((m) => m[1]!));
+/** The fields a link may bring into view (LINKED_FIELDS in views/widgets.js): any other name in the address is ignored. */
+const linked = [...(read("views/widgets.js").match(/LINKED_FIELDS = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]!);
 
 describe("readiness texts and links that name a part of the widget editor", () => {
   it("reads the editor's categories and the links' sections", () => {
@@ -37,6 +39,7 @@ describe("readiness texts and links that name a part of the widget editor", () =
     for (const [item, name] of Object.entries(fields)) {
       expect(sections[item], `${item}: a field without a category`).toBeTruthy();
       expect(controls.has(name), `${item} → f.${name}`).toBe(true);
+      expect(linked, `${item} → ${name}: a field the editor brings into view`).toContain(name);
     }
   });
 

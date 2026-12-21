@@ -1526,10 +1526,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   // Pause and Resume act at once, apart from Save: the list behind follows.
   if (w) pauseSlot.append(pauseBox(w, done, showNotice));
-  // A field a link names (the readiness check's): its category and language shown, the field in view with the focus.
+  // A field a link names (the readiness check's, lib/readiness.js WIDGET_FIELDS): its category and language shown, the
+  // field in view with the focus. Any other name in the address is ignored.
+  const LINKED_FIELDS = ["origins", "privacyUrl"];
   const showField = (name) => {
-    const control = name && Object.hasOwn(f, name) ? f[name] : null;
-    if (control && cats.reveal(control)) texts.bar.reveal(control);
+    const control = LINKED_FIELDS.includes(name) ? f[name] : null;
+    if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
   const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
   return { showNotice, showField };
