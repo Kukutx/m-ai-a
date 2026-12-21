@@ -6,7 +6,7 @@
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { CreatedApiKey, ErrorCode, CreatedTenant, PlatformKeyInput, Tenant, TenantInput, TenantList, TenantPatch, TenantStatus, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
+import { CreatedApiKey, ErrorCode, CreatedTenant, PlatformKeyInput, Tenant, TenantInput, TenantList, TenantPatch, TenantStatus, ConsoleFramePatch, ConsoleFrameView, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
 import { recordAudit, redactForAudit } from "../../lib/audit.js";
 import { safeEqual, sha256 } from "../../lib/crypto.js";
 import { ApiError, conflictBecause, notFound, unauthorized } from "../../lib/errors.js";
@@ -15,6 +15,7 @@ import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenant
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
+import { consoleFrameView, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { bearer } from "../middleware.js";
@@ -197,6 +198,29 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
         }
       }
       return c.json(consoleThemeView(saved, true, null));
+    });
+
+  route(app, { method: "get", path: "/v1/platform/console-frame", tag: "Platform: vendor", summary: "The consoles' frame", auth: "platform", response: { status: 200, schema: ConsoleFrameView } },
+    async (c) => c.json(consoleFrameView(readyFrame(await readConsoleFrame(sql)), true, null)));
+
+  route(app, {
+      method: "patch", path: "/v1/platform/console-frame", tag: "Platform: vendor", summary: "Change the consoles' frame",
+      description:
+        "The band, background picture and footer around both consoles (1.0.55), by the rules of " +
+        "`PATCH /v1/admin/settings/console-frame`. A change is recorded in every tenant's audit log as `console-frame.update` (pictures shortened); " +
+        "a request that changes nothing records nothing and keeps `updatedAt`.",
+      auth: "platform", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c, { body }) => {
+      const saved = (await writeConsoleFrame(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
+      if (saved.changed) {
+        s.log.info({ fields: Object.keys(body) }, "platform: console frame changed");
+        const changes = redactForAudit(body);
+        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
+          await audit(c, t.id, "console-frame.update", 200, changes, { type: "console-frame", id: null });
+        }
+      }
+      return c.json(consoleFrameView(readyFrame(saved), true, null));
     });
 
   route(app, {

@@ -161,7 +161,7 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
   it("starts with the product default everywhere", async () => {
     expect((await admin("GET", "/settings", undefined, 200)).brand).toEqual(DEFAULT_BRAND);
     // The signed-in console also gets the installation's theme and sign-in page (1.0.52) with the brand.
-    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, ...SIGN_IN_PAGE });
+    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, ...SIGN_IN_PAGE, frame: null });
     const r = await app.request("/auth/brand");
     expect(r.status).toBe(200);
     // The installation language (DEFAULT_LANGUAGE, 1.0.43) comes with it, for the console before sign-in.
@@ -196,7 +196,7 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     const three = await admin("PATCH", "/settings", { weeklyDigest: true }, 200);
     expect(three.brand).toEqual(two.brand);
     // With the installation's sign-in page (1.0.52): its mark stands in where the organization has none.
-    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, ...SIGN_IN_PAGE });
+    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, ...SIGN_IN_PAGE, frame: null });
     const log = await admin("GET", "/audit-log?action=settings.update", undefined, 200);
     expect(log.items).toHaveLength(3);
     expect(log.items[2].changes.brand).toMatchObject({ name: "City of Example", accentColor: "#1A5FB4" });

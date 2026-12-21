@@ -49,6 +49,8 @@ import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
+import { cachedConsoleFrame, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
+import { readVendor } from "../../lib/vendor.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
@@ -130,6 +132,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   };
 
+  /** The frame as the consoles show it: null while it is off; with the vendor's legal name for the footer. */
+  const shownFrame = async () => {
+    const ready: ReadyFrame = await cachedConsoleFrame(sql);
+    if (!ready.frame.enabled) return null;
+    return { ...ready.frame, legalName: (await readVendor(sql)).vendor.legalName };
+  };
+
   // ------------------------------------------------------------------ public sign-in endpoints
   route(app, {
       method: "get", path: "/auth/sso", tag: "Console sign-in", summary: "Whether single sign-on is available",
@@ -155,7 +164,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const brand = (await signInTenant(sql))?.brand ?? { ...DEFAULT_BRAND };
       const logo = logoImage(brand.logo);
       // `logo` (inline) stays for consoles that do not read logoUrl yet.
-      const body: SignInBrand = { ...brand, logoUrl: logo ? signInLogoUrl(logo) : null, language: defaultLanguage(), page: (await readSignInPage(sql)).page, theme: (await readConsoleTheme(sql)).name };
+      const body: SignInBrand = {
+        ...brand,
+        logoUrl: logo ? signInLogoUrl(logo) : null,
+        language: defaultLanguage(),
+        page: (await readSignInPage(sql)).page,
+        theme: (await readConsoleTheme(sql)).name,
+      };
       const etag = brandEtag(body);
       c.header("Cache-Control", "public, max-age=60");
       c.header("ETag", etag);
@@ -174,6 +189,22 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const headers = logoHeaders(logo, false);
       if (matchesEtag(c.req.header("if-none-match"), headers.etag!)) return c.body(null, 304, headers);
       return c.body(new Uint8Array(logo.bytes), 200, { ...headers, "content-length": String(logo.bytes.byteLength) });
+    });
+
+  route(app, {
+      method: "get", path: "/auth/frame/{slot}", tag: "Console sign-in", summary: "A picture of the consoles' frame",
+      description:
+        "The pictures of the frame (1.0.55) that GET /v1/admin/me points to (`brand.frame`): `background`, `background-dark`, `band-logo`, " +
+        "`band-logo-2`, `footer-logo`; 404 without one. Served while the frame is off too, for the settings' preview. Cacheable for 5 minutes; answers If-None-Match with 304.",
+      auth: "none", response: { status: 200, description: "The picture (PNG, JPEG or WebP)", contentType: "image/*" },
+    },
+    async (c) => {
+      const slot = slotFromPath(param(c, "slot"));
+      const img = slot ? (await cachedConsoleFrame(sql)).images[slot] : null;
+      if (!img) throw notFound("picture");
+      const headers = logoHeaders(img, false);
+      if (matchesEtag(c.req.header("if-none-match"), headers.etag!)) return c.body(null, 304, headers);
+      return c.body(new Uint8Array(img.bytes), 200, { ...headers, "content-length": String(img.bytes.byteLength) });
     });
 
   app.get("/auth/oidc/start", async (c) => {
@@ -264,17 +295,18 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const [orgBrand, theme, signInPage, [t], [u]] = await Promise.all([
+      const [orgBrand, theme, signInPage, frame, [t], [u]] = await Promise.all([
         readBrand(sql, a.tenantId),
         readConsoleTheme(sql),
         readSignInPage(sql),
+        shownFrame(),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
       ]);
       return c.json({
         type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
         tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
-        brand: { ...orgBrand, theme: theme.name, page: await signInPageFor(sql, signInPage, a.tenantId) },
+        brand: { ...orgBrand, theme: theme.name, page: await signInPageFor(sql, signInPage, a.tenantId), frame },
       });
     });
 

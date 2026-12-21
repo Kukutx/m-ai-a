@@ -2,6 +2,7 @@
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
+import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
@@ -1514,11 +1515,32 @@ export function supportLine(b = currentBrand()) {
   );
 }
 
+/**
+ * The installation's frame around the signed-in console (#app's .layout), or none while it is off (lib/frame.js). The
+ * sign-in page never has it. Called after the console is drawn and when the brand changes.
+ */
+export function drawFrame(b = currentBrand()) {
+  const box = document.getElementById("app")?.querySelector(":scope > .layout");
+  if (!box) return;
+  const f = b.frame;
+  const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
+  mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
+  // On a phone the bar at the top is the band: the frame's first logo at its end.
+  const bar = box.querySelector(".mobilebar");
+  bar?.querySelector(".cf-bar-logo")?.remove();
+  if (bar && f?.bandLogo) {
+    const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    bar.append(img);
+  }
+}
+
 /** Uses a brand (from the server or the cache) and draws it again wherever the console shows it. */
 export function setBrand(b, slot) {
   useBrand(b, slot);
   for (const el of document.querySelectorAll(".side .brand, .mobilebar .brand")) el.replaceWith(brand(el.dataset.subtitle || undefined));
   for (const el of document.querySelectorAll(".account-menu [data-support], .login [data-support]")) el.replaceWith(supportLine());
+  drawFrame();
   // The sign-in page draws its own parts again (lib/signin.js).
   document.dispatchEvent(new Event("m-ai-a-brand"));
 }

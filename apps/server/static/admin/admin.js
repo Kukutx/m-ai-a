@@ -7,7 +7,7 @@ import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
-import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 
 // ------------------------------------------------------------------ shell + router
@@ -253,6 +253,7 @@ function render(error) {
       ),
     ),
   );
+  drawFrame();
   // The bar's height, for what stays in sight under it on a phone (inbox.css: an open request's row). Kept while the bar
   // is hidden (a wider window), so it is right at once when the window narrows again.
   const bar = document.querySelector(".mobilebar");

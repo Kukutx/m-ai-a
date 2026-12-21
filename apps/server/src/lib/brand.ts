@@ -37,14 +37,20 @@ export interface LogoProblem {
  * imageIsWhole). Returns the problem, or null when the logo is fine.
  */
 export function logoProblem(dataUrl: string): LogoProblem | null {
+  const p = imageProblem(dataUrl, BRAND_LOGO_MAX_BYTES);
+  return p && { message: p.message, reason: `logo_${p.kind}` };
+}
+
+/** The same checks for any uploaded picture of at most `maxBytes`: what is wrong with it (`kind`), or null. */
+export function imageProblem(dataUrl: string, maxBytes: number): { message: string; kind: "type" | "size" | "invalid" } | null {
   const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
-  if (!m) return { message: "must be a PNG, JPEG or WebP image as a base64 data URL", reason: "logo_type" };
-  if (m[2]!.length % 4 !== 0) return { message: "is not valid base64", reason: "logo_invalid" };
+  if (!m) return { message: "must be a PNG, JPEG or WebP image as a base64 data URL", kind: "type" };
+  if (m[2]!.length % 4 !== 0) return { message: "is not valid base64", kind: "invalid" };
   const bytes = Buffer.from(m[2]!, "base64");
-  if (bytes.length > BRAND_LOGO_MAX_BYTES) return { message: `is larger than ${BRAND_LOGO_MAX_BYTES / 1024} KB`, reason: "logo_size" };
+  if (bytes.length > maxBytes) return { message: `is larger than ${maxBytes / 1024} KB`, kind: "size" };
   const type = m[1]!.slice(6).toUpperCase();
-  if (sniffImage(bytes) !== m[1]) return { message: `is not a valid ${type} image`, reason: "logo_type" };
-  if (!imageIsWhole(bytes, m[1]!)) return { message: `is not a whole ${type} image (damaged, or with other data in it)`, reason: "logo_invalid" };
+  if (sniffImage(bytes) !== m[1]) return { message: `is not a valid ${type} image`, kind: "type" };
+  if (!imageIsWhole(bytes, m[1]!)) return { message: `is not a whole ${type} image (damaged, or with other data in it)`, kind: "invalid" };
   return null;
 }
 

@@ -1,0 +1,475 @@
+/**
+ * The consoles' frame (1.0.55), for the whole installation: the checks of its pictures, colour and logos, what is kept
+ * of a stored frame that no longer passes them, who may change it, its pictures' public addresses, and where the
+ * consoles read it (GET /v1/admin/me, never the sign-in page's GET /auth/brand).
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FRAME_BAND_MIN_CONTRAST, FRAME_LOGO_MAX_BYTES, FRAME_PICTURE_MAX_BYTES, type Role } from "@m-ai-a/protocol";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { ApiError } from "../src/lib/errors.js";
+import {
+  cachedConsoleFrame,
+  checkFramePatch,
+  EMPTY_FRAME,
+  forgetConsoleFrame,
+  IMAGE_LIMITS,
+  slotFromPath,
+  slotPath,
+  toFrame,
+  whiteContrast,
+} from "../src/lib/consoleFrame.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import { createServices } from "../src/services.js";
+
+const SECRET = "test-secret-key-0123456789abcdefghijkl";
+const DB = process.env.TEST_DATABASE_URL;
+
+/** A 1×1 PNG. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const b64 = (bytes: number[] | Buffer) => Buffer.from(bytes).toString("base64");
+/** The 1×1 PNG grown to `size` bytes with a text chunk before IEND (still a whole PNG). */
+function pngOfSize(size: number): Buffer {
+  const base = Buffer.from(PNG, "base64");
+  const iend = base.length - 12;
+  const data = size - base.length - 12;
+  const chunk = Buffer.alloc(12 + data);
+  chunk.writeUInt32BE(data, 0);
+  chunk.write("tEXt", 4, "latin1");
+  return Buffer.concat([base.subarray(0, iend), chunk, base.subarray(iend)]);
+}
+const pngUrl = (bytes: Buffer) => `data:image/png;base64,${b64(bytes)}`;
+const png = `data:image/png;base64,${PNG}`;
+/** Another whole PNG, so two slots hold different bytes. */
+const png2 = pngUrl(pngOfSize(300));
+/** A JPEG from its start to its end marker. */
+const jpegWhole = [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9];
+const jpeg = `data:image/jpeg;base64,${b64(jpegWhole)}`;
+
+/** Each field at fault in a refused change, as `path:reason`. */
+const faults = (fn: () => void): string[] => {
+  try {
+    fn();
+  } catch (err) {
+    expect(err).toBeInstanceOf(ApiError);
+    return ((err as ApiError).details as { path: string; reason: string }[]).map((d) => `${d.path}:${d.reason}`);
+  }
+  return [];
+};
+
+describe("the frame's checks", () => {
+  it("measures white text on the band's colour as WCAG does", () => {
+    expect(whiteContrast("#ffffff")).toBeCloseTo(1, 5);
+    expect(whiteContrast("#000000")).toBeCloseTo(21, 5);
+    // The usual edge of AA: #767676 passes, #777777 does not.
+    expect(whiteContrast("#767676")).toBeGreaterThanOrEqual(FRAME_BAND_MIN_CONTRAST);
+    expect(whiteContrast("#777777")).toBeLessThan(FRAME_BAND_MIN_CONTRAST);
+    expect(whiteContrast("#0a6a71")).toBeGreaterThanOrEqual(FRAME_BAND_MIN_CONTRAST);
+  });
+
+  it("names each picture's address in kebab case, and reads only those back", () => {
+    expect(["background", "backgroundDark", "bandLogo", "bandLogo2", "footerLogo"].map((s) => slotPath(s as never))).toEqual([
+      "background",
+      "background-dark",
+      "band-logo",
+      "band-logo-2",
+      "footer-logo",
+    ]);
+    expect(slotFromPath("band-logo-2")).toBe("bandLogo2");
+    expect(slotFromPath("background-dark")).toBe("backgroundDark");
+    for (const bad of ["backgroundDark", "bandLogo", "band-logo-3", "", "../background", "Background", "background "]) expect(slotFromPath(bad), bad).toBeNull();
+    expect(IMAGE_LIMITS).toEqual({
+      background: FRAME_PICTURE_MAX_BYTES,
+      backgroundDark: FRAME_PICTURE_MAX_BYTES,
+      bandLogo: FRAME_LOGO_MAX_BYTES,
+      bandLogo2: FRAME_LOGO_MAX_BYTES,
+      footerLogo: FRAME_LOGO_MAX_BYTES,
+    });
+  });
+
+  it("refuses pictures that are not whole PNG, JPEG or WebP images of their size, naming each field", () => {
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { background: png, backgroundDark: jpeg, bandLogo: png, bandLogoName: "Logo" }))).toEqual([]);
+    // Declared PNG, but the bytes are a JPEG.
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { background: `data:image/png;base64,${b64(jpegWhole)}` }))).toEqual(["background:image_type"]);
+    // A PNG with something after its end, or cut short; base64 of a wrong length.
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { background: pngUrl(Buffer.concat([Buffer.from(PNG, "base64"), Buffer.from("<html>")])) }))).toEqual(["background:image_invalid"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { backgroundDark: pngUrl(Buffer.from(PNG, "base64").subarray(0, 40)) }))).toEqual(["backgroundDark:image_invalid"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { background: "data:image/png;base64,iVBORw0" }))).toEqual(["background:image_invalid"]);
+    // The size limits, each at its edge: a background may be larger than a logo.
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { background: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES)) }))).toEqual([]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { background: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES + 1)) }))).toEqual(["background:image_size"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { backgroundDark: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES + 1)) }))).toEqual(["backgroundDark:image_size"]);
+    const logo = pngUrl(pngOfSize(FRAME_LOGO_MAX_BYTES + 1));
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandLogo: pngUrl(pngOfSize(FRAME_LOGO_MAX_BYTES)), bandLogoName: "Logo" }))).toEqual([]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandLogo: logo, bandLogoName: "Logo" }))).toEqual(["bandLogo:image_size"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandLogo2: logo, bandLogo2Name: "Logo" }))).toEqual(["bandLogo2:image_size"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { footerLogo: logo, footerLogoName: "Logo" }))).toEqual(["footerLogo:image_size"]);
+  });
+
+  it("refuses a band colour white text cannot be read on, and a logo left without its name; all faults at once", () => {
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandColor: "#7fdbff" }))).toEqual(["bandColor:band_contrast"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandColor: "#777777" }))).toEqual(["bandColor:band_contrast"]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandColor: "#767676" }))).toEqual([]);
+    // A logo needs its name, in the change or already stored; a name alone is fine.
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandLogo: png }))).toEqual(["bandLogoName:logo_name"]);
+    expect(faults(() => checkFramePatch({ ...EMPTY_FRAME, footerLogoName: "Example" }, { footerLogo: png }))).toEqual([]);
+    expect(faults(() => checkFramePatch({ ...EMPTY_FRAME, bandLogo2: png, bandLogo2Name: "Example" }, { bandLogo2Name: null }))).toEqual(["bandLogo2Name:logo_name"]);
+    expect(faults(() => checkFramePatch({ ...EMPTY_FRAME, bandLogo2: png, bandLogo2Name: "Example" }, { bandLogo2: null, bandLogo2Name: null }))).toEqual([]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandLogo2Name: "Example" }))).toEqual([]);
+    expect(faults(() => checkFramePatch(EMPTY_FRAME, { bandColor: "#ffffff", footerLogo: pngUrl(pngOfSize(FRAME_LOGO_MAX_BYTES + 1)), bandLogo: png }))).toEqual([
+      "footerLogo:image_size",
+      "bandColor:band_contrast",
+      "bandLogoName:logo_name",
+      "footerLogoName:logo_name",
+    ]);
+  });
+
+  it("reads a stored frame field by field, leaving out what no longer passes the checks", () => {
+    expect(toFrame(null)).toEqual(EMPTY_FRAME);
+    expect(toFrame("not an object")).toEqual(EMPTY_FRAME);
+    expect(toFrame({ enabled: "yes", backgroundWidth: 5000, footerText: "x".repeat(121), bandColor: "teal" })).toEqual(EMPTY_FRAME);
+    const kept = { enabled: true, bandColor: "#0A6A71", background: png, backgroundWidth: 2240, bandLogo: png2, bandLogoName: "Example", footerText: "A project of" };
+    expect(toFrame(kept)).toEqual({ ...EMPTY_FRAME, ...kept, bandColor: "#0a6a71" });
+    // A picture whose bytes are not an image, a logo without its name, a colour too light for white text.
+    expect(toFrame({ ...kept, background: "data:image/png;base64,AAAA", bandLogoName: null, bandColor: "#ffffff" })).toEqual({
+      ...EMPTY_FRAME,
+      enabled: true,
+      backgroundWidth: 2240,
+      footerText: "A project of",
+    });
+    // A picture over its slot's limit (a background's size in a logo's place).
+    expect(toFrame({ footerLogo: pngUrl(pngOfSize(FRAME_LOGO_MAX_BYTES + 1)), footerLogoName: "Example" }).footerLogo).toBeNull();
+  });
+});
+
+describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
+  let sql: Sql;
+  const PLATFORM = "platform-token-0123456789-abcdefghijklmnop";
+  const built: Services[] = [];
+  let app: ReturnType<typeof createApp>;
+  let platformApp: ReturnType<typeof createApp>;
+  let pages: ReturnType<typeof createApp>;
+  let adminKey: string;
+  const tokens: Record<string, string> = {};
+
+  const call = async (a: ReturnType<typeof createApp>, token: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await a.request(path, {
+      method,
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+      body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
+    });
+    const bytes = Buffer.from(await r.arrayBuffer());
+    const json = r.headers.get("content-type")?.includes("json");
+    return { status: r.status, body: json && bytes.length ? JSON.parse(bytes.toString("utf8")) : bytes, headers: r.headers };
+  };
+  const admin = async (method: string, path: string, body?: unknown, status = 200) => {
+    const r = await call(app, adminKey, method, `/v1/admin${path}`, body);
+    expect(r.status, JSON.stringify(r.body).slice(0, 500)).toBe(status);
+    return r.body;
+  };
+  /** A change the admin API refuses, with each field at fault as `path:reason`; the stored frame stays as it was. */
+  const refused = async (body: unknown) => {
+    const before = (await admin("GET", "/settings/console-frame")).frame;
+    const r = await call(app, adminKey, "PATCH", "/v1/admin/settings/console-frame", body);
+    expect(r.status, JSON.stringify(body).slice(0, 200)).toBe(400);
+    expect((await admin("GET", "/settings/console-frame")).frame).toEqual(before);
+    return (r.body.error.details as { path: string; reason?: string }[]).map((d) => `${d.path}:${d.reason ?? "no reason"}`);
+  };
+  const me = async (key = adminKey) => (await call(app, key, "GET", "/v1/admin/me")).body.brand;
+  const picture = (path: string, headers: Record<string, string> = {}) => call(app, null, "GET", path, undefined, headers);
+  const services = (extra: Record<string, string> = {}) => {
+    const cfg = loadConfig({ SECRET_KEY: SECRET, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", ...extra });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const s = createServices(cfg, { sql, log: createLogger("silent"), models });
+    built.push(s);
+    return createApp(s);
+  };
+  const EMPTY = {
+    enabled: false, bandColor: null, background: null, backgroundDark: null, backgroundWidth: null, bandLogo: null, bandLogoName: null,
+    bandLogo2: null, bandLogo2Name: null, footerText: null, footerLogo: null, footerLogoName: null,
+  };
+  const URL_OF = (slot: string) => new RegExp(`^/auth/frame/${slot}\\?v=[A-Za-z0-9_-]{16}$`);
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 5);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    forgetConsoleFrame();
+    app = services();
+    platformApp = services({ PLATFORM_ADMIN_TOKEN: PLATFORM });
+    pages = services({ SERVE_CONSOLE: "true" });
+    const tenantId = await createTenant(sql, "Example");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
+    adminKey = k.key;
+    for (const role of ["owner", "admin", "editor", "analyst", "agent", "viewer"] as Role[]) {
+      const user = await createUser(sql, tenantId, { email: `${role}@example.org`, name: `${role} user`, role });
+      tokens[role] = (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
+    }
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    forgetConsoleFrame();
+    for (const s of built) await s.executor.shutdown(1000);
+    await sql.end({ timeout: 5 });
+  });
+
+  it("starts off, with nothing set: no frame in the consoles, none on the sign-in page", async () => {
+    expect(await admin("GET", "/settings/console-frame")).toEqual({
+      frame: EMPTY,
+      editable: true,
+      updatedAt: null,
+      updatedBy: null,
+      limits: { picture: FRAME_PICTURE_MAX_BYTES, logo: FRAME_LOGO_MAX_BYTES },
+    });
+    expect((await me()).frame).toBeNull();
+    expect((await call(app, null, "GET", "/auth/brand")).body).not.toHaveProperty("frame");
+    for (const slot of ["background", "background-dark", "band-logo", "band-logo-2", "footer-logo"]) expect((await picture(`/auth/frame/${slot}`)).status, slot).toBe(404);
+  });
+
+  it("saves a frame, gives its pictures as addresses on this server, and shows it in the consoles (not on the sign-in page)", async () => {
+    const saved = await admin("PATCH", "/settings/console-frame", {
+      enabled: true,
+      bandColor: " #0A6A71 ",
+      background: png,
+      backgroundWidth: 2240,
+      bandLogo: png2,
+      bandLogoName: "Example",
+      footerText: "A project of",
+      footerLogo: jpeg,
+      footerLogoName: "Example",
+    });
+    expect(saved).toMatchObject({ editable: true, updatedBy: "test", frame: { enabled: true, bandColor: "#0a6a71", backgroundWidth: 2240, bandLogoName: "Example", backgroundDark: null, bandLogo2: null } });
+    expect(saved.updatedAt).toEqual(expect.any(String));
+    expect(saved.frame.background).toMatch(URL_OF("background"));
+    expect(saved.frame.bandLogo).toMatch(URL_OF("band-logo"));
+    expect(saved.frame.footerLogo).toMatch(URL_OF("footer-logo"));
+    expect(saved.frame.background).not.toBe(saved.frame.bandLogo.replace("band-logo", "background"));
+    // Never the picture itself in the settings or the consoles' brand: only its address.
+    expect(JSON.stringify(saved)).not.toContain("data:image");
+
+    const brand = await me();
+    expect(brand.frame).toEqual({ ...saved.frame, legalName: null });
+    expect(JSON.stringify(brand)).not.toContain("data:image");
+    // The vendor's legal name comes with it, for the footer.
+    await admin("PATCH", "/settings/vendor", { legalName: "Example S.r.l." });
+    expect((await me()).frame.legalName).toBe("Example S.r.l.");
+    // The sign-in page never shows the frame.
+    const signIn = await call(app, null, "GET", "/auth/brand");
+    expect(signIn.status).toBe(200);
+    expect(signIn.body).not.toHaveProperty("frame");
+    expect(JSON.stringify(signIn.body)).not.toContain("/auth/frame/");
+    // The admin route's change is in the audit log, pictures shortened.
+    const [entry] = (await admin("GET", "/audit-log?action=console-frame.update")).items;
+    expect(entry).toMatchObject({ route: "/v1/admin/settings/console-frame", changes: { bandLogoName: "Example", enabled: true } });
+    expect(JSON.stringify(entry.changes).length).toBeLessThan(16 * 1024);
+  });
+
+  it("serves each picture with its type, a cache time, an ETag and a 304, and nothing for an unknown address", async () => {
+    const { frame } = await admin("GET", "/settings/console-frame");
+    const r = await picture(frame.background);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(Buffer.from(PNG, "base64"));
+    const hash = new URL(frame.background, "http://x").searchParams.get("v");
+    expect(Object.fromEntries(["content-type", "cache-control", "etag", "x-content-type-options", "content-security-policy", "cross-origin-resource-policy", "content-length"].map((h) => [h, r.headers.get(h)]))).toEqual({
+      "content-type": "image/png",
+      "cache-control": "public, max-age=300",
+      etag: `"${hash}"`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cross-origin-resource-policy": "same-origin",
+      "content-length": String(Buffer.from(PNG, "base64").length),
+    });
+    const again = await picture(frame.background, { "if-none-match": `"${hash}"` });
+    expect(again.status).toBe(304);
+    expect(again.body.length).toBe(0);
+    expect((await picture(frame.background, { "if-none-match": '"other"' })).status).toBe(200);
+
+    const footer = await picture(frame.footerLogo);
+    expect(footer.headers.get("content-type")).toBe("image/jpeg");
+    expect(footer.body).toEqual(Buffer.from(jpegWhole));
+    expect((await picture(frame.bandLogo)).body).toEqual(Buffer.from(png2.split(",")[1]!, "base64"));
+    // The address without its version serves the same; one without a picture, or not a slot's, does not.
+    expect((await picture("/auth/frame/background")).status).toBe(200);
+    for (const path of ["/auth/frame/background-dark", "/auth/frame/band-logo-2", "/auth/frame/backgroundDark", "/auth/frame/logo", "/auth/frame/..%2Fbrand"]) {
+      expect((await picture(path)).status, path).toBe(404);
+    }
+  });
+
+  it("refuses pictures, colours and texts that do not pass, with the reason, and keeps the frame as it was", async () => {
+    expect(await refused({ background: "data:image/svg+xml;base64,PHN2Zy8+" })).toEqual(["background:image_type"]);
+    expect(await refused({ background: "https://example.org/a.png" })).toEqual(["background:image_type"]);
+    expect(await refused({ background: "/auth/frame/background" })).toEqual(["background:image_type"]);
+    expect(await refused({ bandLogo: `data:image/png;base64,${b64(jpegWhole)}` })).toEqual(["bandLogo:image_type"]);
+    expect(await refused({ background: pngUrl(Buffer.concat([Buffer.from(PNG, "base64"), Buffer.from("<html>")])) })).toEqual(["background:image_invalid"]);
+    expect(await refused({ backgroundDark: "data:image/png;base64,iVBORw0" })).toEqual(["backgroundDark:image_invalid"]);
+    // Just over the size: the bytes are counted.
+    expect(await refused({ background: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES + 1)) })).toEqual(["background:image_size"]);
+    expect(await refused({ bandLogo: pngUrl(pngOfSize(FRAME_LOGO_MAX_BYTES + 1)), bandLogoName: "Example" })).toEqual(["bandLogo:image_size"]);
+    // White text on the band.
+    expect(await refused({ bandColor: "#7fdbff" })).toEqual(["bandColor:band_contrast"]);
+    expect(await refused({ bandColor: "#777777" })).toEqual(["bandColor:band_contrast"]);
+    expect((await refused({ bandColor: "teal" })).length).toBe(1);
+    // A logo without its name: a new one, or a stored one whose name is cleared.
+    expect(await refused({ bandLogo2: png })).toEqual(["bandLogo2Name:logo_name"]);
+    expect(await refused({ bandLogoName: null })).toEqual(["bandLogoName:logo_name"]);
+    // Width of the picture, and the texts.
+    for (const body of [{ backgroundWidth: 39 }, { backgroundWidth: 4001 }, { backgroundWidth: 12.5 }, { backgroundWidth: "2240" }, { footerText: "x".repeat(121) }, { footerText: "" }, { footerText: "  " }, { bandLogoName: "x".repeat(61) }, { enabled: "yes" }]) {
+      const r = await call(app, adminKey, "PATCH", "/v1/admin/settings/console-frame", body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    // The edges that pass.
+    expect((await admin("PATCH", "/settings/console-frame", { backgroundWidth: 40 })).frame.backgroundWidth).toBe(40);
+    expect((await admin("PATCH", "/settings/console-frame", { backgroundWidth: 4000 })).frame.backgroundWidth).toBe(4000);
+    expect((await admin("PATCH", "/settings/console-frame", { footerText: "x".repeat(120) })).frame.footerText).toHaveLength(120);
+    expect((await admin("PATCH", "/settings/console-frame", { bandColor: "#767676" })).frame.bandColor).toBe("#767676");
+    expect((await admin("PATCH", "/settings/console-frame", { background: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES)) })).frame.background).toMatch(URL_OF("background"));
+    // A line break in a text becomes a space.
+    expect((await admin("PATCH", "/settings/console-frame", { footerText: " A project\nof " })).frame.footerText).toBe("A project of");
+  });
+
+  it("gives the reason also for faults the schema finds: a picture far over its size (by its length alone), a colour that is not one", async () => {
+    expect(await refused({ backgroundDark: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES + 64 * 1024)) })).toEqual(["backgroundDark:image_size"]);
+    expect(await refused({ footerLogo: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES)), footerLogoName: "Example" })).toEqual(["footerLogo:image_size"]);
+    expect(await refused({ bandColor: "teal" })).toEqual(["bandColor:color"]);
+  });
+
+  it("keeps fields left out, clears one with null, stores off as nothing, and serves the pictures while it is off", async () => {
+    const before = (await admin("GET", "/settings/console-frame")).frame;
+    const cleared = await admin("PATCH", "/settings/console-frame", { background: null, backgroundWidth: null });
+    expect(cleared.frame).toEqual({ ...before, background: null, backgroundWidth: null });
+    // The picture is gone at once on this instance.
+    expect((await picture("/auth/frame/background")).status).toBe(404);
+
+    const off = await admin("PATCH", "/settings/console-frame", { enabled: false });
+    expect(off.frame).toEqual({ ...cleared.frame, enabled: false });
+    const [row] = await sql<{ value: Record<string, unknown> }[]>`SELECT value FROM instance_settings WHERE key = 'console-frame'`;
+    expect(row!.value).not.toHaveProperty("enabled");
+    expect(row!.value).not.toHaveProperty("background");
+    expect((await me()).frame).toBeNull();
+    // For the settings' preview, the pictures stay at their addresses.
+    expect((await picture(off.frame.bandLogo)).status).toBe(200);
+    // A change of nothing keeps who saved it and when.
+    expect((await admin("PATCH", "/settings/console-frame", { enabled: false })).updatedAt).toBe(off.updatedAt);
+    await admin("PATCH", "/settings/console-frame", { enabled: true });
+  });
+
+  it("shows a change in this instance's consoles at once, and other instances' within ten seconds", async () => {
+    // Read (and kept) by a console, then changed here: the next read has it.
+    expect((await me()).frame.footerText).toBe("A project of");
+    await admin("PATCH", "/settings/console-frame", { footerText: "Changed here" });
+    expect((await me()).frame.footerText).toBe("Changed here");
+
+    // Changed by another instance (straight in the database): this one keeps its copy for ten seconds.
+    forgetConsoleFrame();
+    const t = Date.now();
+    expect((await cachedConsoleFrame(sql, t)).frame.footerText).toBe("Changed here");
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ footerText: "Changed elsewhere" })} WHERE key = 'console-frame'`;
+    expect((await cachedConsoleFrame(sql, t + 9_999)).frame.footerText).toBe("Changed here");
+    expect((await cachedConsoleFrame(sql, t + 10_000)).frame.footerText).toBe("Changed elsewhere");
+    // A clock that went back reads again.
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ footerText: "A project of" })} WHERE key = 'console-frame'`;
+    expect((await cachedConsoleFrame(sql, t)).frame.footerText).toBe("A project of");
+    forgetConsoleFrame();
+  });
+
+  it("reads a stored frame that no longer passes the checks without the fields at fault", async () => {
+    const before = (await admin("GET", "/settings/console-frame")).frame;
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ bandColor: "#ffffff", backgroundDark: "data:image/png;base64,AAAA", bandLogo2: png, footerText: "x".repeat(300) })} WHERE key = 'console-frame'`;
+    forgetConsoleFrame();
+    expect((await admin("GET", "/settings/console-frame")).frame).toEqual({ ...before, bandColor: null, backgroundDark: null, bandLogo2: null, footerText: null });
+    expect((await me()).frame).toMatchObject({ bandColor: null, backgroundDark: null, bandLogo2: null, footerText: null, enabled: true });
+    for (const slot of ["background-dark", "band-logo-2"]) expect((await picture(`/auth/frame/${slot}`)).status, slot).toBe(404);
+    await admin("PATCH", "/settings/console-frame", { bandColor: null, backgroundDark: null, bandLogo2: null, footerText: "A project of" });
+  });
+
+  it("serves the frame's stylesheet beside the classic console", async () => {
+    const r = await pages.request("/admin/frame.css");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toMatch(/^text\/css/);
+    expect(await r.text()).toContain("data-console-frame");
+  });
+
+  it("lets owners and admins read and change it, no other role", async () => {
+    for (const role of ["owner", "admin"]) {
+      expect((await call(app, tokens[role]!, "GET", "/v1/admin/settings/console-frame")).status).toBe(200);
+      expect((await call(app, tokens[role]!, "PATCH", "/v1/admin/settings/console-frame", { footerText: `By ${role}` })).status).toBe(200);
+    }
+    for (const role of ["editor", "analyst", "agent", "viewer"]) {
+      const read = await call(app, tokens[role]!, "GET", "/v1/admin/settings/console-frame");
+      expect(read.status, role).toBe(403);
+      expect(read.body.error.details).toMatchObject({ permission: "security:manage" });
+      expect((await call(app, tokens[role]!, "PATCH", "/v1/admin/settings/console-frame", { enabled: false })).status, role).toBe(403);
+      // Every signed-in person's console shows it.
+      expect((await call(app, tokens[role]!, "GET", "/v1/admin/me")).body.brand.frame).toMatchObject({ enabled: true, footerText: "By admin" });
+    }
+    expect((await admin("GET", "/settings/console-frame")).updatedBy).toBe("admin user");
+    await admin("PATCH", "/settings/console-frame", { footerText: "A project of" });
+  });
+
+  it("leaves it to the platform operator when the platform API is on, in every tenant's audit log", async () => {
+    const r = await call(platformApp, adminKey, "PATCH", "/v1/admin/settings/console-frame", { footerText: "Tenant" });
+    expect(r.status).toBe(403);
+    expect(r.body.error.details).toMatchObject({ reason: "platform_operator" });
+    expect((await call(platformApp, adminKey, "GET", "/v1/admin/settings/console-frame")).body.editable).toBe(false);
+
+    expect((await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body).toMatchObject({ editable: true, frame: { enabled: true, footerText: "A project of" } });
+    // Two backgrounds at their largest, as the operator uploads them: about 1.4 MB of JSON, over the platform API's usual 64 KB.
+    const big = { backgroundDark: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES)), background: pngUrl(pngOfSize(FRAME_PICTURE_MAX_BYTES - 1)), bandLogo2: pngUrl(pngOfSize(FRAME_LOGO_MAX_BYTES)), bandLogo2Name: "Example" };
+    expect(JSON.stringify(big).length).toBeGreaterThan(1.4 * 1024 * 1024);
+    const saved = await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", big);
+    expect(saved.status, JSON.stringify(saved.body).slice(0, 300)).toBe(200);
+    expect(saved.body).toMatchObject({ updatedBy: "platform operator", frame: { bandLogo2Name: "Example" } });
+    expect(saved.body.frame.backgroundDark).toMatch(URL_OF("background-dark"));
+    expect((await picture(saved.body.frame.backgroundDark)).body.length).toBe(FRAME_PICTURE_MAX_BYTES);
+    // The same checks there.
+    const bad = await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandColor: "#ffff00" });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain("band_contrast");
+    // Only that route takes a large body: another platform route still refuses one, and that one refuses over 2 MB.
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-theme", { name: "x".repeat(1.5 * 1024 * 1024) })).status).toBe(413);
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { footerText: "x".repeat(2.1 * 1024 * 1024) })).status).toBe(413);
+
+    const audit = async () => (await call(platformApp, adminKey, "GET", "/v1/admin/audit-log?action=console-frame.update")).body.items;
+    const [entry] = await audit();
+    expect(entry).toMatchObject({ actor: { type: "system", name: "platform operator" }, route: "/v1/platform/console-frame", changes: { bandLogo2Name: "Example" } });
+    // The pictures are shortened in the log.
+    expect(JSON.stringify(entry.changes).length).toBeLessThan(16 * 1024);
+    // A change of nothing keeps who saved it and when, and records nothing.
+    const count = (await audit()).length;
+    const same = await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo2Name: "Example" });
+    expect(same.body.updatedAt).toBe(saved.body.updatedAt);
+    expect((await audit()).length).toBe(count);
+    expect((await call(platformApp, "wrong-token", "PATCH", "/v1/platform/console-frame", { enabled: false })).status).toBe(401);
+    // Without the platform API the routes do not exist.
+    expect((await call(app, PLATFORM, "GET", "/v1/platform/console-frame")).status).toBe(404);
+    await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { backgroundDark: null, bandLogo2: null, bandLogo2Name: null, background: png });
+  });
+
+  it("is the operator's once the installation has a second organization, and shows in every organization's console", async () => {
+    const other = await createTenant(sql, "Second Example");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "test", k.hash, k.prefix);
+    const r = await call(app, adminKey, "PATCH", "/v1/admin/settings/console-frame", { footerText: "Mine" });
+    expect(r.status).toBe(403);
+    expect(r.body.error.details).toMatchObject({ reason: "shared_installation" });
+    expect((await call(app, adminKey, "GET", "/v1/admin/settings/console-frame")).body.editable).toBe(false);
+    expect((await admin("GET", "/settings/console-frame")).frame.footerText).toBe("A project of");
+    // The installation's frame: both organizations' consoles carry it, and the operator still changes it.
+    expect((await me(k.key)).frame).toMatchObject({ enabled: true, footerText: "A project of" });
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { footerText: "Both" })).status).toBe(200);
+    expect((await me(adminKey)).frame.footerText).toBe("Both");
+    expect((await me(k.key)).frame.footerText).toBe("Both");
+    // The operator's change is in each organization's audit log.
+    const entries = await call(platformApp, k.key, "GET", "/v1/admin/audit-log?action=console-frame.update");
+    expect(entries.body.items[0]).toMatchObject({ route: "/v1/platform/console-frame", changes: { footerText: "Both" } });
+  });
+});

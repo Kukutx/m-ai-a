@@ -3212,6 +3212,95 @@ export const ConsoleThemeView = z.object({
 });
 export type ConsoleThemeView = z.infer<typeof ConsoleThemeView>;
 
+/** Largest background picture of the consoles' frame, after decoding (one for the light theme, one for the dark). */
+export const FRAME_PICTURE_MAX_BYTES = 512 * 1024;
+/** Largest logo of the consoles' frame, after decoding. */
+export const FRAME_LOGO_MAX_BYTES = 100 * 1024;
+/** The least contrast of the frame's band text (white) on the band's colour: WCAG AA for normal text. */
+export const FRAME_BAND_MIN_CONTRAST = 4.5;
+/** The frame's images, each served at GET /auth/frame/{slot} (`slot` as here, kebab-case in the address). */
+export const FRAME_IMAGE_SLOTS = ["background", "backgroundDark", "bandLogo", "bandLogo2", "footerLogo"] as const;
+export type FrameImageSlot = (typeof FRAME_IMAGE_SLOTS)[number];
+
+/** An uploaded picture: a PNG, JPEG or WebP data URL of at most `maxBytes` once decoded (the server also checks its bytes). */
+const ImageDataUrl = (maxBytes: number) =>
+  z
+    .string()
+    // refine, not max(): zod keeps a reason (`params`) only on custom checks.
+    .refine((v) => v.length <= Math.ceil(maxBytes / 3) * 4 + 32, { ...because(`must be at most ${maxBytes / 1024} KB`, "image_size"), abort: true })
+    .refine((v) => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v), because("must be a PNG, JPEG or WebP image as a base64 data URL", "image_type"));
+
+/**
+ * A frame around both consoles for the whole installation (1.0.55), separate from the theme: a band on top with the
+ * organization's mark and up to two logos, the content in a box on a background picture, a footer with a text and a
+ * logo. Off by default: with `enabled` false nothing of it shows and the consoles look as without it. The sign-in page
+ * never shows it. On phones only the band shows, as the bar at the top, and the footer after the content. Colours stay
+ * with the theme: the band's colour is the theme's unless `bandColor` is set.
+ */
+export const ConsoleFramePatch = z
+  .object({
+    enabled: z.boolean(),
+    /** `#rrggbb` of the band and the footer; null: the theme's. White text on it needs FRAME_BAND_MIN_CONTRAST (`band_contrast`). */
+    bandColor: z
+      .string()
+      .overwrite((v) => v.trim().toLowerCase())
+      .refine((v) => /^#[0-9a-f]{6}$/.test(v), because("must be a colour like #0a6a71", "color"))
+      .nullable(),
+    /** The background picture around the box, repeated (decoration: behind no text). */
+    background: ImageDataUrl(FRAME_PICTURE_MAX_BYTES).nullable(),
+    /** The picture in the dark theme; null: no picture there. */
+    backgroundDark: ImageDataUrl(FRAME_PICTURE_MAX_BYTES).nullable(),
+    /** Width of one repetition of the picture in CSS pixels; null: the picture's own width. */
+    backgroundWidth: z.number().int().min(40).max(4000).nullable(),
+    /** Logos at the right of the band, each with the name read out in its place. */
+    bandLogo: ImageDataUrl(FRAME_LOGO_MAX_BYTES).nullable(),
+    bandLogoName: VisibleLine().min(1).max(60).nullable(),
+    bandLogo2: ImageDataUrl(FRAME_LOGO_MAX_BYTES).nullable(),
+    bandLogo2Name: VisibleLine().min(1).max(60).nullable(),
+    /** The footer's first line, such as "A project of", before its logo. */
+    footerText: VisibleLine().min(1).max(120).nullable(),
+    footerLogo: ImageDataUrl(FRAME_LOGO_MAX_BYTES).nullable(),
+    footerLogoName: VisibleLine().min(1).max(60).nullable(),
+  })
+  .partial();
+export type ConsoleFramePatch = z.infer<typeof ConsoleFramePatch>;
+
+/** The frame as the consoles read it: the images as addresses on this server (GET /auth/frame/{slot}?v=…), null without one. */
+export const ConsoleFrame = z.object({
+  enabled: z.boolean(),
+  bandColor: z.string().nullable(),
+  background: z.string().nullable(),
+  backgroundDark: z.string().nullable(),
+  backgroundWidth: z.number().nullable(),
+  bandLogo: z.string().nullable(),
+  bandLogoName: z.string().nullable(),
+  bandLogo2: z.string().nullable(),
+  bandLogo2Name: z.string().nullable(),
+  footerText: z.string().nullable(),
+  footerLogo: z.string().nullable(),
+  footerLogoName: z.string().nullable(),
+});
+export type ConsoleFrame = z.infer<typeof ConsoleFrame>;
+
+export const ConsoleFrameView = z.object({
+  frame: ConsoleFrame,
+  /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/console-frame), with the platform API on or more than one tenant. */
+  editable: z.boolean(),
+  updatedAt: Timestamp.nullable(),
+  /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
+  updatedBy: z.string().nullable(),
+  /** The largest picture and logo, in bytes. */
+  limits: z.object({ picture: z.number(), logo: z.number() }),
+});
+export type ConsoleFrameView = z.infer<typeof ConsoleFrameView>;
+
+/** The frame in GET /v1/admin/me when it is on: with the installation's legal name for the footer's second line. */
+export const ConsoleFrameShown = ConsoleFrame.extend({
+  /** The vendor's legal name (Vendor details), after "©"; null: not shown. */
+  legalName: z.string().nullable(),
+});
+export type ConsoleFrameShown = z.infer<typeof ConsoleFrameShown>;
+
 /**
  * The sign-in page's brand (GET /auth/brand): `logoUrl` is the logo's address (GET /auth/brand/logo, with a
  * version that changes with the image), null without a logo. `logo` repeats the image inline for consoles
@@ -3941,9 +4030,10 @@ export const Me = z.object({
   /**
    * How the console looks for the caller's organization (every role sees it), the installation's theme (1.0.51) and its
    * sign-in page (`page`, 1.0.52, as GET /auth/brand gives it): the consoles show its logo and name (`page.logo`,
-   * `page.logoName`) where the organization set none.
+   * `page.logoName`) where the organization set none. `frame` (1.0.55): the installation's console frame while it is
+   * on, else null; absent from older servers.
    */
-  brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional() }),
+  brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
 });
 export type Me = z.infer<typeof Me>;
 
