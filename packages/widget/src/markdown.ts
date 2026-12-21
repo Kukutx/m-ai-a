@@ -6,7 +6,7 @@
  * Tolerates incomplete input while an answer is still streaming.
  */
 
-import { LIST_GAP, cuedBy, isPhone, phoneColumn, telLabelHonest, telUrl } from "./phones.js";
+import { LIST_GAP, cuedBy, isPhone, phoneColumn, phoneLike, telLabelHonest, telUrl } from "./phones.js";
 
 export interface RenderOptions {
   /** Build the element for a citation marker [n]; return null to render it as text. */
@@ -153,6 +153,8 @@ function honestLabel(label: string, href: string): boolean {
   const claimed = claimedHost(label);
   const u = new URL(href);
   if (u.protocol === "tel:") return !claimed && telLabelHonest(label, href);
+  // A number shown on a page or an e-mail address: a tap on a number is taken to call it.
+  if (phoneLike(label)) return false;
   if (!claimed) return true;
   if (claimed.startsWith("mailto:")) return u.protocol === "mailto:" && decoded(u.pathname)?.toLowerCase() === claimed.slice(7);
   if (u.protocol === "mailto:") return false;
@@ -191,38 +193,44 @@ function finishLink(a: HTMLAnchorElement, opts: RenderOptions): void {
   a.rel = "noopener noreferrer nofollow";
 }
 
-/** `cue`: the text is in a table column named by a phone word, so a number alone in it is one to call. */
-export function renderInline(text: string, parent: Node, opts: RenderOptions, cue = false): void {
+/**
+ * `cue`: the text is in a table column named by a phone word, so a number alone in it is one to call. `more`: what
+ * follows the text (the next line), so that a number cut there is never called in part.
+ */
+export function renderInline(text: string, parent: Node, opts: RenderOptions, cue = false, more = ""): void {
   const codes: string[] = [];
-  inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes, cue);
+  inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes, cue, false, more);
 }
 
-/** `cue`: see renderInline. `inLink`: the text of a link, where nothing is a link of its own. */
-function inline(text: string, parent: Node, opts: RenderOptions, codes: string[], cue = false, inLink = false): void {
+/** `cue`, `more`: see renderInline. `inLink`: the text of a link, where nothing is a link of its own. */
+function inline(text: string, parent: Node, opts: RenderOptions, codes: string[], cue = false, inLink = false, more = ""): void {
   let last = 0;
-  // Where the last number to call ended: the next one after "/", "," or "or" is one too.
+  // The last number to call and where it ended: the next one after "/", "," or "or" may be one too (see isPhone).
   let called = -1;
+  let anchor = "";
   const re = new RegExp(opts.phones && !inLink ? INLINE.source + PHONE_NUMBER : INLINE.source, "g");
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) appendText(text.slice(last, m.index), parent, codes);
     last = m.index + m[0].length;
     if (m[8] !== undefined) {
       // A number to call: its digits and leading + only, in place.
-      if (isPhone(text, m.index, last, cue || (called >= 0 && LIST_GAP.test(text.slice(called, m.index))))) {
+      const prev = called >= 0 && LIST_GAP.test(text.slice(called, m.index)) ? anchor : null;
+      if (isPhone(text + more, m.index, last, cue, prev)) {
         const a = el("a");
         a.href = `tel:${m[8].replace(/[^\d+]/g, "")}`;
         a.textContent = m[8];
         finishLink(a, opts);
         parent.appendChild(a);
         called = last;
+        anchor = m[8];
       } else parent.appendChild(document.createTextNode(m[8]));
     } else if (m[1] !== undefined) {
       const b = el("strong");
-      inline(m[1], b, opts, codes, cue || numberAfterCue(m[1], text, m.index), inLink);
+      inline(m[1], b, opts, codes, cue || numberAfterCue(m[1], text, m.index), inLink, text.slice(last) + more);
       parent.appendChild(b);
     } else if (m[2] !== undefined) {
       const i = el("em");
-      inline(m[2], i, opts, codes, cue || numberAfterCue(m[2], text, m.index), inLink);
+      inline(m[2], i, opts, codes, cue || numberAfterCue(m[2], text, m.index), inLink, text.slice(last) + more);
       parent.appendChild(i);
     } else if (m[4] !== undefined && m[5] !== undefined) {
       // An image is never loaded (tracking, unknown hosts): it becomes a link named by its text.
@@ -478,9 +486,10 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
 
 function paragraph(text: string, opts: RenderOptions, action: boolean): HTMLParagraphElement {
   const p = el("p");
-  text.split("\n").forEach((l, idx) => {
+  const lines = text.split("\n");
+  lines.forEach((l, idx) => {
     if (idx > 0) p.appendChild(el("br"));
-    renderInline(l, p, opts);
+    renderInline(l, p, opts, false, lines[idx + 1] === undefined ? "" : `\n${lines[idx + 1]}`);
   });
   // A paragraph that is only a link with text (an action: book, apply, pay) shows it as a button.
   if (action && !text.includes("\n") && ACTION_LINK.test(text)) {
@@ -503,9 +512,9 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
   return md
     .replace(/\s?\[(\d{1,2})\](?!\()/g, "")
     .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, label: string, url: string) => {
-      // A link to call reads as it shows: by the number it calls when its text names another one.
-      const tel = telUrl(url);
-      const text = tel && label.trim() && !honestLabel(label, tel) ? tel.slice(4) : label;
+      // A link reads as it shows: one to call, or one whose text is a phone number, by where it goes when its text names another.
+      const href = linkUrl(url);
+      const text = href && label.trim() && (href.startsWith("tel:") || phoneLike(label)) && !honestLabel(label, href) ? shortUrl(href) : label;
       return urls && linkUrl(url) && ![url, url.replace(/^(mailto|tel):/, "")].includes(text.trim()) ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^(mailto|tel):/, "")})` : text;
     })
     // Without `urls`, a bare address reads as it shows, without its parameters.

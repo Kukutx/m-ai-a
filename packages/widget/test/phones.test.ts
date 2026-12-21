@@ -173,3 +173,111 @@ describe("links to call written as links (1.0.55)", () => {
     expect(plainText("Ufficio: [035 000000](tel:899035000000), [Tel. 035 000000](tel:035000000)")).toBe("Ufficio: 899035000000, Tel. 035 000000");
   });
 });
+
+// The independent review of the first version: each of these called a wrong number, or showed one number and called another.
+describe("what the review of the first version found (1.0.55)", () => {
+  it("a count, hours or a code after or around a number is never merged into it", () => {
+    for (const md of [
+      "Numero verde 800 000 000 24 ore su 24",
+      "Chiama il numero verde 800 000 000 7 giorni su 7",
+      "Numero verde 803 000 24 ore su 24",
+      "Tel. 035 000 000 24 ore su 24",
+      "Numero verde: 800 000 000 12 mesi l'anno",
+      "Numero verde 800 000 000 365 giorni l'anno",
+      "Telefono 035 000 000 2 linee",
+      "Telefono 035 000 000 10 operatori",
+      "Telefono: 035 000000 365 giorni",
+      "Telefono: 035 000000 100 posti",
+      "Tel. 06 0000 0000 30 minuti",
+      "Telefono: 035 00000`0`",
+      "Chiamare: 2016/679",
+      "Call 2024-00000",
+    ]) expect(calls(md), md).toEqual([]);
+  });
+
+  it("after a number, a fragment or another kind of number is not called on its own", () => {
+    expect(calls("Tel. 035 000000 o 000001")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Tel. 035 000000, 000001")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Tel. 035 000000, 80000000000")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Tel. 035 000000/000001")).toEqual([]);
+    expect(calls("| Ufficio | Telefono |\n|---|---|\n| A | 035 000000 - 000001 |")).toEqual([]);
+    expect(calls("| Ufficio | Telefono |\n|---|---|\n| A | 035 000000, 000001 |")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("| Ufficio | Cellulare |\n|---|---|\n| A | 1234567 |")).toEqual([]);
+    // Numbers of one kind in a list still call.
+    expect(calls("Telefono: 035 000000, 035 000001 e 035 000002")).toEqual([
+      ["035 000000", "tel:035000000"],
+      ["035 000001", "tel:035000001"],
+      ["035 000002", "tel:035000002"],
+    ]);
+  });
+
+  it("adjectives, plurals and headings of hours, counts and codes name no phone number", () => {
+    for (const md of [
+      "Orari telefonici: 9-12/14-17",
+      "Orario telefonico: 09-12/14-17",
+      "Reperibilità telefonica: 08-12/14-18",
+      "Assistenza telefonica 8-13/14-18",
+      "Codice telefonico: 123456",
+      "PIN telefonico: 123456",
+      "Unità mobile 123456",
+      "Codice telefono: 123456",
+      "Chiamate ricevute: 123456",
+      "Fax/Tel. 035 000000",
+      "Telefono e fax: 035 000000",
+      "| Anno | Chiamate ricevute |\n|---|---|\n| 2024 | 1234567 |",
+      "| Mese | Telefonate gestite |\n|---|---|\n| Gennaio | 125000 |",
+      "| Servizio | Orari telefonici |\n|---|---|\n| Anagrafe | 9-12/14-16 |",
+      // Hours right after a phone word.
+      "Telefono: 9-12/14-17",
+      "| Ufficio | Telefono |\n|---|---|\n| A | 09-12/14-16 |",
+    ]) expect(calls(md), md).toEqual([]);
+    expect(calls("Recapito telefonico: 035 000000")).toEqual([["035 000000", "tel:035000000"]]);
+  });
+
+  it("a leading + needs a country code and the length of a number; a plain «numero» a number that looks like one", () => {
+    for (const md of ["Le domande sono cresciute di +125000 unità", "+1234567 abitanti", "+12345678 abitanti", "Crescita: +12345678", "Chiama +1 234 567", "Il numero 1234 5678", "Biglietto numero 1234 5678", "numero: 0000 0000 0000"]) {
+      expect(calls(md), md).toEqual([]);
+    }
+  });
+
+  it("a number cut by a line break, a <br> or the end of emphasis is not called in part", () => {
+    for (const md of [
+      "Telefono: 035 000\n000",
+      "Numero verde 800 000\n000",
+      "Tel. +39 035\n000000",
+      "| Ufficio | Telefono |\n|---|---|\n| A | 035 000<br>000 |",
+      "Telefono: **035 000** 000",
+      "Telefono: **035 000**000",
+      "Telefono: *035 000000*-12",
+    ]) expect(calls(md), md).toEqual([]);
+  });
+
+  it("a label in other digits, or of another country, never passes for the number called; nor a number on a web link", () => {
+    expect(links("[\uff10\uff13\uff15 \uff10\uff10\uff10 \uff10\uff10\uff10](tel:899000000) [\u0660\u0663\u0665 \u0660\u0660\u0660\u0660\u0660\u0660](tel:899000000) [\u{1d7ce}\u{1d7d1}\u{1d7d3} \u{1d7ce}\u{1d7ce}\u{1d7ce}](tel:899000000)")).toEqual([
+      ["899000000", "tel:899000000"],
+      ["899000000", "tel:899000000"],
+      ["899000000", "tel:899000000"],
+    ]);
+    expect(links("[035 000000](tel:+378035000000) [+39 035 000000](tel:+378035000000) [+378 035 000000](tel:+39035000000) [0549 000000](tel:+3780549000000)")).toEqual([
+      ["+378035000000", "tel:+378035000000"],
+      ["+378035000000", "tel:+378035000000"],
+      ["+39035000000", "tel:+39035000000"],
+      ["0549 000000", "tel:+3780549000000"],
+    ]);
+    expect(links("[035 000000](https://wa.me/00000000000) [035 000000](https://example.org/) [2024-2025](https://example.org/bando)")).toEqual([
+      ["wa.me/00000000000", "https://wa.me/00000000000"],
+      ["example.org", "https://example.org/"],
+      ["2024-2025", "https://example.org/bando"],
+    ]);
+    expect(plainText("[\uff10\uff13\uff15 \uff10\uff10\uff10\uff10\uff10\uff10](tel:899000000) e [035 000000](https://example.org/)")).toBe("899000000 e example.org");
+  });
+
+  it("calls where it is plain: a switchboard, a phone label of an office, a toll-free number with a word after it", () => {
+    expect(calls("Centralino: 035 000000")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Telefono ufficio: 035 000000")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Telefono Ufficio Anagrafe: 035 000000")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Chiama il numero verde 800 000 000 gratuitamente")).toEqual([["800 000 000", "tel:800000000"]]);
+    expect(calls("Chiama l'800 000 000")).toEqual([["800 000 000", "tel:800000000"]]);
+    expect(calls("Telefono: +39 035 000000 int. 12")).toEqual([["+39 035 000000", "tel:+39035000000"]]);
+  });
+});
