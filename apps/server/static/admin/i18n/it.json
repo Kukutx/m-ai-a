@@ -3036,5 +3036,6 @@
 "optional": "facoltativo",
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
-"Context window": "Finestra di contesto"
+"Context window": "Finestra di contesto",
+"e.g. {0}": "es. {0}"
 }
