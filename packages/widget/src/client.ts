@@ -560,9 +560,8 @@ export class Client {
   /**
    * The server ends anonymous id `a`, the one of conversation `id` (revoke-identity, 1.0.55): its sessions, copies
    * too, read nothing more and it gets no new one. With its own session `s` while it lasts, else one started for that
-   * id, never under this tab's next id; told again after a failure (END_RETRY_MS), also when the page is left
-   * meanwhile. True once the server says it is ended (now or before) or that the id has nothing to end there; false
-   * when it could not be told.
+   * id, never under this tab's next id; told again after a failure (END_RETRY_MS). True once the server says it is
+   * ended (now or before) or that the id has nothing to end there; false when it could not be told.
    */
   private async endIdentity(id: string, a: string, s: Session | null): Promise<boolean> {
     let token = this.fresh(s) ? s.token : null;
@@ -583,10 +582,7 @@ export class Client {
     return false;
   }
 
-  /**
-   * A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes
-   * (see request). Sent on when the page is left meanwhile.
-   */
+  /** A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes (see request). */
   private async sendWith<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
     let res: Response;
     try {
@@ -596,7 +592,6 @@ export class Client {
         body: body === undefined ? undefined : JSON.stringify(body),
         credentials: "omit",
         cache: "no-store",
-        keepalive: method !== "GET",
       });
     } catch {
       throw new ApiError(0, "network", "network error");
