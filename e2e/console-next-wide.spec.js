@@ -81,3 +81,24 @@ test("every page's cards reach the right edge at every width: no empty band, no 
   }
   expect(short).toEqual([]);
 });
+
+// One wide rule for both consoles (admin.css, AppShell): from 1600 px the content runs to the classic's 2400 px, not a
+// 1152 px column with empty bands either side.
+test("from 1600 px the content runs to the classic console's width", async ({ page }) => {
+  await page.setViewportSize({ width: 2576, height: 1354 });
+  await signIn(page);
+  for (const [width, height] of [
+    [2576, 1354],
+    [1920, 1080],
+    [1600, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const { content, room } = await page.evaluate(() => {
+      const main = document.querySelector("main#main");
+      const cs = getComputedStyle(main);
+      const inner = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return { content: Math.round(main.querySelector(":scope > div").getBoundingClientRect().width), room: Math.round(Math.min(inner, 2400)) };
+    });
+    expect(content, `${width} px: the content is ${content} px of ${room}`).toBeGreaterThanOrEqual(room - 1);
+  }
+});

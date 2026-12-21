@@ -116,7 +116,7 @@ function Loading() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-6" role="status" aria-label={t("Loading")}>
-      <TileGrid max={{ base: 2 }}>
+      <TileGrid least={2}>
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <Skeleton key={i} className="h-28 w-full" />
         ))}
@@ -131,18 +131,27 @@ function Loading() {
 
 /** One figure of the period: its name, the value, a ring for a share, and a line that explains it. */
 function Figure({ title, value, ring, detail }: { title: string; value: string; ring?: number | null; detail?: string }) {
+  // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
-    <Card size="sm" className="h-full">
-      <CardHeader>
-        {/* Two lines for every name in a row of six, so the values line up. */}
-        <CardDescription className="xl:min-h-10">{title}</CardDescription>
-        <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <div className="@container/figure">
+      <Card size="sm" className="h-full">
+        <CardHeader>
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
+              at the top right by the name at every width (as the classic tiles' icons), one line tall, so the name's
+              next lines take the tile's whole width on a narrow tile. */}
+          <CardDescription>
+            {ring !== undefined ? (
+              <span className="float-end ms-2 flex">
+                <ProgressRing value={ring} className="size-5" />
+              </span>
+            ) : null}
+            {title}
+          </CardDescription>
           <CardTitle variant="figure">{value}</CardTitle>
-          {ring !== undefined ? <ProgressRing value={ring} /> : null}
-        </div>
-        {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
-      </CardHeader>
-    </Card>
+          {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
+        </CardHeader>
+      </Card>
+    </div>
   );
 }
 
@@ -153,7 +162,7 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   const r = ins.resolution;
   return (
     <div className="flex flex-col gap-3">
-      <TileGrid as="section" max={{ base: 2 }} aria-label={t("The period's figures")}>
+      <TileGrid as="section" least={2} aria-label={t("The period's figures")}>
         <Figure title={t("Conversations")} value={f.num(ins.conversations)} />
         {r ? <Figure title={t("Resolved by the assistant")} value={pct(r.rate)} ring={r.rate} detail={withAnswerText({ t, lang }, f, r.resolved, r.engaged)} /> : null}
         <Figure title={t("Questions")} value={f.num(ins.questions)} />

@@ -423,7 +423,8 @@ export class Human {
   /**
    * An offer answered (`said`: No, or Yes once a person was asked) or gone by. The visitor's answer stays as a line, kept
    * in this browser so a reload shows it and offers it no more: in the person button's card's place, or in the
-   * assistant's card (a card gone by shows its question). The person button's card gone by goes.
+   * assistant's card (a card gone by shows its question). The person button's card gone by goes; answered No before
+   * anything was said, no line: the start screen is back as it was (a line there would stay above every new start).
    */
   closeOffer(vm: ViewMessage, said?: "y" | "n") {
     const p = vm.proposal;
@@ -433,6 +434,7 @@ export class Human {
       this.chat.remove(vm);
       const last = this.chat.messages.at(-1);
       if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
+      if (said === "n" && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", this.d.env.t[said === "y" ? "offerYes" : "offerNo"]));
       return;
     }
