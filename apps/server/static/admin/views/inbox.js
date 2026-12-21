@@ -619,7 +619,7 @@ export async function inbox(main) {
         // Its group (1.0.55), when it has one.
         c.team ? h("span", { class: "badge ib-team", title: `${teamWords().one}: ${c.team.name}`, dir: "auto", text: c.team.name }) : null,
         // Who handles it; not in Mine, where it is always you.
-        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
+        c.mode === "human" && view.id !== "mine" ? h("span", { class: c.assignee?.name ? "badge ok as-is" : "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
         // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
         ended ? h("span", { class: endedBadge(c), title: ended, text: ended }) : null,
         // How long the person waited, on a request that ended without anyone joining (1.0.47).

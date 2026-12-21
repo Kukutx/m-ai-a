@@ -319,7 +319,8 @@ export function weekBox(s, { write, changed }) {
           to.addEventListener("input", () => (r.to = to.value));
           return h(
             "span",
-            { class: "hours-range" },
+            // Its refusals are said and focused here (markIncomplete), not by the console's general handler (lib/ui.js).
+            { class: "hours-range", "data-own-validity": "" },
             from,
             h("span", { "aria-hidden": "true", text: "–" }),
             to,
