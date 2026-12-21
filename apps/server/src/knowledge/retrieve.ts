@@ -5,7 +5,7 @@ import type { EmbeddingModel, SourcePassage } from "../models/types.js";
 import { indexedText, questionLines } from "./answerText.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
 import { textLanguage } from "../i18n/messages.js";
-import { alternativesQuery, glossaryCredit, glossaryExpansion, readGlossary } from "./glossary.js";
+import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary } from "./glossary.js";
 import { foldLanguage, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
 
 export interface RetrieveParams {
@@ -436,7 +436,7 @@ export async function retrieve(
         ORDER BY ts_rank_cd(c.tsv, r, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
         LIMIT ${PER_SOURCE_LIMIT}`;
     });
-    return { found, terms: new Set([...tokens, ...standing]), credit: glossaryCredit(expansion.alternatives, (w) => stem(w)) };
+    return { found, terms: new Set([...tokens, ...standing]), credit: glossaryCredit(expansion.alternatives, (w) => stem(w)), alternatives: expansion.alternatives };
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
@@ -668,6 +668,11 @@ export async function retrieve(
   }
   // How close each vector hit is to the question (answers that only quote passages use it).
   const similarity = new Map(vector.map((c) => [c.id, 1 - Number(c.distance)]));
+  // The glossary's terms each passage holds, for answers that only quote passages (relevance.ts).
+  const equivalents = (c: Candidate) => {
+    const held = glossary ? heldAlternatives(glossary.alternatives, searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`)) : [];
+    return held.length ? { equivalents: held.map((a) => ({ words: a.words, stands: a.stands })) } : {};
+  };
   const passage = (c: Candidate, index: number): SourcePassage => ({
     index,
     chunkId: c.id,
@@ -683,6 +688,7 @@ export async function retrieve(
     ...(c.verified ? { verified: true } : {}),
     ...(similarity.has(c.id) ? { similarity: similarity.get(c.id)! } : {}),
     ...(fromGlossary.has(c.id) ? { glossary: true } : {}),
+    ...equivalents(c),
   });
   const pickedIds = new Set(picked.map((x) => x.c.id));
   return picked.map(({ c, alike }, i) => {

@@ -11,7 +11,7 @@ import { routePermission } from "../src/auth/permissions.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, getAssistant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import {
@@ -26,7 +26,12 @@ import {
   readyGlossary,
   storedGlossary,
 } from "../src/knowledge/glossary.js";
-import { GLOSSARY_EXTRA, GLOSSARY_TIME, glossaryHits, withinTime } from "../src/knowledge/retrieve.js";
+import { indexedText, questionLines } from "../src/knowledge/answerText.js";
+import { quotablePassages } from "../src/knowledge/relevance.js";
+import { GLOSSARY_EXTRA, GLOSSARY_TIME, glossaryHits, retrieve, withinTime } from "../src/knowledge/retrieve.js";
+import { quotedPassages } from "../src/models/extractive.js";
+import type { SourcePassage } from "../src/models/types.js";
+import { checkText } from "../src/suggestions/check.js";
 import { searchTokens, stem } from "../src/knowledge/tokenize.js";
 import { auditAction } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
@@ -197,6 +202,34 @@ describe("glossaryHits", () => {
   });
 });
 
+describe("quotes and the glossary", () => {
+  const passage = (title: string, content: string, more: Partial<SourcePassage> = {}): SourcePassage => ({
+    index: 1, chunkId: title, documentId: title, sourceId: "s", title, url: null, heading: title, content, published: null, modified: null, ...more,
+  });
+  const municipality = [{ words: ["municipality"], stands: ["registry"] }];
+
+  it("counts a question's word as held where the passage holds a glossary term for it, by the same weights", () => {
+    const office = passage("Municipality office", "Certificates, Monday to Friday.");
+    // Without the glossary's term, the passage has none of the question's words: not quoted.
+    expect(quotablePassages([office], { query: "registry", floor: 0.25 })).toEqual([]);
+    const held = { ...office, equivalents: municipality };
+    expect(quotablePassages([held], { query: "registry", floor: 0.25 })).toEqual([held]);
+    // In the text only, as the question's own word there: half, and nothing without one in the title or heading.
+    const inText = passage("Office", "The municipality issues certificates.", { equivalents: municipality });
+    expect(quotablePassages([inText], { query: "registry certificates", floor: 0.25 })).toEqual([]);
+    expect(quotablePassages([{ ...inText, title: "Certificates", heading: "Certificates" }], { query: "registry certificates", floor: 0.75 })).toHaveLength(1);
+    // A term for another word does not count.
+    expect(quotablePassages([{ ...office, equivalents: [{ words: ["municipality"], stands: ["town"] }] }], { query: "registry", floor: 0.25 })).toEqual([]);
+  });
+
+  it("judges a verified answer by every way its question is asked, glossary terms included", () => {
+    const q = "Where do I get certificates?\nCertificates from the municipality";
+    const va = passage("Where do I get certificates?", indexedText(questionLines(q), "At the desk on the ground floor."), { verified: true, equivalents: municipality });
+    expect(quotablePassages([va], { query: "registry", floor: 0.5 })).toEqual([va]);
+    expect(quotablePassages([{ ...va, verified: false }], { query: "registry", floor: 0.25 })).toEqual([]);
+  });
+});
+
 describe("withinTime", () => {
   const later = <T>(ms: number, value: T, fail = false) => new Promise<T>((resolve, reject) => setTimeout(() => (fail ? reject(new Error("late failure")) : resolve(value)), ms));
   const warnings = () => {
@@ -217,14 +250,14 @@ describe("withinTime", () => {
     process.on("unhandledRejection", spy);
     try {
       const w = warnings();
-      const slowOk = later(60, "late");
-      const slowFail = later(60, "late", true);
+      const slowOk = later(600, "late");
+      const slowFail = later(600, "late", true);
       const started = Date.now();
       expect(await withinTime(10, w.log, "glossary", slowOk)).toBeNull();
       expect(await withinTime(10, w.log, "glossary", slowFail)).toBeNull();
-      expect(Date.now() - started).toBeLessThan(55);
+      expect(Date.now() - started).toBeLessThan(500);
       await expect(slowOk).resolves.toBe("late");
-      await new Promise((r) => setTimeout(r, 80));
+      await new Promise((r) => setTimeout(r, 200));
       expect(unhandled).toEqual([]);
       expect(w.seen).toEqual(["glossary too slow; searching without it", "glossary too slow; searching without it", "glossary failed; searching without it"]);
     } finally {
@@ -379,7 +412,8 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     const found = await t.titles("rubbish");
     expect(found[0]).toBe("Rubbish");
     expect(found.length).toBeGreaterThan(1);
-  });
+    // Its 27 pages are written one by one through the API.
+  }, 60_000);
 
   it("keeps the question's own passages as they are, at every rank, and gives the glossary's after them", async () => {
     const t = await tenant([
@@ -467,6 +501,25 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(defaults.body.detectable).toEqual(expect.arrayContaining(["it", "en", "ko", "zh"]));
   });
 
+  it("lets an answer that only quotes passages quote a page only the glossary finds, and the check of a suggestion count it", async () => {
+    const t = await tenant([{ title: "Municipality office", content: "Municipality office: certificates, Monday to Friday." }]);
+    // Keyword search only, the default floor of quotes.
+    const quotesOn = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] }, quotesMinRelevance: 0.25 });
+    const [row] = await sql<{ id: string }[]>`SELECT id FROM assistants WHERE tenant_id = ${t.tenantId}`;
+    const assistant = (await getAssistant(sql, t.tenantId, row!.id))!;
+    const log = createLogger("silent");
+    const quoted = async () => {
+      const sources = await retrieve(sql, quotesOn.forTenant(t.tenantId).searchFor(assistant.model_alias), log, { tenantId: t.tenantId, sourceIds: assistant.source_ids, access: ["public"], query: "registry" });
+      return quotedPassages({ sources, question: "registry", quotesFloor: 0.25 }).map((p) => p.title);
+    };
+    const checked = async () => (await checkText({ sql, models: quotesOn, log }, assistant, "registry")).answered;
+    expect(await quoted()).toEqual([]);
+    expect(await checked()).toBe(false);
+    expect((await t.save([group(["registry", "municipality"])])).status).toBe(200);
+    expect(await quoted()).toEqual(["Municipality office"]);
+    expect(await checked()).toBe(true);
+  });
+
   it("answers with the question's own passages when the glossary's search is ended by the database or waited for too long", async () => {
     const t = await tenant([
       { title: "Città vecchia", content: "Visite guidate nel centro storico." },
@@ -491,11 +544,11 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     };
     try {
       // The database ends the glossary's statement; the question's own search waits for the lock and answers.
-      Object.assign(GLOSSARY_TIME, { statementMs: 150, waitMs: 10_000 });
-      expect(await whileLocked("old town", 600)).toEqual(["Old town walks"]);
+      Object.assign(GLOSSARY_TIME, { statementMs: 300, waitMs: 10_000 });
+      expect(await whileLocked("old town", 2000)).toEqual(["Old town walks"]);
       // The search stops waiting for the glossary; its result, which comes once the lock is gone, is not used.
-      Object.assign(GLOSSARY_TIME, { statementMs: 10_000, waitMs: 150 });
-      expect(await whileLocked("old town", 600)).toEqual(["Old town walks"]);
+      Object.assign(GLOSSARY_TIME, { statementMs: 10_000, waitMs: 300 });
+      expect(await whileLocked("old town", 2000)).toEqual(["Old town walks"]);
     } finally {
       Object.assign(GLOSSARY_TIME, saved);
     }

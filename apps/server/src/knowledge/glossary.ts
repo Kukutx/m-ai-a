@@ -227,18 +227,19 @@ export function alternativesQuery(alternatives: readonly GlossaryAlternative[]):
     .join(" | ");
 }
 
+/** The alternatives a passage holds (its words), as whole words, compared without accents on both sides. */
+export function heldAlternatives(alternatives: readonly GlossaryAlternative[], passageWords: string[]): GlossaryAlternative[] {
+  if (!alternatives.length) return [];
+  const words = passageWords.map(stripAccents);
+  return alternatives.filter((a) => indexOf(words, a.folded) >= 0);
+}
+
 /**
  * The question's words (folded with `fold`, as the search's terms are) a passage covers through the glossary: those an
- * alternative it holds stands for. Whole words, compared without accents on both sides.
+ * alternative it holds stands for.
  */
 export function glossaryCredit(alternatives: readonly GlossaryAlternative[], fold: (w: string) => string): (passageWords: string[]) => Set<string> {
-  return (passageWords) => {
-    const out = new Set<string>();
-    if (!alternatives.length) return out;
-    const words = passageWords.map(stripAccents);
-    for (const a of alternatives) if (indexOf(words, a.folded) >= 0) for (const w of a.stands) out.add(fold(w));
-    return out;
-  };
+  return (passageWords) => new Set(heldAlternatives(alternatives, passageWords).flatMap((a) => a.stands.map(fold)));
 }
 
 /** A term as kept: trimmed, spaces collapsed, compared as written in lower case (two spellings with and without accents both stay). */

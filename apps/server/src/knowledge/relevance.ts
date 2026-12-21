@@ -122,7 +122,7 @@ function questionParts(query: string): { words: Term[]; cjk: string[] } {
   return { words, cjk };
 }
 
-type Judged = Pick<SourcePassage, "title" | "heading" | "content" | "verified">;
+type Judged = Pick<SourcePassage, "title" | "heading" | "content" | "verified" | "equivalents">;
 
 /**
  * How the passage matches the question (`query`: the text the keyword search used; `similarity`:
@@ -144,11 +144,26 @@ function matchOf(q: { words: Term[]; cjk: string[] }, p: Judged, similarity: num
     if (place === 2) inHead += weight;
     else if (place === 1) inText += weight;
   };
-  for (const t of q.words) count(1, placeOf(t, head, body));
+  for (const t of q.words) count(1, Math.max(placeOf(t, head, body), equivalentPlace(t, p.equivalents, head, body)) as Place);
   for (const piece of q.cjk) for (const place of cjkPlaces(piece, head, body)) count(CJK_CHAR, place);
   if (!total) return { topic: null, similarity };
   // Rounded, so a share such as 3/4 compares with the floor exactly.
   return { topic: inHead ? Math.round(((inHead + IN_TEXT * inText) / total) * 1e4) / 1e4 : 0, similarity };
+}
+
+/**
+ * Where the passage holds a search glossary term that stands for the question's word (1.0.55, retrieve.ts): in the
+ * title or heading when all its words are there, as text when they are in the passage, 0 without one.
+ */
+function equivalentPlace(t: Term, equivalents: Judged["equivalents"], head: Words, body: Words): Place {
+  let place: Place = 0;
+  const word = stripAccents(t.word);
+  for (const e of equivalents ?? []) {
+    if (!e.stands.some((s) => stripAccents(stem(s)) === word || stripAccents(s) === word)) continue;
+    if (e.words.every((w) => found(w, head))) return 2;
+    if (e.words.every((w) => found(w, head) || found(w, body))) place = 1;
+  }
+  return place;
 }
 
 /** How an answer that only quotes passages judges them. */
