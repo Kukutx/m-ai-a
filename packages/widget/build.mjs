@@ -357,12 +357,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 235.75 KB (2026-12-21, 1.0.55; measured 241,400 B, 1,292 B more than 240,108, rounded up to the next 256 B): #208
 // ported onto styles/: the line under an answer in the row with its copy button, the name whole or not at all, the
 // conversation kept at its end once an answer's buttons and quick replies come, no hover kept after a touch.
-// App 238 KB (2026-12-21, 1.0.55; measured 243,535 B, 2,135 B more than 241,400, rounded up to the next 256 B): phone
-// numbers in answers that a tap calls (tel: links, the words that name a number as one in the widget's languages, the
-// shapes of dates, years and prices that never are).
-// App 238.25 KB (2026-12-21, 1.0.55; measured 243,794 B, 259 B more than 243,535, rounded up to the next 256 B): the
+// App 236.25 KB (2026-12-21, 1.0.55; measured 241,659 B, 259 B more than 241,400, rounded up to the next 256 B): the
 // header's person button as a headset.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 238.25 * 1024, look: 27.5 * 1024 };
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
