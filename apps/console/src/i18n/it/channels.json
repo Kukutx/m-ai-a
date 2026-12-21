@@ -36,6 +36,7 @@
   "Daily token budget (optional)": "Limite giornaliero di token (facoltativo)",
   "Delete channel": "Elimina il canale",
   "e.g. {0} help desk": "es. Sportello {0}",
+  "e.g. What are the opening hours?": "ad es. Quali sono gli orari di apertura?",
   "Erase": "Cancella",
   "Erase every conversation of this person and their number? This cannot be undone.": "Cancellare tutte le conversazioni di questa persona e il suo numero? L'operazione non si può annullare.",
   "Erase this person's data": "Cancella i dati di questa persona",
@@ -163,6 +164,5 @@
   "With this address, these saved secrets are cleared unless you enter them again now: {0}.": "Con questo indirizzo, questi segreti salvati vengono cancellati se non li inserisci di nuovo ora: {0}.",
   "withdrawn": "ritirato",
   "Working…": "In corso…",
-  "Write a question…": "Scrivi una domanda…",
   "You": "Tu"
 }

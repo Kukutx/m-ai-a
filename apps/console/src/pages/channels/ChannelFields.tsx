@@ -58,6 +58,8 @@ export function ChannelFields({ adapter, saved, form, setSetting, setSecret, wri
     const name = needed ? label : optionalLabel(t, f);
     if (f.kind === "secret") {
       const isSaved = Boolean(saved?.secrets?.[f.name]);
+      // A required secret not saved yet is asked for by the browser on saving, on its field; a saved one's empty box keeps it.
+      const askNow = f.required && !f.onlyWith && !isSaved;
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write)
         return (
@@ -74,8 +76,7 @@ export function ChannelFields({ adapter, saved, form, setSetting, setSecret, wri
           label={name}
           {...SECRET_INPUT}
           aria-required={needed || undefined}
-          // A required secret not saved yet is asked for by the browser on saving, on the field; a saved one's empty box keeps it.
-          required={f.required && !f.onlyWith && !isSaved}
+          required={askNow}
           placeholder={isSaved ? "••••••••" : ""}
           value={form.secrets[f.name] ?? ""}
           onChange={(v) => setSecret(f.name, v)}
