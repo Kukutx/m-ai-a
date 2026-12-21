@@ -3,9 +3,10 @@
 // Needs PostgreSQL with pgvector and `pnpm -r build`. Uses no model provider: answers come from the
 // built-in extractive mode, so the tests are free and deterministic.
 import { execFileSync, spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startMailSink } from "./mail-sink.mjs";
 
@@ -34,6 +35,11 @@ env.SECRET_KEY = "e2e-only-secret-key-not-for-real-use-0123456789";
 const sink = await startMailSink(join(root, "e2e", `.mail${suffix}.jsonl`));
 env.SMTP_URL = `smtp://127.0.0.1:${sink.port}`;
 env.MAIL_FROM = "Console <console@example.com>";
+// The user guide without its notes for customers: once a release writes this version's, the notice of what changed
+// would show above every page for every new user. The specs of the notice (console-help.spec.js) give their own notes.
+const guide = mkdtempSync(join(tmpdir(), "m-ai-a-e2e-guide-"));
+cpSync(join(root, "docs", "guide"), guide, { recursive: true, filter: (src) => !src.endsWith(`${sep}novita.md`) });
+env.GUIDE_DIR = guide;
 for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OLLAMA_BASE_URL", "EMBEDDINGS_BASE_URL", "RERANK_BASE_URL", "LOCAL_EMBEDDINGS", "MODELS_CONFIG"]) delete env[k];
 
 // Without the demo gallery a new installation gets: the tests keep one assistant and widget (demo.spec.js gives the page its sites).
