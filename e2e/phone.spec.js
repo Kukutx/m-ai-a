@@ -1,5 +1,6 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
 import { withTestDatabase } from "./helpers.js";
+import { openHistory, openWithHeader, titleSeen } from "./header-parts.js";
 import {
   answerWithReplies,
   ask,
@@ -522,6 +523,22 @@ for (const [width, wide] of [
     for (let i = 1; i < boxes.length; i++) expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
   });
 }
+
+// The institutional header on a phone with text at 125 % (390 px seen as 312 px): the buttons close together, the
+// picture's ring and the name a size smaller, so the name has the room for two lines (at least 140 px, the header's
+// alone, whatever the font) and is never cut where two lines hold it. History has no person or expand button: its title
+// on one line.
+test("on a phone with large text the institutional header gives the assistant's name two lines; History's title one line", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  await openWithHeader(page, { name: "Assistente del Comune di Valdoria", theme: { preset: "institutional" } });
+  const name = await titleSeen(page);
+  expect(name.room).toBeGreaterThanOrEqual(140);
+  if (name.needs <= 2) expect(name).toMatchObject({ shown: name.needs, cut: false });
+  const buttons = await openHistory(page);
+  expect(buttons).not.toContain("Parla con un operatore");
+  expect(buttons).not.toContain("Espandi");
+  expect(await titleSeen(page)).toMatchObject({ needs: 1, shown: 1, cut: false });
+});
 
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });

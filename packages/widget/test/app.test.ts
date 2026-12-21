@@ -1601,6 +1601,26 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(btn.hidden).toBe(true);
   });
 
+  it("History has no person button and no expand button, so its title has the room; the chat has both again (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), handoff: { enabled: true, url: null, label: null } }) : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const person = w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!;
+    const expand = w.$<HTMLButtonElement>(".ga-expand")!;
+    expect([person.hidden, expand.hidden]).toEqual([false, false]);
+    w.$$<HTMLButtonElement>("[role=menuitem]")[1]!.click(); // History
+    await until(() => w.$(".ga-header h2")!.textContent === IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([true, true]);
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => w.$(".ga-header h2")!.textContent !== IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([false, false]);
+    // Wider already: its way back stays.
+    expand.click();
+    w.$$<HTMLButtonElement>("[role=menuitem]")[1]!.click();
+    await until(() => w.$(".ga-header h2")!.textContent === IT.history);
+    expect([person.hidden, expand.hidden]).toEqual([true, false]);
+  });
+
   it("closing the chat stops following; opening it again picks up what came meanwhile", async () => {
     // The second follow: the take-over made while the chat was closed.
     const { follows, route } = unasked((n) => (n === 1 ? takeover(8) : ""));

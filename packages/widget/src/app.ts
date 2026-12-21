@@ -1416,7 +1416,11 @@ class App {
     this.newBtn.hidden = gate || (tabs && v !== "chat");
     this.historyBtn.hidden = gate || !env.cfg?.features.history || tabs;
     this.syncKeep();
-    this.handoffBtn.hidden = gate || !env.cfg?.handoff?.enabled;
+    // History and Help: no request for a person there (Help's articles too), and no wider panel in their lists (unless
+    // it is wider: its way back, also while it has the focus), so their titles have the room.
+    const list = v === "history" || v === "help";
+    this.handoffBtn.hidden = gate || list || v === "article" || !env.cfg?.handoff?.enabled;
+    if (!this.ctx.options.inline) this.expandBtn.hidden = list && !this.expanded && this.ctx.root.activeElement !== this.expandBtn;
     this.menuBtn.hidden = !this.menuItems().length;
     if (this.menuBtn.hidden) this.closeMenu(false);
     const t = env.t;
