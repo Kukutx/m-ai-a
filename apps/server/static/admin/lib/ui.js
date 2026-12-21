@@ -32,11 +32,15 @@ export const hashParam = (name) => new URLSearchParams(location.hash.split("?")[
 /** The page open now (`#/view/…?…`), as the shell names it. */
 export const currentPage = () => (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
 /**
- * A date and time to the minute (seconds only add noise in lists and messages), on one line: its spaces are no-break
- * spaces, so a narrow column never splits it (a date without spaces, as «17/12/2026», does not break on its own).
+ * A date and time to the minute (seconds only add noise in lists and messages), with ordinary spaces: for files that
+ * other programs read (CSV), as before 1.0.55.
  */
-export const fmtDate = (s) =>
-  s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0") : "—";
+export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+/**
+ * The same on screen, on one line: its spaces are no-break spaces, so a narrow column never splits it (a date without
+ * spaces, as «17/12/2026», does not break on its own).
+ */
+export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

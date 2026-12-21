@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -518,7 +518,7 @@ async function exportCsv() {
       const rating = m.feedback === "up" ? tx("helpful") : m.feedback === "down" ? tx("not helpful") : "";
       // A person of the team by name (as in the conversation), the assistant otherwise.
       const by = m.role === "user" ? tx("Visitor") : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
-      rows.push([title, c.subjectId, fmtDate(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
+      rows.push([title, c.subjectId, fmtDateText(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
   saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");
