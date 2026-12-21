@@ -74,6 +74,9 @@ export async function actions(main) {
   );
 }
 
+/** A schema of no arguments (what an empty field saves), shown as an empty field. */
+const noArguments = (p) => !p || (Object.keys(p).every((k) => k === "type" || k === "properties") && !Object.keys(p.properties ?? {}).length);
+
 function actionForm(x) {
   const write = allowed("config:write");
   const f = {
@@ -82,7 +85,15 @@ function actionForm(x) {
     description: h("textarea", { name: "description", value: x?.description ?? "", rows: 3, required: true, maxlength: 2000 }),
     method: h("select", { name: "method" }, ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => h("option", { value: m, text: m }))),
     url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://api.example.com/requests/{requestId}") }),
-    parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
+    // A new action starts without arguments: an example typed in as a value would be saved with it (the assistant would
+    // then ask every visitor for it). The example is the placeholder.
+    parameters: h("textarea", {
+      name: "parameters",
+      class: "mono",
+      rows: 7,
+      value: noArguments(x?.parameters) ? "" : JSON.stringify(x.parameters, null, 2),
+      placeholder: tx("e.g. {0}", JSON.stringify({ type: "object", properties: { requestId: { type: "string", description: tx("Request number") } }, required: ["requestId"] }, null, 2)),
+    }),
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
     timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
@@ -108,7 +119,8 @@ function actionForm(x) {
               description: f.description.value.trim(),
               method: f.method.value,
               url: f.url.value.trim(),
-              parameters: parseJson(f.parameters.value || "{}", f.parameters),
+              // Empty: no arguments.
+              parameters: f.parameters.value.trim() ? parseJson(f.parameters.value, f.parameters) : { type: "object", properties: {} },
               timeoutMs: secondsToMs(f.timeoutMs.value),
               confirm: f.confirm.checked,
               requireUser: f.requireUser.checked,
@@ -128,7 +140,7 @@ function actionForm(x) {
     row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
-    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes.")),
+    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. Empty: none.")),
     field(
       tx("Headers (optional)"),
       f.headers,
