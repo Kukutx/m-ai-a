@@ -10,6 +10,8 @@ export const RESOURCES = {
   playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
   tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
+  // The provider's own entries (1.0.55): support access, its operators and keys.
+  support: tx("Support access"), operators: tx("Provider operator"), "platform-keys": tx("Platform key"),
 };
 const VERBS = {
   create: tx("create"), update: tx("update"), delete: tx("delete"), upsert: tx("save"), test: tx("test"), sync: tx("sync"),
@@ -22,6 +24,8 @@ const VERBS = {
   approve: tx("approve"), check: tx("check"), connect: tx("connect"), register: tx("register"), reveal: tx("show the values to copy"),
   simulate: tx("simulate a message"), confirm: tx("confirm"), withdraw: tx("withdraw the confirmation"), retry: tx("send again"),
   suspend: tx("suspend"), reactivate: tx("reactivate"),
+  request: tx("request"), deny: tx("deny"), end: tx("end"), enter: tx("enter"), "extension-request": tx("more time asked"),
+  invite: tx("invite"), remove: tx("remove"),
 };
 // Routes whose generated name does not read well; the last four are older names of checks and imports
 // (now "model-connections.list-models", "model-connections.test", "sources.test", "answers.import").
@@ -60,6 +64,9 @@ const NAMED = {
   "models.create": `${tx("AI model")}: ${tx("list models")}`,
   "test.create": `${tx("AI model")}: ${tx("test")}`,
   "test-api.create": `${tx("Knowledge source")}: ${tx("test")}`,
+  // How the provider looks after the organization (1.0.55).
+  "tenant.management": tx("Management by the provider changed"),
+  "support.management-allow": tx("Entries by the provider's management allowed again"),
 };
 /** A dictionary's own entry ("constructor" is no action), else undefined. */
 const own = (dict, key) => (Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined);
