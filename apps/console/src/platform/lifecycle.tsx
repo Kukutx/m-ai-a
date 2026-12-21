@@ -84,7 +84,7 @@ function ReasonText({ customer: c }: { customer: Customer }) {
   return (
     <span className="wrap-anywhere">
       {t(SUSPENSION_REASON[c.suspensionReason.category])}
-      {c.suspensionReason.text ? `: ${c.suspensionReason.text}` : ""}
+      {c.suspensionReason.text ? ` — ${c.suspensionReason.text}` : ""}
     </span>
   );
 }
@@ -366,7 +366,7 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       <Field>
         <Label htmlFor="delete-name">{t("Type the customer's name to confirm")}</Label>
         <Input id="delete-name" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} aria-describedby="delete-name-hint" />
-        <FieldDescription id="delete-name-hint">{c.name}</FieldDescription>
+        <FieldDescription id="delete-name-hint">{t("The customer's name: {0}", c.name)}</FieldDescription>
       </Field>
       <Field>
         <Label htmlFor="delete-reason">{t("Reason")}</Label>
@@ -430,7 +430,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
 }
 
 export function CeilingDialog({ customer: c, onClose }: { customer: Customer; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [limited, setLimited] = React.useState(c.dailyTokenCeiling !== null);
   const [value, setValue] = React.useState(c.dailyTokenCeiling !== null ? String(c.dailyTokenCeiling) : "");
   const tokens = Number(value.replace(/\D/g, ""));
@@ -460,7 +460,16 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       {limited ? (
         <Field>
           <Label htmlFor="ceiling-value">{t("Tokens a day")}</Label>
-          <Input id="ceiling-value" inputMode="numeric" className="w-48" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 10))} />
+          <Input
+            id="ceiling-value"
+            inputMode="numeric"
+            className="w-48"
+            value={value}
+            onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 10))}
+            aria-describedby="ceiling-value-hint"
+          />
+          {/* The value grouped as people read it: 3.000.000, not 3000000. */}
+          <FieldDescription id="ceiling-value-hint">{tokens > 0 ? t("{0} tokens a day", formats(lang).num(tokens)) : "\u00a0"}</FieldDescription>
         </Field>
       ) : null}
       {save.error ? <StepError error={save.error} /> : null}

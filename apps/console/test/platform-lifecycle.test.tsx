@@ -91,7 +91,7 @@ describe("the steps a customer's state offers", () => {
     show(<LifecycleSection customer={suspended()} />);
     await screen.findAllByText("State");
     expect(stepNames()).toEqual(["Reactivate", "Schedule deletion"]);
-    expect(screen.getByText("Contract ended: Ticket 12")).toBeTruthy();
+    expect(screen.getByText("Contract ended — Ticket 12")).toBeTruthy();
     cleanup();
     perms.list = ["platform:tenants.write"];
     show(<LifecycleSection customer={suspended()} />);
@@ -132,6 +132,7 @@ describe("what each step sends", () => {
     show(<DeleteDialog customer={suspended()} onClose={closed} />);
     await screen.findByText("Schedule the deletion of Example Org");
     const submit = button("Schedule deletion");
+    expect(screen.getByText("The customer's name: Example Org")).toBeTruthy();
     type("Type the customer's name to confirm", "example org");
     type("Reason", "Contract ended");
     type("Code from your authenticator app", "123456");
@@ -171,6 +172,7 @@ describe("what each step sends", () => {
     expect(save.disabled).toBe(true);
     type("Tokens a day", "50.000");
     expect(save.disabled).toBe(false);
+    expect(screen.getByText("50,000 tokens a day")).toBeTruthy();
     fireEvent.click(save);
     await waitFor(() => expect(closed).toHaveBeenCalled());
     expect(api).toHaveBeenLastCalledWith("/v1/platform/tenants/ten_1/token-ceiling", { method: "PUT", body: { dailyTokenCeiling: 50000 } });

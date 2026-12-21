@@ -264,6 +264,7 @@
   "The customer reads it in its log. At least 10 characters.": "Il cliente lo legge nel suo registro. Almeno 10 caratteri.",
   "The customer stays suspended until you reactivate it.": "Il cliente resta sospeso finché non lo riattivi.",
   "The customer's console could not be opened": "Non è stato possibile aprire la console del cliente",
+  "The customer's name: {0}": "Il nome del cliente: {0}",
   "The customer's sign-in rule, within the floor this installation sets for everyone.": "La regola di accesso del cliente, entro il minimo che questa installazione stabilisce per tutti.",
   "The customers could not be loaded": "Non è stato possibile caricare i clienti",
   "The first platform owner is invited with the installation's platform token.": "Il primo proprietario della piattaforma viene invitato con il token della piattaforma dell'installazione.",
