@@ -410,3 +410,15 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .tm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:2px 12px}
 .tm-status{white-space:normal;max-width:100%}
 @media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
+
+/* Available or away for visitors (1.0.55, lib/presence.js): a switch first in the rail's foot, its dot green while
+   available; while away, one line on what that means. */
+.ib-presence{display:grid;gap:2px}
+.ib-presence-switch{display:flex;align-items:center;gap:8px;color:var(--fg)}
+.ib-presence-switch input{margin:0;accent-color:var(--accent)}
+.ib-presence-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#16a34a}
+.ib-presence[data-away=true] .ib-presence-dot{background:var(--muted)}
+.ib-presence-hint{padding:0 10px 4px;line-height:1.4}
+.ib-presence-hint[hidden]{display:none}
+@media (max-width:900px){.ib-presence{flex:1 1 100%}.ib-presence-switch{min-height:44px}}
+.ib-presence-hint.error{color:var(--danger)}

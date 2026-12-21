@@ -714,13 +714,14 @@ export const REPLY_ROLES = Object.entries(ROLE_PERMISSIONS)
 
 /**
  * Whether someone who can answer in the Inbox (REPLY_ROLES) has the console open now: an enabled user with a session
- * used within ONLINE_WITHIN. Only whether: never who, or how many.
+ * used within ONLINE_WITHIN, not away (1.0.55: the Inbox's «Disponibile» switch, `away_since`). Only whether: never
+ * who, or how many.
  */
 export async function operatorOnline(sql: Tx, tenantId: string): Promise<boolean> {
   const [r] = await sql<{ online: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM console_sessions s JOIN console_users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
-      WHERE u.tenant_id = ${tenantId} AND NOT u.disabled AND u.role = ANY(${REPLY_ROLES})
+      WHERE u.tenant_id = ${tenantId} AND NOT u.disabled AND u.role = ANY(${REPLY_ROLES}) AND u.away_since IS NULL
         AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)
     ) AS online`;
   return r?.online ?? false;
