@@ -16,7 +16,8 @@ import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type Tool
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
-import { INVALID_PERIOD, knowledgeSearch, periodOf, type SearchPeriod } from "./answer.js";
+import { INVALID_PERIOD, knowledgeSearch, listTotalsFor, periodOf, type SearchPeriod } from "./answer.js";
+import { addListTotals } from "../knowledge/listings.js";
 import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "./guardrails.js";
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
@@ -726,6 +727,10 @@ export class RunExecutor {
       /** What the search looked for, as shown with the run: both texts when the previous question was searched too. */
       const searched = turn?.also ? `${query} | ${turn.also}` : query;
       passages = sources;
+      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
+      // «How many are there?»: the totals of the site's lists, counted now (knowledge/listings.ts).
+      const totals = listTotalsFor(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, a, now);
+      if (turn) await timeInto(timings, "retrievalMs", () => addListTotals(sources, [visitor.question, query], totals));
       const blocked: GuardrailVerdict | null = await guard;
       if (blocked) {
         sources.length = 0;
@@ -735,10 +740,9 @@ export class RunExecutor {
         await send("retrieval.completed", { sources: sources.map(toCitation) });
       }
 
-      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
       const period = (r: SearchPeriod) =>
         timeInto(timings, "retrievalMs", () => eventsInRange(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, r));
-      const search = knowledgeSearch(sources, retrieveFor, { now, period });
+      const search = knowledgeSearch(sources, retrieveFor, { now, period, totals });
       const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {

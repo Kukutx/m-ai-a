@@ -40,6 +40,12 @@ export default {
     lawStep: "Se citește textul legii",
     lawNotRead: "Nu am putut citi textul în vigoare al legii pe care se baza o parte a răspunsului, așa că am scos-o.",
     lawNotReadLink: "Puteți citi articolul aici: {link}",
+    listTotals: {
+      title: "Listele site-ului",
+      intro: "Câte elemente are acum fiecare listă a site-ului, numărate dintre elementele publicate:",
+      current: "dintre care {count} în desfășurare sau programate de azi încolo",
+      atLeast: "cel puțin {count}",
+    },
     quotesModeNotice: "Asistentul răspunde cu pasaje din surse, fără a scrie un rezumat.",
     handoffCard: {
       question: "Doriți să vorbiți cu un operator?",

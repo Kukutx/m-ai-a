@@ -40,6 +40,12 @@ export default {
     lawStep: "Po lexohet ligji",
     lawNotRead: "Nuk arrita të lexoja tekstin në fuqi të ligjit mbi të cilin mbështetej një pjesë e përgjigjes, prandaj e hoqa.",
     lawNotReadLink: "Nenin mund ta lexoni këtu: {link}",
+    listTotals: {
+      title: "Listat e faqes",
+      intro: "Sa elemente ka tani secila listë e faqes, të numëruara nga elementet e publikuara:",
+      current: "nga të cilat {count} në vazhdim ose të planifikuara nga sot e tutje",
+      atLeast: "të paktën {count}",
+    },
     quotesModeNotice: "Asistenti përgjigjet me pjesë nga burimet, pa shkruar një përmbledhje.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",

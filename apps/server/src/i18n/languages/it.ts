@@ -40,6 +40,12 @@ export default {
     lawStep: "Lettura della norma",
     lawNotRead: "Non ho trovato il testo in vigore della norma su cui si basava una parte della risposta, quindi l'ho tolta.",
     lawNotReadLink: "Puoi leggere l'articolo qui: {link}",
+    listTotals: {
+      title: "Elenchi del sito",
+      intro: "Quanti elementi ha ora ciascun elenco del sito, contati sugli elementi pubblicati:",
+      current: "di cui {count} in corso o in programma da oggi",
+      atLeast: "almeno {count}",
+    },
     quotesModeNotice: "L'assistente risponde con i passaggi delle fonti, senza scrivere un riassunto.",
     handoffCard: {
       question: "Vuoi parlare con un operatore?",

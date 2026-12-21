@@ -75,6 +75,10 @@ describe("nothing changes while nothing new is set", () => {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
       was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
     };
+    // 1.0.55: «how many» from a total a source states (a list's own count, the site's lists' totals).
+    const howMany =
+      "\n- When the user asks how many there are of something, give the total a source states: a list's own count (\"12 of 129 results\" means 129) or the count in the site's lists' totals. " +
+      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one.";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -86,8 +90,9 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(asGiven);
         expect(prompt, name).toContain(unread);
         expect(prompt, name).toContain(verified.now);
-        // Keep checking every byte outside the additions for dated events, the two on source numbers, the unread page and verified answers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unread, "").replace(verified.now, verified.was));
+        expect(prompt, name).toContain(howMany);
+        // Keep checking every byte outside the additions for dated events, the two on source numbers, the unread page, verified answers and totals.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unread, "").replace(verified.now, verified.was).replace(howMany, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);

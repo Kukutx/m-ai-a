@@ -40,6 +40,12 @@ export default {
     lawStep: "Reading the law",
     lawNotRead: "I could not read the text in force of the law that part of this answer relied on, so I have left that part out.",
     lawNotReadLink: "You can read the article here: {link}",
+    listTotals: {
+      title: "The site's lists",
+      intro: "How many items each list of the site holds now, counted from the items it publishes:",
+      current: "of which {count} on now or from today on",
+      atLeast: "at least {count}",
+    },
     quotesModeNotice: "The assistant answers with passages from its sources, without writing a summary.",
     handoffCard: {
       question: "Do you want to talk to a person?",
