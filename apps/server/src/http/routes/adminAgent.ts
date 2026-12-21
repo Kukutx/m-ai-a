@@ -62,6 +62,7 @@ import { conversationCsvRows, conversationsCsvHead, type ExportedConversation } 
 import { CSV_BOM, CSV_EOL } from "../../lib/csv.js";
 import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
+import { mascotPictures } from "../../lib/mascotLook.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
 import {
   createWebhook,
@@ -360,7 +361,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       dailyTokenBudget: t?.daily_token_budget ?? null,
       weeklyDigest: t?.weekly_digest ?? false,
       // What applies when a value is null; 0 in the configuration means none.
-      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null },
+      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg) },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,

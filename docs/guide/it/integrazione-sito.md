@@ -61,7 +61,7 @@ Puoi aggiungere attributi al tag `script`. Un attributo nella pagina prevale sul
 | --- | --- | --- |
 | `data-locale` | Lingua di pulsanti e messaggi della chat; altrimenti si usa la lingua predefinita del widget (quella dei testi scritti nella console), poi quella della pagina (`<html lang>`), poi quella del browser del visitatore (le risposte seguono sempre la lingua in cui scrive il visitatore) | `data-locale="it"` |
 | `data-position` | Lato del pulsante | `data-position="bottom-left"` |
-| `data-preset` | Stile: `default`, `institutional`, `minimal`, `rounded` | `data-preset="institutional"` |
+| `data-preset` | Stile: `default`, `institutional`, `minimal`, `rounded`, `mascot` | `data-preset="institutional"` |
 | `data-accent-color` | Colore principale, oppure `auto` per usare il colore istituzionale del sito | `data-accent-color="#0066cc"` |
 | `data-z-index` | Livello di sovrapposizione del pulsante (vedi [più avanti](#banner-dei-cookie-livello-e-posizione)) | `data-z-index="1000"` |
 | `data-z-index-open` | Livello di sovrapposizione della chat aperta (vedi [più avanti](#banner-dei-cookie-livello-e-posizione)) | `data-z-index-open="2000"` |

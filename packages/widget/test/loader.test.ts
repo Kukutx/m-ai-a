@@ -58,6 +58,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("the design a page asks for (1.0.55)", () => {
+  it("is asked of the server with the settings, so it can resolve its parts (the mascot's pictures)", async () => {
+    await load({ "data-widget-id": "wgt_1", "data-preset": "mascot" });
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://assistant.example.com/v1/widgets/wgt_1/config?preset=mascot");
+  });
+
+  it("is asked by its name only (an alias or an unknown name is the one it stands for)", async () => {
+    await load({ "data-widget-id": "wgt_1", "data-preset": "PA" });
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://assistant.example.com/v1/widgets/wgt_1/config?preset=institutional");
+  });
+
+  it("without one, the settings are asked as before", async () => {
+    await load({ "data-widget-id": "wgt_1" });
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://assistant.example.com/v1/widgets/wgt_1/config");
+  });
+});
+
 describe("loader on hostile pages", () => {
   it("ignores a clobbered MAiAConfig and installs over an element named MAiA", async () => {
     document.body.innerHTML =

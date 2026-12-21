@@ -14,7 +14,7 @@ the assistant can match any site: a public administration portal, a shop, a SaaS
 
 | Attribute | Values |
 |---|---|
-| `data-preset` | `default`, `institutional`, `minimal`, `rounded` |
+| `data-preset` | `default`, `institutional`, `minimal`, `rounded`, `mascot` |
 | `data-accent-color` | `#rrggbb`, or `auto` to read the site's brand colour |
 | `data-accent-probe` | Element read for the brand colour, as `tag.class.class` (default `.btn.btn-primary`; empty = none) |
 | `data-mode` | `light`, `dark`, `auto` |
@@ -34,6 +34,7 @@ the setting. All embed attributes: [README](../README.md#embed-it).
 | `institutional` | Public administration (Bootstrap Italia): header in the brand colour and, on top of everything else of 1.0.54, the look it had up to 1.0.53 (`styles/institutional.ts`): 4px radii, a square field with the orange focus ring, suggested questions as list rows, section headings in capitals in the brand colour, answers in full-width boxes, the welcome picture above the greeting; feedback as icons (text buttons with `feedbackStyle: text`), author and time under the visitor's messages ("You · 11:39"), headings on the start screen, Titillium Web when the site loads it, else the system font. Reads the brand colour from the site unless an accent is given (Bootstrap Italia's `#0066CC` when the site has none, since 1.0.54), and darkens it if white text on it would not reach 4.5:1. z-index 1035. |
 | `minimal` | Small radii, light shadows, lighter type. |
 | `rounded` | Large radii, soft shadow, the visitor's messages in the brand colour. |
+| `mascot` | A character (1.0.55): its picture on the button, with the button text beside it, 64px; its mark in a header in the brand colour (40px, whole, no disc) and beside the answers; the character above the greeting on the welcome page, 120px high (96px on a phone). 14px radii, a deeper shadow; the accent darkened if white text on it would not reach 4.5:1 (`styles/mascot.ts`). The pictures are the widget's own (`iconUrl`, `iconUrlAnimated`, `headerIconUrl`, `messageIconUrl`, `welcomeImageUrl`), else the installation's (`WIDGET_MASCOT_*`, [configuration](configuration.md)), which the server puts into the public config; the button style, its size and the welcome page apply where the widget chose none. A page asking for it with `data-preset="mascot"` gets the whole look on any widget (the loader asks the server with `?preset=mascot`), its own pictures still first. |
 
 A preset is data only (`packages/widget/src/presets.ts`): tokens, layout variants and a few flags.
 

@@ -1133,7 +1133,7 @@
 "visitor's time zone": "访客所在时区",
 "Time zone": "时区",
 "Tone, length and time zone": "语气、篇幅和时区",
-"Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).": "可选属性：data-locale、data-position、data-preset（default、institutional、minimal、rounded）、data-accent-color（颜色值，或 \"auto\" 使用网站的品牌色）、data-mode、data-z-index、data-z-index-open、data-offset-x 和 data-offset-y（距窗口侧边和底部的像素距离）、data-storage（local，或 session：关闭标签页后清除对话）、data-nonce（聊天组件样式使用的 CSP nonce，默认使用脚本自身的 nonce）、data-icon、data-icon-url、data-launcher-label、data-teaser、data-teaser-delay、data-open、data-launcher=\"false\"。页面上的属性优先于这里保存的设置。JavaScript API：window.MAiA（open、close、toggle、ask、setContext、identify、on）。",
+"Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded, mascot), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).": "可选属性：data-locale、data-position、data-preset（default、institutional、minimal、rounded）、data-accent-color（颜色值，或 \"auto\" 使用网站的品牌色）、data-mode、data-z-index、data-z-index-open、data-offset-x 和 data-offset-y（距窗口侧边和底部的像素距离）、data-storage（local，或 session：关闭标签页后清除对话）、data-nonce（聊天组件样式使用的 CSP nonce，默认使用脚本自身的 nonce）、data-icon、data-icon-url、data-launcher-label、data-teaser、data-teaser-delay、data-open、data-launcher=\"false\"。页面上的属性优先于这里保存的设置。JavaScript API：window.MAiA（open、close、toggle、ask、setContext、identify、on）。",
 "none": "无",
 "Hint message": "提示语",
 "Moving image (optional)": "动态图片（可选）",
@@ -3067,5 +3067,7 @@
 "The saved key stays with the server it was saved for: saving removes it, as this server needs none.": "已保存的密钥只用于保存时的服务器：此服务器不需要密钥，保存时会将其删除。",
 "Enter the key again for the server shown above.": "请为上方显示的服务器重新输入密钥。",
 "The server's address changed: read what that changes above, then save again.": "服务器地址已更改：请先阅读上方说明的变化，然后再次保存。",
-"No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。"
+"No free time left on this day for another range.": "这一天已没有空闲时间可再添加时段。",
+"Mascot": "吉祥物",
+"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "吉祥物：按钮上显示角色形象，标题栏和回答旁显示其标志，问候语上方显示角色。图片使用下方填写的，未填写时使用本安装提供的。"
 }

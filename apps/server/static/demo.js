@@ -83,8 +83,32 @@ function embed(widget) {
   s.src = "/widget/loader.js";
   s.async = true;
   s.dataset.widgetId = widget;
-  for (const k of ["locale", "mode", "position", "accentColor", "open"]) if (params.get(k)) s.dataset[k] = params.get(k);
+  for (const k of ["locale", "mode", "position", "accentColor", "open", "preset"]) if (params.get(k)) s.dataset[k] = params.get(k);
   document.body.appendChild(s);
+  lookChoices();
+}
+
+// The widget's looks to compare on the same assistant (1.0.55): as its settings say, or the Mascot design (?preset=mascot,
+// the page's data-preset: the widget's own pictures, else the installation's). A link each, so the choice stays in the
+// address; in the page's language, English for another.
+const LOOKS = {
+  en: { title: "Widget look:", set: "As set", mascot: "Mascot" },
+  it: { title: "Aspetto del widget:", set: "Come impostato", mascot: "Mascotte" },
+};
+function lookChoices() {
+  const t = LOOKS[document.documentElement.lang] ?? LOOKS.en;
+  const chosen = params.get("preset") === "mascot" ? "mascot" : "";
+  document.getElementById("lookTitle").textContent = t.title;
+  const box = document.getElementById("lookChoices");
+  for (const [preset, text] of [["", t.set], ["mascot", t.mascot]]) {
+    const u = new URLSearchParams(params);
+    if (preset) u.set("preset", preset);
+    else u.delete("preset");
+    const a = el("a", { href: `?${u}` }, text);
+    if (preset === chosen) a.setAttribute("aria-current", "true");
+    box.append(a);
+  }
+  document.getElementById("looks").hidden = false;
 }
 
 async function start() {

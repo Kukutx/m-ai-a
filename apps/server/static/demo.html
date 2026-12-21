@@ -18,6 +18,12 @@
   .gallery a[aria-current=page]{background:var(--bar-fg);color:var(--bar);border-color:var(--bar-fg)}
   .gallery a span{opacity:.65;margin-left:6px}
   .gallery a[aria-current=page] span{opacity:.75}
+  .looks{background:var(--card);border-bottom:1px solid var(--border);font-size:13.5px}
+  .looks .wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+  .looks strong{font-weight:600;margin-right:4px}
+  .looks a{color:var(--fg);text-decoration:none;border:1px solid var(--border);border-radius:999px;padding:3px 12px;white-space:nowrap}
+  .looks a:hover{border-color:var(--accent)}
+  .looks a[aria-current=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
   header.site{border-bottom:1px solid var(--border);background:var(--card)}
   nav{display:flex;align-items:center;gap:24px;height:60px;font-weight:600;overflow-x:auto}
   nav .logo{display:flex;align-items:center;gap:9px;white-space:nowrap}
@@ -44,6 +50,7 @@
 </head>
 <body>
 <div class="gallery" id="gallery" hidden><div class="wrap" id="tabs"><strong>One widget, many kinds of site:</strong></div></div>
+<nav class="looks" id="looks" hidden><div class="wrap" id="lookChoices"><strong id="lookTitle"></strong></div></nav>
 <header class="site"><div class="wrap"><nav id="nav"></nav></div></header>
 <main class="wrap">
   <div id="warn" class="warn" hidden>The example sites are not installed on this server. To add them, run <code>node dist/cli/seed.js --demo-gallery</code> on it (with Docker Compose in front: <code>docker compose exec server</code>); to try one widget, add <code>?widget=wgt_...</code> to the address.</div>

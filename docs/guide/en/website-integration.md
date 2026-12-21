@@ -61,7 +61,7 @@ You can add attributes to the script tag. An attribute on the page wins over the
 | --- | --- | --- |
 | `data-locale` | Language of the chat's buttons and messages; otherwise the widget's default language (the one the console's texts are written in), then the page's language (`<html lang>`), then the visitor's browser language (answers always follow the language the visitor writes in) | `data-locale="en"` |
 | `data-position` | Side of the button | `data-position="bottom-left"` |
-| `data-preset` | Style: `default`, `institutional`, `minimal`, `rounded` | `data-preset="institutional"` |
+| `data-preset` | Style: `default`, `institutional`, `minimal`, `rounded`, `mascot` | `data-preset="institutional"` |
 | `data-accent-color` | Main color, or `auto` to take your site's brand color | `data-accent-color="#0f766e"` |
 | `data-z-index` | Stacking order of the button (see [below](#cookie-banner-stacking-and-position)) | `data-z-index="1000"` |
 | `data-z-index-open` | Stacking order of the open chat (see [below](#cookie-banner-stacking-and-position)) | `data-z-index-open="2000"` |
