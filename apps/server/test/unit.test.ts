@@ -1423,6 +1423,18 @@ describe("answer language", () => {
     expect(tablesAsText("| Sede | Piazza Roma 1 |\n| Telefono | 035 000 0000 |")).toBe("Sede; Piazza Roma 1. Telefono; 035 000 0000.");
     expect(tablesAsText("Giorno | Orario\n--- | ---\nLunedì | 9-12")).toBe("Lunedì (Orario: 9-12).");
     expect(tablesAsText("Orari: 9-12 | 15-17\n\n---")).toBe("Orari: 9-12 | 15-17\n\n---");
+    // A line with a pipe after a table is not one of its rows: a note under the hours does not become a morning's hours.
+    const note = ["| Giorno | Mattina | Pomeriggio |", "|---|---|---|", "| Lunedì | 9-12 | |", "Nota: valido | fino al 31/12", "Fine."].join("\n");
+    expect(tablesAsText(note)).toBe("Lunedì (Mattina: 9-12).\nNota: valido | fino al 31/12\nFine.");
+    expect(tablesAsText("Giorno | Orario\n--- | ---\nLunedì | 9-12\nNota: valido | fino al 31/12 | escluso agosto")).toBe("Lunedì (Orario: 9-12).\nNota: valido | fino al 31/12 | escluso agosto");
+    // A web page's table as the page reader writes it: each row a line of its own that starts with a pipe.
+    const read = extractPage(
+      "<main><h1>Costi</h1><h2>Tariffe</h2><table><tr><th>Documento</th><th>Costo</th></tr><tr><td>Carta d'identità</td><td>16,79 €</td></tr></table></main>",
+      "https://comune.example/costi",
+    );
+    const cell = chunkText(read.text, read.title).find((c) => c.content.includes("16,79"))!.content;
+    expect(cell).toContain("| Carta d'identità | 16,79 €");
+    expect(tablesAsText(cell).replace(/\s+/g, " ")).toBe("Documento; Costo. Carta d'identità; 16,79 €.");
     const run = async (sources: ChatRequest["sources"]) => {
       let text = "";
       const req = { system: "", messages: [], question: "", sources, maxOutputTokens: 100, signal: new AbortController().signal, language: "it" };

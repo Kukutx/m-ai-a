@@ -150,17 +150,28 @@ const passageKey = (x: SourcePassage) => x.chunkId ?? `${x.documentId}:${x.conte
 
 /**
  * Passages in order, each once: not one given already or set aside as a copy of one, nor another page's copy of a
- * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer or of a
- * short page given whole), up to PASSAGES, numbered again.
+ * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer), up to
+ * PASSAGES, numbered again. A short page given whole or by two passages (`matched`) once: a passage of it that its
+ * text holds already is left out, and it takes the place of the passages of it taken before that it holds.
  */
 function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
   const taken = new Set<string>();
   const perDoc = new Map<string, number>();
   const out: SourcePassage[] = [];
   for (const x of list) {
-    if (out.length >= PASSAGES) break;
     if (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c)))) continue;
-    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified || x.matched ? 1 : 2)) continue;
+    const page = out.filter((o) => o.documentId === x.documentId);
+    if (page.some((o) => o.matched && o.content.includes(x.content.trim()))) continue;
+    const held = x.matched ? page.filter((o) => x.content.includes(o.content.trim())) : [];
+    if (held.length) {
+      out.splice(out.indexOf(held[0]!), 1, x);
+      for (const o of held.slice(1)) out.splice(out.indexOf(o), 1);
+      for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
+      perDoc.set(x.documentId, page.length - held.length + 1);
+      continue;
+    }
+    if (out.length >= PASSAGES) break;
+    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) continue;
     if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) continue;
     for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
     perDoc.set(x.documentId, (perDoc.get(x.documentId) ?? 0) + 1);

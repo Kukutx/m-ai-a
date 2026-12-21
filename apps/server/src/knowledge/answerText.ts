@@ -72,22 +72,30 @@ export function questionPart(p: { title: string; content: string }): string {
 const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const cellsOf = (line: string) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
+/** A table row that starts with a pipe: a Markdown row, or a row as the page reader writes one (` | a | b`). */
+const PIPED = /^\s*\|/;
+
 /**
- * Markdown tables as sentences, for text flattened to one line (quotes, previews), where their pipes would show:
- * a row under a header gives «First cell (Header: cell; Header: cell).», a row without one its cells. Other lines as they are.
+ * Tables as sentences, for text flattened to one line (quotes, previews), where their pipes would show: Markdown tables,
+ * and the rows a web page's table is read into (each on a line of its own, starting with a pipe). A row under a header
+ * gives «First cell (Header: cell; Header: cell).», a row without one its cells. A table goes on while its lines start
+ * with a pipe as its first did, or, one without outer pipes, have its header's cells. Other lines as they are.
  */
 export function tablesAsText(text: string): string {
   const lines = text.split("\n");
   const out: string[] = [];
   for (let i = 0; i < lines.length; ) {
-    const starts = /^\s*\|.*\|\s*$/.test(lines[i]!) || (lines[i]!.includes("|") && SEPARATOR.test(lines[i + 1] ?? "") && (lines[i + 1] ?? "").includes("|"));
-    if (!starts) {
+    const line = lines[i]!;
+    const headed = line.includes("|") && SEPARATOR.test(lines[i + 1] ?? "") && (lines[i + 1] ?? "").includes("|");
+    if (!headed && !PIPED.test(line)) {
       out.push(lines[i++]!);
       continue;
     }
-    const rows: string[] = [];
-    while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) rows.push(lines[i++]!);
-    const head = rows.length > 1 && SEPARATOR.test(rows[1]!) ? cellsOf(rows[0]!) : null;
+    const piped = PIPED.test(line);
+    const width = cellsOf(line).length;
+    const rows: string[] = headed ? [line, lines[i + 1]!] : [line];
+    for (i += rows.length; i < lines.length && lines[i]!.trim() && (piped ? PIPED.test(lines[i]!) : cellsOf(lines[i]!).length === width); i++) rows.push(lines[i]!);
+    const head = headed ? cellsOf(rows[0]!) : null;
     const end = (t: string) => (/[.!?:;)]$/.test(t) ? t : `${t}.`);
     const sentences = rows.slice(head ? 2 : 0).filter((r) => !SEPARATOR.test(r)).flatMap((r) => {
       const cells = cellsOf(r);

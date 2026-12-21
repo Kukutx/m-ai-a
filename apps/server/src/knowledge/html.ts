@@ -1632,28 +1632,56 @@ interface Section {
  * no text of its own and the card stood as a section beside it, so the words «Allegati» and the file ended up in
  * different passages. A heading inside an element that follows a heading of its own level in the same element (the
  * section's heading is a child of that element, the card's is deeper) is written one level below it: the card is
- * part of that section. A heading that is a child of the same element as the earlier one is a new section, as before,
- * and so is any heading once the element that holds the section's heading has been read to its end.
+ * part of that section, and so are the card's own sub-headings, one level below it. Only while the section heading has
+ * no text of its own before that element: a section with its text, and then other sections each in an element of its
+ * own (a row of columns, `<section>` blocks), are sections side by side. A heading that is a child of the same element
+ * as the earlier one is a new section, as before, and so is any heading once the element that holds the section's
+ * heading has been read to its end.
  */
 class CardOutline {
-  /** Section headings whose element is still being read: their level and the element they are a child of. */
-  private open: { level: number; parent: unknown }[] = [];
+  /** Section headings whose element is still being read: their level (as written), the heading and its element. */
+  private open: { level: number; heading: HTMLElement; parent: Node | null }[] = [];
+  /** Cards being read: the section element's child that holds the card, and the card heading's level before it moved. */
+  private cards: { el: Node; level: number }[] = [];
+  /** Every element found to hold a card. */
+  private held = new Set<Node>();
 
-  level(level: number, heading: HTMLElement): number {
+  level(original: number, heading: HTMLElement): number {
+    // A card's sub-headings move with its heading.
+    const level = this.cards.some((c) => original > c.level) ? Math.min(original + 1, 6) : original;
     const parent = heading.parentNode;
     const section = this.open.find((s) => s.level === level);
+    const card = section && section.parent !== parent ? cardOf(section, heading, this.held) : null;
     // A card: inside a later element of the section heading's own element. Not below level 6 (none is written).
-    if (section && section.parent !== parent) return Math.min(level + 1, 6);
-    // A section heading ends those of its level and below.
-    this.open = this.open.filter((s) => s.level < level);
-    this.open.push({ level, parent });
-    return level;
+    const written = card ? Math.min(level + 1, 6) : level;
+    if (card && !this.cards.some((c) => c.el === card)) this.cards.push({ el: card, level });
+    if (card) this.held.add(card);
+    // A heading ends the sections of its level and below; a card's heading heads its sub-headings.
+    this.open = this.open.filter((s) => s.level < written);
+    this.open.push({ level: written, heading, parent });
+    return written;
   }
 
-  /** The element has been read to its end: its section headings are closed. */
+  /** The element has been read to its end: its section headings are closed, and so is the card it holds. */
   leave(el: HTMLElement): void {
     if (this.open.some((s) => s.parent === el)) this.open = this.open.filter((s) => s.parent !== el);
+    if (this.cards.some((c) => c.el === el)) this.cards = this.cards.filter((c) => c.el !== el);
   }
+}
+
+/**
+ * The child of the section heading's element that holds the heading, when the heading is that section's card: no text
+ * between the section heading and it, other than the section's cards before it.
+ */
+function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading: HTMLElement, cards: Set<Node>): Node | null {
+  let el: Node = heading;
+  while (el.parentNode && el.parentNode !== section.parent) el = el.parentNode;
+  if (el.parentNode !== section.parent) return null;
+  const siblings = section.parent!.childNodes;
+  const from = siblings.indexOf(section.heading);
+  const to = siblings.indexOf(el);
+  if (from < 0 || to <= from) return null;
+  return siblings.slice(from + 1, to).every((n) => cards.has(n) || !plain(n.text)) ? el : null;
 }
 
 /**

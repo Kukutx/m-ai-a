@@ -179,6 +179,38 @@ describe("chunkText on cards whose heading has its section heading's level", () 
     expect(read('<div><h5>A</h5><p>a.</p></div><div class="box"><div><h5>B</h5><p>b.</p></div></div>')).toEqual(["T › A", "T › B"]);
     // A shallower heading closes the section: a later box of the old level is not its card.
     expect(read('<h5>A</h5><p>a.</p><h4>B</h4><p>b.</p><div><h5>C</h5><p>c.</p></div>')).toEqual(["T › A", "T › B", "T › B › C"]);
+    // A section with its text, then sections each in a box of its own (a row of columns): sections side by side.
+    const columns = '<div class="columns"><div class="column"><h2>Uffici</h2><p>Ufficio Anagrafe, piazza Roma 1.</p></div><div class="column"><h2>Orari</h2><p>Lunedì e giovedì 9-12.</p></div></div>';
+    expect(read(`<div class="content"><h2>Come fare</h2><p>Si presenta la domanda allo sportello.</p><h2>Costi</h2><p>Gratuito.</p>${columns}<h2>Documenti</h2><p>Documento di identità.</p></div>`)).toEqual([
+      "T › Come fare",
+      "T › Costi",
+      "T › Uffici",
+      "T › Orari",
+      "T › Documenti",
+    ]);
+    expect(read("<div><h2>Ultime notizie</h2><p>Nessuna notizia.</p><section><h2>Eventi</h2><p>Concerto il 5 maggio.</p></section><section><h2>Servizi</h2><p>Carta d'identità.</p></section></div>")).toEqual([
+      "T › Ultime notizie",
+      "T › Eventi",
+      "T › Servizi",
+    ]);
+  });
+
+  it("keeps a card's own sub-headings under the card, so each office's hours and phone name the office", () => {
+    const html = `<html><head><title>Uffici del Comune</title></head><body><main><h1>Uffici del Comune</h1><div><h4>Sedi</h4>
+      ${card("<h4>Ufficio Anagrafe</h4><h5>Orari</h5><p>Lunedì-venerdì 9:00-12:30</p><h5>Telefono</h5><p>035 111111</p>")}
+      ${card("<h4>Ufficio Tributi</h4><h5>Orari</h5><p>Martedì e giovedì 14:00-16:00</p><h5>Telefono</h5><p>035 222222</p>")}
+      <h5>Orari estivi</h5><p>Ad agosto solo il mattino.</p>
+      </div><div><h4>Note</h4><p>Chiuso a Ferragosto.</p></div></main></body></html>`;
+    const page = extractPage(html, "https://www.example.com/uffici");
+    expect(chunkText(page.text, page.title).map((c) => [c.heading, c.content])).toEqual([
+      ["Uffici del Comune › Sedi › Ufficio Anagrafe › Orari", "Lunedì-venerdì 9:00-12:30"],
+      ["Uffici del Comune › Sedi › Ufficio Anagrafe › Telefono", "035 111111"],
+      ["Uffici del Comune › Sedi › Ufficio Tributi › Orari", "Martedì e giovedì 14:00-16:00"],
+      ["Uffici del Comune › Sedi › Ufficio Tributi › Telefono", "035 222222"],
+      // After the cards, a heading of the section is the section's again, not the last card's.
+      ["Uffici del Comune › Sedi › Orari estivi", "Ad agosto solo il mattino."],
+      ["Uffici del Comune › Note", "Chiuso a Ferragosto."],
+    ]);
   });
 });
 
