@@ -17,6 +17,9 @@ export interface RenderOptions {
   labels?: { table?: string; code?: string };
   /** Heading level of the answer's top heading (default 3: under the panel's h2). */
   headingLevel?: number;
+  /** Each table cell with its column's heading before it, hidden from screen readers (.ga-cell-label), for a table
+   *  shown as cards; the widget's styles show it only there. Off: the console's tables have no cards. */
+  cellLabels?: boolean;
 }
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -386,7 +389,17 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
           const td = role(el("td"), "cell");
           renderInline(cell, td, opts);
           shortCell(td);
-          if (labels[k]) td.dataset.label = labels[k];
+          if (labels[k]) {
+            td.dataset.label = labels[k];
+            // The heading seen before the value in a card (styles/messages.ts); screen readers have the column's own.
+            // None in an empty cell: it shows nothing.
+            if (opts.cellLabels && td.firstChild) {
+              const seen = el("span", "ga-cell-label");
+              seen.setAttribute("aria-hidden", "true");
+              seen.textContent = `${labels[k]}: `;
+              td.prepend(seen);
+            }
+          }
           row.appendChild(td);
         });
         tbody.appendChild(row);

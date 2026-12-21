@@ -82,9 +82,12 @@ export const MESSAGES = /* css */ `
 .ga-content th{background:var(--ga-surface-2)}
 /* In a narrow panel (the 400px panel, a phone) each row is a card instead: "heading: value" lines, the first value in
    bold, nothing to scroll sideways or hidden past the edge (1.0.55). The headings stay for screen readers, and the roles
-   markdown.ts sets keep the table a table for them; the copied labels are left out of what they read ("/ ''": browsers
-   without that form keep the line before). A table whose headings hold a link stays a grid (ga-table-grid). */
+   markdown.ts sets keep the table a table for them; the headings seen in a card are left out of what they read
+   (aria-hidden: markdown.ts). A table whose headings hold a link stays a grid (ga-table-grid). An empty
+   cell takes no room and shows no heading, but stays where it is for screen readers: the cells after it keep their
+   columns. */
 .ga-body{container:ga-body/inline-size}
+.ga-cell-label{display:none}
 @container ga-body (max-width:480px){
   .ga-content .ga-table:not(.ga-table-grid){overflow:visible;background:none}
   .ga-content .ga-table:not(.ga-table-grid) :is(table,tbody,tr,td){display:block}
@@ -93,8 +96,8 @@ export const MESSAGES = /* css */ `
   .ga-content .ga-table:not(.ga-table-grid) tr+tr{margin-top:6px}
   .ga-content .ga-table:not(.ga-table-grid) td{min-width:0;padding:1px 0;border:0;white-space:normal;overflow-wrap:anywhere}
   .ga-content .ga-table:not(.ga-table-grid) td:first-child{padding-bottom:3px;font-weight:600}
-  .ga-content .ga-table:not(.ga-table-grid) td[data-label]::before{content:attr(data-label) ": ";content:attr(data-label) ": "/"";color:var(--ga-muted);font-weight:400}
-  .ga-content .ga-table:not(.ga-table-grid) td:empty{display:none}
+  .ga-content .ga-table:not(.ga-table-grid) .ga-cell-label{display:inline;color:var(--ga-muted);font-weight:400}
+  .ga-content .ga-table:not(.ga-table-grid) td:empty{padding:0}
 }
 /* A source's number: small, raised, muted, tight to the word before it (1.0.50). The muted text on the panel's colour
    with a hairline (1.0.54): at least 4.5:1 in every preset, light and dark, also inside a bubble (test: contrast.test.ts). */

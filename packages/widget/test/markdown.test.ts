@@ -393,6 +393,16 @@ describe("tables and code", () => {
     expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
   });
 
+  it("with cellLabels, a cell with something in it starts with its heading for a card, hidden from screen readers", () => {
+    const md = "| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 |\n| Tributi | |";
+    const div = document.createElement("div");
+    div.appendChild(renderMarkdown(md, { cellLabels: true }));
+    const cells = [...div.querySelectorAll("td")].map((c) => [c.querySelector(".ga-cell-label")?.textContent ?? null, c.querySelector(".ga-cell-label")?.getAttribute("aria-hidden") ?? null]);
+    expect(cells).toEqual([["Ufficio: ", "true"], ["Orari: ", "true"], ["Ufficio: ", "true"], [null, null]]);
+    // Without it (the console's tables have no cards): nothing added.
+    expect(html(md).querySelector(".ga-cell-label")).toBeNull();
+  });
+
   it("keeps a table whose headings hold a link as a grid: cards hide the headings, and a hidden link would still take focus", () => {
     const d = html("| Ufficio | [Prenotazioni](https://example.org/book) |\n|---|---|\n| Anagrafe | Obbligatoria |");
     expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(true);
