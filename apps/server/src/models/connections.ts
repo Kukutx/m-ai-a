@@ -23,7 +23,8 @@ import { ApiError, badRequest, conflictBecause } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
-import { regionOf, storedRegion } from "./region.js";
+import { euSettingUntrue, regionOf, serviceName, storedRegion } from "./region.js";
+import { AWS_BEDROCK } from "./endpointRegions.js";
 import { isUnreadable, readSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { PRIVATE_ALIAS } from "./registry.js";
 import { availabilityOf, dayOf } from "./expiry.js";
@@ -217,10 +218,20 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     // before): what it needs to make calls, and private only inside this network or with the approval. A row saved
     // before the private rule can still be renamed or turned off.
     const next = { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url };
-    const problem = targetProblem({ ...next, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
-    if (problem) throw badRequest(problem);
+    const model = patch.model ?? c.model;
+    const problem = targetProblem({ ...next, model, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
+    if (problem) throw targetError(problem);
     const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
     if (placement && privateProblem({ ...next, aliases: patch.aliases ?? c.aliases, trustedPrivate: trusted }, d.allowPrivate)) throw outsidePrivate();
+    // `eu` kept or set where AWS Bedrock's address and model process the data outside the EU by default would be
+    // untrue: checked when the change is about where it runs (a row saved before this rule can still be renamed or
+    // turned off). The region the update keeps, as the statement below computes it.
+    if (patch.provider !== undefined || patch.baseUrl !== undefined || patch.model !== undefined || patch.region !== undefined) {
+      const saved = storedRegion(c.region) ?? null;
+      const asked = patch.region !== undefined ? patch.region : saved;
+      const elsewhere = (patch.baseUrl !== undefined && patch.baseUrl !== c.base_url) || (patch.model !== undefined && patch.model !== c.model);
+      if ((elsewhere && asked === saved ? null : asked) === "eu" && euSettingUntrue({ ...next, model })) throw regionOutsideEu();
+    }
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).
     const moved = [
@@ -258,12 +269,59 @@ export interface ConnectionTarget {
   region?: Region | null;
 }
 
-/** A problem with the details themselves, found before any call. */
-export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey">): string | null {
-  if (t.provider === "openai-compatible" && !t.baseUrl) return "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)";
-  if (t.provider === "anthropic" && !t.apiKey) return "a Claude model needs an Anthropic API key";
+/** A problem with the details themselves, found before any call: `code` for the connection test, `reason` for a 400's details at `baseUrl`. */
+export interface TargetProblem {
+  message: string;
+  code: Extract<ModelProblemCode, "auth_failed" | "unreachable">;
+  reason?: "bedrock_address_required" | "bedrock_address_path";
+}
+
+// AWS Bedrock's model ids (`anthropic.…` with an optional inference profile, `eu.`, `global.`, `us-gov.`…) and its API keys
+// (long-term `ABSK…`, short-term `bedrock-api-key-…`): never for Anthropic's own API.
+const BEDROCK_MODEL = /^([a-z]{2,6}(-[a-z]+)?\.)?anthropic\./i;
+const BEDROCK_KEY = /^(?:ABSK|bedrock-api-key-)/;
+const BEDROCK_EXAMPLE = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
+
+export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey"> & { model?: string | undefined }): TargetProblem | null {
+  if (t.provider === "openai-compatible" && !t.baseUrl) {
+    return { code: "unreachable", message: "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)" };
+  }
+  if (t.provider !== "anthropic") return null;
+  // Without an address the key goes to Anthropic's API: refused for AWS's model ids and keys.
+  if (!t.baseUrl && (BEDROCK_MODEL.test(t.model?.trim() ?? "") || BEDROCK_KEY.test(t.apiKey ?? ""))) {
+    return {
+      code: "unreachable",
+      reason: "bedrock_address_required",
+      message: `This is a model or key of AWS Bedrock: enter AWS Bedrock's address in the AWS Region you call, for example ${BEDROCK_EXAMPLE}, so that the key is not sent to Anthropic's API`,
+    };
+  }
+  const bedrock = serviceName(t) === AWS_BEDROCK;
+  if (!t.apiKey) return { code: "auth_failed", message: bedrock ? "a Claude model on AWS Bedrock needs a Bedrock API key" : "a Claude model needs an Anthropic API key" };
+  // AWS serves Claude's Messages API under /anthropic (the SDK adds /v1/messages); the bare endpoint answers another API.
+  if (bedrock && !/\/anthropic\/?$/.test(new URL(t.baseUrl!).pathname)) {
+    return {
+      code: "unreachable",
+      reason: "bedrock_address_path",
+      message: `Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://${new URL(t.baseUrl!).host.replace(/\.$/, "")}/anthropic`,
+    };
+  }
   return null;
 }
+
+/** A problem with the details as the API answers it: 400, with `reason` at `baseUrl` when the problem has one. */
+export const targetError = (p: TargetProblem): ApiError =>
+  p.reason ? badRequest(p.message, [{ path: "baseUrl", message: p.message, code: "custom", reason: p.reason }]) : badRequest(p.message);
+
+/** The refusal of `eu` where AWS Bedrock may process the data outside the EU (400 `region_outside_eu` at `region`). */
+export const regionOutsideEu = (): ApiError =>
+  badRequest("AWS Bedrock may process the data outside the EU with this address and model", [
+    {
+      path: "region",
+      message: "use an AWS Region in the EU in the address (such as eu-south-1) with the model's eu. inference profile, or choose another region than In the EU",
+      code: "custom",
+      reason: "region_outside_eu",
+    },
+  ]);
 
 /** A probe's details; `keyUnreadable` when the saved key it would use cannot be read. */
 export type ProbeTarget = ConnectionTarget & { keyUnreadable?: boolean };
@@ -336,7 +394,7 @@ export async function testConnection(
   const started = Date.now();
   if (t.keyUnreadable) return { ok: false, reply: "", error: KEY_UNREADABLE, code: SECRET_UNREADABLE, status: null, durationMs: 0 };
   const problem = targetProblem(t);
-  if (problem) return { ok: false, reply: "", error: problem, code: t.provider === "anthropic" ? "auth_failed" : "unreachable", status: null, durationMs: 0 };
+  if (problem) return { ok: false, reply: "", error: problem.message, code: problem.code, status: null, durationMs: 0 };
   const model = buildChatModel(t, allowPrivate);
   let reply = "";
   try {
@@ -354,7 +412,7 @@ export async function testConnection(
     }
     return { ok: true, reply: reply.trim().slice(0, 200), error: null, code: null, status: null, durationMs: Date.now() - started };
   } catch (err) {
-    const p = modelProblem(err, allowPrivate);
+    const p = modelProblem(err, allowPrivate, serviceName(t));
     log?.warn({ provider: t.provider, code: p.code, status: p.status, err: logDetail(err) }, "model connection test failed");
     return { ok: false, reply: "", error: p.message, code: p.code, status: p.status, durationMs: Date.now() - started };
   }
@@ -373,7 +431,11 @@ export function connectionError(err: unknown, allowPrivate: boolean, log?: Pick<
 export async function listProviderModels(t: Omit<ProbeTarget, "id" | "model">, allowPrivate: boolean): Promise<string[]> {
   if (t.keyUnreadable) throw new ApiError(ErrorCode.BadRequest, KEY_UNREADABLE, { reason: SECRET_UNREADABLE });
   const problem = targetProblem(t);
-  if (problem) throw new Error(problem);
+  if (problem) throw new Error(problem.message);
+  // Its Messages API has no model list: the admin types the inference profile id.
+  if (t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK) {
+    throw new ApiError(ErrorCode.BadRequest, "AWS Bedrock does not list its models here: type the inference profile id, for example eu.anthropic.claude-haiku-5-5.", { reason: "no_model_list" });
+  }
   const base = (t.baseUrl ?? (t.provider === "anthropic" ? ANTHROPIC_API_URL : "")).replace(/\/$/, "");
   const url = t.provider === "anthropic" ? `${base}/v1/models?limit=1000` : `${base}/models`;
   const headers: Record<string, string> =

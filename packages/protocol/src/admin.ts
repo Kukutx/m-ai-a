@@ -2388,7 +2388,7 @@ const ModelConnectionFields = {
   name: z.string().min(1).max(100),
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable(),
-  model: z.string().min(1).max(200),
+  model: z.string().trim().min(1).max(200),
   /** Write-only. On update: omit to keep the stored key, null to remove it. */
   apiKey: z.string().min(1).max(4096).nullable(),
   aliases: z.array(ModelAliasName).min(1).max(10),
@@ -2444,7 +2444,7 @@ export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 export const ModelConnectionProbe = z.object({
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable().default(null),
-  model: z.string().min(1).max(200).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().min(1).max(4096).nullable().optional(),
   connectionId: Id.optional(),
 });

@@ -429,14 +429,23 @@ La pagina ha due tabelle:
 ### Collegare un modello con una chiave API
 
 1. Crea la chiave nell'account del fornitore. Verifica con il tuo RPD/DPO le condizioni del fornitore e la regione in cui tratta i dati.
-2. **Collega un modello** → **Fornitore**: **Anthropic (Claude)**, **OpenAI**, **Ollama**, **vLLM** oppure **Altro server compatibile con OpenAI**.
+2. **Collega un modello** → **Fornitore**: **Anthropic (Claude)**, **AWS Bedrock (Claude)**, **OpenAI**, **Ollama**, **vLLM** oppure **Altro server compatibile con OpenAI**.
 3. **Modello**: quello consigliato è già scelto (per Claude, **Claude Opus 5.5**). Scegline un altro dall'elenco, oppure **Altro…** per scrivere il nome indicato dal fornitore. Quando incolli la chiave, l'elenco diventa quello del server.
-4. **Indirizzo del server** (non per Claude): è già compilato per i tipi noti; per un altro server prendilo dalla documentazione del fornitore (di solito termina con `/v1`).
+4. **Indirizzo del server** (non per **Anthropic (Claude)**): è già compilato per i tipi noti; per un altro server prendilo dalla documentazione del fornitore (di solito termina con `/v1`).
 5. **Chiave API**: incollala. Viene salvata cifrata e non verrà più mostrata; in seguito vedrai solo le ultime cifre. Va solo al fornitore e al server per cui l'hai incollata: se poi cambi **Fornitore** o l'indirizzo del server, viene tolta e inserisci quella del nuovo servizio.
 6. **Prova la connessione**: al modello viene chiesta una risposta di una parola. Dovresti leggere **Funziona** e «Ha risposto in …» (millisecondi o secondi) con la risposta; altrimenti «Non ha funzionato:» seguito dal motivo.
 7. Premi **Collega**. Il resto è in **Impostazioni avanzate**, chiuse, e di solito non va cambiato: **Nome** (il nome del modello finché non lo cambi; compare solo in questo elenco); **Usato per** (**Standard** è già selezionato: se è il tuo unico modello, basta così; **Un altro tipo** per un alias tuo); **Autorizzato ai dati riservati**; **Dove tratta i dati**; **Prezzo per milione di token**, **In entrata** e **In uscita** (per un modello che la console conosce, il prezzo di listino del fornitore in USD, che puoi cambiare con quello del tuo contratto; serve solo per il **Costo stimato** della Panoramica); **Contrassegno IA**; **Utilizzabile fino al**; per un server diverso da Claude, **Finestra di contesto (token)** (solo per un modello locale piccolo) e **Il modello vede le immagini** (serve quando i visitatori allegano screenshot); e **Usa questo modello**, selezionato.
 
 Un modello che tratta i dati fuori dall'UE (ad esempio Claude) mostra un avviso sotto **Fornitore**: verifica con il tuo RPD/DPO che il contratto del fornitore lo consenta.
+
+Per **Claude su AWS Bedrock** (per tenere i dati nell'UE), chi gestisce il vostro account AWS crea prima la chiave API e i suoi permessi, e abilita una volta il modello per l'account ([configurazione](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); poi:
+
+- **Indirizzo del server (URL di base)**: l'indirizzo di Bedrock nella regione AWS che chiami, che termina con `/anthropic`, per esempio `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`.
+- **Chiave API**: la chiave API di Bedrock.
+- **Modello**: l'id del profilo di inferenza, per esempio `eu.anthropic.claude-haiku-5-5`. Bedrock non elenca qui i suoi modelli, quindi **Carica i modelli del server** non compare. Un profilo che inizia con `eu.` tiene i dati nell'UE; **Nell'UE** in **Dove tratta i dati** viene rifiutato per un profilo `global.` o `us.` e per una regione fuori dall'UE (Londra o Zurigo, per esempio).
+- **Utilizzabile fino al**: il giorno in cui scade la chiave API.
+- **Prova la connessione** dice in parole semplici cosa correggere su AWS (la chiave, i suoi permessi, l'accesso al modello, l'id del profilo).
+- Claude su Bedrock non ha lo strumento di ricerca web: un assistente che cerca nei siti ufficiali ha bisogno di un altro modello che ce l'ha, e la **Verifica prima della pubblicazione** lo segnala.
 
 Per un **modello locale**, l'indirizzo deve essere raggiungibile dal server dell'assistente, non dal tuo computer: `localhost` indica il server dell'assistente stesso. I server della rete interna vanno inoltre autorizzati nella configurazione del server: rivolgiti all'assistenza tecnica. Fino ad allora il modello è indicato come «non chiamabile».
 

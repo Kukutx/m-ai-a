@@ -30,6 +30,8 @@ import {
   outsidePrivate,
   privateProblem,
   probeTarget,
+  regionOutsideEu,
+  targetError,
   targetProblem,
   testConnection,
   toModelConnection,
@@ -38,7 +40,7 @@ import {
   type ConnectionDeps,
 } from "../../models/connections.js";
 import { deleteModelOrder, listModelOrders, saveModelOrder } from "../../models/order.js";
-import { defaultRegion } from "../../models/region.js";
+import { defaultRegion, euSettingUntrue } from "../../models/region.js";
 import { hostingCountry } from "../../lib/vendor.js";
 import { param, route } from "../define.js";
 import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
@@ -97,13 +99,18 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "Addresses on a private network need OUTBOUND_ALLOW_PRIVATE_NETWORKS=true on the server (without it every connection counts as outside). A model outside your network, and Claude always, can serve " +
         "the `private` alias only with `trustedPrivate: true` (a provider your data-protection officer accepted); otherwise 400 with " +
         "`reason: \"private_external\"`. `region` (`eu`, `non_eu`, `unknown`) corrects where it processes the data when the default for its address is wrong; null keeps the default. " +
+        "`eu` is refused (400, `reason: \"region_outside_eu\"` at `region`) where AWS Bedrock's address and model are outside the EU by default: an AWS Region outside the EU, " +
+        "or an inference profile that may route outside it (`global.`, `us.`…, or `eu.` from London or Zurich). " +
+        "Claude with no `baseUrl` is Anthropic's API: an AWS Bedrock model id (`eu.anthropic.…`, `anthropic.…`) or Bedrock API key without its address is a 400 with `reason: \"bedrock_address_required\"` at `baseUrl`, " +
+        "and an AWS Bedrock address not ending in `/anthropic` one with `reason: \"bedrock_address_path\"`. " +
         "Other replicas load the change within 15 seconds.",
       auth: "admin", body: ModelConnectionInput, response: { status: 201, schema: ModelConnection },
     },
     async (c, { body }) => {
       const problem = targetProblem(body);
-      if (problem) throw badRequest(problem);
+      if (problem) throw targetError(problem);
       if (privateProblem(body, deps.allowPrivate)) throw outsidePrivate();
+      if (body.region === "eu" && euSettingUntrue(body)) throw regionOutsideEu();
       try {
         const row = await createConnection(deps, tid(c), body);
         await s.connections.refresh();
@@ -121,7 +128,9 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). Such a change also drops `trustedPrivate`, approved for the provider and origin it was given for, unless it sets `trustedPrivate: true` again (1.0.55); so does a change that sends `apiKey` (a new key or `null`), as the approval was given for the key saved then (1.0.56). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `apiKey`, `aliases` or `trustedPrivate`. " +
         "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default. " +
         "`expectedProvider` and `expectedBaseUrl`, as read, make the change hold only while the connection still calls them, checked under the lock the save takes: " +
-        "otherwise a 409 with `details.reason: \"destination_changed\"` and the current `provider` and `baseUrl`, and nothing is saved (1.0.56). Send them with a new `apiKey`: it then goes only where it was given for.",
+        "otherwise a 409 with `details.reason: \"destination_changed\"` and the current `provider` and `baseUrl`, and nothing is saved (1.0.56). Send them with a new `apiKey`: it then goes only where it was given for. " +
+        "The `region_outside_eu` rule of create applies to the result (with the stored region when the change does not set one) when the change sets `provider`, `baseUrl`, `model` or `region`; " +
+        "the address rules of create (`bedrock_address_required`, `bedrock_address_path`) apply to the result always. Both are checked again on the row as the save locks it.",
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
     async (c, { body }) => {
@@ -132,9 +141,10 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       const problem = targetProblem({
         provider: body.provider ?? current.provider,
         baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
+        model: body.model ?? current.model,
         apiKey: body.apiKey !== undefined ? body.apiKey : current.api_key_enc ? "stored" : null,
       });
-      if (problem) throw badRequest(problem);
+      if (problem) throw targetError(problem);
       const next = {
         provider: body.provider ?? current.provider,
         baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
@@ -180,6 +190,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/model-connections/models", tag: A, summary: "List the models a server offers",
       description:
         "Calls the server's model list (`GET {baseUrl}/models`; for Anthropic `GET /v1/models`) so the console can offer the names to pick from. " +
+        "Claude on AWS Bedrock has none: a 400 with `details.reason: \"no_model_list\"` (type the inference profile id). " +
         "A saved connection's key (`connectionId` without `apiKey`) is used only with its saved provider and origin, otherwise a 400 with `details[].reason: \"secret_origin_changed\"` (1.0.45).",
       auth: "admin", body: ModelConnectionProbe, response: { status: 200, schema: ModelList },
     },
