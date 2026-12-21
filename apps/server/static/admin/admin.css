@@ -211,6 +211,8 @@ input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 /* input:focus drops the outline: tick boxes and radios get it back for the keyboard. */
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .check{display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400}
+/* The box keeps its size beside a long label. */
+.check>input{flex:none}
 /* A list's tick box with more than a name (its code, a count, badges): on a phone those go to the next line, not
    past the edge, and the name stays beside its box. */
 label.check.parts{flex-wrap:wrap;row-gap:2px}
