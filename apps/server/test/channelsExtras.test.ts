@@ -256,7 +256,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [msg("+391040", null, { kind: "reopen" })]);
     await waitFor(() => sentTo(w, "+391040").length === 5, 10_000, "kept replies");
     expect(sentTo(w, "+391040").slice(2)).toEqual([T.joined.replace("{name}", "Marco"), "Marco: Your document is ready.", "Marco: And the receipt too."]);
-    await sleep(300);
+    await sleep(600);
+    // Nothing more: the press is neither a question nor a message the channel does not read.
+    expect(sentTo(w, "+391040")).toHaveLength(5);
     expect(model.requests.length).toBe(asked);
 
     // Off (the default): the reply waits, and nothing is sent.
