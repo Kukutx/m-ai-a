@@ -123,7 +123,7 @@ export const CJK_STOP: Readonly<Record<"zh" | "ja", { sequences: readonly string
 /**
  * Words that ask for something about whatever is being talked about, not a subject of their own, by what they ask
  * for: a cost, how to pay, opening hours and days, the place, contacts, dates and deadlines, documents and forms, the
- * application and its office, booking, online. A short follow-up made only of these and stop words ("e quanto costa?",
+ * application and its office, reductions and exemptions, booking, online. A short follow-up made only of these and stop words ("e quanto costa?",
  * "e gli orari?", "posso farla online?", "and the price?") goes on with the earlier topic, and a verified answer is
  * given for it only when its question asks the earlier topic's subject and the same kind of thing (runs/assist.ts).
  * Lowercase; a form without accents is left out too. `other` asks about the topic without saying what. Numbers count
@@ -131,98 +131,152 @@ export const CJK_STOP: Readonly<Record<"zh" | "ja", { sequences: readonly string
  */
 export const ATTRIBUTE_WORDS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   cost: {
-    it: ["costo", "costi", "costa", "costano", "prezzo", "prezzi", "tariffa", "tariffe", "importo", "importi", "spesa", "gratis", "gratuito", "gratuita"],
-    en: ["cost", "costs", "price", "prices", "fee", "fees", "charge", "charges", "free"],
-    es: ["coste", "costo", "costes", "costos", "precio", "precios", "tarifa", "tarifas", "gratis", "gratuito"],
-    fr: ["coût", "coûts", "prix", "tarif", "tarifs", "gratuit", "gratuite"],
-    de: ["kosten", "kostet", "preis", "preise", "gebühr", "gebühren", "kostenlos"],
-    pt: ["custo", "custos", "preço", "preços", "taxa", "taxas", "grátis", "gratuito"],
+    it: ["costo", "costi", "costa", "costano", "costare", "prezzo", "prezzi", "tariffa", "tariffe", "importo", "importi", "spesa", "spese", "spende",
+      "spendo", "spendere", "viene", "vengono", "euro", "gratis", "gratuito", "gratuita", "caro", "cara", "cari", "care"],
+    en: ["cost", "costs", "price", "prices", "pricing", "fee", "fees", "charge", "charges", "much", "free", "expensive"],
+    es: ["coste", "costo", "costes", "costos", "cuesta", "cuestan", "cuánto", "cuánta", "precio", "precios", "tarifa", "tarifas", "gratis", "gratuito",
+      "caro", "cara"],
+    fr: ["coût", "coûts", "coûte", "coûtent", "combien", "prix", "tarif", "tarifs", "gratuit", "gratuite", "cher", "chère"],
+    de: ["kosten", "kostet", "viel", "preis", "preise", "gebühr", "gebühren", "kostenlos", "teuer"],
+    pt: ["custo", "custos", "custa", "custam", "preço", "preços", "taxa", "taxas", "grátis", "gratuito", "caro", "cara"],
   },
   payment: {
-    it: ["pagare", "paga", "pago", "pagano", "pagamento", "pagamenti", "pagopa", "bollettino", "bonifico", "contanti", "bancomat"],
-    en: ["pay", "paying", "payment", "payments"],
-    es: ["pagar", "pago", "pagos"],
-    fr: ["payer", "paiement", "paiements"],
-    de: ["zahlen", "bezahlen", "zahlung"],
-    pt: ["pagar", "pagamento", "pagamentos"],
+    it: ["pagare", "paga", "pago", "paghi", "pagano", "pagamento", "pagamenti", "pagopa", "bollettino", "bonifico", "contanti", "bancomat", "banca",
+      "banche", "posta", "poste", "tabaccheria", "tabaccherie"],
+    en: ["pay", "paying", "paid", "payment", "payments", "bank", "banks", "post"],
+    es: ["pagar", "pago", "pagas", "paga", "pagos", "banco", "bancos", "correos"],
+    fr: ["payer", "paie", "paye", "paiement", "paiements", "banque", "banques", "poste"],
+    de: ["zahlen", "zahle", "zahlt", "bezahlen", "bezahle", "bezahlt", "zahlung", "bank", "banken", "post"],
+    pt: ["pagar", "pago", "paga", "pagamento", "pagamentos", "banco", "bancos", "correios"],
   },
   hours: {
-    it: ["orari", "orario", "apertura", "aperto", "aperta", "aperti", "apre", "aprono", "chiuso", "chiusa", "chiusi", "chiusura", "chiude",
+    it: ["orari", "orario", "ora", "ore", "apertura", "aperto", "aperta", "aperti", "apre", "aprono", "chiuso", "chiusa", "chiusi", "chiusura", "chiude",
       "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "oggi", "domani", "mattina", "pomeriggio", "sera"],
-    en: ["hours", "opening", "open", "opens", "closed", "closes", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    en: ["hours", "times", "time", "timetable", "opening", "open", "opens", "closed", "closes", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
       "today", "tomorrow", "morning", "afternoon", "evening"],
-    es: ["horario", "horarios", "apertura", "abierto", "abierta", "cerrado", "cerrada", "lunes", "martes", "miércoles", "jueves", "viernes",
+    es: ["horario", "horarios", "hora", "horas", "abre", "cierra", "apertura", "abierto", "abierta", "cerrado", "cerrada", "lunes", "martes", "miércoles", "jueves", "viernes",
       "sábado", "domingo", "hoy", "mañana"],
-    fr: ["horaires", "horaire", "ouverture", "ouvert", "ouverte", "fermé", "fermée", "lundi", "mardi", "mercredi", "jeudi", "vendredi",
+    fr: ["horaires", "horaire", "heure", "heures", "ouvre", "ouverture", "ouvert", "ouverte", "fermé", "fermée", "lundi", "mardi", "mercredi", "jeudi", "vendredi",
       "samedi", "dimanche", "aujourd", "demain"],
-    de: ["öffnungszeiten", "geöffnet", "geschlossen", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "heute", "morgen"],
-    pt: ["horário", "horários", "aberto", "aberta", "fechado", "fechada", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo", "hoje", "amanhã"],
+    de: ["öffnungszeiten", "uhr", "öffnet", "geöffnet", "geschlossen", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "heute", "morgen"],
+    pt: ["horário", "horários", "hora", "horas", "abre", "aberto", "aberta", "fechado", "fechada", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo", "hoje", "amanhã"],
   },
   place: {
-    it: ["indirizzo", "sede", "sedi", "sportello", "ufficio", "uffici"],
-    en: ["address", "location", "office"],
-    es: ["dirección", "oficina"],
-    fr: ["adresse", "bureau"],
-    de: ["adresse", "anschrift", "amt"],
-    pt: ["endereço", "escritório"],
+    it: ["indirizzo", "sede", "sedi", "sportello", "sportelli", "ufficio", "uffici", "trova", "trovano", "trovo", "luogo"],
+    en: ["address", "location", "located", "office", "find", "where"],
+    es: ["dirección", "oficina", "encuentra", "encuentro", "está"],
+    fr: ["adresse", "bureau", "trouve", "situé", "située"],
+    de: ["adresse", "anschrift", "amt", "finde", "befindet"],
+    pt: ["endereço", "escritório", "fica", "encontra"],
   },
   contact: {
-    it: ["telefono", "numero", "email", "mail", "pec", "contatti", "contatto", "rivolgo", "rivolgermi", "rivolgersi", "rivolgere"],
-    en: ["phone", "number", "email", "contact", "contacts"],
+    it: ["telefono", "numero", "email", "mail", "pec", "contatti", "contatto", "contattare", "rivolgo", "rivolgermi", "rivolgersi", "rivolgere"],
+    en: ["phone", "number", "email", "contact", "contacts", "call"],
     es: ["teléfono", "correo", "contacto"],
     fr: ["téléphone", "courriel", "contact"],
     de: ["telefon", "email", "kontakt"],
     pt: ["telefone", "contato", "contacto"],
   },
   dates: {
-    it: ["scadenza", "scadenze", "scade", "scadono", "entro", "termine", "termini", "data", "date", "giorni", "giorno", "tempi", "durata"],
-    en: ["deadline", "deadlines", "until", "date", "dates", "day", "days"],
-    es: ["plazo", "plazos", "fecha", "fechas", "días"],
-    fr: ["délai", "délais", "avant", "date", "dates", "jours", "jour"],
-    de: ["frist", "fristen", "datum", "termin", "termine", "tage"],
-    pt: ["prazo", "prazos", "data", "datas", "dias"],
+    it: ["scadenza", "scadenze", "scade", "scadono", "entro", "fino", "termine", "termini", "data", "date", "giorni", "giorno", "tempo", "tempi",
+      "durata", "settimana", "settimane", "mese", "mesi", "mensile", "anno", "anni", "annuale"],
+    en: ["deadline", "deadlines", "until", "date", "dates", "day", "days", "long", "week", "weeks", "month", "months", "monthly", "year", "years"],
+    es: ["plazo", "plazos", "fecha", "fechas", "días", "tarda", "semana", "mes", "meses", "año", "años"],
+    fr: ["délai", "délais", "avant", "date", "dates", "jours", "jour", "temps", "semaine", "mois", "an", "année"],
+    de: ["frist", "fristen", "datum", "termin", "termine", "tage", "lange", "woche", "monat", "jahr"],
+    pt: ["prazo", "prazos", "data", "datas", "dias", "demora", "semana", "mês", "meses", "ano", "anos"],
   },
   documents: {
-    it: ["documenti", "documento", "moduli", "modulo", "modulistica", "requisiti", "allegati", "allegato"],
-    en: ["documents", "document", "forms", "form", "requirements"],
-    es: ["documentos", "documento", "formulario", "requisitos"],
-    fr: ["documents", "document", "formulaire", "conditions"],
-    de: ["unterlagen", "dokumente", "formular", "formulare", "voraussetzungen"],
-    pt: ["documentos", "documento", "formulário", "requisitos"],
+    it: ["documenti", "documento", "moduli", "modulo", "modulistica", "requisiti", "allegati", "allegato", "serve", "servono", "occorre", "occorrono",
+      "bisogna", "necessario", "necessari", "portare"],
+    en: ["documents", "document", "forms", "form", "requirements", "need", "needed", "bring"],
+    es: ["documentos", "documento", "formulario", "requisitos", "necesito", "necesita", "falta"],
+    fr: ["documents", "document", "formulaire", "conditions", "faut", "besoin"],
+    de: ["unterlagen", "dokumente", "formular", "formulare", "voraussetzungen", "brauche", "brauchen", "benötige"],
+    pt: ["documentos", "documento", "formulário", "requisitos", "preciso", "precisa"],
   },
   application: {
-    it: ["domanda", "domande", "richiesta", "richieste", "pratica", "procedura", "rinnovo", "rinnovare", "ritiro", "ritirare"],
-    en: ["application", "apply", "request", "renew", "renewal"],
-    es: ["solicitud", "solicitar", "renovar", "renovación"],
-    fr: ["demande", "demander", "renouveler", "renouvellement"],
-    de: ["antrag", "beantragen", "verlängern", "verlängerung"],
-    pt: ["pedido", "pedir", "renovar", "renovação"],
+    it: ["domanda", "domande", "richiesta", "richieste", "pratica", "procedura", "rinnovo", "rinnovare", "ritiro", "ritirare", "iscrizione",
+      "iscrizioni", "iscrivere", "iscriversi", "iscrivo", "chiedere", "chiede", "chiedo", "richiedere", "richiede", "richiedo", "ottenere", "ottiene",
+      "ottengo", "presentare", "presenta", "presento", "inviare", "invia", "invio"],
+    en: ["application", "apply", "request", "renew", "renewal", "obtain", "submit", "send"],
+    es: ["solicitud", "solicitar", "solicito", "pedir", "pido", "renovar", "renovación", "obtener", "obtengo", "presentar"],
+    fr: ["demande", "demander", "renouveler", "renouvellement", "obtenir", "obtiens", "envoyer", "déposer"],
+    de: ["antrag", "beantragen", "beantrage", "verlängern", "verlängerung", "bekomme", "erhalte", "einreichen"],
+    pt: ["pedido", "pedir", "peço", "renovar", "renovação", "obter", "obtenho", "enviar"],
   },
   booking: {
-    it: ["prenotare", "prenota", "prenotazione", "appuntamento"],
+    it: ["prenotare", "prenota", "prenoto", "prenotarsi", "prenotazione", "appuntamento"],
     en: ["book", "booking", "appointment"],
     es: ["reservar", "cita"],
     fr: ["rendez"],
     de: ["termin"],
     pt: ["agendamento"],
   },
-  online: { it: ["online"], en: ["online"], es: ["online"], fr: ["online"], de: ["online"], pt: ["online"] },
-  other: { it: ["farla", "farlo", "farle", "farli", "farne"] },
+  reductions: {
+    it: ["agevolazioni", "agevolazione", "riduzioni", "riduzione", "esenzioni", "esenzione", "sconto", "sconti", "agevolata", "agevolate", "ridotta", "ridotte"],
+    en: ["reductions", "reduction", "discount", "discounts", "exemption", "exemptions", "concession", "concessions", "reduced"],
+    es: ["descuento", "descuentos", "reducción", "reducciones", "exención", "exenciones", "bonificación", "bonificaciones"],
+    fr: ["réduction", "réductions", "exonération", "exonérations", "remise", "remises"],
+    de: ["ermäßigung", "ermäßigungen", "befreiung", "rabatt"],
+    pt: ["desconto", "descontos", "redução", "reduções", "isenção", "isenções"],
+  },
+  online: { it: ["online"], en: ["online"], es: ["online", "línea"], fr: ["online", "ligne"], de: ["online"], pt: ["online"] },
+  other: {
+    it: ["farla", "farlo", "farle", "farli", "farne", "fare", "faccio", "fa", "fanno", "funziona", "funzionano", "vale", "valgono", "vuole", "vogliono",
+      "anche", "invece", "solo", "info", "informazioni", "ok", "grazie", "allora"],
+    en: ["about", "get", "it", "info", "information", "also", "instead", "only", "ok", "thanks", "then", "works", "work"],
+    es: ["funciona", "hacer", "hago", "información", "también", "solo", "gracias", "entonces"],
+    fr: ["ça", "ca", "fonctionne", "faire", "fais", "aussi", "seulement", "merci", "alors", "vaut", "valable"],
+    de: ["auch", "funktioniert", "machen", "mache", "nur", "danke", "dann", "geht", "gilt", "gelten"],
+    pt: ["funciona", "fazer", "faço", "também", "só", "obrigado", "então"],
+  },
 };
 
 /**
- * A follow-up that starts with one of these ("e per i pensionati?", "and for students?", "e se sono straniero?")
- * narrows the earlier request to whom or what case it is for, rather than asking about another subject: the earlier
- * service's page stays with it (runs/assist.ts). `lead` may come before (and, but). Lowercase, also without accents.
+ * Question words that ask for an attribute of what is being talked about: "dove?" a place, "quando?" a date or the
+ * hours. The search drops them as stop words; a follow-up made of them asks about the earlier topic (runs/assist.ts).
  */
-export const QUALIFIER_WORDS: Readonly<Record<string, { lead: readonly string[]; words: readonly string[] }>> = {
-  it: { lead: ["e", "ed", "ma"], words: ["per", "se", "nel", "nei", "in"] },
-  en: { lead: ["and", "but"], words: ["for", "if", "in"] },
-  es: { lead: ["y", "e", "pero"], words: ["para", "si", "en"] },
-  fr: { lead: ["et", "mais"], words: ["pour", "si", "en"] },
-  de: { lead: ["und", "aber"], words: ["für", "fur", "wenn", "falls", "bei"] },
-  pt: { lead: ["e", "mas"], words: ["para", "se", "em"] },
+export const QUESTION_WORD_KINDS: Readonly<Record<string, readonly string[]>> = {
+  dove: ["place"], where: ["place"], donde: ["place"], ou: ["place"], wo: ["place"], onde: ["place"],
+  quando: ["dates", "hours"], when: ["dates", "hours"], cuando: ["dates", "hours"], quand: ["dates", "hours"], wann: ["dates", "hours"],
 };
+
+/**
+ * Words that say what kind of body something is, not which one ("servizio", "comunale"): never enough on their own to
+ * tell that a page or a verified answer is about the earlier service (runs/assist.ts). Lowercase, without accents.
+ */
+export const GENERIC_SUBJECT_WORDS: readonly string[] = [
+  "comune", "comuni", "comunale", "comunali", "servizio", "servizi", "municipale", "municipio", "cittadino", "cittadini", "pubblico", "pubblica",
+  "pubblici", "pubbliche", "settore", "area", "service", "services", "city", "council", "municipal", "public", "town", "servicio", "servicios",
+  "ayuntamiento", "publico", "mairie", "commune", "communal", "communale", "publique", "gemeinde", "stadt", "dienst", "dienste", "servico",
+  "servicos", "camara",
+];
+
+/**
+ * Words that say who something is for (pensioners, students, residents, families): a follow-up that names only these
+ * ("e per i pensionati?", "and for students?") asks the earlier question for them, never a new topic (runs/assist.ts).
+ * Lowercase, without accents; plurals and singulars are matched as such.
+ */
+export const GROUP_WORDS: readonly string[] = [
+  "pensionati", "pensionato", "pensionata", "pensionate", "anziani", "anziano", "anziana", "anziane", "studenti", "studente", "studentessa",
+  "studentesse", "stranieri", "straniero", "straniera", "straniere", "residenti", "residente", "disabili", "disabile", "invalidi", "invalido",
+  "famiglie", "famiglia", "figli", "figlio", "figlia", "figlie", "bambini", "bambino", "bambina", "bambine", "minori", "minore", "minorenni",
+  "giovani", "giovane", "ragazzi", "ragazzo", "ragazza", "ragazze", "lavoratori", "lavoratore", "disoccupati", "disoccupato", "genitori",
+  "genitore", "neonati", "nonni", "over", "numerose", "numerosa", "numerosi", "monoparentali", "monogenitoriali",
+  "pensioners", "pensioner", "seniors", "senior", "elderly", "retirees", "retired", "students", "student", "foreigners", "foreigner",
+  "residents", "resident", "nonresidents", "disabled", "families", "family", "children", "child", "kids", "minors", "minor", "young", "youth",
+  "workers", "unemployed", "parents", "parent",
+  "jubilados", "jubilado", "pensionistas", "pensionista", "mayores", "ancianos", "estudiantes", "estudiante", "extranjeros", "extranjero",
+  "residentes", "discapacitados", "familias", "familia", "hijos", "hijo", "ninos", "nino", "menores", "jovenes", "trabajadores",
+  "desempleados", "padres",
+  "retraites", "retraite", "etudiants", "etudiant", "etrangers", "etranger", "handicapes", "familles", "enfants",
+  "enfant", "mineurs", "jeunes", "travailleurs", "chomeurs",
+  "rentner", "rentnerin", "senioren", "studenten", "studierende", "auslander", "einwohner", "bewohner", "behinderte", "familien", "familie",
+  "kinder", "minderjahrige", "jugendliche", "arbeitnehmer", "arbeitslose", "eltern",
+  "aposentados", "aposentado", "idosos", "estudantes", "estrangeiros", "deficientes", "filhos", "criancas", "jovens",
+  "trabalhadores", "desempregados",
+];
 
 /**
  * The keyword search's own, shorter list (questions only; documents keep every word). Its filter

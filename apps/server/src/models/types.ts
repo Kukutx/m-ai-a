@@ -68,6 +68,11 @@ export interface SourcePassage {
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /**
+   * Given to a model as context only (the earlier service's page for a follow-up that names something else,
+   * runs/assist.ts): an answer that only quotes never quotes it.
+   */
+  context?: boolean | undefined;
+  /**
    * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
    * Not in the index: read when the question was asked.
    */

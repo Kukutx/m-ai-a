@@ -717,7 +717,7 @@ export class RunExecutor {
       const turn =
         a.source_ids.length && !termHit
           ? await timeInto(timings, "retrievalMs", () =>
-              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log }),
+              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log, forModel: models.hasLanguageModel(a.model_alias) }),
             )
           : null;
       const sources: SourcePassage[] = turn?.sources ?? [];
