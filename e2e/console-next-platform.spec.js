@@ -5,7 +5,8 @@
 // with text at 125 %. With PLATFORM_SHOTS set to a folder, also on a 4K screen at 150 %, each in light and dark, and
 // each page is photographed there. How we look after each customer («Managed by us» or «Status only») shows on the
 // customers' board and changes with the operator's code; entering a managed customer's console opens a new tab that
-// signs in from the page that opened it, under a banner that says so.
+// signs in from the page that opened it, under a banner that says so. A customer's lifecycle: suspending and
+// scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { clearSignInLimits, expect, seed, test as base } from "./helpers.js";
@@ -153,6 +154,14 @@ const GRANTS = [
   grant("spg_4", "ten_e2e_4", "Camera di commercio di esempio", { hours: 1, reason: "Controllo delle fonti", status: "denied", requestedAt: at(9 * DAY), requestExpiresAt: at(8 * DAY), decidedAt: at(9 * DAY), decidedBy: "Proprietaria di esempio" }),
 ];
 
+const RECOVERIES = [
+  {
+    id: "rec_1", tenantId: "ten_e2e_1", status: "waiting", email: "proprietaria@example.org", newAddress: false, writtenRequest: null,
+    reason: "Nessun proprietario riesce ad accedere", ticket: "T-2077", requestedBy: "Operatrice di esempio", requestedAt: at(3 * HOUR),
+    approvedBy: null, approvedAt: null, sendAfter: at(-21 * HOUR), sentAt: null, cancelledBy: null, cancelledAt: null,
+  },
+];
+
 const operator = (id, email, name, role, over) => ({ id, email, name, role, disabled: false, lastLoginAt: at(HOUR), createdAt: at(200 * DAY), updatedAt: at(20 * DAY), secondFactors: ["totp"], password: true, sso: false, ...over });
 const OPERATORS = [
   operator("usr_op1", "operatrice@example.org", "Operatrice di esempio", "platform_owner", { lastLoginAt: at(10 * 60_000), secondFactors: ["totp", "passkey"] }),
@@ -204,6 +213,7 @@ const SUPPORT_SESSION = "ga_sp_e2e_example";
 async function asOperator(page) {
   const changed = [];
   const entered = [];
+  const lifecycle = [];
   const managementOf = new Map();
   const now = (c) => ({ ...c, management: managementOf.get(c.id) ?? c.management });
   await page.route("**/v1/admin/me", async (route) => {
@@ -243,10 +253,24 @@ async function asOperator(page) {
       }
       return notFound();
     }
+    const life = /^\/tenants\/([^/]+)\/(recoveries|token-ceiling|deletion)$/.exec(p);
+    if (life) {
+      const c = CUSTOMERS.find((x) => x.id === life[1]);
+      if (!c) return notFound();
+      const req = route.request();
+      if (life[2] === "recoveries" && req.method() === "GET") return json({ items: RECOVERIES.filter((r) => r.tenantId === c.id) });
+      lifecycle.push({ id: c.id, method: req.method(), path: life[2], body: req.postData() ? req.postDataJSON() : null, code: req.headers()["x-m-ai-a-code"] ?? null });
+      return json(now(c));
+    }
     const one = /^\/tenants\/([^/]+)(\/sign-in-policy)?$/.exec(p);
     if (one) {
       const c = CUSTOMERS.find((x) => x.id === one[1]);
       if (!c) return notFound();
+      const req = route.request();
+      if (!one[2] && (req.method() === "PATCH" || req.method() === "DELETE")) {
+        lifecycle.push({ id: c.id, method: req.method(), path: "", body: req.postDataJSON(), code: req.headers()["x-m-ai-a-code"] ?? null });
+        return json(now(c), req.method() === "DELETE" ? 202 : 200);
+      }
       if (one[2]) return json({ policy: { ...RULES, preset: "standard" }, chosen: false, floor: RULES, presets: PRESETS, withoutSecondFactor: 3 });
       return json(now(c));
     }
@@ -266,7 +290,7 @@ async function asOperator(page) {
     if (p === "/keys") return json({ items: KEYS });
     return notFound();
   });
-  return { changed, entered };
+  return { changed, entered, lifecycle };
 }
 
 /** Nothing is wider than the screen; when something is, the message names the innermost parts that stick out. */
@@ -291,6 +315,8 @@ const PAGES = [
   ["customer-usage", "/console/platform/customers/ten_e2e_1/usage", /^Comune di esempio$/],
   ["customer-settings", "/console/platform/customers/ten_e2e_1/settings", /^Comune di esempio$/],
   ["customer-suspended", "/console/platform/customers/ten_e2e_5/overview", /^Ente parco di esempio$/],
+  ["customer-suspended-settings", "/console/platform/customers/ten_e2e_5/settings", /^Ente parco di esempio$/],
+  ["customer-deletion-settings", "/console/platform/customers/ten_e2e_6/settings", /^Consorzio di esempio per i servizi sociali con un nome molto lungo$/],
   ["access", "/console/platform/access", /^(Support access|Accesso di assistenza)$/],
   ["operators", "/console/platform/operators", /^(Operators|Operatori del fornitore)$/],
   ["log", "/console/platform/log", /^(Platform log|Registro della piattaforma)$/],
@@ -486,4 +512,75 @@ test.describe("how the provider looks after each customer", () => {
     await expect(page.getByRole("link", { name: "Vai alla console" })).toBeVisible();
     await shot(page, "entry-alone");
   });
+});
+
+test.describe("a customer's lifecycle", () => {
+  test.use({ locale: "it-IT" });
+  const CODE = "Codice dell'app di autenticazione";
+  const SIZES_SHOT = SHOTS ? SIZES.filter(([s]) => s === "1366" || s === "phone-390-125") : SIZES.filter(([s]) => s === "1366");
+  for (const [size, use] of SIZES_SHOT) {
+    test.describe(size, () => {
+      test.use(use);
+      /** With PLATFORM_SHOTS: a picture of this step, in "lifecycle-<size>". */
+      const shot = async (page, name) => {
+        if (!SHOTS) return;
+        const dir = join(SHOTS, `lifecycle-${size}`);
+        mkdirSync(dir, { recursive: true });
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+        await page.screenshot({ path: join(dir, `${name}.png`), fullPage: !(await page.getByRole("dialog").count()) });
+      };
+
+      test("suspending sends the reason, the note and the code; the deletion the exact name, the reason and the code; the ceiling its value", async ({ page }) => {
+        test.setTimeout(120_000);
+        const sent = await asOperator(page);
+        await signIn(page, "/console/");
+        await go(page, "/console/platform/customers/ten_e2e_2/settings");
+        await expect(page.getByRole("heading", { level: 1, name: "Unione dei comuni di esempio" })).toBeVisible();
+        await shot(page, "settings-active");
+        await page.getByRole("button", { name: "Sospendi" }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("radio", { name: "Contratto terminato" }).click();
+        await dialog.getByLabel("Nota").fill("Contratto non rinnovato");
+        const suspend = dialog.getByRole("button", { name: "Sospendi" });
+        await expect(suspend).toBeDisabled();
+        await dialog.getByLabel(CODE).fill("123456");
+        await expect(suspend).toBeEnabled();
+        await fits(page, "suspend dialog");
+        await shot(page, "suspend-dialog");
+        await suspend.click();
+        await expect(dialog).toBeHidden();
+        expect(sent.lifecycle).toEqual([
+          { id: "ten_e2e_2", method: "PATCH", path: "", body: { status: "suspended", suspensionReason: { category: "contract_ended", text: "Contratto non rinnovato" } }, code: "123456" },
+        ]);
+
+        await go(page, "/console/platform/customers/ten_e2e_5/settings");
+        await expect(page.getByRole("heading", { level: 1, name: "Ente parco di esempio" })).toBeVisible();
+        await page.getByRole("button", { name: "Programma l'eliminazione" }).click();
+        const schedule = dialog.getByRole("button", { name: "Programma l'eliminazione" });
+        await dialog.getByLabel("Scrivi il nome del cliente per confermare").fill("Ente parco di esempio");
+        await dialog.getByLabel("Motivo").fill("Contratto terminato");
+        await dialog.getByLabel(CODE).fill("654321");
+        await expect(schedule).toBeEnabled();
+        await fits(page, "deletion dialog");
+        await shot(page, "delete-dialog");
+        await schedule.click();
+        await expect(dialog).toBeHidden();
+        expect(sent.lifecycle[1]).toEqual({ id: "ten_e2e_5", method: "DELETE", path: "", body: { confirmName: "Ente parco di esempio", reason: "Contratto terminato" }, code: "654321" });
+
+        await go(page, "/console/platform/customers/ten_e2e_1/usage");
+        await expect(page.getByRole("heading", { level: 1, name: "Comune di esempio" })).toBeVisible();
+        await page.getByRole("button", { name: "Modifica" }).click();
+        await dialog.getByLabel("Token al giorno").fill("3000000");
+        await fits(page, "ceiling dialog");
+        await shot(page, "ceiling-dialog");
+        await dialog.getByRole("button", { name: "Salva" }).click();
+        await expect(dialog).toBeHidden();
+        expect(sent.lifecycle[2]).toEqual({ id: "ten_e2e_1", method: "PUT", path: "token-ceiling", body: { dailyTokenCeiling: 3_000_000 }, code: null });
+
+        await go(page, "/console/platform/customers/ten_e2e_1/people");
+        await expect(page.getByText("proprietaria@example.org")).toBeVisible();
+        await shot(page, "people-recovery");
+      });
+    });
+  }
 });
