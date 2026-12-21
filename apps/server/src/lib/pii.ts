@@ -21,19 +21,63 @@ export const hasPiiPlaceholder = (text: string): boolean => PLACEHOLDER_LIST.som
 
 /** Other names a model may give a placeholder when it copies or translates it, short ones too. */
 const PLACEHOLDER_WORDS: Record<PiiKind, readonly string[]> = {
-  email: ["e-mail", "mail", "pec", "email address", "e-mail address", "indirizzo email", "indirizzo e-mail", "indirizzo di posta", "indirizzo di posta elettronica", "posta elettronica"],
-  taxId: ["cf", "tax code", "tax number", "tax id number", "fiscal code", "codice fiscale", "it fiscal code"],
-  iban: ["conto", "conto corrente", "bank account", "iban number", "iban code", "codice iban"],
-  vat: ["piva", "vat number", "vat id", "partita iva", "it vat code"],
-  card: ["carta", "card number", "credit card", "credit card number", "carta di credito", "numero di carta", "numero carta", "numero della carta"],
-  phone: ["tel", "cell", "cellulare", "mobile", "telephone", "phone number", "telephone number", "mobile number", "telefono", "telefono cellulare", "numero di telefono", "numero di cellulare"],
+  email: [
+    "e-mail", "mail", "pec", "email address", "e-mail address",
+    "indirizzo email", "indirizzo e-mail", "indirizzo di posta", "indirizzo di posta elettronica", "posta elettronica",
+    "电子邮件", "电子邮箱", "邮箱地址",
+    "e-mail-adresse", "email-adresse",
+    "adresse email", "adresse e-mail", "adresse électronique",
+    "correo electrónico", "dirección de correo", "dirección de correo electrónico",
+  ],
+  taxId: [
+    "cf", "tax code", "tax number", "tax id number", "fiscal code", "codice fiscale", "it fiscal code",
+    "税号", "纳税人识别号",
+    "steuernummer", "steuer-id",
+    "numéro fiscal", "identifiant fiscal",
+    "número fiscal", "código fiscal",
+  ],
+  iban: [
+    "conto", "conto corrente", "bank account", "iban number", "iban code", "codice iban",
+    "银行账号", "银行账户",
+    "bankkonto", "iban-nummer",
+    "compte bancaire", "numéro iban",
+    "cuenta bancaria", "número iban",
+  ],
+  vat: [
+    "piva", "vat number", "vat id", "partita iva", "it vat code",
+    "增值税号",
+    "ust-idnr", "umsatzsteuer-id",
+    "numéro de tva",
+    "número de iva",
+  ],
+  card: [
+    "carta", "card number", "credit card", "credit card number", "carta di credito", "numero di carta", "numero carta", "numero della carta",
+    "银行卡号", "信用卡号",
+    "kreditkartennummer", "kartennummer",
+    "numéro de carte", "carte de crédit",
+    "número de tarjeta", "tarjeta de crédito",
+  ],
+  phone: [
+    "tel", "cell", "cellulare", "mobile", "telephone", "phone number", "telephone number", "mobile number", "telefono", "telefono cellulare", "numero di telefono", "numero di cellulare",
+    "电话号码", "手机号码", "联系电话",
+    "telefonnummer", "handynummer", "mobilnummer",
+    "numéro de téléphone", "téléphone",
+    "número de teléfono", "teléfono",
+  ],
 };
 /** Words that say a detail was hidden: alone ("[redacted]", "[PII]") or with a name ("[email hidden]", "[REDACTED: email]"). */
 const HIDDEN_WORDS = [
   ...["redacted", "hidden", "masked", "removed", "omitted", "anonymized", "anonymised", "for privacy"],
   ...["oscurato", "oscurata", "nascosto", "nascosta", "omesso", "omessa", "rimosso", "rimossa", "anonimizzato", "anonimizzata", "per privacy"],
+  ...["已隐藏", "已脱敏", "已遮蔽", "已移除", "已省略", "已匿名化"],
+  ...["verborgen", "ausgeblendet", "geschwärzt", "entfernt", "anonymisiert"],
+  ...["masqué", "caché", "supprimé", "anonymisé"],
+  ...["oculto", "enmascarado", "eliminado", "anonimizado"],
 ];
-const HIDDEN_ALONE = [...HIDDEN_WORDS, "pii", "dato oscurato", "dati oscurati", "dato nascosto", "dato personale", "dati personali", "personal data"];
+const HIDDEN_ALONE = [
+  ...HIDDEN_WORDS, "pii", "dato oscurato", "dati oscurati", "dato nascosto", "dato personale", "dati personali", "personal data",
+  "隐私信息", "个人信息", "个人数据",
+];
 /** Whose detail it is, before or after a name ("[your email]", "[la sua email]", "[telefono del cittadino]"). */
 const OWNER_BEFORE = [
   ...["your", "user", "users", "visitor", "visitors", "customer", "customers", "citizen", "citizens"],
