@@ -129,3 +129,28 @@ test("a feed's own sizing does not change a website's pages and sync", async ({ 
   await expect(pages).toHaveValue("100");
   await expect(sync).toHaveValue("24");
 });
+
+test("a page size left from another kind of pagination does not block an API source", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "knowledge");
+  const add = await addKnowledge(page);
+  await add.getByLabel("Type").selectOption("api");
+  await add.getByLabel(/^Name/).fill("API pagination e2e");
+  await add.getByRole("textbox", { name: "URL", exact: true }).fill("https://api.example.invalid/news");
+  await add.getByLabel("Title field").fill("title");
+  await add.getByLabel("Content fields").fill("body");
+  const pagination = add.getByLabel("Pagination", { exact: true });
+  const size = add.getByLabel("Page size (optional)");
+  await pagination.selectOption("page");
+  await size.fill("1001");
+  expect(await size.evaluate((i) => i.validity.valid)).toBe(false);
+  // No pagination: the page size is hidden and off, and the form can be sent.
+  await pagination.selectOption("none");
+  await expect(size).toBeHidden();
+  expect(await add.locator('input[name="config.pagination.size"]').evaluate((i) => ({ off: i.disabled, checked: i.willValidate }))).toEqual({ off: true, checked: false });
+  expect(await add.locator("form").first().evaluate((f) => f.checkValidity())).toBe(true);
+  // Page numbers again: the size is back, as typed, and checked.
+  await pagination.selectOption("page");
+  await expect(size).toHaveValue("1001");
+  expect(await size.evaluate((i) => i.validity.valid)).toBe(false);
+});

@@ -944,15 +944,19 @@ function apiSettings(s, currentUrl) {
   const sizeFields = row(field(tx("Page size parameter (optional)"), f.sizeParam), field(tx("Page size (optional)"), f.size, tx("A shorter page is the last one.")));
   const cursorField = field(tx("Cursor in the response"), f.cursorPath, tx("Dotted path of the next cursor."));
   const nextField = field(tx("Next page URL in the response"), f.nextPath, tx("Dotted path of the next page's address."));
+  // Off while the form is for another type of source (show below); an edit form is always for an API.
+  let active = true;
   const showPagination = () => {
     const t = f.pagination.value;
     paramField.hidden = !["page", "offset", "cursor"].includes(t);
     f.param.placeholder = { page: "page", offset: "offset", cursor: "cursor" }[t] ?? "";
     sizeFields.hidden = !["page", "offset", "cursor"].includes(t);
     cursorField.hidden = t !== "cursor";
-    f.cursorPath.required = t === "cursor";
+    f.cursorPath.required = active && t === "cursor";
     nextField.hidden = t !== "nextUrl";
-    f.nextPath.required = t === "nextUrl";
+    f.nextPath.required = active && t === "nextUrl";
+    // The fields of another kind of pagination are off too: a page size left from it does not block the save.
+    for (const part of [paramField, sizeFields, cursorField, nextField]) applies(active && !part.hidden, part);
   };
   f.pagination.addEventListener("change", showPagination);
   showPagination();
@@ -1068,8 +1072,8 @@ function apiSettings(s, currentUrl) {
       applies(on, el, more);
       f.title.required = on;
       f.body.required = on;
-      f.cursorPath.required = on && f.pagination.value === "cursor";
-      f.nextPath.required = on && f.pagination.value === "nextUrl";
+      active = on;
+      showPagination();
     },
   };
 }
