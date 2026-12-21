@@ -374,6 +374,10 @@ describe("short follow-ups (unit)", () => {
     for (const question of ["Dove devo andare?", "Where do I go?", "Wo muss ich hin?", "Wie viel zahlt man im Jahr?", "Jusqu'à quand puis-je l'inscrire ?", "What's the last day to apply?"]) {
       expect(await turn(PARKING, question, [gym], [parking]), question).toEqual(["parking"]);
     }
+    // Not even a page titled by such a word, when the earlier topic's page has it: the parking permit's office.
+    const office = passage("office", "Per il permesso bisogna andare all'ufficio mobilità.", { documentId: "doc_parking", title: "Permesso di sosta per residenti" });
+    const walk = passage("walk", "Andare a piedi fa bene.", { documentId: "doc_walk", title: "Andare a piedi" });
+    expect(await turn(PARKING, "Dove devo andare?", [walk], [office])).toEqual(["office"]);
     // A thing it names (after an article or a preposition) with no page titled by it: nothing, never the identity card.
     const CARD = "Quanto costa la carta d'identità elettronica?";
     const card = passage("card", "La carta d'identità elettronica costa 22,21 euro e si paga allo sportello.", { documentId: "doc_card", title: "Carta d'identità elettronica" });
@@ -683,6 +687,15 @@ describe("short follow-ups (unit)", () => {
     const d = stub({ "e la TARI?": [tariFaq], [`${REGISTRY} e la TARI?`]: [desk], [REGISTRY]: [desk] });
     const dr = await turnPassages(d.find, d.findWords, { query: "e la TARI?", question: "e la TARI?", history: history(REGISTRY) });
     expect(dr.sources.map((x) => x.chunkId)).toEqual(["desk", "tariFaq"]);
+    // A section of the earlier topic's own page titled by it is no other service, though the passage the earlier
+    // question found there does not name it: the registry's TARI desk and the registry's passages that name it.
+    const office = { documentId: "doc_registry", title: "Ufficio Anagrafe" };
+    const deskOf = passage("deskOf", "Lo sportello TARI riceve all'anagrafe.", { ...office, heading: "Sportello TARI" });
+    const intro = passage("intro", "L'anagrafe apre alle 8:30.", office);
+    const deskHours = passage("deskHours", "All'anagrafe lo sportello TARI apre il lunedì.", office);
+    const o = stub({ "e la TARI?": [deskOf], [`${REGISTRY} e la TARI?`]: [intro, deskHours], [REGISTRY]: [intro] });
+    const or = await turnPassages(o.find, o.findWords, { query: "e la TARI?", question: "e la TARI?", history: history(REGISTRY) });
+    expect(or.sources.map((x) => x.chunkId).sort()).toEqual(["deskHours", "deskOf"]);
   });
 
   it("leaves out of the earlier topic a question answered with the «nothing found» text, in any language", () => {
