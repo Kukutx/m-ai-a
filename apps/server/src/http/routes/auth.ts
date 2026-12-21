@@ -49,7 +49,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
-import { cachedConsoleFrame, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
+import { cachedConsoleFrame, consoleFrameFor, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
 import { readVendor } from "../../lib/vendor.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
@@ -195,14 +195,18 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/auth/frame/{slot}", tag: "Console sign-in", summary: "A picture of the consoles' frame",
       description:
         "The pictures of the frame (1.0.55) that GET /v1/admin/me points to (`brand.frame`): `background`, `background-dark`, `band-logo`, " +
-        "`band-logo-2`, `footer-logo`; 404 without one. Served while the frame is off too, for the settings' preview. Cacheable for 5 minutes; answers If-None-Match with 304.",
+        "`band-logo-2`, `footer-logo`; 404 without one. Served while the frame is off too, for the settings' preview. Cacheable for 5 minutes; answers If-None-Match with 304. " +
+        "`v`, the picture's version in those addresses: a picture of another version is served with `cache-control: no-store`.",
       auth: "none", response: { status: 200, description: "The picture (PNG, JPEG or WebP)", contentType: "image/*" },
     },
     async (c) => {
       const slot = slotFromPath(param(c, "slot"));
-      const img = slot ? (await cachedConsoleFrame(sql)).images[slot] : null;
+      const version = c.req.query("v") || undefined;
+      const img = slot ? (await consoleFrameFor(sql, slot, version)).images[slot] : null;
       if (!img) throw notFound("picture");
       const headers = logoHeaders(img, false);
+      // Not the version its address names: never kept under that address.
+      if (version && version !== img.hash) headers["cache-control"] = "no-store";
       if (matchesEtag(c.req.header("if-none-match"), headers.etag!)) return c.body(null, 304, headers);
       return c.body(new Uint8Array(img.bytes), 200, { ...headers, "content-length": String(img.bytes.byteLength) });
     });

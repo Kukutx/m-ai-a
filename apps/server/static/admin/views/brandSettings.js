@@ -36,7 +36,8 @@ export function brandCard(saved) {
   // Without a name or logo of its own the console shows the installation's mark (its sign-in page's), else the product's.
   // Read each time: the sign-in page's form on this page may have saved a new mark since this card was drawn.
   const page = () => currentBrand().page;
-  const withPage = (b) => ({ ...b, page: page() });
+  // The installation's parts stay as they are: its sign-in page's mark and its frame (PATCH /settings answers neither).
+  const withPage = (b) => ({ ...b, page: page(), frame: currentBrand().frame });
   // Named by their place in the API's body, so a refused save marks the field at fault.
   // An empty name or subtitle shows the default, which their placeholders show.
   const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }) });

@@ -386,6 +386,13 @@ const REASONS = {
   logo_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
   logo_size: (f) => tx("{0}: the image is too large.", f),
   logo_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  // The consoles' frame (1.0.55): its pictures, the band's colour and the logos' names.
+  image_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
+  image_size: (f) => tx("{0}: the image is too large.", f),
+  image_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  color: (f) => tx("{0}: write a colour such as #0a6a71.", f),
+  band_contrast: (f) => tx("{0}: white text on this colour is not readable enough (at least 4.5:1).", f),
+  logo_name: (f) => tx("{0}: a logo needs its name, which is read out in its place.", f),
   unknown_feed: (f) => tx("{0}: this feed no longer exists. Choose another, or None.", f),
   // Items a list names that were deleted meanwhile, by their names in the form (see errorParts), else their ids.
   unknown_source: goneText("unknown_source"),

@@ -134,17 +134,28 @@ export async function readConsoleFrame(sql: Tx): Promise<StoredConsoleFrame> {
 
 /**
  * Applies a change (fields left out stay; null clears one); 400 for a picture, colour or logo that does not pass;
- * null when a tenant may not change it (another tenant exists).
+ * null when a tenant may not change it (another tenant exists). One change at a time: the check reads the frame the
+ * write changes (a lock of the transaction, also before the first save), so two changes at once never leave a logo
+ * without its name. In the caller's transaction when given one (the caller then forgets the cached frame once it
+ * commits, forgetConsoleFrame); else in its own, and this instance's consoles show it at once.
  */
 export async function writeConsoleFrame(
   sql: Tx,
   patch: ConsoleFramePatch,
   by: { name: string | null; tenantId: string | null },
 ): Promise<(StoredConsoleFrame & { changed: boolean }) | null> {
-  checkFramePatch((await readConsoleFrame(sql)).frame, patch);
-  // Off is the default, stored as nothing, like every field left empty.
-  const change = Object.fromEntries(FIELDS.filter((k) => patch[k] !== undefined).map((k) => [k, k === "enabled" ? patch.enabled || null : patch[k]]));
-  const saved = await writeInstanceSetting(sql, KEY, change, by);
+  const write = async (tx: Tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`instance-settings:${KEY}`}, 0))`;
+    checkFramePatch((await readConsoleFrame(tx)).frame, patch);
+    // Off is the default, stored as nothing, like every field left empty.
+    const change = Object.fromEntries(FIELDS.filter((k) => patch[k] !== undefined).map((k) => [k, k === "enabled" ? patch.enabled || null : patch[k]]));
+    return writeInstanceSetting(tx, KEY, change, by);
+  };
+  if ("savepoint" in sql) {
+    const saved = await write(sql);
+    return saved && { ...stored(saved), changed: saved.changed };
+  }
+  const saved = (await (sql as Sql).begin((tx) => write(tx))) as Awaited<ReturnType<typeof write>>;
   forgetConsoleFrame();
   return saved && { ...stored(saved), changed: saved.changed };
 }
@@ -217,4 +228,23 @@ export function cachedConsoleFrame(sql: Tx, now = Date.now()): Promise<ReadyFram
 /** After a change here: this instance shows it at once. */
 export function forgetConsoleFrame(): void {
   cached = null;
+}
+
+/** How often a picture's address of a version this instance does not hold yet may make it read the frame again. */
+const FRAME_REFRESH_MS = 1_000;
+
+/**
+ * The frame for a picture's address, which names the picture's version (`?v=`, its hash): when the copy here holds
+ * another version (the frame was changed on another instance) and is older than FRAME_REFRESH_MS, it is read again, so
+ * a new address serves the new picture. At most once a FRAME_REFRESH_MS, so addresses of no current version cost no more.
+ */
+export function consoleFrameFor(sql: Tx, slot: FrameImageSlot, version: string | undefined, now = Date.now()): Promise<ReadyFrame> {
+  const current = cachedConsoleFrame(sql, now);
+  if (!version) return current;
+  return current.then((ready) => {
+    const age = cached ? now - cached.at : 0;
+    if (ready.images[slot]?.hash === version || (age >= 0 && age < FRAME_REFRESH_MS)) return ready;
+    forgetConsoleFrame();
+    return cachedConsoleFrame(sql, now);
+  });
 }

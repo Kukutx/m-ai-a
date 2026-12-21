@@ -121,7 +121,8 @@ export function titleCount(n) {
  * "console" (signed in); they differ when several organizations share one installation.
  */
 export function useBrand(b, slot) {
-  current = cleanBrand(b);
+  // The frame is the signed-in consoles' only: the sign-in page never has it.
+  current = cleanBrand(slot === "console" ? b : { ...b, frame: null });
   const css = rememberBrand(current, slot);
   let style = document.getElementById("brand-style");
   if (!style) {

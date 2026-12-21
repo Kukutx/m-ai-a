@@ -15,7 +15,8 @@ import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenant
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
-import { consoleFrameView, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
+import { consoleFrameView, forgetConsoleFrame, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
+import type { Sql } from "../../db/pool.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { bearer } from "../middleware.js";
@@ -39,13 +40,23 @@ export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
   };
 }
 
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
 export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
   const T = "Platform: tenants";
 
-  const audit = (c: Context<AppEnv>, tenantId: string, action: string, status: number, changes: unknown = null, target = { type: "tenant", id: tenantId as string | null }) => {
+  const audit = (
+    c: Context<AppEnv>,
+    tenantId: string,
+    action: string,
+    status: number,
+    changes: unknown = null,
+    target = { type: "tenant", id: tenantId as string | null },
+    db: Tx = sql,
+  ) => {
     const ids = activeTraceIds();
-    return recordAudit(sql, {
+    return recordAudit(db, {
       tenant_id: tenantId,
       actor_type: "system",
       actor_id: null,
@@ -64,6 +75,28 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       changes: redactForAudit(changes),
     });
   };
+
+  /**
+   * The operator's change of a setting every tenant sees, with its entry in every tenant's audit log, in one transaction:
+   * the setting changes only together with all its entries (their webhooks are queued in the same transaction), so a
+   * failure leaves nothing changed and the same request sent again writes both. A change of nothing records nothing.
+   */
+  const changeForEveryTenant = <T extends { changed: boolean }>(
+    c: Context<AppEnv>,
+    write: (tx: Tx) => Promise<T | null>,
+    action: string,
+    body: unknown,
+    target: { type: string; id: string | null },
+  ): Promise<T> =>
+    sql.begin(async (tx) => {
+      // The operator's change is never refused (no tenant check applies to it).
+      const saved = (await write(tx))!;
+      if (saved.changed) {
+        const changes = redactForAudit(body);
+        for (const t of await tx<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) await audit(c, t.id, action, 200, changes, target, tx);
+      }
+      return saved;
+    }) as Promise<T>;
 
   route(app, {
       method: "get", path: "/v1/platform/tenants", tag: T, summary: "List tenants (oldest first) with 30-day usage",
@@ -140,16 +173,9 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", body: VendorSettingsPatch, response: { status: 200, schema: VendorSettingsView },
     },
     async (c, { body }) => {
-      // The operator's change is never refused.
-      const saved = (await writeVendor(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
-      if (saved.changed) {
-        s.log.info({ fields: Object.keys(body) }, "platform: vendor settings changed");
-        // Every tenant sees them, so every tenant's audit log says who changed them, as for its own change.
-        const changes = redactForAudit(body);
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "vendor.update", 200, changes, { type: "vendor", id: null });
-        }
-      }
+      // Every tenant sees them, so every tenant's audit log says who changed them, as for its own change.
+      const saved = await changeForEveryTenant(c, (tx) => writeVendor(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }), "vendor.update", body, { type: "vendor", id: null });
+      if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: vendor settings changed");
       return c.json(vendorView(saved, true, null));
     });
 
@@ -167,14 +193,14 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
     },
     async (c, { body }) => {
-      const saved = (await writeSignInPage(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
-      if (saved.changed) {
-        s.log.info({ fields: Object.keys(body) }, "platform: sign-in page changed");
-        const changes = redactForAudit(body);
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "sign-in-page.update", 200, changes, { type: "sign-in-page", id: null });
-        }
-      }
+      const saved = await changeForEveryTenant(
+        c,
+        (tx) => writeSignInPage(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
+        "sign-in-page.update",
+        body,
+        { type: "sign-in-page", id: null },
+      );
+      if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: sign-in page changed");
       return c.json(signInPageView(saved, true, null));
     });
 
@@ -189,14 +215,16 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
     },
     async (c, { body }) => {
-      const saved = (await writeConsoleTheme(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
+      const saved = await changeForEveryTenant(
+        c,
+        (tx) => writeConsoleTheme(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
+        "console-theme.update",
+        body,
+        { type: "console-theme", id: null },
+      );
+      // Pages read it again once it is committed.
       forgetConsoleTheme();
-      if (saved.changed) {
-        s.log.info({ theme: saved.name }, "platform: console theme changed");
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "console-theme.update", 200, redactForAudit(body), { type: "console-theme", id: null });
-        }
-      }
+      if (saved.changed) s.log.info({ theme: saved.name }, "platform: console theme changed");
       return c.json(consoleThemeView(saved, true, null));
     });
 
@@ -212,14 +240,16 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "platform", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
     },
     async (c, { body }) => {
-      const saved = (await writeConsoleFrame(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
-      if (saved.changed) {
-        s.log.info({ fields: Object.keys(body) }, "platform: console frame changed");
-        const changes = redactForAudit(body);
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "console-frame.update", 200, changes, { type: "console-frame", id: null });
-        }
-      }
+      const saved = await changeForEveryTenant(
+        c,
+        (tx) => writeConsoleFrame(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
+        "console-frame.update",
+        body,
+        { type: "console-frame", id: null },
+      );
+      // The consoles read it again once it is committed.
+      forgetConsoleFrame();
+      if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: console frame changed");
       return c.json(consoleFrameView(readyFrame(saved), true, null));
     });
 

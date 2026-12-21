@@ -29,6 +29,13 @@ html[data-console-frame] {
      (the Inbox) subtracts it, and loses nothing to the footer, which comes after it. */
   --cf-top: calc(var(--cf-band-h) + 2 * var(--cf-gap) + 2px);
 }
+/* From 1280 px the picture shows around the box as a frame of its own, not as a thin border: wider gutters. */
+@media (min-width: 80rem) {
+  html[data-console-frame] {
+    --cf-gutter: 2rem;
+    --cf-gap: 1.5rem;
+  }
+}
 html[data-console-frame] body {
   background: var(--cf-page) var(--cf-picture, none) repeat center top / var(--cf-picture-w, auto);
 }
@@ -134,6 +141,11 @@ html[data-console-frame] .cf-box {
   gap: 0.5rem 0.75rem;
   margin: 0;
 }
+/* A long text or name wraps inside the window, also a single long word, instead of widening the page. */
+.cf-foot p > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .cf-foot-main img {
   display: block;
   width: auto;
@@ -170,10 +182,13 @@ html[data-console-frame="classic"] .cf-box .side > .brand {
 html[data-console-frame="classic"] .cf-box .side > .nav {
   padding-top: var(--space-3);
 }
-html[data-console-frame="classic"] .page.ib-page {
-  height: calc(100dvh - 44px - var(--cf-top));
+/* The Inbox fills the window under the band (computers and tablets; on phones it is as without the frame). */
+@media (min-width: 901px) {
+  html[data-console-frame="classic"] .page.ib-page {
+    height: calc(100dvh - 44px - var(--cf-top));
+  }
 }
-@media (max-width: 1100px) {
+@media (min-width: 901px) and (max-width: 1100px) {
   html[data-console-frame="classic"] .page.ib-page {
     height: calc(100dvh - 40px - var(--cf-top));
   }

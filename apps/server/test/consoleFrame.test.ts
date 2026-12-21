@@ -3,6 +3,7 @@
  * of a stored frame that no longer passes them, who may change it, its pictures' public addresses, and where the
  * consoles read it (GET /v1/admin/me, never the sign-in page's GET /auth/brand).
  */
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FRAME_BAND_MIN_CONTRAST, FRAME_LOGO_MAX_BYTES, FRAME_PICTURE_MAX_BYTES, type Role } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -471,5 +472,101 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     // The operator's change is in each organization's audit log.
     const entries = await call(platformApp, k.key, "GET", "/v1/admin/audit-log?action=console-frame.update");
     expect(entries.body.items[0]).toMatchObject({ route: "/v1/platform/console-frame", changes: { footerText: "Both" } });
+  });
+
+  it("serves the version a picture's address names, also when another instance changed it, and never keeps another version under it", async () => {
+    const bytes2 = Buffer.from(png2.slice(png2.indexOf(",") + 1), "base64");
+    const hash2 = createHash("sha256").update(bytes2).digest("base64url").slice(0, 16);
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo: png, bandLogoName: "Example" })).status).toBe(200);
+    // This instance read the frame five seconds ago (its copy is kept for ten); then another instance saves a new logo.
+    forgetConsoleFrame();
+    const old = (await cachedConsoleFrame(sql, Date.now() - 5_000)).frame.bandLogo!;
+    expect(old).not.toContain(hash2);
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ bandLogo: png2 })} WHERE key = 'console-frame'`;
+    // The new address, from the other instance's page: the new logo, cacheable.
+    const fresh = await picture(`/auth/frame/band-logo?v=${hash2}`);
+    expect(fresh.status).toBe(200);
+    expect(Buffer.compare(fresh.body as Buffer, bytes2)).toBe(0);
+    expect(fresh.headers.get("cache-control")).toBe("public, max-age=300");
+    // An address of another version gets the picture there is, never kept under that address.
+    const stale = await picture(old);
+    expect(stale.status).toBe(200);
+    expect(Buffer.compare(stale.body as Buffer, bytes2)).toBe(0);
+    expect(stale.headers.get("cache-control")).toBe("no-store");
+    // An address without a version is served as before.
+    expect((await picture("/auth/frame/band-logo")).headers.get("cache-control")).toBe("public, max-age=300");
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo: null, bandLogoName: null })).status).toBe(200);
+  });
+
+  it("takes changes one at a time: two at once never leave a logo without its name", async () => {
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo2: null, bandLogo2Name: "Example" })).status).toBe(200);
+    // The setting's row held elsewhere, so both requests have read and checked the frame before either can write: the
+    // worst timing two people saving at once can have. One adds the logo (its name is there), the other clears the name
+    // (there is no logo).
+    const hold = createSql(DB!, 1);
+    let release!: () => void;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const held = hold.begin(async (tx) => {
+      await tx`SELECT 1 FROM instance_settings WHERE key = 'console-frame' FOR UPDATE`;
+      locked();
+      await new Promise<void>((r) => (release = r));
+    });
+    await isLocked;
+    const add = call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo2: png });
+    const clear = call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo2Name: null });
+    const waiting = async () =>
+      (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n;
+    await expect.poll(waiting, { timeout: 10_000 }).toBe(2);
+    release();
+    await held;
+    await hold.end({ timeout: 5 });
+    const statuses = (await Promise.all([add, clear])).map((r) => r.status).sort();
+    // The second one is checked against what the first saved: refused for the name.
+    expect(statuses).toEqual([200, 400]);
+    const [row] = await sql<{ logo: string | null; name: string | null }[]>`
+      SELECT value->>'bandLogo2' AS logo, value->>'bandLogo2Name' AS name FROM instance_settings WHERE key = 'console-frame'`;
+    expect(Boolean(row!.logo) && !row!.name).toBe(false);
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo2: null, bandLogo2Name: null })).status).toBe(200);
+  });
+
+  it("changes a setting of every tenant together with each tenant's audit entry, or not at all", async () => {
+    const tenants = (await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`).map((t) => t.id);
+    expect(tenants.length).toBeGreaterThan(1);
+    const count = async (action: string) => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE action = ${action}`)[0]!.n;
+    const cases: [string, Record<string, unknown>, string, (b: Record<string, any>) => unknown][] = [
+      ["/v1/platform/console-frame", { footerText: "Together" }, "console-frame.update", (b) => b.frame.footerText],
+      ["/v1/platform/vendor", { legalName: "Together Example" }, "vendor.update", (b) => b.vendor.legalName],
+      ["/v1/platform/sign-in-page", { title: "Together" }, "sign-in-page.update", (b) => b.page.title],
+      ["/v1/platform/console-theme", { name: "institutional" }, "console-theme.update", (b) => b.name],
+    ];
+    // The last tenant's audit log refuses the entry: a database error halfway through the tenants.
+    await sql.unsafe(
+      `CREATE OR REPLACE FUNCTION refuse_audit_for_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.tenant_id = '${tenants.at(-1)}' THEN RAISE EXCEPTION 'refused for the test'; END IF; RETURN NEW; END $$`,
+    );
+    await sql.unsafe("CREATE TRIGGER refuse_audit_for_test BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION refuse_audit_for_test()");
+    try {
+      for (const [path, body, action, value] of cases) {
+        const before = value((await call(platformApp, PLATFORM, "GET", path)).body);
+        const entries = await count(action);
+        expect((await call(platformApp, PLATFORM, "PATCH", path, body)).status, path).toBe(500);
+        // Nothing changed and nothing recorded, in any tenant.
+        expect(value((await call(platformApp, PLATFORM, "GET", path)).body), path).toEqual(before);
+        expect(await count(action), path).toBe(entries);
+      }
+      expect((await me(adminKey)).frame.footerText).not.toBe("Together");
+    } finally {
+      await sql.unsafe("DROP TRIGGER refuse_audit_for_test ON audit_log; DROP FUNCTION refuse_audit_for_test()");
+    }
+    // The same request sent again: the change, and its entry in every tenant's log.
+    for (const [path, body, action, value] of cases) {
+      const entries = await count(action);
+      const r = await call(platformApp, PLATFORM, "PATCH", path, body);
+      expect(r.status, path).toBe(200);
+      expect(value(r.body), path).toEqual(Object.values(body)[0]);
+      expect(await count(action), path).toBe(entries + tenants.length);
+    }
+    expect((await me(adminKey)).frame.footerText).toBe("Together");
+    for (const [path, body] of cases) await call(platformApp, PLATFORM, "PATCH", path, Object.fromEntries(Object.keys(body).map((k) => [k, null])));
   });
 });

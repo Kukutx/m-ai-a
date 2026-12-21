@@ -28,6 +28,8 @@ const otherCss = readdirSync(ADMIN)
   .map((f) => uncommented(readFileSync(join(ADMIN, f), "utf8")))
   .join("\n");
 const themesCss = readFileSync(THEMES_CSS, "utf8");
+/** The frame's stylesheet, which the console loads at /admin/frame.css (it defines the --cf-* variables). */
+const frameCss = readFileSync(join(import.meta.dirname, "..", "..", "..", "packages", "tokens", "frame", "frame.css"), "utf8");
 const scripts = readdirSync(ADMIN, { recursive: true, encoding: "utf8" })
   .filter((f) => f.endsWith(".js") && !f.replace(/\\/g, "/").endsWith("lib/tokens.js"))
   .map((f) => [f.replace(/\\/g, "/"), uncommented(readFileSync(join(ADMIN, f), "utf8"))] as const);
@@ -127,8 +129,8 @@ describe("admin.css and the console's scripts", () => {
   });
 
   it("read only variables that are defined", () => {
-    // Defined by the themes, admin.css or another of the console's stylesheets (look.css's row actions, say).
-    const defined = new Set([...`${themesCss}\n${css}\n${otherCss}`.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
+    // Defined by the themes, admin.css, another of the console's stylesheets (look.css's row actions, say) or the frame's.
+    const defined = new Set([...`${themesCss}\n${css}\n${otherCss}\n${frameCss}`.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
     // Set by the scripts on an element (lib/signin.js, views/widgets.js), or read with a fallback.
     const fromScripts = new Set([...scripts.flatMap(([, t]) => [...t.matchAll(/setProperty\("(--[\w-]+)"/g)].map((m) => m[1]!))]);
     const missing = new Set<string>();
