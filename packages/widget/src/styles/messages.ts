@@ -28,8 +28,8 @@ export const MESSAGES = /* css */ `
    line, so the button never stands alone. Where the name does not fit, it goes whole (.ga-who). Without a copy button
    (a failed or stopped answer, a person's reply) the line is the message's last part, as under a question. A button's
    focus ring keeps a clear gap from the line's words: 8px at least (the ring is 4px out of the button). */
-/* Never narrower than the AI tag and the time (or the longest word of the name): where they do not fit beside the icons, the
-   line goes under them (200% text, a date in the time). */
+/* Never narrower than the AI tag and the time (or the longest word of the name): where they do not fit beside the
+   icons, the line goes under them (200% text, a date in the time). */
 .ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:min-content}
 .ga-actions>.ga-meta>.ga-who{white-space:normal}
 .ga-actions>button:last-of-type{margin-inline-end:4px}

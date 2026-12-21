@@ -406,6 +406,33 @@ test("under a reply by a person on the team with a long name, their dot and name
   expect(await seen()).toEqual({ dot: true, name: true, cut: false, time: true });
 });
 
+// The header's buttons on a touch screen: each its own box, 44 px high and 44 px wide (36 px on a narrow phone with
+// large text), none over its neighbour: a touch anywhere in one reaches that one.
+for (const [width, wide] of [
+  [412, 44],
+  [312, 36],
+]) {
+  test(`the header's buttons each answer a touch in a box of their own, ${wide} × 44 px at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await answerWithReplies(page, MUNICIPALITY, IT);
+    const boxes = await page.locator(".ga-header").evaluate((header) => {
+      const root = header.getRootNode();
+      return [...header.querySelectorAll("button")]
+        .filter((b) => b.getClientRects().length)
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          // Every point of the box, 2 px in from its edges, reaches this button and no other.
+          const own = [];
+          for (let x = r.left + 2; x <= r.right - 2; x += 2) for (const y of [r.top + 2, r.top + r.height / 2, r.bottom - 2]) own.push(root.elementFromPoint(x, y)?.closest("button") === b);
+          return { label: b.getAttribute("aria-label"), left: r.left, right: r.right, width: Math.round(r.width), height: Math.round(r.height), own: own.every(Boolean) };
+        });
+    });
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    for (const b of boxes) expect(b, b.label).toMatchObject({ width: wide, height: 44, own: true });
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
+  });
+}
+
 test("rating as text shown always, on a narrow phone with large text: the copy button stays beside the line, the name there where both fit", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });
   const answer = await answerWithReplies(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text", messageMetaShow: "always" } }, IT);

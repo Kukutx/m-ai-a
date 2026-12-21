@@ -359,7 +359,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // conversation kept at its end once an answer's buttons and quick replies come, no hover kept after a touch.
 // App 236.25 KB (2026-12-21, 1.0.55; measured 241,659 B, 259 B more than 241,400, rounded up to the next 256 B): the
 // header's person button as a headset.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.25 * 1024, look: 27.5 * 1024 };
+// App 236.75 KB (2026-12-21, 1.0.55; measured 242,202 B, 289 B more than 241,913, rounded up to the next 256 B): on
+// touch screens the header's buttons in boxes of their own, side by side.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.75 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
