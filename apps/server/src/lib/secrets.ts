@@ -8,6 +8,8 @@ const HIDDEN = "[hidden]";
 const RULES: [RegExp, string][] = [
   // Authorization headers and similar: "Bearer abc", "Basic abc".
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${HIDDEN}`],
+  // A JSON Web Token on its own, without a name before it: three base64url parts, the first a JSON header ("eyJ").
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, HIDDEN],
   // Header or field names followed by a value: x-api-key: abc, "api_key": "abc", password=abc.
   [/\b((?:x-)?api[_-]?key|access[_-]?token|refresh[_-]?token|token|client[_-]?secret|secret|password|authorization)("?\s*[:=]\s*"?)[^\s"',&}]{4,}/gi, `$1$2${HIDDEN}`],
   // Keys in addresses: ?key=abc, &token=abc, &sig=abc.

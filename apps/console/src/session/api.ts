@@ -77,12 +77,14 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
     });
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
-    throw new ApiError(0, "network", undefined, undefined, "network");
+    throw new ApiError(0, "unreachable", undefined, undefined, "network");
   }
   if (res.ok) return res;
   const body: unknown = await res.json().catch(() => null);
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
-  const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
+  // A proxy or gateway in front of the server answers without the server's error: its status says what happened.
+  const gateway = res.status === 504 ? "timeout" : res.status === 502 || res.status === 503 ? "unreachable" : "unknown";
+  const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
   if (res.status === 401 && sentFor !== null && sentFor === bridge) {
     bridge = null;
     onEnded?.();
@@ -92,7 +94,8 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
 
 export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   const res = await request(path, opts, "application/json");
-  if (res.status === 204 || res.status === 202) return undefined as T;
+  // 202 answers carry what was started (a sync's source, an eval run): only 204 has no body.
+  if (res.status === 204) return undefined as T;
   return (await res.json().catch(() => null)) as T;
 }
 
