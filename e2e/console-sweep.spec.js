@@ -284,15 +284,19 @@ test("Insights on a wide screen: short lists side by side, the others across the
   // The top questions reach the gutter like the cards above them; only running text keeps a reading width.
   const top = await box("Top questions");
   expect(Math.abs(top.x + top.width - (down.x + down.width))).toBeLessThan(2);
-  // 72ch of each paragraph's own font, measured beside it: the wide screens' 66ch of other cards does not apply here.
-  const widths = await shown.locator(".card.ins-read p:not(.notice)").evaluateAll((els) =>
-    els.map((el) => {
+  // Running text in those lists (a paragraph put there by the test, whatever this database holds): 72ch of its font,
+  // measured beside it; the wide screens' 66ch of other cards' text does not apply here.
+  const widths = await shown.locator(".card.ins-read").evaluateAll((cards) =>
+    cards.map((card) => {
+      const p = document.createElement("p");
       const probe = document.createElement("span");
       probe.style.cssText = "display:inline-block;inline-size:72ch";
-      el.append(probe);
+      p.append(probe);
+      card.append(p);
       const ch72 = probe.getBoundingClientRect().width;
-      probe.remove();
-      return { max: parseFloat(getComputedStyle(el).maxInlineSize), ch72 };
+      const max = parseFloat(getComputedStyle(p).maxInlineSize);
+      p.remove();
+      return { max, ch72 };
     }),
   );
   expect(widths.length).toBeGreaterThan(0);
