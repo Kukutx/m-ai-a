@@ -161,6 +161,13 @@ beforeAll(async () => {
       updatedAt: null,
       updatedBy: null,
     }),
+    "/v1/admin/settings/console-frame": () => ({
+      frame: { enabled: false, bandColor: null, background: null, backgroundDark: null, backgroundWidth: null, bandLogo: null, bandLogoName: null, bandLogo2: null, bandLogo2Name: null, footerText: null, footerLogo: null, footerLogoName: null },
+      editable: true,
+      updatedAt: null,
+      updatedBy: null,
+      limits: { picture: 524288, logo: 102400 },
+    }),
   };
   g.fetch = async (url: string) => {
     const path = String(url).split("?")[0]!;

@@ -98,7 +98,8 @@ export function frameCard(view) {
 
   // The band's colour: a picker and the same colour as text, with the theme's when empty; white text must read on it.
   const code = h("input", { name: "bandColor", value: fr.bandColor ?? "", maxlength: 7, spellcheck: "false", autocapitalize: "off", readonly: ro, class: "mono color-code", "aria-label": tx("Color code") });
-  const themeColour = () => getComputedStyle(document.documentElement).getPropertyValue("--fill-from").trim();
+  // Empty where no styles are computed (a test's minimal DOM): the picker then starts from black.
+  const themeColour = () => globalThis.getComputedStyle?.(document.documentElement).getPropertyValue("--fill-from").trim() ?? "";
   const picker = h("input", { type: "color", value: fr.bandColor ?? (/^#[0-9a-f]{6}$/i.test(themeColour()) ? themeColour() : "#000000"), disabled: ro, "aria-label": tx("Pick a color") });
   const reset = h("button", { class: "btn", type: "button", text: tx("Default"), disabled: ro, onclick: () => { code.value = ""; warn(); changed(reset); } });
   const warning = h("p", { class: "notice warn small", hidden: true, role: "status" });

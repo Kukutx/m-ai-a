@@ -365,6 +365,10 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 @media (min-width:87.5rem){
   .login,.login.has-mascot{padding-inline:calc((100% - 80rem) / 2);grid-template-rows:minmax(min(56rem,calc(100dvh - 5rem)),auto);align-content:center}
 }
+/* Computer, without a picture or a background: the texts and the form are one centred group with the usual gap. */
+@media (min-width:73.8125rem){
+  .login:not(.has-mascot){grid-template-columns:minmax(0,26rem) minmax(23.75rem,27.5rem);justify-content:center;padding-inline:3.5rem}
+}
 /* Computer: the column beside the form is one quiet panel of the primary colour, with the form's top and bottom (also
    when a step makes the form taller): the installation's picture on it, its background in it, faint behind a picture and
    as the panel's content without one (in dark, dimmed: it is made for a light page). The page is one flat surface. */
