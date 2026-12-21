@@ -602,4 +602,24 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     expect(erased.deletedConversations).toBeGreaterThan(3);
     void assistantId;
   });
+
+  it("answers a visitor from a verified answer first, cited, and tells the model never to name it", async () => {
+    const checked = await json(admin("POST", "/sources", { name: "Checked answers", type: "answers" }), 201);
+    const question = "How long is the warranty on refurbished devices?";
+    await json(admin("PUT", `/sources/${checked.id}/answers`, { question, answer: "Refurbished devices have a one-year warranty." }), 200);
+    const a = await json(admin("POST", "/assistants", { name: "Checked help", modelAlias: "agent", sourceIds: [checked.id], followUps: false, queryRewrite: false }), 201);
+    const w = await json(admin("POST", "/widgets", { assistantId: a.id, name: "Checked", allowedOrigins: [ORIGIN] }), 201);
+    const token = (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: "agent-test-verified-answer-abcdef" } }), 201)).token as string;
+    const conv = await newConv(token);
+    await allEvents((await ask(token, conv, question)).run.id);
+
+    const asked = model.requests.filter((r) => r.question === question).at(-1)!;
+    // Its priority and its citation stay; the visitor is never told that the answer is a verified one.
+    expect(asked.system).toMatch(/verified="true"[^\n]*follow it over any other source that disagrees, and cite it as any other source\./);
+    expect(asked.system).toMatch(/verified="true"[^\n]*Never tell the user that it is a verified, checked or approved answer/);
+    const turn = asked.messages.at(-1)!;
+    expect(turn.role === "user" && turn.content).toMatch(/<source index="1"[^>]* verified="true"[^>]*>\n[^<]*one-year warranty/);
+    const msgs = await json(req("GET", `/v1/conversations/${conv}/messages`, { token }), 200);
+    expect(msgs.items.at(-1).citations).toEqual([expect.objectContaining({ index: 1, title: question, verified: true })]);
+  });
 });
