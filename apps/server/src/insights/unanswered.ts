@@ -37,17 +37,54 @@ export interface AnswerFacts {
   searched: boolean;
   /** The answer had more than the numbered passages to draw on: a tool other than search and handoff, files, images or remembered facts. */
   otherMaterial: boolean;
+  /** The question is only a greeting, a thank-you, a goodbye or an acknowledgement (onlyCourtesy): nothing to answer. */
+  courtesy?: boolean;
+}
+
+/**
+ * Words of greetings, thanks, goodbyes and acknowledgements in the server's languages (lower case, accents folded). Every
+ * word of a message must be one of them: «ciao, come funziona l'ISEE?» is a question.
+ */
+const COURTESY = new Set(
+  [
+    // Italian
+    "ciao salve buongiorno buonasera buonanotte buon pomeriggio giorno grazie mille tante molte infinite ringrazio ti la vi arrivederci arrivederla presto saluti " +
+      "ok okay va bene benissimo perfetto ottimo prego gentile gentilissimo gentilissima hey ehi ehila tutto chiaro a",
+    // English
+    "hi hello hey hiya thanks thank you thx ty very much cheers bye goodbye see good morning afternoon evening night ok okay great perfect fine lot so",
+    // German, French, Spanish, Portuguese
+    "hallo danke schon sehr vielen dank tschuss guten tag morgen abend gut alles klar bonjour bonsoir salut merci beaucoup au revoir d accord bien " +
+      "hola gracias muchas buenos buenas dias tardes noches adios vale ola obrigado obrigada muito bom dia boa tarde noite tchau",
+    // Romanian, Slovenian, Albanian
+    "buna multumesc mersi revedere zivjo hvala lepa lep pozdrav dober dan pershendetje faleminderit mire tung",
+    // Ukrainian, Arabic
+    "привіт вітаю дякую добрий день вечір ранок до побачення бувай مرحبا شكرا سلام السلام عليكم اهلا",
+  ]
+    .join(" ")
+    .split(/\s+/),
+);
+/** Whole messages without spaces between words (Japanese, Chinese). */
+const COURTESY_PHRASES = /^(?:こんにちは|こんばんは|おはようございます|ありがとう(?:ございます|ございました)?|さようなら|你好|您好|谢谢(?:你|您)?|謝謝|再见|再見|早上好|晚上好|好的)+$/u;
+
+/** A message that is only a greeting, a thank-you, a goodbye or an acknowledgement («ciao», «grazie mille!», «ok, thanks»). */
+export function onlyCourtesy(text: string): boolean {
+  const folded = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = folded.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (!words.length || words.length > 8) return false;
+  // Composed again for the phrases: a decomposed kana's sound mark is not a letter.
+  return words.every((w) => COURTESY.has(w)) || COURTESY_PHRASES.test(text.normalize("NFC").replace(/[\s\p{P}\p{S}]+/gu, ""));
 }
 
 /**
  * A question without an answer: the search found nothing (for a short follow-up, nothing but the earlier topic, which the
  * answer does not cite), or the model, answering only from the sources, searched
  * again and its answer still cites none of them (it says it does not know). Never only because nothing is cited: a
- * greeting or a thank-you cites nothing too, and neither does an answer from a tool, a file or a remembered fact.
- * A guardrail's refusal is counted as such, not as a question without an answer.
+ * greeting or a thank-you cites nothing too, and neither does an answer from a tool, a file or a remembered fact. A
+ * message that is only a greeting or a thank-you is never one, nor is a guardrail's refusal (counted as such).
  */
 export function unansweredAnswer(f: AnswerFacts): boolean {
-  if (f.guardrail) return false;
+  // A greeting or a thank-you has nothing to answer, whatever the search found for it.
+  if (f.guardrail || f.courtesy) return false;
   // Nothing found, or for a short follow-up only the earlier topic's passages, none of them cited.
   if (f.passages - (f.earlier ?? 0) <= 0 && f.cited === 0) return true;
   if (f.refused || f.cited > 0) return false;

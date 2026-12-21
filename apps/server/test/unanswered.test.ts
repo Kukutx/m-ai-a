@@ -14,7 +14,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { overview } from "../src/insights/overview.js";
 import { analyzeTopicsJob, collectQuestions } from "../src/insights/topics.js";
-import { unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
 import { toolFacts } from "../src/runs/tools.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { addMemory } from "../src/memory/memories.js";
@@ -44,6 +44,15 @@ describe("questions without an answer (unit)", () => {
     expect(unansweredAnswer(facts({ grounded: false }))).toBe(false);
     expect(unansweredAnswer(facts({ otherMaterial: true }))).toBe(false);
     expect(unansweredAnswer(facts({ refused: true }))).toBe(false);
+  });
+  it("never counts a message that is only a greeting, a thank-you or a goodbye, whatever the search found", () => {
+    for (const text of ["ciao", "Ciao!", "grazie mille", "Buongiorno", "ok, grazie", "Thank you very much!", "hello", "Merci beaucoup", "¡Hola!", "Danke schön", "Mulțumesc", "Дякую", "شكرا", "ありがとうございます", "谢谢"])
+      expect(onlyCourtesy(text), text).toBe(true);
+    for (const text of ["ciao, come si rinnova la carta d'identità?", "grazie, e gli orari dell'anagrafe?", "casd", "chi è batman", "orari", "", "   "])
+      expect(onlyCourtesy(text), text).toBe(false);
+    expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: true }))).toBe(false);
+    expect(unansweredAnswer(facts({ courtesy: true }))).toBe(false);
+    expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: false }))).toBe(true);
   });
   it("counts a short follow-up that got only the earlier topic's passages and cites none of them", () => {
     expect(unansweredAnswer(facts({ passages: 3, earlier: 3, searched: false }))).toBe(true);

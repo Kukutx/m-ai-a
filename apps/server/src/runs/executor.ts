@@ -52,7 +52,7 @@ import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDe
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
-import { unansweredAnswer } from "../insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer } from "../insights/unanswered.js";
 
 export interface RunSubject {
   id: string;
@@ -1074,6 +1074,7 @@ export class RunExecutor {
         grounded: a.grounded_only,
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
+        courtesy: onlyCourtesy(visitor.question),
       });
       const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
