@@ -222,11 +222,16 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/release", tag: A, summary: "Hand the conversation back to the assistant",
       description:
         "With `resolve: true` (default) the handoff leaves the inbox; with false it goes back to the waiting queue. " +
-        "Either way the widget stops waiting and tells the visitor (`handoffEnded` on the conversation).",
+        "Either way the widget stops waiting and tells the visitor (`handoffEnded` on the conversation). " +
+        "1.0.55: with `ifHandledBy` (a console user's id, or null for nobody) it changes only a conversation still handled as the caller saw it; " +
+        "otherwise 409 `already_handled` with who handles it now.",
       auth: "admin", body: ReleaseRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const { conv, row } = await locked(c, async (tx, conv) => {
+        // Checked under the row's lock: someone other than the one the caller saw handles it now (a colleague took it,
+        // or an API key): theirs to close. One handed back meanwhile is closed as asked.
+        if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
         const [row] = await tx<ConversationRow[]>`
           UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
             handoff_resolved_at = ${body.resolve ? tx`now()` : null}, handoff_released_at = ${body.resolve ? null : tx`now()`},

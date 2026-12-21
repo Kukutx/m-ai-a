@@ -5,7 +5,7 @@ import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
 import { withSpan } from "../lib/telemetry.js";
 
-export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions";
+export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions" | "operator_alert";
 export interface JobRow {
   id: string;
   tenant_id: string;
@@ -14,8 +14,8 @@ export interface JobRow {
   attempts: number;
 }
 
-/** Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times. */
-const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2 };
+/** Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times; an alert to the team once (a late one helps nobody). */
+const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 1 };
 const STALE_AFTER = "15 minutes";
 /** What a job found stale at its last attempt fails with: no attempt ended it. */
 export const STOPPED_ERROR = "stopped without finishing: its worker stopped, or it ran longer than JOB_MAX_RUN_MS";
@@ -41,9 +41,9 @@ export async function enqueueJob(sql: Sql | import("postgres").TransactionSql<{}
 
 /**
  * Lanes run independently, so slow work (a crawl, an evaluation run) never
- * delays webhook deliveries, nor the checks of suggested questions.
+ * delays webhook deliveries, alerts to the team, nor the checks of suggested questions.
  */
-export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"]];
+export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"], ["operator_alert"]];
 
 /**
  * Postgres-backed job queue (FOR UPDATE SKIP LOCKED): safe with many workers,

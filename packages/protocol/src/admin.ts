@@ -2759,6 +2759,44 @@ export const AgentReplyRequest = z.object({
 export const ReleaseRequest = z.object({
   /** Mark the handoff as resolved (default) or put it back in the waiting queue. */
   resolve: z.boolean().default(true),
+  /**
+   * Only if it is still as the caller saw it (1.0.55): handled by this console user (their id), or by nobody (null).
+   * Otherwise nothing changes and the answer is 409 `already_handled`, with who handles it now: a bulk close does not
+   * close a request a colleague took meanwhile. Left out: no check.
+   */
+  ifHandledBy: Id.nullable().optional(),
+});
+
+/** A browser's push subscription, as PushSubscription.toJSON() gives it (1.0.55). */
+export const PushSubscriptionInput = z.object({
+  endpoint: z.string().url().max(2048),
+  keys: z.object({
+    /** The browser's P-256 public key, base64url (65 bytes). */
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{86,88}={0,2}$/),
+    /** The browser's auth secret, base64url (16 bytes). */
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22,24}={0,2}$/),
+  }),
+  expirationTime: z.number().nullable().optional(),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
+
+/** Alerts on this computer for the signed-in person (1.0.55). */
+export const MyAlerts = z.object({
+  /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
+  push: z.boolean(),
+  /** The server's public key, for PushManager.subscribe; null without push. */
+  publicKey: z.string().nullable(),
+  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  device: z.boolean(),
+  /** Whether this person may answer requests (alerts are only for them). */
+  answers: z.boolean(),
+});
+export type MyAlerts = z.infer<typeof MyAlerts>;
+
+export const MyAlertsDevice = z.object({
+  subscription: PushSubscriptionInput,
+  /** The language of the alerts' words (the console's language); others fall back to English. */
+  language: z.string().min(2).max(10).optional(),
 });
 
 export const UsageSummary = z.object({
