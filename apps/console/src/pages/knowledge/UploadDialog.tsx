@@ -67,7 +67,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
             upload.mutate(files);
           }}
         >
-          <FormField id="upload-files" label={t("Files")} error={missing ? t("Choose one or more files.") : undefined} hint={t("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. Scanned PDFs need OCR first.")}>
+          <FormField id="upload-files" label={t("Files")} error={missing ? t("Choose one or more files.") : undefined} hint={t("PDF, Word, Markdown, HTML, text, CSV or JSON, up to 20 MB each.")} more={t("Word files as .docx. A scanned PDF needs text recognition (OCR) first.")}>
             {(p) => (
               <Input
                 {...p}

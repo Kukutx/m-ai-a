@@ -6,6 +6,7 @@
  * - CheckField: a tick box, its text, «?» right after the text, its hint under the text; a disabled one says why.
  * - Advanced: «Impostazioni avanzate», closed; it opens by itself when a field in it is refused or invalid.
  * - Note: a line in the warning colour where the person decides, with its own «?».
+ * - HelpLine: a line outside any field (a dialog's description, a list's line) with its own «?» (the classic helpLine).
  * - UnitInput: a field with its unit at its end, read with the value.
  * - useFollow: a value the form fills in and keeps following until the person types their own.
  * Fields by API path, with a save's refused values marked on them: formFields.tsx. A form puts its fields in a column
@@ -261,6 +262,38 @@ export function Note({ id, children, more, helpName }: { id: string; children: R
         {details}
       </AlertDescription>
     </Alert>
+  );
+}
+
+/**
+ * One line of text with «?» right after its last word, and what «?» opens under it (docs/console-texts.md rules 2 and
+ * 3): a dialog's one-line description, or the line of a list, while how it works waits behind «?» (GOV.UK's details,
+ * GitHub's "Learn more"). Not in a form: a field's «?» goes after its label (FormField). `line` renders the line: a
+ * dialog passes DialogDescription, so the dialog is still described by that line alone.
+ */
+export function HelpLine({
+  id,
+  more,
+  helpName,
+  line: Text = FieldDescription,
+  children,
+}: {
+  id: string;
+  more?: React.ReactNode;
+  /** «?»'s name («More about {0}»); without it, «More about this». */
+  helpName?: string;
+  line?: React.ComponentType<{ id?: string; children?: React.ReactNode }>;
+  children: React.ReactNode;
+}) {
+  const { button, details } = useDetails(id, "", more, helpName);
+  return (
+    <>
+      <Text id={id}>
+        <span className={button ? "pe-6.5" : undefined}>{children}</span>
+        {button}
+      </Text>
+      {details}
+    </>
   );
 }
 

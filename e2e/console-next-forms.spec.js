@@ -364,6 +364,26 @@ test("an assistant's name that half a row would cut: Assistant and Language one 
   expect(await audit(suggested)).toEqual([]);
 });
 
+/** The choices of a select its width cuts, measured with its own font: empty when each shows whole. */
+const cutChoices = (select) =>
+  select.evaluate((select) => {
+    const style = getComputedStyle(select);
+    const context = document.createElement("canvas").getContext("2d");
+    context.font = style.font;
+    // The arrow sits in the end padding: the room is the content box.
+    const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return [...select.options].filter((o) => context.measureText(o.text).width > room + 1).map((o) => o.text);
+  });
+
+/** Whether a field's example (its placeholder) shows whole, measured with the field's own font. */
+const wholeExample = (input) =>
+  input.evaluate((input) => {
+    const style = getComputedStyle(input);
+    const context = document.createElement("canvas").getContext("2d");
+    context.font = style.font;
+    return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  });
+
 /** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
 async function openAdvanced(dialog) {
   const summary = dialog.locator('details[data-slot="advanced"] > summary');
@@ -398,11 +418,15 @@ for (const width of [1366, 2576]) {
       expect(await audit(dialog), `${type}, opened`).toEqual([]);
       await dialog.locator('details[data-slot="advanced"] > summary').click();
     }
-    // An API's Test says why it is off until there is an address.
+    // An API's Test is never off: pressed with no address, the URL field says so and takes the focus.
     await dialog.getByRole("combobox", { name: "Type" }).selectOption("api");
-    await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("");
-    await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
-    await expect(dialog.getByRole("button", { name: "Test" })).toHaveAccessibleDescription("Write the URL first.");
+    const url = dialog.getByRole("textbox", { name: "URL", exact: true });
+    await url.fill("");
+    await expect(dialog.getByRole("button", { name: "Test" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Test" }).click();
+    await expect(url).toBeFocused();
+    await expect(url).toHaveAccessibleDescription("Write the URL to test.");
+    expect(await audit(dialog)).toEqual([]);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     const leave = page.getByRole("button", { name: "Leave without saving" });
     if (await leave.isVisible().catch(() => false)) await leave.click();
@@ -410,7 +434,7 @@ for (const width of [1366, 2576]) {
   });
 }
 
-test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the pattern, folded and opened, no sideways scrolling", async ({ page, request, baseURL }) => {
+test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the pattern, folded and opened, no sideways scrolling, no choice or example cut", async ({ page, request, baseURL }) => {
   await setUp(request, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
   const cdp = await page.context().newCDPSession(page);
@@ -419,8 +443,14 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   await openFromMenu(page, "knowledge");
   await page.getByRole("button", { name: "Aggiungi una fonte" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Aggiungi una fonte" });
-  await dialog.getByRole("combobox", { name: "Tipo" }).selectOption("api");
+  // Each kind of source with an address shows its example whole.
+  for (const type of ["website", "sitemap", "suggestions", "api"]) {
+    await dialog.getByRole("combobox", { name: "Tipo" }).selectOption(type);
+    expect(await wholeExample(dialog.getByRole("textbox", { name: "URL", exact: true })), type).toBe(true);
+  }
   expect(await audit(dialog)).toEqual([]);
+  // Each kind of source, and each way of paging, shows whole when chosen.
+  expect(await cutChoices(dialog.getByRole("combobox", { name: "Tipo" }))).toEqual([]);
   await openAdvanced(dialog);
   // Opened just above the footer, the fold brings its first setting into view (not under the footer); the focus stays
   // on the toggle.
@@ -434,7 +464,15 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
     .toBe(true);
   await expect(dialog.locator('details[data-slot="advanced"] > summary')).toBeFocused();
   expect(await audit(dialog)).toEqual([]);
+  expect(await cutChoices(dialog.getByRole("combobox", { name: "Paginazione" }))).toEqual([]);
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+  await page.keyboard.press("Escape");
+  const leave = page.getByRole("button", { name: "Esci senza salvare" });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  await expect(dialog).toBeHidden();
+  // Prova la ricerca: the question's example shows whole.
+  await page.getByRole("button", { name: "Prova la ricerca" }).first().click();
+  expect(await wholeExample(page.getByRole("dialog", { name: "Prova la ricerca" }).getByRole("searchbox", { name: "Domanda" }))).toBe(true);
 });
 
 test("Knowledge's other forms at 1366 px: documents, upload, search, a verified answer, on the pattern", async ({ page, request, baseURL }) => {
@@ -448,10 +486,12 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
   const row = (name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
 
   await row("Getting started (demo)").getByRole("button", { name: "Documents" }).click();
-  const documents = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
-  await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeVisible();
-  // Opened on a list: on its title, not in the filter.
-  await expect(documents.getByRole("heading", { name: "Getting started (demo) · documents" })).toBeFocused();
+  const documents = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
+  await expect(documents.getByRole("list", { name: "Documents" })).toBeVisible();
+  // Opened on a list: on its title, not in the search.
+  await expect(documents.getByRole("heading", { name: "Getting started (demo)", exact: true })).toBeFocused();
+  await documents.getByRole("button", { name: "Add a document" }).click();
+  await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeFocused();
   expect(await audit(documents.locator("form"))).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(documents).toBeHidden();
@@ -472,8 +512,8 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
   await expect(search).toBeHidden();
 
   await row("Forms audit answers").getByRole("button", { name: "Answers", exact: true }).click();
-  const answers = page.getByRole("dialog", { name: "Forms audit answers · verified answers" });
-  await expect(answers.getByRole("heading", { name: "Forms audit answers · verified answers" })).toBeFocused();
+  const answers = page.getByRole("dialog", { name: "Forms audit answers", exact: true });
+  await expect(answers.getByRole("heading", { name: "Forms audit answers", exact: true })).toBeFocused();
   await answers.getByRole("button", { name: "Add an answer" }).click();
   await expect(answers.getByRole("textbox", { name: "Question" })).toBeFocused();
   expect(await audit(answers.locator("form").filter({ has: page.getByRole("textbox", { name: "Question" }) }))).toEqual([]);
