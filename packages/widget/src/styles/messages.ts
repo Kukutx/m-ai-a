@@ -12,9 +12,14 @@ export const MESSAGES = /* css */ `
 .ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%;background:var(--ga-bg);box-shadow:0 0 0 1px var(--ga-border)}
 /* The picture on the first answer of a group only (1.0.54). */
 .ga-msg-assistant.ga-with-icon+.ga-msg-assistant.ga-with-icon>.ga-msg-icon{visibility:hidden}
-.ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:6px;height:1.3em;overflow:hidden;overflow:clip;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
-/* Laid out from its end: the AI tag and the time (.ga-stamp) first, then the name where it fits, else on the hidden line. */
-.ga-stamp{order:-1;display:flex;gap:6px;flex:none}
+.ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:0 6px;min-height:1.3em;max-width:100%;overflow:hidden;overflow:clip;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
+/* Laid out from its end: the AI tag and the time (.ga-stamp) first, then the name where it fits beside them, else on a
+   line of its own under them, out of view: the name's box adds no height (its margin), so that line has none. The AI
+   tag and the time keep one line wherever the line has the room for it; only where the whole line is narrower (text at
+   200 % in a narrow column) they wrap inside it, the time onto the next line, never cut or wider than the answer. */
+.ga-stamp{order:-1;display:flex;flex-wrap:wrap;gap:0 6px;flex:none;width:max-content;max-width:100%}
+.ga-stamp>time{white-space:normal}
+.ga-meta:not(.ga-meta-person)>.ga-who:not(:only-child){align-self:flex-start;margin-bottom:-1.3em}
 .ga-meta b{font-weight:400}
 /* A person on the team: the dot and the name stay, the name cut with "…" where it is long (whole on hover, app.ts). */
 .ga-meta-person{flex-wrap:nowrap}
@@ -30,7 +35,10 @@ export const MESSAGES = /* css */ `
    focus ring keeps a clear gap from the line's words: 8px at least (the ring is 4px out of the button). */
 /* Never narrower than the AI tag and the time (or the longest word of the name): where they do not fit beside the
    icons, the line goes under them (200% text, a date in the time). */
-.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:min-content}
+.ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:min-content;max-width:calc(100% - 6px)}
+/* At most the row's width where the line clips without being a scroll box (overflow:clip): its least width is then
+   the AI tag and the time on one line, or the whole row where that is narrower. */
+@supports (overflow:clip){.ga-actions>.ga-meta{min-width:auto}}
 .ga-actions>.ga-meta>.ga-who{white-space:normal}
 .ga-actions>button:last-of-type{margin-inline-end:4px}
 .ga-copy-row{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0}

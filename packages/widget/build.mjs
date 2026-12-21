@@ -361,7 +361,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // header's person button as a headset.
 // App 236.75 KB (2026-12-21, 1.0.55; measured 242,202 B, 289 B more than 241,913, rounded up to the next 256 B): on
 // touch screens the header's buttons in boxes of their own, side by side.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.75 * 1024, look: 27.5 * 1024 };
+// App 237 KB (2026-12-21, 1.0.55; measured 242,495 B, 293 B more than 242,202, rounded up to the next 256 B): the AI
+// tag and the time under an answer wrap inside the line where even the whole line is narrower than they are.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 237 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

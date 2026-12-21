@@ -328,16 +328,16 @@ for (const { label, locale, settings, name, tag, time, feedbackStyle, messageMet
   });
 }
 
-// The AI tag and the time are one part, never split and never cut, at every width: also with a date in the time, in
-// Arabic and with the browser's text at 200 %. Where they do not fit beside the icons, the line goes under them. With
-// the text at 200 % from 320 px, the narrowest phone: below that, in a wide font, the tag and the date with the time
-// are wider than the whole line (about 255 px at 23 px).
+// The AI tag and the time are one part, never cut, at every width: also with a date in the time, in Arabic and with
+// the browser's text at 200 %. Where they do not fit beside the icons, the line goes under them; only where even the
+// whole line is narrower than they are (text at 200 % in a narrow column, in a wide font) they wrap inside it, the
+// time onto the next line, within the answer and with nothing to scroll sideways.
 const STAMP_SWEEP = [
-  { label: "en, the day before, text at 200 %", locale: "en", settings: { name: "Town Hall Assistant" }, text: 2, from: 320 },
-  { label: "ar, the day before", locale: "ar", settings: { name: "مساعد البلدية" }, text: 1, from: 240 },
-  { label: "it, institutional, large text, the day before", locale: "it", settings: MUNICIPALITY, text: 1, from: 240 },
+  { label: "en, the day before, text at 200 %", locale: "en", settings: { name: "Town Hall Assistant" }, text: 2 },
+  { label: "ar, the day before", locale: "ar", settings: { name: "مساعد البلدية" }, text: 1 },
+  { label: "it, institutional, large text, the day before", locale: "it", settings: MUNICIPALITY, text: 1 },
 ];
-for (const { label, locale, settings, text, from } of STAMP_SWEEP) {
+for (const { label, locale, settings, text } of STAMP_SWEEP) {
   test(`the AI tag and the time stay together and whole under an answer, at every width (${label})`, async ({ page, context }) => {
     if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 * text } });
     await page.setViewportSize({ width: 312, height: 675 });
@@ -346,19 +346,26 @@ for (const { label, locale, settings, text, from } of STAMP_SWEEP) {
       answer.evaluate((a) => {
         const line = a.querySelector(".ga-meta");
         const stamp = line.querySelector(".ga-stamp");
-        const [l, s, panel] = [line, stamp, a.closest(".ga-panel")].map((e) => e.getBoundingClientRect());
+        const body = a.closest(".ga-body");
+        const [l, s, msg] = [line, stamp, a].map((e) => e.getBoundingClientRect());
         const inside = (r, box) => r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5;
+        // Its width on one line: it wraps only where the whole line is narrower than that.
+        stamp.style.maxWidth = "none";
+        const oneLine = stamp.getBoundingClientRect().width;
+        stamp.style.maxWidth = "";
+        const wrapped = s.height > parseFloat(getComputedStyle(line).lineHeight) * 1.5;
         return {
           parts: [...stamp.children].map((e) => e.className || e.tagName),
-          // In its line, and within the panel's width.
-          shown: inside(s, l) && s.left >= panel.left - 0.5 && s.right <= panel.right + 0.5,
+          // In its line, within the answer's width, nothing to scroll sideways, and on one line where the line has the room.
+          shown: inside(s, l) && s.left >= msg.left - 0.5 && s.right <= msg.right + 0.5 && body.scrollWidth <= body.clientWidth,
+          oneLine: !wrapped || oneLine > l.width + 0.5,
           time: !!stamp.querySelector("time")?.textContent.trim(),
         };
       });
-    for (let width = from; width <= 480; width += 8) {
+    for (let width = 240; width <= 480; width += 8) {
       await page.setViewportSize({ width, height: 675 });
       await frames(page);
-      expect(await stampSeen(), `${width} px`).toEqual({ parts: ["ga-ai", "SPAN", "TIME"], shown: true, time: true });
+      expect(await stampSeen(), `${width} px`).toEqual({ parts: ["ga-ai", "SPAN", "TIME"], shown: true, oneLine: true, time: true });
       const at = await lineSeen(answer);
       expect(at.cut, `${width} px`).toBe(false);
       expect(at.overlap, `${width} px`).toBe(false);
