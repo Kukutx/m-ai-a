@@ -29,7 +29,8 @@ export function recoveryCard() {
       card.hidden = false;
       return card.replaceChildren(h("h2", { text: tx("Recovery of access") }), errorNotice(err));
     }
-    if (!list.items.length) return card.remove();
+    // An answer without a list (an older server) draws nothing, like an empty one.
+    if (!list?.items?.length) return card.remove();
     card.hidden = false;
     card.replaceChildren(...draw(list.items, load));
   };

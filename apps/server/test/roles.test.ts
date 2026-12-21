@@ -110,6 +110,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
   "GET /v1/admin/usage",
+  // The organisation's daily token ceiling and today's use: two numbers, no visitor text.
+  "GET /v1/admin/usage/ceiling",
   // Figures per bucket and group, with assistant, widget and model names: no visitor text.
   "GET /v1/admin/usage/export",
   "GET /v1/admin/webhooks",

@@ -288,7 +288,8 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
 
   it("writes an operator's action about a customer to the platform log and, as the operator's, to the customer's own audit log", async () => {
     const ops = await operator("operations");
-    const suspended = await platform(ops.token, "PATCH", `/tenants/${t.tenantId}`, { status: "suspended" });
+    // An operator's session confirms a suspension with a code from the authenticator app.
+    const suspended = await platform(ops.token, "PATCH", `/tenants/${t.tenantId}`, { status: "suspended" }, { code: await code(ops) });
     expect(suspended.body).toMatchObject({ status: "suspended" });
     expect((await platform(TOKEN, "PATCH", `/tenants/${t.tenantId}`, { status: "active" })).status).toBe(200);
     const log = await platform(ops.token, "GET", `/log?tenantId=${t.tenantId}&action=tenant.`);
