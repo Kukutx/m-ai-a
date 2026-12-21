@@ -190,7 +190,9 @@ describe("larger text", () => {
     // Every text size of the panel takes the factor (the tokens it computes on the host), the button's do not.
     const sheet = styles(w);
     expect(sheet).toMatch(/:host\(\[data-ga-text=larger\]\)\s*\{\s*--ga-reader:[^;}]*1\.3/);
-    for (const token of ["--ga-fs", "--ga-fs-sm", "--ga-fs-xs", "--ga-fs-title", "--ga-fs-heading"]) expect(sheet).toMatch(new RegExp(`:host\\(\\[data-ga-text\\]\\)[^}]*${token}:[^;]*var\\(--ga-reader\\)`));
+    for (const token of ["--ga-fs", "--ga-fs-sm", "--ga-fs-xs", "--ga-fs-heading"]) expect(sheet).toMatch(new RegExp(`:host\\(\\[data-ga-text\\]\\)[^}]*${token}:[^;]*var\\(--ga-reader\\)`));
+    // The header's title keeps its size.
+    expect(sheet).not.toMatch(/--ga-fs-title:[^;]*--ga-reader/);
 
     sizeItems(w)[0]!.click();
     expect(w.host.hasAttribute("data-ga-text")).toBe(false);

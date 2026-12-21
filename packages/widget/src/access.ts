@@ -2,7 +2,8 @@
  * Reading aids (1.0.55), in a file of their own (access.<hash>.js) that the chat UI fetches only for a widget that offers
  * one of them, so the others carry none of it:
  *   larger text   features.largerText: three text sizes in the header menu. The choice is kept on the visitor's device,
- *                 with the widget's other data, and sizes every text of the panel (not the button on the page).
+ *                 with the widget's other data, and sizes every text of the panel (not its title, nor the button on the
+ *                 page).
  *   read aloud    features.readAloud: a speaker button beside each answer's copy button reads the answer with a voice
  *                 installed on the device (the browser's speech synthesis, voices with `localService` only, so the text
  *                 is not sent anywhere); pressed again, or once the chat closes, it stops. Where the device has no voice
@@ -35,17 +36,17 @@ const STOP = svg('<rect x="6" y="6" width="12" height="12" rx="1.5" fill="curren
 
 /**
  * The text sizes: --ga-reader on the host, by the visitor's choice (data-ga-text), multiplies the panel's text sizes,
- * which tokens (styles/tokens.ts) compute on :host; the button and its hint use --ga-text-scale alone. Each size's
- * name in the menu is drawn in that size. While an answer is read, its row of buttons stays in view.
+ * which tokens (styles/tokens.ts) compute on :host; the header's title (already large, and on one line in a narrow
+ * panel), the button and its hint use --ga-text-scale alone. Each size's name in the menu is drawn in the size it gives,
+ * whichever is chosen. While an answer is read, its row of buttons stays in view.
  */
 const STYLES =
-  Object.entries(TEXT_SIZES)
-    .map(([k, f]) => `:host([data-ga-text=${k}]){--ga-reader:${f}}.ga-text-group [data-size=${k}]>span{font-size:${f}em}`)
+  Object.entries({ normal: 1, ...TEXT_SIZES })
+    .map(([k, f]) => `${k === "normal" ? "" : `:host([data-ga-text=${k}]){--ga-reader:${f}}`}.ga-text-group [data-size=${k}]>span{font-size:calc(var(--ga-font-size) * var(--ga-text-scale) * ${f})}`)
     .join("") +
   /* css */ `
 :host([data-ga-text]){--ga-fs:calc(var(--ga-font-size) * var(--ga-text-scale) * var(--ga-reader));--ga-fs-sm:calc(var(--ga-font-size-sm) * var(--ga-text-scale) * var(--ga-reader));
-  --ga-fs-xs:calc(var(--ga-font-size-xs) * var(--ga-text-scale) * var(--ga-reader));--ga-fs-title:calc(var(--ga-title-size) * var(--ga-text-scale) * var(--ga-reader));
-  --ga-fs-heading:calc(var(--ga-heading-size) * var(--ga-text-scale) * var(--ga-reader))}
+  --ga-fs-xs:calc(var(--ga-font-size-xs) * var(--ga-text-scale) * var(--ga-reader));--ga-fs-heading:calc(var(--ga-heading-size) * var(--ga-text-scale) * var(--ga-reader))}
 .ga-menu-group:not([hidden])~.ga-text-group{margin-top:4px;padding-top:4px;border-top:1px solid var(--ga-border)}
 .ga-actions .ga-speak.ga-on{color:var(--ga-accent-link);background:var(--ga-surface)}
 :host([data-ga-meta-show=hover]) .ga-msg.ga-reading>.ga-actions{opacity:1;pointer-events:auto}

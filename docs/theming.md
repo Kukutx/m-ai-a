@@ -308,7 +308,7 @@ With `features.largerText` (1.0.55; console: *Widgets → Edit → Messages → 
 large (×1.3). The choice is kept on the visitor's device with the widget's other data (in the tab only with
 `storage: "session"`) and applies on the next pages too. It sets `data-ga-text` (`large`, `larger`; absent for normal)
 on the host and `--ga-reader` to the factor, which multiplies the panel's text sizes (`--ga-fs`, `--ga-fs-sm`,
-`--ga-fs-xs`, `--ga-fs-title`, `--ga-fs-heading`) on top of `--ga-text-scale`; the button and its hint keep their size.
+`--ga-fs-xs`, `--ga-fs-heading`) on top of `--ga-text-scale`; the header's title, the button and its hint keep their size.
 Its code, with that of answers read aloud (`features.readAloud`: a speaker button beside each answer's copy button,
 read by a voice installed on the device), is a file of its own, `access.<hash>.js` (about 8 KB, 3.4 KB gzip), which
 the chat UI fetches only for a widget that offers one of them.
