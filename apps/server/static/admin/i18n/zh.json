@@ -3130,5 +3130,11 @@
 "Shown in the console and in its e-mails.": "显示在控制台及其邮件中。",
 "Save and start": "保存并开始",
 "Set up this installation": "设置此安装",
-"Language and organization": "语言和组织"
+"Language and organization": "语言和组织",
+"Languages the widget answers in": "小组件的回答语言",
+"{0}: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in {1}. Add texts in {0}.": "{0}：回答会使用这种语言，但小组件没有该语言的文字，这些访客看到的问候语和推荐问题将是{1}。请添加{0}文字。",
+"{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.": "{0}：回答会使用这种语言，但聊天界面没有该语言版本，这些访客看到的按钮和提示将是另一种语言。",
+"Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.": "{0}的回答引用其他语言的页面时，不会注明官方原文的语言：请在小组件的回答语言设置中开启该说明。",
+"Answers only in {0}.": "仅用{0}回答。",
+"Answers only in {0}; under them the language of the official text is named.": "仅用{0}回答；回答下方会注明官方原文的语言。"
 }

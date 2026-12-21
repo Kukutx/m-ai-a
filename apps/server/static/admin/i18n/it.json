@@ -3130,5 +3130,11 @@
 "Shown in the console and in its e-mails.": "Compare nella console e nelle sue e-mail.",
 "Save and start": "Salva e inizia",
 "Set up this installation": "Configura questa installazione",
-"Language and organization": "Lingua e organizzazione"
+"Language and organization": "Lingua e organizzazione",
+"Languages the widget answers in": "Lingue in cui risponde il widget",
+"{0}: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in {1}. Add texts in {0}.": "{0}: le risposte arrivano in questa lingua, ma il widget non ha testi in questa lingua, quindi questi visitatori leggono il saluto e le domande suggerite in {1}. Aggiungi i testi in {0}.",
+"{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.": "{0}: le risposte arrivano in questa lingua, ma la chat non ha un'interfaccia in questa lingua, quindi questi visitatori vedono pulsanti e messaggi in un'altra lingua.",
+"Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.": "Le risposte in {0} non dicono in quale lingua è il testo ufficiale quando citano pagine in un'altra lingua: attiva questa indicazione nelle lingue delle risposte del widget.",
+"Answers only in {0}.": "Risponde solo in {0}.",
+"Answers only in {0}; under them the language of the official text is named.": "Risponde solo in {0}; sotto le risposte è indicata la lingua del testo ufficiale."
 }

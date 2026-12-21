@@ -9,7 +9,7 @@
  * was given (its `covers`, kept as a fingerprint): when that changes, the item opens again.
  */
 import { createHash } from "node:crypto";
-import { marksOutput, PRIVACY_ACK_TEXTS, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
+import { baseLanguage, marksOutput, PRIVACY_ACK_TEXTS, type AnswerLanguages, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
 import { FEED_KEEP_DAYS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { saysAi } from "./aiNotice.js";
 
@@ -128,6 +128,8 @@ export interface ReadinessLanguages {
   /** The versions by language. */
   assistantVersions: Readonly<Record<string, ReadinessVersion>>;
   widgetVersions: Readonly<Record<string, ReadinessVersion>>;
+  /** The languages the widget answers in (1.0.47); absent: the visitor's, as before. */
+  answer?: AnswerLanguages;
 }
 
 /** One language's suggested questions as visitors of the widget get them (suggestions/lists.ts chosenLists). */
@@ -362,6 +364,39 @@ function versionLines(versions: Versions, main: string, interfaces: readonly str
       if (v.onScreen) lines.push({ reason: "no_interface", language });
     } else if (v.onScreen && v.missing.length) lines.push({ reason: "missing", language, texts: v.missing });
   }
+  return lines;
+}
+
+/** One finding about a widget's answer languages (answer_languages); an item lists them in `params.lines`. */
+interface AnswerLine {
+  reason: "no_interface" | "no_texts" | "note_off";
+  /** no_interface, no_texts: the listed language; main: the widget's main language. */
+  language?: string;
+  main?: string;
+  /** note_off: the listed languages but the main one. */
+  languages?: string[];
+}
+
+/**
+ * What visitors notice of a widget's answer languages (1.0.47, only some languages): a listed language the chat has
+ * no interface for (its buttons and messages stay in another language), one with no texts of its own on screen (the
+ * greeting and suggested questions stay in the main language), and the official text's language left unnamed while
+ * answers come in other languages than the main one. A channel has no chat of its own: only the note counts.
+ */
+function answerLines(l: ReadinessLanguages, channel: boolean): AnswerLine[] {
+  const a = l.answer;
+  if (a?.mode !== "list") return [];
+  const main = shownAs(l);
+  const base = (code: string) => baseLanguage(code) ?? code;
+  const others = a.list.filter((code) => base(code) !== base(main));
+  const shown = (code: string) => [code, base(code)].some((c) => l.assistantVersions[c]?.onScreen || l.widgetVersions[c]?.onScreen);
+  const lines: AnswerLine[] = [];
+  if (!channel)
+    for (const language of others) {
+      if (!l.interfaces.includes(base(language))) lines.push({ reason: "no_interface", language, main });
+      else if (!shown(language)) lines.push({ reason: "no_texts", language, main });
+    }
+  if (others.length && !a.sourceNote) lines.push({ reason: "note_off", languages: others });
   return lines;
 }
 
@@ -695,6 +730,19 @@ export const CHECKS: CheckDef[] = [
       if (l.widget && Object.hasOwn(versions, W)) lines.push({ reason: "version_in_main", language: W });
       lines.push(...versionLines(versions, W, l.interfaces));
       return byLines(lines, { language: W, languages: otherLanguages(versions, W) });
+    },
+  },
+  // Answer languages (1.0.47): with only some languages, what their visitors notice.
+  {
+    id: "answer_languages",
+    severity: "advice",
+    page: "widgets",
+    fixId: widgetId,
+    applies: (ctx) => ctx.languages.answer?.mode === "list",
+    evaluate: (ctx) => {
+      const a = ctx.languages.answer!;
+      const lines = answerLines(ctx.languages, ctx.widget.kind === "channel");
+      return lines.length ? todo(lines[0]!.reason, { lines }) : ok(null, { languages: a.list, note: a.sourceNote });
     },
   },
   // Suggested questions (1.0.43): what the last check against the sources found for the lists visitors of this
