@@ -8,7 +8,8 @@ import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { check, field, row } from "../lib/form.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
@@ -263,15 +264,18 @@ function replyForm(r, onSaved) {
           }
         }),
     },
-    field(tx("Title"), title, tx("Short, to find it when searching.")),
+    // The title and the language are short: side by side, then the text.
+    row(field(tx("Title"), title, tx("Short, to find it when searching.")), field(tx("Language"), language)),
     field(
       tx("Text"),
       body,
       h("span", {}, ...variables(), tx("Parts in square brackets, such as [date], are selected after inserting, ready to type over.")),
     ),
-    field(tx("Language"), language),
-    keyOnly ? null : h("label", { class: "check" }, personal, tx("Only for me")),
-    teamAllowed ? null : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") }),
+    keyOnly
+      ? teamAllowed
+        ? null
+        : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") })
+      : check(personal, tx("Only for me"), teamAllowed ? null : tx("Replies for the whole team are added by admins.")),
     out,
     // «Cancel» beside it, as in the other dialogs: it closes the dialog (asking first about what was typed), as Esc does.
     formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
@@ -298,6 +302,8 @@ function greetingCard(g) {
     "form",
     {
       class: "form",
+      // Settings: an empty text is the default one, which its placeholder shows; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           out.replaceChildren();
@@ -311,8 +317,11 @@ function greetingCard(g) {
           }
         }),
     },
-    h("label", { class: "check" }, enabled, tx("Greet the person when someone takes a request over")),
-    h("p", { class: "muted small", style: "margin:0" }, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+    check(
+      enabled,
+      tx("Greet the person when someone takes a request over"),
+      h("span", {}, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+    ),
     h(
       "details",
       {},

@@ -1,0 +1,84 @@
+# Console forms: one pattern
+
+How every dialog and form of the classic console (`apps/server/static/admin`) is laid out. The words in them follow
+[console-texts.md](console-texts.md); this page is about where things go. The helpers are in `lib/form.js`, their
+styles in `form.css`; `e2e/console-forms.spec.js` holds each dialog and form that uses them to the rules below, with
+the check in `e2e/form-audit.js`, which other specs call on the forms they open.
+
+Nothing here is new: each rule is how mature settings pages already do it, named next to the rule. Where Bootstrap
+Italia (the Italian public administration's design system) has the same pattern, it is named too: the console's tone
+stays formal and plain.
+
+## Rules
+
+1. **Basics first; the rest under «Advanced settings», closed.** A form shows what most people fill in to get it
+   working; settings with a good default, rare options and legal or technical details are folded under one
+   «Advanced settings» line with a chevron. It opens by itself when a field in it is wrong. A form has one such
+   section: when a part of it has its own (an API source's fields), the form's other folded settings go in that one.
+   *Vercel's new-project form (build settings folded), Stripe's product form (more options folded); Bootstrap Italia's
+   collapse.*
+2. **Fill in what the product knows.** A recommended choice is chosen, a name follows what was picked, a known price
+   is entered with its currency, and they keep following until the person changes them. A form never stores a value the
+   person did not see: a filled-in value shows in its field. A form may fill in; it never changes a stored default.
+   *Stripe's prefilled forms, Vercel's framework presets.*
+3. **One hint under a control, details behind «?» right after the label.** At most one short line under a control;
+   «?» sits right after the label's text (after a tick box's text, after a note's text) and opens the rest below.
+   When the text wraps, «?» follows its last word on the last line; it never stands alone on a line or at the far edge
+   of a field. *Stripe's help icon beside the label; Bootstrap Italia's form text under the control.*
+4. **Two fields side by side line up and leave no empty cell.** Their labels, controls and hints share rows, so the
+   controls start at the same height even when one label wraps; a hidden field takes no cell, its neighbour spans the
+   row. On a narrow screen they stack; on a wide one, where a page's card lays its fields out in columns, a row takes
+   two of those columns and a `narrow()` field one, at the width of the fields around them. *Stripe's and Linear's
+   two-column settings rows; Bootstrap's grid rows.*
+5. **A hint never repeats its placeholder.** The placeholder shows a value's shape (`support`, `https://…/v1`) or the
+   default an empty field takes; it never repeats the label and never holds an instruction («One phrase per line»),
+   which goes when typing starts: that is the hint under the field. When the placeholder says it, there is no hint.
+   In a dialog, a field that may be left empty says so in its label, «(optional)» (or its group's name does), never
+   in its placeholder or at the start of its hint. A settings form whose fields all fall back to a default when empty
+   (shown in their placeholders, or said once above them) marks none and carries `data-all-optional`. A list shows
+   short names, and what the chosen one means goes in the hint under it. *Each thing said once: console-texts.md
+   rule 1; Stripe's fields, where the placeholder is an example and the help says something else; GOV.UK's optional
+   fields, hint text and selects; NN/g on placeholders; GitHub's and Stripe's settings, which mark no field optional.*
+6. **A line that must be seen is a note, not a value.** Something with consequences (data processed outside the EU) is
+   said in the warning colour where the person decides, not only as the value of a list further down.
+   *Stripe's and Vercel's inline callouts.*
+7. **A control that cannot be used says why, next to it.** A disabled choice carries its reason beside it (a tick
+   box under its text, an option of a list in its own line), not in a paragraph elsewhere; «?» may say more.
+   *GitHub's disabled options with their reason.*
+8. **A unit belongs to its control.** A currency or a unit sits at the control's end, in its frame, and is read with
+   it. *Stripe's amount fields; Bootstrap's input group.*
+
+## Helpers (`lib/form.js`)
+
+| Helper | What it makes |
+| --- | --- |
+| `field(label, input, hint?, more?)` | A labelled control: label and «?» on one line, the control (or a box holding it), one hint line, the text «?» opens. Same arguments as `ui.js` `field()`. The control is named by the label alone, reads the hint as its description and keeps the label for error messages (`data-label`). |
+| `setHint(field, hint)` | Sets, changes or removes the hint of a `field()` (a text or an element; `null` removes it), keeping the control's description in step. |
+| `row(...fields)` | Fields side by side, at most two (rule 4). |
+| `lead(short, long)` | A short field before a long one in a row (a method before its URL, as API tools show them): the first as wide as it needs. |
+| `narrow(field)` | A field for a short value (a time zone, a number of months): one column of a row of two, the whole width where rows stack (GOV.UK's fixed-width inputs, on the form's grid). |
+| `check(input, text, hint?, more?)` | A tick box, its text, «?» right after the text, its hint under it. |
+| `advanced(...children)` | «Advanced settings», closed (rule 1). |
+| `unit(input, text)` | A control with its unit at its end; `.setUnit(next)` changes it, `null` hides it (rule 8). |
+| `note(text, more?)` | A line in the warning colour, with an optional «?» (rule 6). |
+| `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
+
+A group of fields under one name (a price in and out) is a `fieldset.fm-group` with a `legend`, holding a `row()`.
+A row holds at most two fields: with three, a narrower screen would leave an empty cell on the second line. A field
+that stands alone with a short value is `narrow()`, not half of a row with nothing beside it.
+
+## Example: «Connect a model»
+
+Before (1.0.54): sixteen controls at once. «Kind of server», then «Name» with a hint saying where it shows; the model
+empty, at half width next to an empty cell; «Load the server's models» to press; two empty prices with no currency;
+«?» beside a label in one row, at the far end of a hint line in another, alone under a paragraph in a third; the
+aliases with «support» as placeholder and «For example support.» under it; «Private» disabled with its reason at the
+bottom; «Outside the EU» only as the value of «Where it processes the data».
+
+After: **Provider** and **Model** side by side, **API key**, **Test the connection**; for a server other than Claude
+also **Server address**. The recommended model is chosen («Claude Opus 5.5 (recommended)»), from the models the
+console knows plus **Other…**; once a key is pasted the list is the server's own. A note under the provider says the
+data is processed outside the EU. Everything else is under **Advanced settings**: **Name** (the model's name until
+changed), **Used for** (Private's reason next to it), **Approved for confidential data**, **Where it processes the
+data**, **Price per million tokens** (In/Out, the provider's list price in USD for a model the console knows), **AI
+marking** and **Available until** side by side, the context window and images for other servers, **Use this model**.

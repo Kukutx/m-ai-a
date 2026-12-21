@@ -43,6 +43,7 @@ test("the console saves another font and a text size; the chat draws them, and t
   await page.locator("tr", { hasText: "Fonts e2e" }).getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]").last();
   await openCategory(page, "Appearance");
+  await form.locator("summary:visible", { hasText: "Advanced settings" }).click();
   const names = form.locator(NAMES);
   await expect(names).toBeHidden();
   await form.locator(FONT).selectOption({ label: "Other fonts" });
@@ -66,6 +67,7 @@ test("the console saves another font and a text size; the chat draws them, and t
   await page.locator("tr", { hasText: "Fonts e2e" }).getByRole("button", { name: "Edit" }).click();
   const again = page.locator("dialog[open]").last();
   await openCategory(page, "Appearance");
+  await again.locator("summary:visible", { hasText: "Advanced settings" }).click();
   await again.locator(FONT).selectOption({ label: "As in the style" });
   await again.locator(SIZE).selectOption({ label: "Normal" });
   await again.getByRole("button", { name: "Save" }).click();

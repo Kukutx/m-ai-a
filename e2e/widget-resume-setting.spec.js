@@ -21,7 +21,7 @@ for (const mode of [undefined, "new", "ask", "continue"]) {
       const select = dialog.getByRole("combobox", { name: "When the chat is opened again", exact: true });
       await expect(select).toHaveValue(mode ?? "");
       // The default's name says what it does.
-      await expect(select.locator('option[value=""]')).toHaveText("Start a new conversation (default)");
+      await expect(select.locator('option[value=""]')).toHaveText("New conversation");
       await dialog.getByRole("button", { name: "Save" }).click();
       // Saved: the form closes (the widget's readiness may open next, as after any save of a widget not yet ready).
       await expect(dialog).toHaveCount(0);
