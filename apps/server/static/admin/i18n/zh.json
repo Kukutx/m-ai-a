@@ -3144,5 +3144,7 @@
 "Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.": "核定答案已于 {0} 保存，但给出这条回复的助手没有读取“{1}”：管理员可以把它加入该助手的知识。",
 "Gaps still open, asked less often: {0}.": "仍未解决、被问得较少的知识缺口：{0}。",
 "You have {0} views: remove one before saving another.": "你已有 {0} 个视图：请先删除一个，再保存新的。",
-"The view could not be saved: this browser keeps no more data for the console.": "无法保存视图：此浏览器不再为控制台保存更多数据。"
+"The view could not be saved: this browser keeps no more data for the console.": "无法保存视图：此浏览器不再为控制台保存更多数据。",
+"Replace the answer this question already has? It is in “{0}”: yours takes its place.": "要替换这个问题已有的答案吗？它在“{0}”中：你的答案将取而代之。",
+"Not saved: the answer the question already has stays as it is.": "未保存：这个问题已有的答案保持不变。"
 }
