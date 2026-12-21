@@ -25,6 +25,25 @@ export interface ProposalTexts {
   stay?: string;
   leaveNote?: string;
   contacts?: ContactNames;
+  /** The groups the visitor may write to (1.0.55), the one proposed, and the card's words for them. */
+  teams?: TeamChoice[];
+  proposedTeamId?: string | null;
+  teamTexts?: TeamWords;
+}
+
+/** A group on the card (1.0.55): `open`, whether someone of it can answer now. */
+export interface TeamChoice {
+  id: string;
+  name: string;
+  open: boolean;
+}
+
+/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue. */
+export interface TeamWords {
+  pick: string;
+  suggested: string;
+  unavailable: string;
+  any: string;
 }
 
 /** The words of the office's contacts (1.0.54): the contact page, a phone call, an e-mail, a link that opens a new tab. */

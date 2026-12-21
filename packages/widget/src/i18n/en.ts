@@ -151,6 +151,8 @@ export default {
   personUnread: "New message from an operator",
   handoffReleased: "The assistant is answering again. Your request is still in the queue: a person can still reply here.",
   handoffReleasedPaused: "The assistant is paused for now. Your request is still in the queue: a person can still reply here.",
+  handoffMoved: "Your request has been passed to: {team}. They will answer you here as soon as they can.",
+  handoffMovedQueue: "Your request has been passed to someone else on the team. They will answer you here as soon as they can.",
   handoffLeft: "The operator left the conversation.",
   handoffClosedPaused: "Your request has been closed.",
   handoffMeanwhile: "Meanwhile you can keep asking the assistant: a person's reply will appear here.",

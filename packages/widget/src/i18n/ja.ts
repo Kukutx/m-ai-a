@@ -151,6 +151,8 @@ export default {
   personUnread: "担当者から新しいメッセージがあります",
   handoffReleased: "アシスタントが再び回答します。お問い合わせは引き続き受付中で、担当者がここで返信することもあります。",
   handoffReleasedPaused: "アシスタントは現在一時停止中です。お問い合わせは引き続き受付中で、担当者がここで返信することもあります。",
+  handoffMoved: "お問い合わせを次の担当に引き継ぎました：{team}。できるだけ早くこちらで回答します。",
+  handoffMovedQueue: "お問い合わせをチームの別の担当者に引き継ぎました。できるだけ早くこちらで回答します。",
   handoffLeft: "担当者が会話から退出しました。",
   handoffClosedPaused: "お問い合わせは終了しました。",
   handoffMeanwhile: "その間もアシスタントに質問できます。担当者からの返信はここに表示されます。",

@@ -7,7 +7,7 @@ import { ApiError, needsSignIn, notTheirs } from "../client.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
-import { fromMessage, handoffOf, handoffParts, langOf, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
+import { fromMessage, handoffOf, handoffParts, langOf, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type TeamChoice, type TeamWords, type ViewMessage } from "./model.js";
 
 /** A notice's text, or its text and what is read out after it. */
 type Notice = string | [text: string, more: string];
@@ -37,18 +37,23 @@ function language(env: { cfg?: PublicWidgetConfig | null; lang?: string }): [cod
  * the team can answer, `back` says so (when they are back, outside the hours), in the card's language: the run's own
  * line, else the settings' (1.0.54); with `nobody`, what the card offers then, all in that language: the note under its
  * buttons and the office's contacts' names. `question` is the card's heading: its question, else, with `nobody`, `back`
- * (no question is asked then), as the card, its past line and what is read out say it.
+ * (no question is asked then), as the card, its past line and what is read out say it. With groups (1.0.55), `groups`:
+ * the visitor picks one (the proposed one marked, one nobody of which can answer now said so) or none; what the chosen
+ * group's state and contacts mean follows the choice, so the card has no away form.
  */
 export function cardTexts(
   env: { cfg?: PublicWidgetConfig | null; lang?: string },
   own?: ProposalTexts,
-): (ProposalTexts & { back?: string; nobody?: { lead: string; leave: string; stay: string; note?: string; contacts?: ContactNames } }) | null {
+): (ProposalTexts & { back?: string; nobody?: { lead: string; leave: string; stay: string; note?: string; contacts?: ContactNames }; groups?: { list: TeamChoice[]; proposed: string | null; words: TeamWords } }) | null {
   const [code, l] = language(env);
   const x = own ?? l?.handoff;
   if (!x) return null;
-  const back = own ? own.availability : env.cfg?.handoff?.availability?.open === false ? l?.availability : undefined;
+  const list = own ? own.teams : env.cfg?.handoff?.teams;
+  const words = own ? own.teamTexts : l?.handoff?.teams;
+  const groups = list?.length && words ? { list, proposed: own?.proposedTeamId ?? null, words } : undefined;
+  const back = groups ? undefined : own ? own.availability : env.cfg?.handoff?.availability?.open === false ? l?.availability : undefined;
   const nobody = back && x.leave && x.stay ? { lead: x.away ?? "", leave: x.leave, stay: x.stay, note: x.leaveNote, contacts: x.contacts } : undefined;
-  return { question: nobody ? back! : x.question, line: x.line, yes: x.yes, no: x.no, lang: own ? own.lang : code, back, nobody };
+  return { question: nobody ? back! : x.question, line: x.line, yes: x.yes, no: x.no, lang: own ? own.lang : code, back, nobody, groups };
 }
 
 /** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
@@ -88,6 +93,8 @@ export class Human {
   private waiting = false;
   /** How the latest request ended, as last seen (so a repeated update adds no second notice). */
   private lastEnded: Conversation["handoffEnded"] = null;
+  /** The request moved to another group by the person who had it (1.0.55), as the last update says. */
+  private moved: Conversation["handoffTransfer"];
   /** Since when the visitor waits, as the server says (ms, 1.0.47): the minutes waited, the same in every tab; null when it does not say. */
   waitingSince: number | null = null;
   /** When the server ends the wait (ms, 1.0.47); null: no limit, or an older server. */
@@ -252,6 +259,7 @@ export class Human {
     const ended = conv.handoffEnded;
     const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : key;
     const was = this.waiting;
+    this.moved = conv.handoffTransfer;
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
     // An offer made as the wait ended (the server offers once nothing waits; its event may come first): open now.
@@ -321,10 +329,13 @@ export class Human {
     this.d.view.modeChanged();
     if ((joined || back) && notify) {
       const t = this.d.env.t;
+      const moved = left && !ended ? this.moved : undefined;
       // At the limit, whether someone of the team is online is as the settings say once read again (1.0.54).
       const text = () =>
         joined
           ? t.agentJoined.replace("{name}", agentName ?? "")
+          : moved
+            ? moved.team ? t.handoffMoved.replace("{team}", moved.team) : t.handoffMovedQueue
           : ended === "resolved"
             ? t.handoffClosed
             : ended === "released"
@@ -440,7 +451,7 @@ export class Human {
    */
   confirming(): boolean {
     const h = this.d.env.cfg?.handoff;
-    return !!h?.confirm && h.availability?.recorded !== false && !!cardTexts(this.d.env);
+    return !!h?.confirm && (h.availability?.recorded !== false || !!h.teams?.length) && !!cardTexts(this.d.env);
   }
 
   /** The person button's card in the conversation (nothing sent), or the card already open, which takes the focus again. */
@@ -485,7 +496,7 @@ export class Human {
    * offered the office's contacts while nobody could answer (1.0.54): it stays with them, without its buttons, unless the
    * request was left (its notice has them then).
    * Answered No before anything was said, no line: the start screen is back as it was (a line there would stay above every
-   * new start).
+   * new start); a card kept with the office's contacts has it in place of its buttons.
    */
   closeOffer(vm: ViewMessage, said?: "y" | "n" | "l") {
     const p = vm.proposal;
@@ -495,14 +506,15 @@ export class Human {
       const { env } = this.d;
       const ho = env.cfg?.handoff;
       const x = cardTexts(env, p.texts);
-      if (said !== "l" && x?.nobody && (ho?.url || ho?.phone || ho?.email)) {
+      const keep = said !== "l" && x?.nobody && (ho?.url || ho?.phone || ho?.email);
+      if (keep) {
         Object.assign(p, { open: false, busy: false, focus: false });
         this.d.view.changed(vm);
       } else this.chat.remove(vm);
       const t = env.in?.(x?.lang)[0] ?? env.t;
       const last = this.chat.messages.at(-1);
       if (said === "n" && last?.role === "notice" && last.content === t.offerNo) return;
-      if (said === "n" && this.chat.messages.every((m) => m.role === "notice")) return;
+      if (said === "n" && !keep && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", saidText(t, said)));
       return;
     }
@@ -660,7 +672,7 @@ export class Human {
    * The visitor asks for a person, once the privacy notice is acknowledged; `offer`: the card they answered Yes (1.0.47;
    * the assistant's is sent by its id). True when asked; rejects when the request fails.
    */
-  async request(offer?: ViewMessage): Promise<boolean> {
+  async request(offer?: ViewMessage, team?: string | null): Promise<boolean> {
     const { chat } = this;
     const { client, ctx, view } = this.d;
     await this.d.ready();
@@ -673,7 +685,7 @@ export class Human {
     // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it.
     const left = () => chat.conversationId !== conversationId;
     if (left()) return false;
-    const r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined))));
+    const r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team)));
     if (!r) return false;
     // A person was asked for: the page hears it, also when the visitor opened another chat meanwhile (then nothing shows there).
     // With operator hours (1.0.49) also whether it was passed on and when the team is back.

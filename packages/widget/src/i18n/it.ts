@@ -151,6 +151,8 @@ export default {
   personUnread: "Nuovo messaggio dall'operatore",
   handoffReleased: "Ora ti risponde di nuovo l'assistente virtuale. La tua richiesta resta in coda: un operatore può ancora risponderti qui.",
   handoffReleasedPaused: "L'assistente virtuale è sospeso per il momento. La tua richiesta resta in coda: un operatore può ancora risponderti qui.",
+  handoffMoved: "La tua richiesta è stata passata a: {team}. Ti risponderanno qui appena possibile.",
+  handoffMovedQueue: "La tua richiesta è stata passata a un'altra persona del team. Ti risponderanno qui appena possibile.",
   handoffLeft: "L'operatore ha lasciato la conversazione.",
   handoffClosedPaused: "La tua richiesta è stata chiusa.",
   handoffMeanwhile: "Intanto puoi scrivere all'assistente: la risposta dell'operatore comparirà qui.",

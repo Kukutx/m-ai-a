@@ -36,8 +36,8 @@ export interface MessageDeps {
   links(): HTMLElement | null;
   /** The focus to the input box, without scrolling the page. */
   focusInput(): void;
-  /** The visitor's answer to an offer of a person (1.0.47): Yes asks for one, No sends nothing. */
-  answer(vm: ViewMessage, yes: boolean): void;
+  /** The visitor's answer to an offer of a person (1.0.47): Yes asks for one, No sends nothing; `team`: the group chosen (1.0.55; null: none). */
+  answer(vm: ViewMessage, yes: boolean, team?: string | null): void;
 }
 
 export class MessageView {
@@ -541,16 +541,28 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   // the team answers here once someone is there.
   const note = away?.note ? h("p", { class: "ga-propose-line ga-propose-note", id: `ga-pn-${vm.key}`, text: away.note }) : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
-  const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: away?.leave ?? x.yes, "aria-disabled": p.busy && "true", "data-k": "yes" });
-  const no = h("button", { class: "ga-btn", type: "button", text: away?.stay ?? x.no, "aria-disabled": p.busy && "true", "data-k": "no" });
-  const described = [line?.id, back?.id, note?.id].filter(Boolean).join(" ");
+  const button = (text: string, k: string, primary?: boolean, mark?: string | false) =>
+    h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...(mark ? [" ", h("small", { text: mark })] : []));
+  // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No.
+  const g = x.groups;
+  const pick = g ? h("p", { class: "ga-propose-line ga-team-pick", id: `ga-pp-${vm.key}`, text: g.words.pick }) : null;
+  const choices = g
+    ? [...g.list].sort((a, b) => +(b.id === g.proposed) - +(a.id === g.proposed)).map((team) => {
+        const b = button(team.name, `t:${team.id}`, team.id === g.proposed, team.id === g.proposed ? g.words.suggested : !team.open && g.words.unavailable);
+        b.addEventListener("click", () => d.answer(vm, true, team.id));
+        return b;
+      })
+    : [];
+  const yes = button(g ? g.words.any : (away?.leave ?? x.yes), "yes", !g);
+  const no = button(away?.stay ?? x.no, "no");
+  const described = [line?.id, back?.id, pick?.id, note?.id].filter(Boolean).join(" ");
   const card = h(
     "div",
     { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", ...inLang(x.lang), "aria-labelledby": q.id, "aria-describedby": described || undefined, "data-k": "card" },
     icon,
-    h("div", { class: "ga-propose-body" }, q, line, back, cards, h("div", { class: "ga-confirm-row" }, yes, no), note),
+    h("div", { class: "ga-propose-body" }, q, line, back, cards, pick, h("div", { class: g ? "ga-confirm-row ga-teams" : "ga-confirm-row" }, ...choices, yes, no), note),
   );
-  yes.addEventListener("click", () => d.answer(vm, true));
+  yes.addEventListener("click", () => d.answer(vm, true, g ? null : undefined));
   no.addEventListener("click", () => d.answer(vm, false));
   card.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || p.busy) return;
@@ -559,7 +571,7 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
     e.stopPropagation();
     d.answer(vm, false);
   });
-  const again = kept && (kept === "card" ? card : kept === "yes" ? yes : kept === "no" ? no : null);
+  const again = kept && (kept === "card" ? card : card.querySelector<HTMLElement>(`[data-k="${kept}"]`));
   // Back once the card is in place, before anything else runs (a frame later, a change in between saw no focus to keep).
   if (again) queueMicrotask(() => again.isConnected && again.focus({ preventScroll: true }));
   else if (p.focus)

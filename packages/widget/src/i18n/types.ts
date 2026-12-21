@@ -215,6 +215,9 @@ export interface Strings {
   handoffReleased: string;
   /** The paused text while a request for a person waits (servers before 1.0.47: also once handed back): the assistant does not answer, a person still can. */
   handoffReleasedPaused: string;
+  /** A request a person had taken, moved by them to another group (1.0.55): `{team}`, the group's name; `handoffMovedQueue` without one. */
+  handoffMoved: string;
+  handoffMovedQueue: string;
   /** Handed back while the widget is paused: only what happened (the paused text under it says the rest). */
   handoffLeft: string;
   /** The same for a request closed while the widget is paused (handoffClosed invites questions the widget would refuse). */

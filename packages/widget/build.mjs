@@ -368,8 +368,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // of the above together.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
-// App 240.25 KB (2026-12-21, 1.0.55; measured 245,801 B, rounded up to the next 256 B): the two above together.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 240.25 * 1024, look: 27.5 * 1024 };
+// App 241.5 KB (2026-12-21, 1.0.55; measured 247,211 B, rounded up to the next 256 B): the two above together (245,801 B),
+// and (1,410 B) groups on the card: a button per group, the proposed one first and marked, one nobody of which can
+// answer now said so, and the line when the person who had a request moves it to another group (two texts in each language).
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 241.5 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

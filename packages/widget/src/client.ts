@@ -743,9 +743,12 @@ export class Client {
   toolResult(runId: string, body: { callId: string; approved?: boolean; output?: unknown; isError?: boolean }): Promise<void> {
     return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/tool-results`, body);
   }
-  /** A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button. */
-  handoff(conversationId: string, proposalId?: string): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, proposalId ? { proposalId } : {});
+  /**
+   * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
+   * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise.
+   */
+  handoff(conversationId: string, proposalId?: string, teamId?: string | null): Promise<HandoffResult> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { ...(proposalId ? { proposalId } : {}), ...(teamId !== undefined ? { teamId } : {}) });
   }
   /** A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message. */
   handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string }): Promise<HandoffResult> {

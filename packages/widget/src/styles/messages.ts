@@ -176,7 +176,11 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-propose .ga-propose-note{margin-top:8px}
 /* the office's contacts, the answers and the note under them as wide as the card, under its icon too: one left edge, a
    value stays on one line as in a notice, and long labels fit (1.0.54) */
-.ga-propose :is(.ga-contacts,.ga-confirm-row,.ga-propose-note){margin-inline-start:-38px}
+.ga-propose :is(.ga-contacts,.ga-confirm-row,.ga-propose-note,.ga-team-pick){margin-inline-start:-38px}
+/* the groups to write to (1.0.55): their line, then one button each, name first and its mark under it, all starting at one edge */
+.ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
+.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start}
+.ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
 .ga-propose .ga-contacts{margin-top:8px}
 .ga-propose .ga-btn{min-height:40px}
 

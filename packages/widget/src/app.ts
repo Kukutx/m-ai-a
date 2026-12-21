@@ -997,7 +997,7 @@ class App {
       start: () => welcome(home),
       links: () => linkList(env),
       focusInput: () => composer.focus(),
-      answer: (vm, yes) => void this.answerOffer(vm, yes),
+      answer: (vm, yes, team) => void this.answerOffer(vm, yes, team),
     });
 
     // events
@@ -1823,9 +1823,9 @@ class App {
   }
 
   /** Asks for a person (`offer`: the card answered Yes); a failure shows, unless the visitor waits by now. True when asked. */
-  private async ask(offer?: ViewMessage): Promise<boolean> {
+  private async ask(offer?: ViewMessage, team?: string | null): Promise<boolean> {
     try {
-      return await this.chat.human.request(offer);
+      return await this.chat.human.request(offer, team);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
       if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();
@@ -1839,13 +1839,13 @@ class App {
    * The visitor's answer to an offer of a person (1.0.47). Yes asks (the assistant's offer by its id); while it is sent
    * both buttons wait; asked, the card becomes the line of the answer. No sends nothing. The focus moves on (keepFocus).
    */
-  private async answerOffer(vm: ViewMessage, yes: boolean) {
+  private async answerOffer(vm: ViewMessage, yes: boolean, team?: string | null) {
     const p = vm.proposal;
     if (!p?.open || p.busy) return;
     if (!yes) return this.chat.human.decline(vm);
     p.busy = true;
     this.list.update(vm);
-    const asked = await this.ask(vm);
+    const asked = await this.ask(vm, team);
     // Asked: the card became its line (human.ts). Not asked: an open card has its buttons again; one closed meanwhile
     // (a question sent, a person joined) stays closed and nothing was answered: the person button asks.
     p.busy = false;

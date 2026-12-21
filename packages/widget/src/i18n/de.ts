@@ -151,6 +151,8 @@ export default {
   personUnread: "Neue Nachricht vom Team",
   handoffReleased: "Der Assistent antwortet wieder. Ihre Anfrage bleibt in der Warteschlange: Das Team kann Ihnen hier weiterhin antworten.",
   handoffReleasedPaused: "Der Assistent ist vorübergehend pausiert. Ihre Anfrage bleibt in der Warteschlange: Das Team kann Ihnen hier weiterhin antworten.",
+  handoffMoved: "Ihre Anfrage wurde weitergegeben an: {team}. Sie erhalten hier so bald wie möglich eine Antwort.",
+  handoffMovedQueue: "Ihre Anfrage wurde an eine andere Person im Team weitergegeben. Sie erhalten hier so bald wie möglich eine Antwort.",
   handoffLeft: "Die Ansprechperson hat das Gespräch verlassen.",
   handoffClosedPaused: "Ihre Anfrage wurde abgeschlossen.",
   handoffMeanwhile: "Bis dahin können Sie dem Assistenten schreiben: Die Antwort des Teams erscheint hier.",

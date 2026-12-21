@@ -2350,3 +2350,90 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     expect(w.$$("a").some((a) => a.textContent!.startsWith(IT.contactPage))).toBe(false);
   });
 });
+
+describe("groups to write to (1.0.55)", () => {
+  const WORDS = { pick: "A chi vuoi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
+  const TEAMS = [
+    { id: "team_a", name: "Anagrafe", open: true },
+    { id: "team_t", name: "Tributi", open: false },
+  ];
+  const withTeams = () => config({ teams: TEAMS }, { handoff: { ...HO, teams: WORDS } });
+  const labels = (w: Tab) => w.$$(".ga-propose button").map((b) => b.textContent);
+
+  it("the person button's card offers each group, one nobody of which can answer now said so, then «not sure» and No; the choice is sent", async () => {
+    const s = server({ config: withTeams() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.card());
+    expect(w.$(".ga-propose-q")!.textContent).toBe(HO.question);
+    expect(w.$(".ga-team-pick")!.textContent).toBe(WORDS.pick);
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi Non disponibile ora", WORDS.any, HO.no]);
+    // Nothing chosen for the visitor: no group looks proposed.
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
+    expect(w.card()!.getAttribute("aria-describedby")).toContain(w.$(".ga-team-pick")!.id);
+    expect(s.handoffs()).toEqual([]);
+    w.$$(".ga-propose button")[1]!.click();
+    await until(() => s.handoffs().length === 1);
+    expect(s.handoffs()[0]!.body).toEqual({ teamId: "team_t" });
+    await until(() => !w.card());
+    expect(w.notices()).toContain(IT.offerYes);
+  });
+
+  it("«not sure» sends the request to no group", async () => {
+    const s = server({ config: withTeams() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(WORDS.any));
+    w.button(WORDS.any)!.click();
+    await until(() => s.handoffs().length === 1);
+    expect(s.handoffs()[0]!.body).toEqual({ teamId: null });
+  });
+
+  it("a run's card proposes a group: first, marked, the visitor still picks; outside the hours in contact mode the card still asks", async () => {
+    const proposal = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true };
+    const s = server({
+      config: config({ teams: TEAMS, availability: { open: false, opensAt: null, closesAt: null, recorded: false } }, { handoff: { ...HO, teams: WORDS } }),
+      runs: [[
+        ["run.started", {}],
+        ["message.started", { messageId: "msg_a" }],
+        ["handoff.proposed", { messageId: "msg_a", ...HO, lang: "it", teams: TEAMS, proposedTeamId: "team_t", teamTexts: WORDS }],
+        ["message.completed", { message: proposal }],
+        ["run.completed", { usage: null }],
+      ]],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("Devo pagare la TARI, vorrei parlare con qualcuno");
+    await until(() => w.$(".ga-msg-assistant .ga-propose"));
+    expect(labels(w)).toEqual(["Tributi Consigliato", "Anagrafe", WORDS.any, HO.no]);
+    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Tributi Consigliato"]);
+    w.$$(".ga-propose button")[1]!.click();
+    await until(() => s.handoffs().length === 1);
+    expect(s.handoffs()[0]!.body).toEqual({ proposalId: "msg_a", teamId: "team_a" });
+    // The person button asks first too, with the groups, though the general hours would take no request now.
+    const v = tab();
+    await until(() => v.person()?.hidden === false);
+    v.person()!.click();
+    await until(() => v.$(".ga-team-pick"));
+  });
+
+  it("a request the person moves to another group: the visitor reads where it went, then waits again", async () => {
+    const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+    const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const s = server({ config: withTeams(), conversation: conv({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null }), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffTransfer: { at: iso(-1000), team: "Tributi" } });
+    await until(() => w.notices().includes(IT.handoffMoved.replace("{team}", "Tributi")));
+    expect(w.notices()).not.toContain(IT.backToAssistant);
+    await until(() => !w.waitBar().hidden);
+    // Taken again, then moved to no group: the line without a name.
+    s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => w.notices().includes(IT.agentJoined.replace("{name}", "Maria Rossi")));
+    s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-500), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: null } });
+    await until(() => w.notices().includes(IT.handoffMovedQueue));
+  });
+});

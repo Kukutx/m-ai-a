@@ -151,6 +151,8 @@ export default {
   personUnread: "Nuevo mensaje de un operador",
   handoffReleased: "Vuelve a responderte el asistente. Tu solicitud sigue en cola: un operador aún puede responderte aquí.",
   handoffReleasedPaused: "El asistente está en pausa por ahora. Tu solicitud sigue en cola: un operador aún puede responderte aquí.",
+  handoffMoved: "Tu solicitud se ha pasado a: {team}. Te responderán aquí lo antes posible.",
+  handoffMovedQueue: "Tu solicitud se ha pasado a otra persona del equipo. Te responderán aquí lo antes posible.",
   handoffLeft: "El operador ha salido de la conversación.",
   handoffClosedPaused: "Tu solicitud se ha cerrado.",
   handoffMeanwhile: "Mientras tanto puedes escribir al asistente: la respuesta de un operador aparecerá aquí.",
