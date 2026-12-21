@@ -5,7 +5,7 @@ import { allowed } from "./auth.js";
 import { LANG, plural, tx } from "./i18n.js";
 import { languageName } from "./languages.js";
 import { onIdentityChange } from "./session.js";
-import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, h, modal, notice, safely, viewerZone } from "./ui.js";
+import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, formActions, h, modal, notice, safely, viewerZone } from "./ui.js";
 import { channelName, fieldLabel } from "../views/channels.js";
 
 /** A calendar day (YYYY-MM-DD) in the console's language. */
@@ -154,6 +154,16 @@ const TITLES = () => ({
   privacy_review: tx("Review by the data protection officer"),
   minors_safeguards: tx("Visitors who may be minors"),
   security_contact: tx("Security contact published"),
+});
+
+/**
+ * The question asked for an item a person may confirm as intended: its title names what the check wants, the opposite
+ * of what is confirmed. Items only a person decides keep «Confirm: <title>».
+ */
+const CONFIRM_TITLES = () => ({
+  model: tx("Confirm that the assistant answers only with quotes?"),
+  ai_disclosure: tx("Confirm that your notices say the answers come from AI?"),
+  safeguards: tx("Confirm that these safeguards stay off?"),
 });
 
 /** Pages where items are fixed, by the name the menu shows. */
@@ -431,9 +441,9 @@ function confirmDialog(widgetId, item) {
       text,
       field(tx("Note (optional)"), note, tx("Who decided, and on which document. Your name and today's date are recorded.")),
       msg,
-      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
     );
-    const dlg = modal(tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
+    const dlg = modal(CONFIRM_TITLES()[item.id] ?? tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
     dlg.classList.add("narrow");
     dlg.addEventListener("close", () => resolve(done));
     note.focus();
