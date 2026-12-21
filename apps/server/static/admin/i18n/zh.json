@@ -378,7 +378,7 @@
 "The visitor's language": "访客的语言",
 "Answers follow the language each visitor writes in.": "回答跟随每位访客书写所用的语言。",
 "Only some languages": "仅限部分语言",
-"A question in another language gets an answer in the main language, with a note that says so.": "用其他语言提出的问题将以主要语言回答，并附上说明。",
+"A question in another language gets an answer in the page's language when it is one of them, otherwise in the main language, with a note that says so.": "用其他语言提出的问题，如果页面语言在所选语言中，就用页面语言回答，否则用主要语言回答，并附上说明。",
 "Always in {0}, the widget's main language. Also in:": "始终使用组件的主要语言{0}。另外还可使用：",
 "Also in": "另外还可使用",
 "Under answers in another language, name the language of the official text": "当回答与引用内容语言不同时，在回答下方注明官方原文的语言",

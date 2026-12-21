@@ -378,7 +378,7 @@
 "The visitor's language": "La lingua del visitatore",
 "Answers follow the language each visitor writes in.": "Le risposte seguono la lingua in cui scrive ogni visitatore.",
 "Only some languages": "Solo alcune lingue",
-"A question in another language gets an answer in the main language, with a note that says so.": "A una domanda in un'altra lingua si risponde nella lingua principale, con una nota che lo dice.",
+"A question in another language gets an answer in the page's language when it is one of them, otherwise in the main language, with a note that says so.": "A una domanda in un'altra lingua si risponde nella lingua della pagina, se è tra queste, altrimenti nella lingua principale, con una nota che lo dice.",
 "Always in {0}, the widget's main language. Also in:": "Sempre in {0}, la lingua principale del widget. Anche in:",
 "Also in": "Anche in",
 "Under answers in another language, name the language of the official text": "Sotto le risposte in un'altra lingua, indica la lingua del testo ufficiale",
