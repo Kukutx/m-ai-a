@@ -6,7 +6,7 @@
  * Tolerates incomplete input while an answer is still streaming.
  */
 
-import { LIST_GAP, cuedBy, isPhone, phoneColumn, phoneLike, telLabelHonest, telUrl } from "./phones.js";
+import { LIST_GAP, cuedBy, isPhone, otherNumber, phoneColumn, phoneLike, telLabelHonest, telUrl } from "./phones.js";
 
 export interface RenderOptions {
   /** Build the element for a citation marker [n]; return null to render it as text. */
@@ -153,8 +153,9 @@ function honestLabel(label: string, href: string): boolean {
   const claimed = claimedHost(label);
   const u = new URL(href);
   if (u.protocol === "tel:") return !claimed && telLabelHonest(label, href);
-  // A number shown on a page or an e-mail address: a tap on a number is taken to call it.
-  if (phoneLike(label)) return false;
+  // A number shown on a page or an e-mail address: a tap on a number is taken to call it. A number in words and another
+  // one in the address ("Tel. 035 000000" opening a chat with another number) shows the address.
+  if (phoneLike(label) || otherNumber(label, href)) return false;
   if (!claimed) return true;
   if (claimed.startsWith("mailto:")) return u.protocol === "mailto:" && decoded(u.pathname)?.toLowerCase() === claimed.slice(7);
   if (u.protocol === "mailto:") return false;
@@ -514,7 +515,7 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
     .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, label: string, url: string) => {
       // A link reads as it shows: one to call, or one whose text is a phone number, by where it goes when its text names another.
       const href = linkUrl(url);
-      const text = href && label.trim() && (href.startsWith("tel:") || phoneLike(label)) && !honestLabel(label, href) ? shortUrl(href) : label;
+      const text = href && label.trim() && (href.startsWith("tel:") || phoneLike(label) || otherNumber(label, href)) && !honestLabel(label, href) ? shortUrl(href) : label;
       return urls && linkUrl(url) && ![url, url.replace(/^(mailto|tel):/, "")].includes(text.trim()) ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^(mailto|tel):/, "")})` : text;
     })
     // Without `urls`, a bare address reads as it shows, without its parameters.
