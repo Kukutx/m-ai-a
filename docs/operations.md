@@ -92,7 +92,10 @@ results for a monitoring job. It checks that:
 - HTTPS works, with a `Strict-Transport-Security` header from the proxy (the
   [single-server Caddyfile](../deploy/single-server/Caddyfile) has the line);
 - `loader.js` and the chat UI file it loads come as JavaScript that other
-  sites may load, and the loader is not cached for long;
+  sites may load, and the loader is not cached for long (the server sends
+  `no-cache` for the widget's files without a hash, so browsers ask on every
+  load whether they changed and get a 304 while they have not, and
+  `immutable` for the hashed bundles);
 - `PUBLIC_BASE_URL` is the address you checked;
 - the admin and platform APIs refuse requests without a key, and `/metrics`
   is not public;
@@ -482,6 +485,11 @@ indexes). The usual procedure:
    during the rollout because the schema changes are additive.
 4. Run the [deployment check](#checking-a-deployment) against the public
    address.
+
+In production the server keeps the files of the widget and the consoles in
+memory once read, until it restarts: files replaced by hand while it runs are
+served only after a restart. An upgrade that starts a new process needs nothing
+more.
 
 All pending migrations run in one transaction, and every table lock they take
 is held until the last one commits. A migration that alters a busy table (or
