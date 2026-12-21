@@ -1,0 +1,9 @@
+### Fixes
+
+- **A short question on a new topic no longer gets the answer to the previous one.** A short question that comes after another is searched with the question before it too. Before, when its own words found little, the passages of the previous question filled its answer, and the passages were judged with the previous question's words too. Answers that only quote passages (no model, or the console's preview without one) then gave the previous answer again, a verified one included: a question about paying the waste tax, asked after the identity card's price, got the price again, and a recipe question after it got the waste tax. Now a short question goes on with the earlier topic only when a page of that topic holds its words («e lunedì?» after the registry office's hours, «e quanto costa?» after the identity card). Any other short question is a new topic and is searched and judged as a first question: on its own words only, and «nothing found» when no source has them. A verified answer to the previous question is never given again for a question that does not ask it. With a model, the rewrite of a follow-up works as before.
+
+## Per i clienti
+
+### Correzioni
+
+- **Una domanda breve su un argomento nuovo non riceve più la risposta alla domanda precedente.** Prima, quando le sue parole trovavano poco, l'assistente poteva ripetere la risposta precedente, anche una risposta verificata: una domanda sul pagamento della TARI, fatta dopo il costo della carta d'identità, riceveva di nuovo il costo della carta. Ora una domanda breve continua l'argomento precedente solo se una pagina di quell'argomento contiene le sue parole («e lunedì?» dopo gli orari dell'anagrafe, «e quanto costa?» dopo la carta d'identità); altrimenti è un argomento nuovo e riceve la risposta alle sue parole, o «nessun risultato» se nessuna fonte ne parla.
