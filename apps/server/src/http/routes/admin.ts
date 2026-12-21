@@ -136,6 +136,7 @@ import { secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 import { teamsOf } from "../../inbox/teams.js";
+import { alertRecipients } from "../../inbox/alerts.js";
 
 /** Rows left out of an imported file listed at most (all are counted). */
 const SKIPPED_LISTED = 1000;
@@ -1094,6 +1095,19 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         contact: can(actor.role, "conversations:reply"), teams: await teamsFilter(c, query.team),
       });
       const items = rows.slice(0, query.limit);
+      // Waiting requests, for a console user (1.0.55): whether the server alerts them about each, by the push alerts' rule.
+      if (query.handoff === "waiting" && actor.type === "user") {
+        const decided = new Map<string, Promise<boolean>>();
+        const mine = (i: (typeof items)[number]) => {
+          const key = `${i.widgetId}|${i.team?.id ?? ""}`;
+          if (!decided.has(key)) {
+            const conv = { id: i.id, tenant_id: tid(c), widget_id: i.widgetId, mode: "assistant", assignee_id: null, team_id: i.team?.id ?? null };
+            decided.set(key, alertRecipients(sql, conv).then((ids) => ids.includes(actor.id)));
+          }
+          return decided.get(key)!;
+        };
+        for (const i of items) (i as AdminConversation).alertMe = i.mode === "human" ? i.assignee?.id === actor.id : await mine(i);
+      }
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
     });
 

@@ -227,10 +227,13 @@ export const sendPush: PushSender = async (subscription, payload, keys) => {
       urgency: "high",
       ...(payload.conversationId ? { topic: payload.conversationId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) } : {}),
     });
+    // Without web-push's Content-Length: fetch sets it from the body. Given too, Node 22's fetch passes it on twice to the
+    // undici the server imports (whose Agent becomes the global one), which refuses the request before it leaves.
+    const headers = Object.fromEntries(Object.entries(details.headers).filter(([name]) => name.toLowerCase() !== "content-length").map(([n, v]) => [n, String(v)]));
     const res = await fetch(details.endpoint, {
       method: "POST",
       redirect: "error",
-      headers: details.headers as Record<string, string>,
+      headers,
       body: details.body ? new Uint8Array(details.body) : null,
       signal: AbortSignal.timeout(10_000),
     });

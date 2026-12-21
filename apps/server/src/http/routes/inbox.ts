@@ -253,7 +253,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
         "history (`/teams`) for the next group to read. Handled by a person, it leaves them and waits in that group's queue without a limit: the visitor " +
         "reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
-        "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now.",
+        "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now; " +
+        "with `fromTeamId`, 409 `changed` (with `team`, where it is now) when someone moved it since. Both are checked under the row's lock.",
       auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
@@ -261,6 +262,11 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       const { conv, row } = await locked(c, async (tx, conv) => {
         // Checked under the row's lock, as release does: a colleague took it since the caller looked.
         if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
+        // Moved by a colleague since the caller looked: their move stands; the caller reads where it is now.
+        if (body.fromTeamId !== undefined && (conv.team_id ?? null) !== body.fromTeamId) {
+          const [now] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
+          throw conflictBecause("the request was moved since it was read: read it again", "changed", { team: now ?? null });
+        }
         const taken = conv.mode === "human";
         const waiting = (await tx`SELECT 1 FROM conversations WHERE id = ${conv.id} AND ${tx.unsafe(VISITOR_WAITING)}`).length > 0;
         if (!taken && !waiting) throw conflictBecause("this conversation has no open request to move", "not_open");

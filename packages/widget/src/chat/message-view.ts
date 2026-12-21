@@ -227,7 +227,9 @@ export class MessageView {
     let question = top([...this.d.chat.messages].reverse().find((m) => m.role === "user"));
     // An answer that ends in an open card offering a person (1.0.54): its buttons stay in view, the card from its start
     // when it is taller than the panel, as the person button's.
-    const card = this.d.chat.messages.at(-1)?.proposal?.open ? this.els.get(this.d.chat.messages.at(-1)!)?.querySelector<HTMLElement>(".ga-propose") : null;
+    const { messages } = this.d.chat;
+    const end = messages[messages.length - 1];
+    const card = end?.proposal?.open ? this.els.get(end)?.querySelector<HTMLElement>(".ga-propose") : null;
     if (card) question = Math.max(question, Math.min(this.top(card), this.top(card) + 12 + card.offsetHeight - b.clientHeight + 12));
     if (question < target && !(written && target <= top(written))) {
       target = question;
@@ -271,7 +273,8 @@ export class MessageView {
 
   /** Where the latest message starts when it is such a card or notice (Infinity otherwise). */
   private cardTop(): number {
-    const last = this.d.chat.messages.at(-1);
+    const { messages } = this.d.chat;
+    const last = messages[messages.length - 1];
     const card = last?.role === "notice" && (last.proposal?.open || last.contacts || formAfter(last.handoff)) ? this.els.get(last) : undefined;
     return card ? this.top(card) : Infinity;
   }
