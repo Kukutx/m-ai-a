@@ -5,6 +5,7 @@
  */
 import * as React from "react";
 import { Button } from "@m-ai-a/ui/components/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { useSession } from "../session/session";
@@ -93,5 +94,28 @@ export function SupportEntry() {
         )}
       </div>
     </main>
+  );
+}
+
+/**
+ * A support session that ended while its tab was open (unused for a while, revoked, closed by the operator): signing in
+ * again here would be someone else's sign-in, so the tab says so and offers to close.
+ */
+export function SupportEnded() {
+  const { t } = useI18n();
+  return (
+    <Dialog open>
+      <DialogContent showCloseButton={false} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
+        <DialogHeader>
+          <DialogTitle>{t("The support session has ended")}</DialogTitle>
+          <DialogDescription>
+            {t("It ended after a while without use, or the customer or we closed it. To go on, choose «Enter its console» again on the customer's page.")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={() => window.close()}>{t("Close this tab")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

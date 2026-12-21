@@ -20,7 +20,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Eye, LogIn, Pencil, ShieldCheck } from "lucide-react";
-import { api } from "../session/api";
+import { api, ApiError } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
 import type { Customer } from "./health";
@@ -211,6 +211,18 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
   );
 }
 
+/** Why the server refused to let us in, in the operator's words (the reason of a 403 or 409 from /enter). */
+const ENTER_REFUSALS: Record<string, string> = {
+  management_paused: msg("The customer's owners stopped our entries when they revoked one: only an owner can allow them again, in its Settings."),
+  support_off: msg("The customer has turned support access off: nobody of ours can enter its console."),
+  tenant_suspended: msg("The customer is suspended: its console cannot be entered."),
+  not_managed: msg("We no longer manage this customer: reload the page."),
+};
+
+/** The operator's words for a refusal to enter, or null for any other error (shown as usual). */
+export const enterRefusal = (error: unknown): string | null =>
+  error instanceof ApiError && error.reason !== undefined ? (ENTER_REFUSALS[error.reason] ?? null) : null;
+
 /** The page that listens for the support tab (the window itself; a stand-in in the tests). */
 export type HandOverHost = Pick<Window, "addEventListener" | "removeEventListener"> & { location: { origin: string } };
 
@@ -351,7 +363,15 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
           </Field>
           <CodeInput id="enter-code" value={code} onChange={setCode} />
           {blocked ? <p role="alert" className="text-sm text-attention">{t("The browser blocked the new tab: allow pop-ups for this site, then try again.")}</p> : null}
-          {enter.error ? <ErrorNotice error={enter.error} /> : null}
+          {enter.error ? (
+            enterRefusal(enter.error) ? (
+              <p role="alert" className="text-sm text-attention">
+                {t(enterRefusal(enter.error)!)}
+              </p>
+            ) : (
+              <ErrorNotice error={enter.error} />
+            )
+          ) : null}
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

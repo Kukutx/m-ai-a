@@ -83,8 +83,13 @@ Per entrare nella console di un cliente gestito da noi scegli **Entra nella cons
    è la console, chi sta operando e fino a quando; **Esci** chiude l'accesso e la scheda.
 
 Il cliente resta padrone: ogni pagina che apri e ogni modifica compaiono nel suo registro attività, i suoi proprietari
-ricevono un'e-mail quando entri, e se disattiva l'accesso di assistenza nessuno entra più. Un cliente sospeso non si
-può aprire.
+ricevono un'e-mail quando entri, e quando la gestione inizia e finisce, e se disattiva l'accesso di assistenza nessuno
+entra più. Se un suo proprietario o amministratore revoca un nostro ingresso, gli ingressi senza richiesta si fermano:
+la finestra lo dice, e solo un suo proprietario può consentirli di nuovo dalle sue Impostazioni. Un cliente sospeso non
+si può aprire. Una sessione di assistenza che resta senza uso per 30 minuti si chiude: la scheda lo dice e si può
+chiudere.
+
+Se il browser blocca la nuova scheda, non si apre nessun accesso: consenti le finestre pop-up per il sito e riprova.
 
 ## Accesso di assistenza
 

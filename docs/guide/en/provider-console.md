@@ -77,7 +77,12 @@ To enter the console of a customer we manage, choose **Enter its console** on it
    is, who is acting and until when; **Leave** ends the access and closes the tab.
 
 The customer stays in charge: every page you open and every change is in its audit log, its owners get an e-mail when
-you enter, and if it turns support access off nobody enters any more. A suspended customer cannot be entered.
+you enter and when the management starts and ends, and if it turns support access off nobody enters any more. If one
+of its owners or admins revokes one of our entries, entering without a request stops: the dialog says so, and only one
+of its owners can allow it again, in its Settings. A suspended customer cannot be entered. A support session left
+unused for 30 minutes ends: the tab says so and offers to close.
+
+If the browser blocks the new tab, no access is opened: allow pop-ups for the site and try again.
 
 ## Support access
 

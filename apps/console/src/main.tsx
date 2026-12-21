@@ -18,6 +18,7 @@ import { SignInAgain } from "./signin/SignInAgain";
 /** The tab an operator opens to enter a customer's console (platform/management.tsx): it signs in from its opener. */
 const atSupportEntry = () => /^\/console\/assistenza\/?$/.test(window.location.pathname);
 const SupportEntry = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEntry })));
+const SupportEnded = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEnded })));
 
 // Before the first paint: light or dark as the person chose.
 applyTheme(savedTheme());
@@ -49,7 +50,15 @@ function Root() {
     <>
       {/* Drawn afresh for another person; for the same one signing in again, it stays as it was. */}
       <RouterProvider key={`${state.me.tenantId}:${state.me.type}:${state.me.id}`} router={router} />
-      {expired ? <SignInAgain /> : null}
+      {expired ? (
+        state.me.type === "support" ? (
+          <React.Suspense fallback={null}>
+            <SupportEnded />
+          </React.Suspense>
+        ) : (
+          <SignInAgain />
+        )
+      ) : null}
     </>
   );
 }

@@ -511,9 +511,11 @@ test.describe("how the provider looks after each customer", () => {
       await new Promise((r) => setTimeout(r, 1_500));
       return route.fallback();
     });
+    let ended = false;
     await context.route("**/v1/admin/**", async (route) => {
       const req = route.request();
       if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
+      if (ended) return route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "this support session has ended" } } });
       const path = new URL(req.url()).pathname;
       if (path === "/v1/admin/me/support-session") {
         return route.fulfill({
@@ -534,6 +536,13 @@ test.describe("how the provider looks after each customer", () => {
     const tab = await opened;
     await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
     expect(await tab.evaluate(() => window.opener)).toBeNull();
+    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in.
+    ended = true;
+    await go(tab, "/console/knowledge");
+    const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
+    await expect(over).toBeVisible();
+    await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
+    await expect(tab.locator("#signin-key")).toHaveCount(0);
     await tab.close();
     await context.unrouteAll({ behavior: "ignoreErrors" });
   });
