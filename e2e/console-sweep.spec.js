@@ -2,7 +2,7 @@
 // from its title; a field the browser refuses marked by the console, also under «Advanced settings»; the verified
 // answers dialog with one title and its form at hand; Insights on a wide screen; dialog titles at most two lines; the
 // user menu's developer link only for those who can make API keys.
-import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -115,6 +115,7 @@ test("a code name taken by someone else while the form was open is shown on the 
   // Someone else saves a playbook with the same code name meanwhile.
   const first = await post(page, "/playbooks", { name: `collision-${t}`, title: `Collision ${t}`, description: "Saved first, from another tab.", instructions: "1. Answer." });
   try {
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/playbooks/);
     await dlg.getByRole("button", { name: "Create" }).click();
     await expect(dlg.locator("details.fm-more")).toHaveAttribute("open", "");
     await expect(name).toBeFocused();
@@ -258,4 +259,102 @@ test("the user menu offers the API reference only to those who can make API keys
   } finally {
     await context.close();
   }
+});
+
+// A refused Save never says nothing: when the first field the browser refuses is in a part of the form hidden now
+// (left over from a choice changed since), the words stay in sight by Save. Each case passes either way: once the
+// page itself no longer checks the hidden field, the save simply goes through.
+/** Waits for the Save to be answered: saved (`done()`) or refused with words in sight; returns the refusal's line or null. */
+async function savedOrSaid(page, done) {
+  const note = page.locator("[data-refused-note]");
+  await expect.poll(async () => (await done()) || (await note.count()) > 0, { timeout: 15_000 }).toBe(true);
+  if (await done()) return null;
+  await expect(note).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await expect(note).toBeInViewport();
+  await expect(note).toContainText("It is in a part of the form that is not shown now.");
+  return note;
+}
+
+test("operator hours: a special day left without a date, then «At any time», is said by Save", async ({ page }) => {
+  const saved = [];
+  await page.route("**/v1/admin/operator-hours", async (route) => {
+    if (route.request().method() !== "PUT") return route.fulfill({ json: { hours: null, status: null } });
+    saved.push(route.request().postDataJSON());
+    return route.fulfill({ json: { hours: route.request().postDataJSON().hours, status: null } });
+  });
+  await signIn(page);
+  await openPage(page, "hours");
+  const shown = page.locator("section.page:not(.pending)");
+  await shown.getByRole("radio", { name: /On a weekly schedule/ }).check();
+  await shown.getByRole("button", { name: "Add a special day" }).click();
+  await shown.getByRole("radio", { name: /At any time/ }).check();
+  await shown.getByRole("button", { name: "Save" }).click();
+  const note = await savedOrSaid(page, async () => saved.length > 0);
+  if (!note) return expect(saved[0]).toEqual({ hours: null });
+  await expect(note).toContainText("Not saved. «Special day 1: date»: Fill in this field.");
+  // Back on the schedule with the date given: the line goes, and the save goes through.
+  await shown.getByRole("radio", { name: /On a weekly schedule/ }).check();
+  await shown.getByLabel("Special day 1: date").fill("2027-01-06");
+  await expect(note).toHaveCount(0);
+  await shown.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0].hours.exceptions[0].date).toBe("2027-01-06");
+});
+
+test("models: a context window of 1, then an Anthropic model, is said by Connect", async ({ page }) => {
+  // No provider is called: the server's model list and the connection test are answered here.
+  await page.route(/\/v1\/admin\/model-connections\/models(\?|$)/, (route) => route.fulfill({ json: { models: ["claude-opus-5-5", "claude-sonnet-5-5"] } }));
+  await page.route(/\/v1\/admin\/model-connections\/test(\?|$)/, (route) => route.fulfill({ json: { ok: true, durationMs: 420, reply: "OK" } }));
+  const name = `Hidden context ${tag()}`;
+  const mine = async () => (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).filter((c) => c.name === name);
+  try {
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dlg = page.getByRole("dialog", { name: "Connect a model" });
+    await dlg.getByLabel("Provider").selectOption("ollama");
+    await dlg.locator("details.fm-more > summary").click();
+    await dlg.getByLabel("Name", { exact: true }).fill(name);
+    await dlg.getByLabel("Context window (optional)").fill("1");
+    await dlg.getByLabel("Provider").selectOption("anthropic");
+    await dlg.getByLabel("API key").fill("sk-e2e-not-a-real-key-0123456789");
+    await dlg.getByRole("button", { name: "Connect", exact: true }).click();
+    const note = await savedOrSaid(page, async () => (await mine()).length > 0);
+    if (note) await expect(note).toContainText("Not saved. «Context window»: At least");
+  } finally {
+    for (const c of await mine()) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
+  }
+});
+
+test("knowledge: a malformed address, then Verified answers, is said by Add", async ({ page }) => {
+  const name = `Hidden address ${tag()}`;
+  const mine = async () => (await (await page.request.get("/v1/admin/sources", { headers: auth() })).json()).filter((s) => s.name === name);
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await page.getByRole("button", { name: "Add knowledge" }).click();
+    const dlg = page.getByRole("dialog", { name: "Add knowledge" });
+    await dlg.getByLabel("Name", { exact: true }).fill(name);
+    await dlg.getByLabel("URL", { exact: true }).fill("not an address");
+    await dlg.getByLabel("Type").selectOption("answers");
+    await dlg.getByRole("button", { name: "Add", exact: true }).click();
+    const note = await savedOrSaid(page, async () => (await mine()).length > 0);
+    if (note) await expect(note).toContainText("Not saved. «URL»: Enter a full address, starting with https://.");
+  } finally {
+    for (const s of await mine()) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: auth() });
+  }
+});
+
+test("a refused Save is said once to screen readers, by its first field, with how many more there are", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "playbooks");
+  await page.getByRole("button", { name: "New playbook" }).click();
+  const dlg = page.getByRole("dialog", { name: "New playbook" });
+  await dlg.getByRole("button", { name: "Create" }).click();
+  await expect(dlg.getByLabel("Title")).toBeFocused();
+  // The status line inside the dialog (a modal dialog hides the page behind it from screen readers).
+  await expect(dlg.locator('[role="status"][aria-live="polite"]')).toHaveText("Not saved. «Title»: Fill in this field. 3 more fields to correct.");
+  // Its words in sight are the marks by the fields: no line by Create.
+  await expect(dlg.locator("[data-refused-note]")).toHaveCount(0);
 });
