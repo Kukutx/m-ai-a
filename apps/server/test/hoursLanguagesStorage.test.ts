@@ -73,6 +73,8 @@ describe("nothing changes while nothing new is set", () => {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
       was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
     };
+    // 1.0.55: a quoted source keeps its own words; a translation goes after the quotation marks.
+    const quoted = " When you quote a source word for word, keep its own wording inside the quotation marks and put any translation after them: never put your translation in quotation marks as if it were the source's wording.";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -83,8 +85,9 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(index.now);
         expect(prompt, name).toContain(asGiven);
         expect(prompt, name).toContain(verified.now);
+        expect(prompt, name).toContain(quoted);
         // Keep checking every byte outside the three additions for dated events, the two on source numbers and the one on verified answers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was));
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was).replace(quoted, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
@@ -112,19 +115,16 @@ describe("nothing changes while nothing new is set", () => {
     }
   });
 
-  it("gives every form of address the same server texts, but for those a language has in that form (1.0.51: the take-over greeting; 1.0.55: what visitors read in Italian «Lei»)", () => {
-    const leiKeys = ["extractiveNothing", "refusal", "failed", "paused", "handoff", "handoffOriginal", "guardrailRefusal", "guardrailSupport", "takeoverGreeting", "lawNotReadLink", "handoffCard", "handoffRecorded"];
+  it("gives every form of address the same server texts, but for those a language has in that form (1.0.51: the take-over greeting)", () => {
     for (const l of LANGUAGES)
       for (const address of ["default", "formal", "informal"] as const) {
         const forms = LANGUAGE_FILES[l].address as LanguageAddress;
         const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
-        const lei = l === "it" && address === "formal";
-        expect(Object.keys(own)).toEqual(lei ? leiKeys : Object.keys(own).length ? ["takeoverGreeting"] : []);
+        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
         expect(messages(l, address)).toEqual({ ...messages(l), ...own });
-        const handoff = localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address);
-        expect(handoff).toBe(lei ? own.handoff : localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
+        expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
-        expect(handoffMessage(assistant, { language: l, found: l })).toBe(lei ? own.handoff : handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
+        expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
       }
     expect(addressLanguages()).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });

@@ -8,8 +8,8 @@ export default {
   messages: {
     extractiveIntro: "Voici ce que j'ai trouvé dans la documentation :",
     extractiveNothing:
-      "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Essayez de reformuler votre question ou contactez l'équipe d'assistance.",
-    refusal: "Désolé, je ne peux pas vous aider avec cette demande.",
+      "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance.",
+    refusal: "Désolé, je ne peux pas répondre à cette demande.",
     failed: {
       model_error: "Le service d'IA est momentanément indisponible. Veuillez réessayer dans un instant.",
       timeout: "La réponse a pris trop de temps. Veuillez réessayer.",
@@ -34,7 +34,7 @@ export default {
     officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site {source} ({link}).",
     lawStep: "Lecture du texte de loi",
     lawNotRead: "Je n'ai pas pu lire le texte en vigueur de la loi sur laquelle reposait une partie de la réponse : je l'ai donc retirée.",
-    lawNotReadLink: "Vous pouvez lire l'article ici : {link}",
+    lawNotReadLink: "L'article est consultable ici : {link}",
     quotesModeNotice: "L'assistant répond avec des passages de ses sources, sans rédiger de résumé.",
     handoffCard: {
       question: "Voulez-vous parler à une personne ?",

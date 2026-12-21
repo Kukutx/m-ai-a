@@ -34,7 +34,7 @@ export default {
     officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
     lawStep: "جارٍ قراءة نص القانون",
     lawNotRead: "لم أتمكن من قراءة النص النافذ للقانون الذي استند إليه جزء من الإجابة، لذا حذفته.",
-    lawNotReadLink: "يمكنك قراءة المادة هنا: {link}",
+    lawNotReadLink: "يمكن قراءة المادة هنا: {link}",
     quotesModeNotice: "يجيب المساعد بمقتطفات من المصادر، دون كتابة ملخص.",
     handoffCard: {
       question: "هل تريد التحدث إلى موظف؟",

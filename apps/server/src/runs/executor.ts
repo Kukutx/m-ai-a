@@ -51,7 +51,7 @@ import { addressOf, answerLanguage, handoffForeign, handoffMessage, languageOf, 
 import { withPageNames } from "../i18n/phrases.js";
 import { chooseLanguage } from "../i18n/answerLanguages.js";
 import { answerLanguagesOf } from "../db/store.js";
-import { languageNoteGiven, noteLead, officialTextLines, runLanguage } from "./runLanguage.js";
+import { languageNoteGiven, noteLead, officialTextLines, runLanguage, withoutServerLines } from "./runLanguage.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
@@ -593,8 +593,8 @@ export class RunExecutor {
         job.userMessage.content,
         historyRows.reverse().map((r) => ({
           role: r.role,
-          // Earlier answers lose their citation markers: the numbers belonged to their own search.
-          content: (r.role === "assistant" && !r.author_name ? withoutCitationMarks(r.content) : r.content) + attachedNote(r.attachments ?? []),
+          // Earlier answers lose their citation markers (the numbers belonged to their own search) and the server's lines.
+          content: (r.role === "assistant" && !r.author_name ? withoutCitationMarks(withoutServerLines(r.content)) : r.content) + attachedNote(r.attachments ?? []),
           author_name: r.author_name,
         })),
       );
@@ -979,7 +979,7 @@ export class RunExecutor {
       let cited: SourcePassage[] | null = null;
       if (lawProvider) {
         lawHold = new LawHold((unit) => lawUnitVerdict(unit, { sources: cited ?? sources, provider: lawProvider }));
-        lawGate = (answer) => lawChecked(answer, { sources: cited ?? sources, provider: lawProvider, language, address }).text;
+        lawGate = (answer) => lawChecked(answer, { sources: cited ?? sources, provider: lawProvider, language }).text;
       }
       const watch = new AnswerWatch(terms);
       let answerTerm: string | null = null;
@@ -1086,7 +1086,7 @@ export class RunExecutor {
       // An act or article the run did not read, or a number its law passages do not state, does not stay in the answer.
       // A refusal written after part of an answer is checked too: what was held back goes only as the check leaves it.
       if (lawProvider && !guardrail && !builtin && text.trim()) {
-        const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language, address });
+        const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
         if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
         text = checked.text;
       }

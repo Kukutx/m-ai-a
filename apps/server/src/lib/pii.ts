@@ -24,10 +24,13 @@ const PLACEHOLDER_WORDS: Record<PiiKind, readonly string[]> = {
   email: [
     "e-mail", "mail", "pec", "email address", "e-mail address",
     "indirizzo email", "indirizzo e-mail", "indirizzo di posta", "indirizzo di posta elettronica", "posta elettronica",
-    "电子邮件", "电子邮箱", "邮箱地址",
-    "e-mail-adresse", "email-adresse",
-    "adresse email", "adresse e-mail", "adresse électronique",
-    "correo electrónico", "dirección de correo", "dirección de correo electrónico",
+    "电子邮件", "电子邮箱", "邮箱地址", "邮箱", "邮件", "电子邮件地址",
+    "e-mail-adresse", "email-adresse", "mailadresse",
+    "adresse email", "adresse e-mail", "adresse électronique", "courriel",
+    "correo electrónico", "dirección de correo", "dirección de correo electrónico", "correo",
+    "endereço de e-mail", "endereço de email", "correio eletrônico", "correio electrónico",
+    "adresă de e-mail", "adresa de e-mail", "e-poštni naslov", "e-pošta", "adresa e emailit",
+    "електронна пошта", "адреса електронної пошти", "البريد الإلكتروني", "メールアドレス", "電子メール",
   ],
   taxId: [
     "cf", "tax code", "tax number", "tax id number", "fiscal code", "codice fiscale", "it fiscal code",
@@ -59,10 +62,13 @@ const PLACEHOLDER_WORDS: Record<PiiKind, readonly string[]> = {
   ],
   phone: [
     "tel", "cell", "cellulare", "mobile", "telephone", "phone number", "telephone number", "mobile number", "telefono", "telefono cellulare", "numero di telefono", "numero di cellulare",
-    "电话号码", "手机号码", "联系电话",
-    "telefonnummer", "handynummer", "mobilnummer",
-    "numéro de téléphone", "téléphone",
-    "número de teléfono", "teléfono",
+    "电话号码", "手机号码", "联系电话", "手机号", "电话", "手机",
+    "telefonnummer", "handynummer", "mobilnummer", "telefon", "handy",
+    "numéro de téléphone", "téléphone", "portable",
+    "número de teléfono", "teléfono", "móvil", "número de móvil",
+    "telefone", "número de telefone", "celular", "telemóvel",
+    "număr de telefon", "numărul de telefon", "telefonska številka", "numri i telefonit",
+    "телефон", "номер телефону", "رقم الهاتف", "الهاتف", "電話番号", "電話", "携帯番号",
   ],
 };
 /** Words that say a detail was hidden: alone ("[redacted]", "[PII]") or with a name ("[email hidden]", "[REDACTED: email]"). */
@@ -82,6 +88,8 @@ const HIDDEN_ALONE = [
 const OWNER_BEFORE = [
   ...["your", "user", "users", "visitor", "visitors", "customer", "customers", "citizen", "citizens"],
   ...["tuo", "tua", "il tuo", "la tua", "suo", "sua", "il suo", "la sua", "vostro", "vostra", "il vostro", "la vostra"],
+  ...["ihre", "ihr", "deine", "dein", "votre", "vos", "ton", "ta", "su", "sus", "tu", "tus", "seu", "o seu", "a sua"],
+  ...["您的", "你的", "用户的"],
 ];
 const OWNER_AFTER = ["dell utente", "del visitatore", "del cliente", "del cittadino", "del richiedente", "dell interessato", "of the user", "of the visitor", "of the customer", "of the citizen"];
 

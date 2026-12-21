@@ -370,9 +370,6 @@ describe("the check of an answer that relies on law texts", () => {
     expect(r.text).not.toContain("L'articolo è disponibile qui");
     // A sentence on a read article that goes (a number it does not state) brings that article's link.
     expect(check("Secondo l'art. 10-bis della legge 241/1990 hai 15 giorni [2].").text).toContain(`[normattiva.it](${READ_10BIS.url})`);
-    // In the assistant's form of address.
-    const formal = lawChecked("Secondo l'art. 10-bis della legge 241/1990 ha 15 giorni [2].", { sources: SOURCES, provider: site, language: "it", address: "formal" });
-    expect(formal.text).toContain(`Può leggere l'articolo qui: [normattiva.it](${READ_10BIS.url})`);
   });
 
   it("takes out a sentence on a read article whose number the article does not state; «dieci» and «10» are the same", () => {

@@ -71,16 +71,12 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
 
 const { groups: TEMPLATE_TEXTS, defaults: TEMPLATE_DEFAULTS } = templateTexts();
 
-/** A built-in default in any language or wording (the templates' fallback texts included). */
-/** A built-in text in a language's other form of address (1.0.55: the Italian «Lei» texts), in any language. */
-const addressedTexts = (key: DefaultTextKey): string[] =>
-  LANGUAGES.flatMap((l) => {
-    const forms: LanguageAddress = LANGUAGE_FILES[l].address;
-    return [forms.formal?.[key], forms.informal?.[key]];
-  }).filter((t): t is string => typeof t === "string");
+/**
+ * A built-in default in any language or wording (the templates' fallback texts included): only texts that shipped as
+ * defaults. A language's text in another form of address is not one: a team that wrote the same words keeps them.
+ */
 const isBuiltIn = (text: string, key: DefaultTextKey) =>
   LANGUAGES.some((l) => MESSAGES[l][key] === text) ||
-  addressedTexts(key).includes(text) ||
   (EARLIER[key]?.includes(text) ?? false) ||
   (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
 
@@ -112,7 +108,7 @@ export function localizedDefault(stored: string, language: string | null | undef
  * of them; the console reads the same list (GET /v1/admin/defaults `selfTranslating`).
  */
 export function selfTranslatingTexts(key: DefaultTextKey): string[] {
-  const builtIn = [...LANGUAGES.map((l) => MESSAGES[l][key]), ...addressedTexts(key), ...(EARLIER[key] ?? []), ...(key !== "guardrailSupport" ? TEMPLATE_DEFAULTS[key] : [])];
+  const builtIn = [...LANGUAGES.map((l) => MESSAGES[l][key]), ...(EARLIER[key] ?? []), ...(key !== "guardrailSupport" ? TEMPLATE_DEFAULTS[key] : [])];
   const templates = TEMPLATE_TEXTS.filter((g) => g.key === key).flatMap((g) => [...Object.values(g.own), ...g.earlier]);
   return [...new Set([...builtIn, ...templates].filter((t): t is string => !!t))].sort();
 }

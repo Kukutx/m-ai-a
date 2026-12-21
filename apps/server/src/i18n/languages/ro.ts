@@ -8,8 +8,8 @@ export default {
   messages: {
     extractiveIntro: "Iată ce am găsit în sursele disponibile:",
     extractiveNothing:
-      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent.",
-    refusal: "Îmi pare rău, nu vă pot ajuta cu această solicitare.",
+      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta biroul competent.",
+    refusal: "Îmi pare rău, nu pot ajuta cu această solicitare.",
     failed: {
       model_error: "Serviciul de inteligență artificială nu este disponibil momentan. Încercați din nou în curând.",
       timeout: "Răspunsul a durat prea mult. Încercați din nou.",
@@ -34,7 +34,7 @@ export default {
     officialNotOnSite: "Această informație nu se află pe site: am preluat-o de pe site-ul {source} ({link}).",
     lawStep: "Se citește textul legii",
     lawNotRead: "Nu am putut citi textul în vigoare al legii pe care se baza o parte a răspunsului, așa că am scos-o.",
-    lawNotReadLink: "Puteți citi articolul aici: {link}",
+    lawNotReadLink: "Articolul poate fi citit aici: {link}",
     quotesModeNotice: "Asistentul răspunde cu pasaje din surse, fără a scrie un rezumat.",
     handoffCard: {
       question: "Doriți să vorbiți cu un operator?",

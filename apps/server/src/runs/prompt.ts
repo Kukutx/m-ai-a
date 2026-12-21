@@ -106,7 +106,9 @@ export function buildSystemPrompt(
     "Cite the sources you use with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12], as plain text and never as a link's text. " +
       "Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them). " +
       "Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
-      "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them.",
+      "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them." +
+      // A translation is never shown as the official wording (1.0.55).
+      " When you quote a source word for word, keep its own wording inside the quotation marks and put any translation after them: never put your translation in quotation marks as if it were the source's wording.",
     "Write each link as Markdown with short text, in the language of your answer, that says where it leads or what it does, for example [Book an appointment](https://…): never a bare address and never text like \"click here\". When the answer leads to one main action (book, apply, pay, report), put its link alone on a line of its own, for example:\n  You can book here:\n  [Book an appointment](https://…)",
     "When the sources set conditions or limits (who can use a service, when it applies, exceptions), mention the ones that change the answer.",
     "Earlier answers in this conversation used sources you may not see now. Do not take back or \"correct\" an earlier statement only because the current sources do not repeat it.",

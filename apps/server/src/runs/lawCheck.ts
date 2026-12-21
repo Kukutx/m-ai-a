@@ -8,7 +8,6 @@
  * and the tool's description steer that.
  */
 import type { LawProvider, LawReference } from "../knowledge/lawTexts.js";
-import type { AddressForm } from "@m-ai-a/protocol";
 import { messages } from "../i18n/messages.js";
 import type { SourcePassage } from "../models/types.js";
 
@@ -218,7 +217,7 @@ export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "
  * The answer with every sentence that names a law the run did not read, or a number its law passages do not state,
  * taken out; unchanged when there is none.
  */
-export function lawChecked(text: string, o: CheckInput & { language: string | null | undefined; address?: AddressForm | undefined }): LawCheckResult {
+export function lawChecked(text: string, o: CheckInput & { language: string | null | undefined }): LawCheckResult {
   const { judge, linkFor } = lawContext(o);
   const units = answerUnits(text);
   const drop = new Set<number>();
@@ -244,7 +243,7 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
     }
     out += u.text + u.after;
   });
-  const m = messages(o.language, o.address);
+  const m = messages(o.language);
   // The link of an article the part taken out named or cited, when it was read.
   const link = dropped.map(linkFor).find((l): l is string => !!l && !out.includes(l)) ?? null;
   const notice = link ? `${m.lawNotRead} ${m.lawNotReadLink.replace("{link}", `[${o.provider.site}](${link})`)}` : m.lawNotRead;
