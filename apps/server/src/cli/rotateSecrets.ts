@@ -11,7 +11,6 @@
 import { parseArgs } from "node:util";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
-import { rotateAlertSecrets } from "../inbox/alerts.js";
 import { deriveKey, keyring } from "../lib/crypto.js";
 import { moveSecretsSalt, rotateSecrets } from "../ops/rotateSecrets.js";
 import { commandName } from "./command.js";
@@ -56,13 +55,11 @@ try {
   } else {
     const report = await rotateSecrets(sql, key, { dryRun });
     for (const r of report) {
-      console.log(`${r.table}.${r.column}: ${r.total} stored, ${r.rotated} ${dryRun ? "to re-encrypt" : "re-encrypted"}${r.unreadable ? `, ${r.unreadable} UNREADABLE with the configured keys` : ""}`);
+      // Operator alerts (1.0.55): a value no key reads is not an error (the computer registers again on its own).
+      const lost = r.remade ? "not readable (made again when needed)" : "UNREADABLE with the configured keys";
+      console.log(`${r.table}.${r.column}: ${r.total} stored, ${r.rotated} ${dryRun ? "to re-encrypt" : "re-encrypted"}${r.unreadable ? `, ${r.unreadable} ${lost}` : ""}`);
     }
-    // Operator alerts (1.0.55): a value no key reads is not an error (the computer registers again on its own).
-    for (const r of await rotateAlertSecrets(sql, key, { dryRun })) {
-      console.log(`${r.table}.${r.column}: ${r.total} stored, ${r.rotated} ${dryRun ? "to re-encrypt" : "re-encrypted"}${r.unreadable ? `, ${r.unreadable} not readable (made again when needed)` : ""}`);
-    }
-    const unreadable = report.reduce((n, r) => n + r.unreadable, 0);
+    const unreadable = report.reduce((n, r) => n + (r.remade ? 0 : r.unreadable), 0);
     if (unreadable) {
       console.error("Some values could not be decrypted: add the key that wrote them to SECRET_KEY_PREVIOUS and run again.");
       process.exitCode = 2;

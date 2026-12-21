@@ -7,7 +7,7 @@
 // their room on a laptop; the bar of a narrower screen holds two rows of channels; the focus follows the work; the
 // dialogs end in Cancel and Save.
 import { randomBytes } from "node:crypto";
-import { adminKeyForm, allowConsoleError, expect, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, expect, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const SCREENS = [
@@ -611,8 +611,9 @@ test("Take over keeps the request open, in its list, with the focus in the reply
     await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${cid}$`));
     await expect(page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=waiting&c=${cid}"] .ib-input`)).toBeFocused();
   } finally {
-    // The open page keeps reading the request; deleted here, a read that lands before the page closes finds it gone.
-    allowConsoleError(page, new RegExp(`status of 404 .*/v1/admin/conversations/${cid}`));
+    // The open page keeps reading the request (its stream, its answers' details): closed first, so none of its reads
+    // lands after the request is deleted.
+    await page.close();
     await drop([cid]);
   }
 });

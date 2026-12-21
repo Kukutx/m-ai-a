@@ -82,8 +82,15 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       const endpointHash = sha256(sub.endpoint);
       const stored = encrypt(s.secretsKey, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }));
       await sql.begin(async (tx) => {
-        // One registration of a sign-in at a time (tabs restored together each register).
+        // One registration of a sign-in at a time (tabs restored together each register), and of a computer at a time
+        // (two sign-ins in one browser share its subscription): the second waits for the first, then finds its row.
         await tx`SELECT 1 FROM console_sessions WHERE token_hash = ${hash} FOR UPDATE`;
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`push-endpoint:${endpointHash.toString("hex")}`}, 0))`;
+        // Already registered by this sign-in (another of its tabs got there first): kept as it is, in the language sent now.
+        const kept = await tx`
+          UPDATE operator_push_devices SET subscription = ${stored}, language = ${alertLanguage(body.language)}
+          WHERE session_hash = ${hash} AND endpoint_hash = ${endpointHash} AND user_id = ${actor.id} RETURNING id`;
+        if (kept.length) return;
         // One computer per sign-in, one sign-in per computer: the newest registration wins both.
         await tx`DELETE FROM operator_push_devices WHERE session_hash = ${hash} OR endpoint_hash = ${endpointHash}`;
         await tx`

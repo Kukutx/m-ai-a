@@ -18,9 +18,10 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { streamAccess } from "../src/http/streamAccess.js";
+import { rotateSecrets, type RotationReport } from "../src/ops/rotateSecrets.js";
 import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, type AlertDeps } from "../src/inbox/alerts.js";
 import { generateVAPIDKeys } from "web-push";
-import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
+import { decrypt, deriveKey, encrypt, isCurrent, keyring, sha256 } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
@@ -279,6 +280,26 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await sql`DELETE FROM console_users WHERE tenant_id = ${tenantId}`;
   });
 
+  it("registers one computer once when its tabs, or two sign-ins in it, register at the same time", async () => {
+    const anna = await person("anna23@shop.example", "agent");
+    const bruno = await person("bruno23@shop.example", "agent");
+    const b = browser(`${pushUrl}/send/same23`);
+    const put = (token: string, sub = b.subscription) => req("PUT", "/v1/admin/me/alerts/device", { token, body: { subscription: sub, language: "it" } });
+    const rows = (sub = b.subscription) => sql<{ id: string; user_id: string }[]>`SELECT id, user_id FROM operator_push_devices WHERE endpoint_hash = ${sha256(sub.endpoint)}`;
+    // Anna's tabs, restored together, each register the browser's one subscription.
+    expect((await Promise.all(Array.from({ length: 6 }, () => put(anna.token)))).map((r) => r.status)).toEqual(Array(6).fill(200));
+    const [first, ...more] = await rows();
+    expect([first?.user_id, more.length]).toEqual([anna.id, 0]);
+    // Once more from one of them: the same registration, not a new one.
+    await register(anna.token, b.subscription);
+    expect((await rows()).map((r) => r.id)).toEqual([first!.id]);
+    // People signed in to one browser (a tab each) turn alerts on at once: no error, one of them has the computer.
+    const shared = browser(`${pushUrl}/send/shared23`).subscription;
+    const people = [anna, bruno, await person("carla23@shop.example", "agent"), await person("dario23@shop.example", "agent")];
+    expect((await Promise.all(people.map((x) => put(x.token, shared)))).map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(await rows(shared)).toHaveLength(1);
+  });
+
   it("registers a computer for a person who answers, with this sign-in only, and keeps its address encrypted", async () => {
     const anna = await person("anna2@shop.example", "agent");
     const edo = await person("edo2@shop.example", "editor");
@@ -529,13 +550,14 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const before = await read();
     const next = keyring(deriveKey("the-new-secret-key-of-this-test-0123456789ab", "alerts-test"), [s.secretsKey]);
     const counts = [
-      { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1 },
-      { table: "instance_settings", total: 1, rotated: 1, unreadable: 0 },
+      { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1, remade: true },
+      { table: "instance_settings", total: 1, rotated: 1, unreadable: 0, remade: true },
     ];
-    // A dry run counts and writes nothing.
-    expect(await rotateAlertSecrets(sql, next, { dryRun: true })).toMatchObject(counts);
+    // The rotation every caller runs (the command, an upgrade) does it with the other secrets: a dry run counts, writes nothing.
+    const alertsOf = (report: RotationReport[]) => report.filter((r) => r.remade);
+    expect(alertsOf(await rotateSecrets(sql, next, { dryRun: true }))).toMatchObject(counts);
     expect(await read()).toEqual(before);
-    expect(await rotateAlertSecrets(sql, next)).toMatchObject(counts);
+    expect(alertsOf(await rotateSecrets(sql, next))).toMatchObject(counts);
     const after = await read();
     expect(isCurrent(next, after.anna) && isCurrent(next, after.pair)).toBe(true);
     expect(decrypt(next, after.anna)).toBe(decrypt(s.secretsKey, before.anna));

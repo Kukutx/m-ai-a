@@ -194,7 +194,7 @@ async function makePushKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "wa
 }
 
 /**
- * With the secrets' rotation (cli/rotateSecrets.ts): the computers' push addresses and the kept private key encrypted
+ * With the secrets' rotation (ops/rotateSecrets.ts, which every rotation runs): the computers' push addresses and the kept private key encrypted
  * again with the current SECRET_KEY. Values no configured key reads are left as they are: an address is forgotten at
  * its next alert, and the pair is replaced at the next start (each person's console registers again on its own).
  */
