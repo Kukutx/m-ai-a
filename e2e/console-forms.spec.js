@@ -802,6 +802,50 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("where the calls go is the dialog's own state: an address shown or hidden by other means decides nothing", async ({ page }) => {
+    const make = async (name, baseUrl) =>
+      (await page.request.post("/v1/admin/model-connections", { headers: auth(), data: { name, provider: "anthropic", baseUrl, model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789" } })).json();
+    const own = await make("Forms own API", null);
+    const relay = await make("Forms relay hidden", "https://relay.example.com");
+    try {
+      const asked = await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes("/v1/admin/model-connections/") && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      const dialog = page.locator("dialog[open]");
+      const address = page.locator('dialog[open] input[name="baseUrl"]');
+
+      // Claude at Anthropic's own API: its address field, shown and filled by a script, is not where the calls go.
+      await page.locator("main tr", { hasText: "Forms own API" }).getByRole("button", { name: "Edit" }).click();
+      await address.evaluate((el) => {
+        el.closest(".fm-field").hidden = false;
+        el.disabled = false;
+        el.value = "https://elsewhere.example.com";
+      });
+      await dialog.getByRole("button", { name: "Test the connection" }).click();
+      await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+      expect(asked.filter((a) => a.path === "test").at(-1)).toMatchObject({ provider: "anthropic", baseUrl: null, connectionId: own.id });
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ provider: "anthropic", baseUrl: null });
+
+      // A relay whose address a style hides: nothing goes to it, and the dialog says why.
+      await page.locator("main tr", { hasText: "Forms relay hidden" }).getByRole("button", { name: "Edit" }).click();
+      await address.evaluate((el) => (el.closest(".fm-field").style.display = "none"));
+      const [probes, saved] = [asked.length, saves.length];
+      const why = dialog.locator(".notice.error", { hasText: "The server's address is not on screen, so nothing was sent. Close this window and open it again." });
+      await dialog.getByRole("button", { name: "Test the connection" }).click();
+      await expect(why).toHaveCount(1);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(why).toHaveCount(2);
+      expect([asked.length, saves.length]).toEqual([probes, saved]);
+      await closeDialog(page);
+    } finally {
+      for (const c of [own, relay]) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
+    }
+  });
+
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
     // The list answers late, and with an error; the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);

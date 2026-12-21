@@ -647,10 +647,19 @@ function modelForm(x, names, markings, first, taken = []) {
     }
   };
   /**
-   * The server's address as the form shows it, the one place every request and the save read it from: the field's
-   * while it is shown; a hidden field (Claude without a relay) gives none, whatever it holds.
+   * Where the calls go, as the dialog decides it (never read back from what the page shows): "own" for Anthropic's own
+   * API (Claude without a relay), "address" for the address in its field. The field is shown and on exactly while it
+   * is "address" (applyPreset).
    */
-  const shownAddress = () => (urlField.hidden ? "" : f.baseUrl.value.trim());
+  let endpoint = "address";
+  /** The server's address, the one place every request and the save read it from: none for Anthropic's own API. */
+  const shownAddress = () => (endpoint === "own" ? "" : f.baseUrl.value.trim());
+  /**
+   * Whether the address the calls go to can be seen: one hidden by other means than the dialog's (a style, a script)
+   * is where nothing goes; the test and saving say so, and the model list is not asked for.
+   */
+  const addressInView = () => endpoint === "own" || (!urlField.hidden && (f.baseUrl.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true));
+  const addressHidden = () => notice(tx("The server's address is not on screen, so nothing was sent. Close this window and open it again."), true);
   /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
   const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
   // The address and the model each provider had in this dialog: going back to one gives them back (a Claude relay's
@@ -793,9 +802,10 @@ function modelForm(x, names, markings, first, taken = []) {
     if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
     // Claude answers at its own API: an address shows only for a Claude connection with one (a relay), which stays its
     // address until the person clears it.
-    urlField.hidden = claude && !f.baseUrl.value.trim();
+    endpoint = claude && !f.baseUrl.value.trim() ? "own" : "address";
+    urlField.hidden = endpoint === "own";
     // A field that does not apply is off as well as hidden: kept for when it applies again, and not checked on saving.
-    f.baseUrl.disabled = urlField.hidden;
+    f.baseUrl.disabled = endpoint === "own";
     f.baseUrl.placeholder = claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
     urlField.fmParts.help.replaceChildren(claude ? relayHelp() : urlHelp());
     // An OpenAI-style model needs its server's address (the server refuses one without it).
@@ -837,8 +847,9 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = probe();
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
-    // A key that cannot be sent (typed before any address, say) waits: nothing is asked without it meanwhile.
-    if (keyUnbound()) return;
+    // A key that cannot be sent (typed before any address, say), or an address out of view, waits: nothing is asked
+    // meanwhile.
+    if (keyUnbound() || !addressInView()) return;
     const run = ++listRun;
     const at = target();
     // Dropped when the kind of server, its address or the key changed meanwhile.
@@ -874,6 +885,7 @@ function modelForm(x, names, markings, first, taken = []) {
       busy(e.currentTarget, async () => {
         if (!modelValue()) return f.model.reportValidity();
         if (keyUnbound()) return keyAgain(false);
+        if (!addressInView()) return result.replaceChildren(addressHidden());
         const run = ++testRun;
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
         const at = JSON.stringify(probe());
@@ -946,6 +958,7 @@ function modelForm(x, names, markings, first, taken = []) {
           // A key in the field not tied to the server shown is asked again: it is neither sent elsewhere nor dropped
           // with the saved one.
           if (keyUnbound()) return keyAgain();
+          if (!addressInView()) return msg.replaceChildren(addressHidden());
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
           if (!chosen.length) {
