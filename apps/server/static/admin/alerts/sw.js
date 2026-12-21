@@ -1,5 +1,5 @@
-// The console's alerts while no console tab is in front (1.0.55): shows the notification a push carries, and a click
-// opens its request. Nothing else: no fetch handler and no cache, so the console's own files always come from the
+// The console's alerts while no console tab is in front (1.0.55): shows the notification a push carries, a click
+// opens its request, and a subscription the browser replaced is passed on. Nothing else: no fetch handler and no cache, so the console's own files always come from the
 // server (an upgrade is never served old code), and its scope (/admin/alerts/) holds no page. A push carries no visitor
 // text: «New request» or «New message in a request», the site's name and which request it opens.
 
@@ -44,6 +44,19 @@ self.addEventListener("push", (event) => {
         silent: shown,
         data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now() },
       });
+    })(),
+  );
+});
+
+// The browser replaced or ended this subscription (Safari and Firefox do, e.g. when it expires or is revoked): a new
+// one with the same key where the browser gave none, and the console's open tabs register it at once. With no tab
+// open, the next console page registers it (its address is not the one registered).
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const key = event.oldSubscription?.options?.applicationServerKey;
+      if (!event.newSubscription && key) await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => null);
+      for (const tab of await consoleTabs()) tab.postMessage({ type: "m-ai-a-push-changed" });
     })(),
   );
 });

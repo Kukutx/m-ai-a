@@ -40,14 +40,16 @@ async function prepare(page, { push = "none" } = {}) {
     if (push === "none") delete window.PushManager;
     if (push === "fake" && window.PushManager) {
       let sub = null;
-      const make = (key) => ({
-        endpoint: "https://fcm.googleapis.com/fcm/send/e2e-alerts",
+      const make = (key, endpoint = "https://fcm.googleapis.com/fcm/send/e2e-alerts") => ({
+        endpoint,
         options: { applicationServerKey: key.buffer },
-        toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e-alerts", expirationTime: null, keys: { p256dh: `B${"A".repeat(86)}`, auth: "A".repeat(22) } }),
+        toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: `B${"A".repeat(86)}`, auth: "A".repeat(22) } }),
         unsubscribe: async () => ((sub = null), true),
       });
       PushManager.prototype.getSubscription = async () => sub;
       PushManager.prototype.subscribe = async ({ applicationServerKey }) => (sub = make(new Uint8Array(applicationServerKey)));
+      // The browser replaces the subscription with one at another address (Safari and Firefox do).
+      window.__replacePush = (endpoint) => sub && (sub = make(new Uint8Array(sub.options.applicationServerKey), endpoint));
     }
     let hidden = false;
     window.__background = (v) => {
@@ -278,6 +280,25 @@ test("someone else signed in while the browser asked for permission: nothing is 
   expect(registered).toEqual([]);
   const on = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("m-ai-a-admin-alerts:") && localStorage.getItem(k) === "1"));
   expect(on).toEqual([]);
+});
+
+test("a subscription the browser replaced is registered again at once, though the server still has the old one", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  await prepare(page, { push: "fake" });
+  await signInAs(page, "agent");
+  const dialog = await turnOn(page);
+  await expect(dialog.getByText("They come also with the console closed, while you stay signed in here.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).first().click();
+  const renewed = "https://fcm.googleapis.com/fcm/send/e2e-alerts-renewed";
+  const sent = [];
+  page.on("request", (r) => r.method() === "PUT" && r.url().includes("/me/alerts/device") && sent.push(r.postDataJSON()?.subscription?.endpoint));
+  // The browser replaces it, and the alerts' worker tells the console's open tabs (its «pushsubscriptionchange»).
+  await page.evaluate((endpoint) => {
+    window.__replacePush(endpoint);
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "m-ai-a-push-changed" } }));
+  }, renewed);
+  await expect.poll(() => sent, { timeout: 10_000 }).toContain(renewed);
+  expect((await (await page.request.get("/v1/admin/me/alerts", { headers: { authorization: `Bearer ${await page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"))}` } })).json()).device).toBe(true);
 });
 
 test("a test that does not reach the computer says so, and shows nothing in its place", async ({ page, context, baseURL }) => {

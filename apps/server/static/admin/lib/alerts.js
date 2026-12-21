@@ -14,6 +14,9 @@ const WORKER = "/admin/alerts/sw.js";
 const SCOPE = "/admin/alerts/";
 /** Whose alerts this browser's push subscription carries: one person at a time. */
 const OWNER = "m-ai-a-admin-alerts-owner";
+// The push address this browser last registered: a subscription the browser replaced (Safari and Firefox do) is
+// registered again, also while the server still has the old one.
+const ENDPOINT = "m-ai-a-admin-alerts-endpoint";
 const onKey = () => `m-ai-a-admin-alerts:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 const ownerId = () => `${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 /** Still the person who started it: false once someone else signed in here meanwhile (a browser's answer can take long). */
@@ -90,6 +93,7 @@ async function dropSubscription() {
   } catch {}
   try {
     localStorage.removeItem(OWNER);
+    localStorage.removeItem(ENDPOINT);
   } catch {}
 }
 
@@ -114,12 +118,13 @@ function connectPush() {
         await sub.unsubscribe();
         sub = null;
       }
-      const had = !!sub && state.device;
+      const had = !!sub && state.device && localStorage.getItem(ENDPOINT) === sub.endpoint;
       sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(state.publicKey) });
       if (!alertsOn() || !same()) return (pushing = false);
       if (!had) await api("PUT", "/me/alerts/device", { subscription: sub.toJSON(), language: LANG });
       if (!same()) return (pushing = false);
       localStorage.setItem(OWNER, ownerId());
+      localStorage.setItem(ENDPOINT, sub.endpoint);
       pushing = true;
     } catch {
       pushing = false;
@@ -250,9 +255,15 @@ export async function testAlert() {
   return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this computer.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
 }
 
-// A click on a notification shown by the worker, with a console tab open: that tab goes to the request.
+// A click on a notification shown by the worker, with a console tab open: that tab goes to the request. The browser
+// replaced or ended this computer's subscription (the worker says so): registered again at once.
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.type === "m-ai-a-push-changed") {
+      checkedAt = 0;
+      if (alertsOn()) void connectPush();
+      return;
+    }
     const hash = e.data?.type === "m-ai-a-open" ? e.data.hash : null;
     if (typeof hash === "string" && /^#\/inbox(?:\?[\w=&%.-]*)?$/.test(hash)) location.hash = hash;
   });
