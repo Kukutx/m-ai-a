@@ -564,7 +564,7 @@ The page says whether the team is available now. The widget's start screen shows
 **What it is for.** What visitors ask and where the assistant falls short, for the weekly review. Pick 7, 30 or 90 days.
 
 - **Figures**: **Conversations**, **Resolved by the assistant**, **Questions**, **Answered from knowledge**, **Handoffs to people**, **Satisfaction**, **Ratings**.
-- **Topics**: press **Analyze the last … days** to group the questions by what people need. The groups that go worst come first, with the share of problems and a **Suggested article** to write or update, with an outline. It runs in the background and sends the questions to the AI model.
+- **Topics**: press **Analyze the last … days** to group the questions by what people need. The groups that go worst come first, with the share of problems and a **Suggested article** to write or update, with an outline. It runs in the background and sends the questions to the AI model. The topics follow the period chosen above: when it has no analysis yet, you see the latest one, with a line that says how many days it covers.
 - **Knowledge gaps**: the questions without an answer, most frequent first. **Write the answer** saves a verified answer; **Add to a test set** makes it a test question. A question copied from what someone wrote stays marked *A person's words* until you rewrite its first line, and until then it is not offered as a suggested question.
 - **Searches without results**: searches typed in a search box connected to the assistant that found nothing.
 - **Answers rated not helpful**, with the person's comment, and **Correct this answer**.

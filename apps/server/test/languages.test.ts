@@ -523,6 +523,15 @@ describe("base answering rules", () => {
     expect(handoffToolDef.description).not.toMatch(/Use it when[^.]*or when you cannot solve/);
   });
 
+  it("follows a verified answer over other sources and cites it, without telling the user it is verified", () => {
+    for (const groundedOnly of [true, false]) {
+      const system = buildSystemPrompt({ ...base, groundedOnly });
+      expect(system).toMatch(/verified="true"[^\n]*keep its facts, figures and steps unchanged, and follow it over any other source that disagrees/);
+      expect(system).toMatch(/verified="true"[^\n]*cite it as any other source/);
+      expect(system).toMatch(/verified="true"[^\n]*never tell the user that it is a verified, checked or approved answer, and never refer to it as one/);
+    }
+  });
+
   it("answers in the question's language with a rule that names no site or language", () => {
     const system = buildSystemPrompt(base);
     expect(system).toContain("same language as the user's latest message");
