@@ -320,7 +320,7 @@ function PushForm({ source: s, onDirty, onSaved, onCancel }: { source: Knowledge
         </h3>
         <FormRow>
           <TextField form={FORM} path="title" label={t("Title")} required autoFocus maxLength={500} dir="auto" value={form.title} onChange={(title) => set({ title })} refused={refused} />
-          <TextField form={FORM} path="url" label={t("URL (optional)")} type="url" maxLength={2048} value={form.url} onChange={(url) => set({ url })} refused={refused} />
+          <TextField form={FORM} path="url" label={t("Page address (optional)")} type="url" maxLength={2048} value={form.url} onChange={(url) => set({ url })} refused={refused} />
         </FormRow>
         <AreaField
           form={FORM}
