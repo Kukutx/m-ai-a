@@ -1,65 +1,36 @@
 // ------------------------------------------------------------------ audit log
+import { allowed } from "../lib/auth.js";
+import { actionLabel, RESOURCES } from "../lib/auditLabels.js";
 import { tx } from "../lib/i18n.js";
 import { api, busy, errorNotice, fmtDate, h, headRow, modal, helpLine } from "../lib/ui.js";
 
-// Readable names of the audited actions. The server names them `resource.verb` after the admin route.
-const RESOURCES = {
-  actions: tx("Action"), answers: tx("Verified answer"), assistants: tx("Assistant"), conversations: tx("Conversation"),
-  documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
-  insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
-  "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), playbooks: tx("Playbook"), settings: tx("Settings"), sources: tx("Knowledge source"),
-  sso: tx("Single sign-on"), subjects: tx("Visitor data"), users: tx("Console user"), webhooks: tx("Webhook"), widgets: tx("Widget"),
+/**
+ * Lists that give the names of what entries changed, by the entry's target type: read once a page shows such an
+ * entry, and only when this role can read them. An object deleted since keeps the name sent with the change, or its type.
+ */
+const NAME_LISTS = {
+  "/assistants": ["assistants"],
+  "/widgets": ["widgets", "channels", "readiness"],
+  "/sources": ["sources", "documents", "answers", "import-file", "import"],
+  "/playbooks": ["playbooks"],
+  "/evals": ["evals", "eval-runs", "eval-cases"],
+  "/actions": ["actions"],
+  "/webhooks": ["webhooks"],
+  "/mcp-servers": ["mcp-servers"],
+  "/users": ["users", "public-name"],
+  "/keys": ["keys"],
 };
-const VERBS = {
-  create: tx("create"), update: tx("update"), delete: tx("delete"), upsert: tx("save"), test: tx("test"), sync: tx("sync"),
-  refresh: tx("refresh"), "rotate-secret": tx("rotate secret"), revoke: tx("revoke"), erase: tx("erase"), upload: tx("upload"),
-  assign: tx("take over"), release: tx("hand back or resolve"), reply: tx("reply"), draft: tx("AI draft"), cancel: tx("cancel"),
-  run: tx("run"), "restore-version": tx("restore version"), preview: tx("try"), export: tx("export"), "analyze-topics": tx("analyze topics"),
-  sources: tx("add source"), "list-models": tx("list models"), import: tx("import"), pause: tx("pause"), resume: tx("resume"),
-  "shorter-list-applied": tx("shorter list applied"), "shorter-list-not-applied": tx("shorter list not applied"),
-  suggestions: tx("add suggested question"), "hide-suggestion": tx("hide or show a suggested question"),
-};
-// Routes whose generated name does not read well; the last four are older names of checks and imports
-// (now "model-connections.list-models", "model-connections.test", "sources.test", "answers.import").
-const NAMED = {
-  "auth.login": tx("Console sign-in"),
-  "auth.logout": tx("Console sign-out"),
-  "auth.login-denied": tx("Console sign-in refused"),
-  "auth.locked": tx("Console sign-in attempts held off"),
-  "auth.password-set": tx("Password set with a link"),
-  "auth.password-reset-requested": tx("New password requested by e-mail"),
-  "users.password-link": tx("Set-password link created"),
-  "users.unlocked": tx("Console sign-in attempts let through again"),
-  "users.second-factor-reset": tx("Two-step verification reset"),
-  "auth.second-factor-added": tx("Two-step verification added"),
-  "auth.second-factor-removed": tx("Two-step verification removed"),
-  "auth.second-factor-setup": tx("Two-step verification setup started"),
-  "auth.second-factor-postponed": tx("Two-step verification postponed"),
-  "auth.recovery-code-used": tx("Recovery code used"),
-  "auth.recovery-codes-generated": tx("New recovery codes made"),
-  "auth.password-changed": tx("Password changed"),
-  "auth.sessions-ended": tx("Other sessions signed out"),
-  "auth.step-up-denied": tx("Confirmation with password or code refused"),
-  "auth.passkey-renamed": tx("Passkey renamed"),
-  "auth.recovery-cli": tx("Recovery command run on the server"),
-  "tenant.create": tx("Organization created"),
-  "import.create": `${tx("Verified answer")}: ${tx("import")}`,
-  "models.create": `${tx("AI model")}: ${tx("list models")}`,
-  "test.create": `${tx("AI model")}: ${tx("test")}`,
-  "test-api.create": `${tx("Knowledge source")}: ${tx("test")}`,
-};
-const actionLabel = (action) => {
-  if (NAMED[action]) return NAMED[action];
-  const [resource, verb] = action.split(".");
-  return RESOURCES[resource] && VERBS[verb] ? `${RESOURCES[resource]}: ${VERBS[verb]}` : action;
-};
+const LIST_PERMS = { "/users": "security:manage", "/keys": "security:manage" };
 
-/** The name of what was changed, when the entry has one (the API's, or the name sent with the change). */
-const targetName = (e) => {
+/** The name of what was changed, when it is known: the object as it is named now, else the name sent with the change. */
+const targetName = (e, names) => {
   const c = e.changes && typeof e.changes === "object" ? e.changes : {};
-  const name = e.target.name ?? c.name ?? c.title ?? c.email ?? null;
+  // A playbook's title, not its code name; a person's name, else their e-mail.
+  const name = names.get(e.target.id) ?? e.target.name ?? c.title ?? c.name ?? c.email ?? null;
   return typeof name === "string" && name.trim() ? name : null;
 };
+/** What kind of thing was changed, in a word, when it has no name. */
+const targetType = (e) => RESOURCES[e.target.type] ?? null;
 const actorName = (a) => a.name ?? (a.type === "system" ? tx("System") : (a.id ?? a.type));
 
 export async function auditLog(main) {
@@ -79,6 +50,33 @@ export async function auditLog(main) {
   const filter = h("input", { type: "search", placeholder: tx("Filter by the ID of what was changed"), "aria-label": tx("ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
   let cursor = null;
   let seq = 0;
+  /** Names of the objects entries point at, by ID, from the lists read so far. */
+  const names = new Map();
+  /** The lists read or being read, by path: a load that needs one waits for the same request; a failed one is asked again next time. */
+  const lists = new Map();
+  /** Reads the lists that name the targets of these entries; a list this role cannot read is skipped. */
+  const learnNames = async (entries) => {
+    const types = new Set(entries.map((e) => e.target.type));
+    const wanted = Object.entries(NAME_LISTS).filter(([path, kinds]) => kinds.some((k) => types.has(k)) && allowed(LIST_PERMS[path] ?? "config:read"));
+    await Promise.all(
+      wanted.map(([path]) => {
+        if (!lists.has(path)) {
+          const reading = api("GET", path).then(
+            (r) => {
+              for (const x of Array.isArray(r) ? r : (r?.items ?? [])) {
+                const name = x?.title ?? x?.name ?? x?.email;
+                if (typeof x?.id === "string" && typeof name === "string" && name.trim()) names.set(x.id, name);
+              }
+            },
+            // Without its names the entries show their kind; the next load asks again.
+            () => lists.delete(path),
+          );
+          lists.set(path, reading);
+        }
+        return lists.get(path);
+      }),
+    );
+  };
 
   const query = () => {
     const p = new URLSearchParams({ limit: "100" });
@@ -93,13 +91,16 @@ export async function auditLog(main) {
     return p;
   };
 
-  const row = (e) =>
-    h(
+  const row = (e) => {
+    const name = targetName(e, names);
+    const type = targetType(e);
+    return h(
       "tr",
       {},
       h("td", { class: "small", text: fmtDate(e.at) }),
       h("td", {}, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
-      h("td", { class: "small" }, targetName(e) ? h("div", { dir: "auto", text: targetName(e) }) : e.target.id ? h("div", { class: "mono muted", text: e.target.id }) : "—"),
+      // The name when it is known, else what kind of thing it is: the ID is in Details.
+      h("td", { class: "small" }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
       h("td", { class: "small", dir: "auto", text: actorName(e.actor) }),
       h(
         "td",
@@ -108,10 +109,11 @@ export async function auditLog(main) {
           class: "btn",
           type: "button",
           text: tx("Details"),
-          onclick: () => details(e),
+          onclick: () => details(e, names),
         }),
       ),
     );
+  };
 
   /** Loads the first page again (reset) or the next one; an answer to an older request is dropped. */
   const load = async (reset) => {
@@ -121,6 +123,8 @@ export async function auditLog(main) {
     if (cursor && !reset) p.set("cursor", cursor);
     try {
       const page = await api("GET", `/audit-log?${p}`);
+      if (mine !== seq) return;
+      await learnNames(page.items);
       if (mine !== seq) return;
       status.replaceChildren();
       if (reset) table.replaceChildren();
@@ -158,11 +162,11 @@ export async function auditLog(main) {
 }
 
 /** One entry in words, with the full record (request body, address, IDs) folded away. */
-function details(e) {
+function details(e, names) {
   const rows = [
     [tx("When"), fmtDate(e.at)],
     [tx("Action"), actionLabel(e.action)],
-    [tx("What"), [targetName(e), e.target.id].filter(Boolean).join(" · ") || "—"],
+    [tx("What"), [targetName(e, names) ?? targetType(e), e.target.id].filter(Boolean).join(" · ") || "—"],
     [tx("By"), actorName(e.actor)],
     [tx("IP address"), e.ip ?? "—"],
   ];
