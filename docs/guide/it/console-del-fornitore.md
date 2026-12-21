@@ -71,7 +71,8 @@ Ogni pulsante compare solo se il tuo ruolo lo consente.
   del cliente, il motivo e il tuo codice. Il cliente viene eliminato definitivamente dopo almeno 7 giorni; fino ad
   allora **Annulla l'eliminazione** la ferma. I suoi proprietari ricevono un'e-mail in entrambi i casi.
 - **Tetto giornaliero** (Consumi, **Modifica**): token al giorno per tutta l'organizzazione. Oltre il tetto, fino alla
-  mezzanotte UTC, le sue risposte sono citazioni delle sue fonti.
+  mezzanotte UTC, le sue risposte sono citazioni delle sue fonti. Ogni risposta lo controlla quando inizia, quindi le
+  risposte già in corso possono superarlo di poco.
 - **Recupero dell'accesso** (Persone): quando nessuno dei suoi proprietari riesce ad accedere. Indica l'indirizzo del
   proprietario, oppure un nuovo indirizzo chiesto per iscritto dall'organizzazione (lo approva un secondo operatore),
   con motivo, ticket e il tuo codice. Il link parte solo per e-mail, dopo almeno 24 ore; i proprietari vengono avvisati

@@ -3212,5 +3212,12 @@
 "The saved key (…{0}) is removed on saving.": "已保存的密钥（…{0}）将在保存时移除。",
 "The key changed: \"Approved for confidential data\" is no longer ticked, nor {0} with it. Tick them again under Advanced settings if they apply with this key too.": "密钥已更改：“已批准处理机密数据”不再勾选，{0} 也随之取消。如果它们对这个密钥同样适用，请在“高级设置”中重新勾选。",
 "The key changed: read what that changes above, then save again.": "密钥已更改：请先阅读上方的变化说明，然后再次保存。",
-"Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.": "此窗口打开期间，有人更改了该模型的 API 密钥或其处理机密数据的批准，因此未保存任何内容。请关闭窗口，重新打开该模型。"
+"Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.": "此窗口打开期间，有人更改了该模型的 API 密钥或其处理机密数据的批准，因此未保存任何内容。请关闭窗口，重新打开该模型。",
+"Deletion of the organization scheduled": "已安排删除组织",
+"Deletion of the organization cancelled": "已取消删除组织",
+"Recovery of access started": "已发起访问恢复",
+"Recovery of access approved": "已批准访问恢复",
+"Recovery of access: link sent": "访问恢复：链接已发送",
+"Recovery of access cancelled": "访问恢复已取消",
+"Daily token ceiling changed": "已修改每日 token 上限"
 }

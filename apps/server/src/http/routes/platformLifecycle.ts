@@ -59,6 +59,8 @@ const RECOVERY_REFUSALS: Record<string, () => Error> = {
   user_disabled: () => conflictBecause("this owner is disabled: the organization's people enable them, or ask for a new address", "user_disabled"),
   address_on_record: () => conflictBecause("this address is already a person of this organization: recover it as an address on record", "address_on_record"),
   recovery_open: () => conflictBecause("a recovery of this organization is already open: cancel it first", "recovery_open"),
+  operator_required: () =>
+    forbidden("a recovery to a new address is started by a named operator, signed in with their authenticator app, and approved by another", { reason: "operator_required" }),
 };
 
 export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
@@ -72,7 +74,8 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
         "`DELETE /v1/platform/tenants/{id}/deletion` cancels it, and the tenant cannot be reactivated. `confirmName` is the tenant's name exactly as it " +
         "is (400, `reason: name_mismatch`); `reason` is kept with the schedule. 409 `tenant_active` when it is not suspended, `deletion_scheduled` when " +
         "one is already scheduled. Its owners are e-mailed; the schedule is written to the tenant's audit log and to the platform log, and the deletion " +
-        "itself to the platform log, which outlives the tenant. Before 1.0.55 this call deleted at once and took no body.",
+        "itself to the platform log, which outlives the tenant. Only a named operator schedules one, with a code of their authenticator app: the " +
+        "shared token and platform keys never hold `platform:tenants.delete`. Before 1.0.55 this call deleted at once and took no body.",
       auth: "platform", permission: "platform:tenants.delete", body: TenantDeletionInput, response: { status: 202, schema: PlatformTenant },
     },
     async (c, { body }) => {
@@ -123,7 +126,8 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "For an organization whose owners cannot sign in. A set-password link (72 hours) is e-mailed, never returned: to `email`, an owner on record, " +
         "TENANT_RECOVERY_WAIT_HOURS (default 24) hours from now; or, with `newAddress` and the organization's written request, to an address not on " +
-        "record, as a new owner, once a second operator approved it (`POST /v1/platform/recoveries/{id}/approve`) and the same wait passed. Every owner " +
+        "record, as a new owner, once a second operator approved it (`POST /v1/platform/recoveries/{id}/approve`) and the same wait passed; only a named " +
+        "operator starts one to a new address (403 `operator_required` for a platform key or the shared token). Every owner " +
         "is e-mailed at once and may cancel it in the console until then. One open recovery per tenant (409 `recovery_open`). Needs e-mail on the " +
         "server (409 `mail_off`) and passwords allowed in the organization (409 `passwords_off`). A person's second factor is not reset here.",
       auth: "platform", permission: "platform:recovery", body: RecoveryInput, response: { status: 201, schema: Recovery },
@@ -188,8 +192,8 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "put", path: "/v1/platform/tenants/{id}/token-ceiling", tag: T, summary: "Set a tenant's daily token ceiling",
       description:
         "Model tokens per UTC day for the whole organization, every site together, counted as a site's daily token budget counts them " +
-        "(`null` removes it; off by default). The organization's people see it (GET /v1/admin/usage/ceiling). Written to both logs " +
-        "(`tenant.token-ceiling`).",
+        "(`null` removes it; off by default). A soft ceiling: each answer checks it as it starts, so answers already running may go a little " +
+        "past it. The organization's people see it (GET /v1/admin/usage/ceiling). Written to both logs (`tenant.token-ceiling`).",
       auth: "platform", permission: "platform:limits.write", body: TokenCeilingView, response: { status: 200, schema: PlatformTenant },
     },
     async (c, { body }) => {

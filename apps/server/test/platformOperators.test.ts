@@ -33,9 +33,9 @@ describe("the platform API switch", () => {
     expect(platformApiOn({ PLATFORM_API: "off", PLATFORM_ADMIN_TOKEN: TOKEN })).toBe(false);
   });
 
-  it("gives the token what it had, never support, search, exports or the managing of operators and keys", () => {
+  it("gives the token what it had, never support, search, exports, deletions or the managing of operators and keys", () => {
     expect(PLATFORM_TOKEN_PERMISSIONS).toContain("platform:recovery-key");
-    for (const p of ["platform:support", "platform:people.search", "platform:tenants.export", "platform:operators.manage", "platform:keys.manage"]) {
+    for (const p of ["platform:support", "platform:people.search", "platform:tenants.export", "platform:tenants.delete", "platform:operators.manage", "platform:keys.manage"]) {
       expect(PLATFORM_TOKEN_PERMISSIONS).not.toContain(p);
     }
     // No role holds the recovery key; only platform owners export.

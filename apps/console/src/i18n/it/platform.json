@@ -296,7 +296,7 @@
   "Ticket": "Ticket",
   "Time to set it up": "Tempo per attivarla",
   "Tokens a day": "Token al giorno",
-  "Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Past it, until midnight UTC, its answers are quotes from its sources. The customer sees it.": "Token al giorno per tutta l'organizzazione, tutti i siti insieme, contati come i limiti giornalieri dei siti. Oltre il tetto, fino alla mezzanotte UTC, le sue risposte sono citazioni delle sue fonti. Il cliente lo vede.",
+  "Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Each answer checks it as it starts, so answers already running may go a little past it. Past it, until midnight UTC, its answers are quotes from its sources. The customer sees it.": "Token al giorno per tutta l'organizzazione, tutti i siti insieme, contati come i limiti giornalieri dei siti. Ogni risposta lo controlla quando inizia, quindi le risposte già in corso possono superarlo di poco. Oltre il tetto, fino alla mezzanotte UTC, le sue risposte sono citazioni delle sue fonti. Il cliente lo vede.",
   "Tokens count every answer, deleted conversations included, by UTC day. A cost estimate comes when the installation's models have prices.": "I token contano ogni risposta, comprese le conversazioni eliminate, per giorno UTC. La stima dei costi arriverà quando i modelli dell'installazione avranno un prezzo.",
   "Tokens in, last 30 days": "Token in ingresso, ultimi 30 giorni",
   "Tokens out, last 30 days": "Token in uscita, ultimi 30 giorni",

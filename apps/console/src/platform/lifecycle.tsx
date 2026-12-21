@@ -440,7 +440,7 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
     <StepFrame
       id="ceiling-form"
       title={t("Daily ceiling of {0}", c.name)}
-      description={t("Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Past it, until midnight UTC, its answers are quotes from its sources. The customer sees it.")}
+      description={t("Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Each answer checks it as it starts, so answers already running may go a little past it. Past it, until midnight UTC, its answers are quotes from its sources. The customer sees it.")}
       onClose={onClose}
       submit={t("Save")}
       ready={ready}

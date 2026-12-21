@@ -4,20 +4,22 @@
  * carried out by the job; the recovery of access by e-mail after a wait; the daily token ceiling; and the platform
  * organization, which none of these reaches.
  */
+import { createHmac } from "node:crypto";
 import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { newTotpSecret } from "../src/auth/totp.js";
-import { createTenant } from "../src/db/store.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { JobWorker, enqueueJob, type JobRow } from "../src/knowledge/jobs.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { runDueDeletions, sendDueRecoveries } from "../src/platform/lifecycleJobs.js";
 import { createOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
-import { approveRecovery } from "../src/platform/recovery.js";
+import { approveRecovery, startRecovery } from "../src/platform/recovery.js";
 import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
-import type { DeletionHooks } from "../src/platform/tenants.js";
+import { deleteTenant, type DeletionHooks } from "../src/platform/tenants.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 import { consoleApp, ORIGIN, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -56,11 +58,12 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
     ON CONFLICT (tenant_id, widget_id, day) DO UPDATE
       SET input_tokens = usage_ledger.input_tokens + EXCLUDED.input_tokens, output_tokens = usage_ledger.output_tokens + EXCLUDED.output_tokens`;
 
+  let opNo = 0;
   /** A platform owner signed in with an authenticator app, as the provider console calls the API. */
-  const operator = async () => {
+  const operator = async (name = "Operator") => {
     const platformId = (await ensurePlatformOrganization(t.sql)).id;
-    const email = `lifecycle-op-${Date.now()}@provider.example.org`;
-    const op = await t.sql.begin((tx) => createOperator(tx, platformId, { email, name: "Operator", role: "platform_owner" }));
+    const email = `lifecycle-op-${++opNo}-${Date.now()}@provider.example.org`;
+    const op = await t.sql.begin((tx) => createOperator(tx, platformId, { email, name, role: "platform_owner" }));
     const secret = newTotpSecret();
     await t.sql`UPDATE console_users SET totp_secret_enc = ${encrypt(t.s.secretsKey, secret)}, totp_confirmed_at = now() WHERE id = ${op.id}`;
     const token = (await redeemLoginCode(t.sql, await createLoginCode(t.sql, op.id), 8, { ip: null, userAgent: null }))!.token;
@@ -81,11 +84,15 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const text = await r.text();
       return { status: r.status, body: text ? JSON.parse(text) : null };
     };
-    return { call, code };
+    return { call, code, email };
   };
+  /** The operator who schedules deletions: only a named operator does, with a code (the shared token may not). */
+  let deleter: Awaited<ReturnType<typeof operator>>;
+  const schedule = async (id: string, body?: unknown) => deleter.call("DELETE", `/tenants/${id}`, body, await deleter.code());
 
   beforeAll(async () => {
     t = await consoleApp(DB!, { PLATFORM_ADMIN_TOKEN: PLATFORM });
+    deleter = await operator("Deleting operator");
   });
   afterAll(async () => {
     await t?.close();
@@ -140,12 +147,15 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const testingElsewhere = await testRun(other);
 
       const seen: string[] = [];
-      const worker = new JobWorker(t.sql, createLogger("silent"), { check_suggestions: async (job: JobRow) => void seen.push(job.id) });
+      const handler = async (job: JobRow) => void seen.push(job.id);
+      const worker = new JobWorker(t.sql, createLogger("silent"), { check_suggestions: handler, deliver_webhook: handler });
       const drain = async () => {
         while (await worker.tick());
       };
       await drain();
       const held = await enqueueJob(t.sql, id, "check_suggestions", {});
+      // An outgoing webhook's delivery is a job too: nothing of a suspended organization is sent out.
+      const hook = await enqueueJob(t.sql, id, "deliver_webhook", { webhookId: "whk_suspended", event: "handoff.requested" });
 
       expect((await platform("PATCH", `/tenants/${id}`, { status: "suspended", suspensionReason: { category: "security" } })).status).toBe(200);
       const status = async (runId: string) => (await t.sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${runId}`)[0]!.status;
@@ -159,11 +169,55 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       await drain();
       expect(seen).toContain(passes);
       expect(seen).not.toContain(held);
-      expect((await t.sql<{ status: string }[]>`SELECT status FROM jobs WHERE id = ${held}`)[0]!.status).toBe("queued");
-      // Reactivated, its job runs.
+      expect(seen).not.toContain(hook);
+      expect((await t.sql<{ status: string }[]>`SELECT status FROM jobs WHERE id IN ${t.sql([held, hook])}`).map((j) => j.status)).toEqual(["queued", "queued"]);
+      // Reactivated, each held job runs once.
       await platform("PATCH", `/tenants/${id}`, { status: "active" });
       await drain();
-      expect(seen).toContain(held);
+      await drain();
+      expect(seen.filter((j) => j === held || j === hook).sort()).toEqual([held, hook].sort());
+    });
+
+    it("refuses a suspended organization's MCP calls and its channel's messages, and answers none of them", async () => {
+      const { id, owner } = await organisation("Comune di esempio S");
+      const k = generateAdminKey();
+      await insertAdminKey(t.sql, id, "assistant", k.hash, k.prefix, ["mcp"]);
+      const mcp = async () => {
+        const r = await t.app.request("/mcp", {
+          method: "POST",
+          headers: { authorization: `Bearer ${k.key}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+        });
+        return { status: r.status, text: await r.text() };
+      };
+      // A channel on the simulator, connected and on.
+      const a = (await t.call(owner.token, "POST", "/assistants", { name: "Help" })).body;
+      const cw = (await t.call(owner.token, "POST", "/widgets", { kind: "channel", assistantId: a.id, name: "Channel", defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" } })).body.widget;
+      expect((await t.call(owner.token, "PUT", `/widgets/${cw.id}/channel`, { provider: "simulator", settings: { markup: "stars" } })).status).toBe(200);
+      await t.call(owner.token, "POST", `/widgets/${cw.id}/resume`);
+      const secret: string = (await t.call(owner.token, "POST", `/widgets/${cw.id}/channel/reveal`)).body.generated.secret;
+      const message = async (n: number) => {
+        const raw = JSON.stringify({ messages: [{ id: `msg-${n}`, from: "+390000000001", text: "Hello" }] });
+        const sig = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
+        return (await t.app.request(`/v1/channels/${cw.id}/webhook`, { method: "POST", headers: { "content-type": "application/json", "x-simulator-signature": sig }, body: raw })).status;
+      };
+      const stored = async () => (await t.sql`SELECT 1 FROM channel_threads WHERE widget_id = ${cw.id}`).length;
+      const sent = async () => (await t.sql`SELECT 1 FROM channel_outbound o JOIN channel_threads th ON th.id = o.thread_id WHERE th.widget_id = ${cw.id}`).length;
+      // Active: both answer.
+      expect((await mcp()).status).toBe(200);
+      expect(await message(1)).toBe(200);
+      expect(await stored()).toBe(1);
+      const sentBefore = await sent();
+
+      expect((await platform("PATCH", `/tenants/${id}`, { status: "suspended" })).status).toBe(200);
+      const refused = await mcp();
+      expect(refused.status).toBe(403);
+      expect(refused.text).toMatch(/suspended/);
+      // The provider's call is not taken: nothing stored, so nothing is answered on the channel.
+      expect(await message(2)).toBe(404);
+      expect(await stored()).toBe(1);
+      expect((await t.sql<{ id: string }[]>`SELECT provider_message_id AS id FROM channel_inbound WHERE widget_id = ${cw.id}`).map((m) => m.id)).toEqual(["msg-1"]);
+      expect(await sent()).toBe(sentBefore);
     });
   });
 
@@ -195,18 +249,22 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
   describe("deletion", () => {
     it("is scheduled days ahead with the name typed again, refuses reactivation until cancelled, and e-mails the owners", async () => {
       const { id, owner } = await organisation("Comune di esempio D");
-      const del = (body: unknown) => platform("DELETE", `/tenants/${id}`, body);
+      const del = (body?: unknown) => schedule(id, body);
       expect((await del({ confirmName: "Comune di esempio D", reason: "Contract ended" })).body.error.details).toMatchObject({ reason: "tenant_active" });
       await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
+      // The shared token never schedules one (it holds no platform:tenants.delete): a named operator does, with a code.
+      const byToken = await platform("DELETE", `/tenants/${id}`, { confirmName: "Comune di esempio D", reason: "Contract ended" });
+      expect([byToken.status, byToken.body.error.details.reason]).toEqual([403, "platform_permission"]);
       expect((await del({ confirmName: "comune di esempio d", reason: "Contract ended" })).body.error.details).toMatchObject({ reason: "name_mismatch" });
       expect((await del({ confirmName: "Comune di esempio D " , reason: "Contract ended" })).status).toBe(400);
       expect((await del({ confirmName: "Comune di esempio D" })).status).toBe(400);
-      expect((await platform("DELETE", `/tenants/${id}`)).status).toBe(400);
+      expect((await del()).status).toBe(400);
+      expect((await t.sql`SELECT 1 FROM tenants WHERE id = ${id} AND deletion_scheduled_for IS NOT NULL`).length).toBe(0);
 
       const before = Date.now();
       const scheduled = await del({ confirmName: "Comune di esempio D", reason: "Contract ended" });
       expect(scheduled.status).toBe(202);
-      expect(scheduled.body.deletion).toMatchObject({ reason: "Contract ended", requestedBy: "platform operator" });
+      expect(scheduled.body.deletion).toMatchObject({ reason: "Contract ended", requestedBy: deleter.email });
       const days = (Date.parse(scheduled.body.deletion.scheduledFor) - before) / 86_400_000;
       expect(days).toBeGreaterThan(6.99);
       expect(days).toBeLessThan(7.01);
@@ -232,23 +290,49 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       for (const x of [id, kept.id]) {
         await platform("PATCH", `/tenants/${x}`, { status: "suspended" });
         const name = x === id ? "Comune di esempio E" : "Comune di esempio F";
-        expect((await platform("DELETE", `/tenants/${x}`, { confirmName: name, reason: "Contract ended" })).status).toBe(202);
+        expect((await schedule(x, { confirmName: name, reason: "Contract ended" })).status).toBe(202);
       }
       await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id IN ${t.sql([id, kept.id])}`;
-      // Cancelled at the last moment: the job sees it under the row's lock.
+      // Cancelled before the job's round: it is not listed (the re-check under the row's lock is the next test's).
       await platform("DELETE", `/tenants/${kept.id}/deletion`);
       expect(await runDueDeletions(t.s)).toBe(1);
       expect((await platform("GET", `/tenants/${id}`)).status).toBe(404);
       expect((await platform("GET", `/tenants/${kept.id}`)).body).toMatchObject({ status: "suspended", deletion: null });
       expect(await actions(id)).toEqual([]);
       // The platform log keeps the schedule and the deletion, which the job carried out.
-      expect(await platformLog(id)).toEqual(expect.arrayContaining(["tenant.deletion-schedule by system:platform operator", "tenant.delete by system:scheduled job"]));
+      expect(await platformLog(id)).toEqual(expect.arrayContaining([`tenant.deletion-schedule by operator:${deleter.email}`, "tenant.delete by system:scheduled job"]));
+    });
+
+    it("is carried out only when due, decided again under the row's lock, and never for the platform organization", async () => {
+      const { id } = await organisation("Comune di esempio N");
+      const people = async () => (await t.sql`SELECT 1 FROM console_users WHERE tenant_id = ${id}`).length;
+      await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
+      // The job's own call, as if it had listed the organization a moment before: none scheduled, not yet, cancelled.
+      expect(await deleteTenant(t.sql, id, { due: true })).toBe("not_due");
+      expect((await schedule(id, { confirmName: "Comune di esempio N", reason: "Contract ended" })).status).toBe(202);
+      expect(await deleteTenant(t.sql, id, { due: true })).toBe("not_due");
+      await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
+      expect((await platform("DELETE", `/tenants/${id}/deletion`)).status).toBe(200);
+      expect(await deleteTenant(t.sql, id, { due: true })).toBe("not_due");
+      expect(await people()).toBe(1);
+      expect((await platform("GET", `/tenants/${id}`)).body).toMatchObject({ status: "suspended", deletion: null });
+      // The platform organization (never suspended: the database refuses it), even with a deletion past its day, is no
+      // customer: not found, before its state is read.
+      const own = await ensurePlatformOrganization(t.sql);
+      await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${own.id}`;
+      try {
+        expect(await deleteTenant(t.sql, own.id, { due: true })).toBe("not_found");
+        expect(await deleteTenant(t.sql, own.id)).toBe("not_found");
+      } finally {
+        await t.sql`UPDATE tenants SET deletion_scheduled_for = NULL WHERE id = ${own.id}`;
+      }
+      expect((await t.sql`SELECT 1 FROM tenants WHERE id = ${own.id}`).length).toBe(1);
     });
 
     it("runs the given hooks in the deleting transaction: a failure after the rows went keeps the organization for the next round", async () => {
       const { id } = await organisation("Comune di esempio M");
       await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
-      await platform("DELETE", `/tenants/${id}`, { confirmName: "Comune di esempio M", reason: "Contract ended" });
+      expect((await schedule(id, { confirmName: "Comune di esempio M", reason: "Contract ended" })).status).toBe(202);
       await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
       const seen: string[] = [];
       const refuse = async () => {
@@ -271,7 +355,7 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
   describe("the platform organization", () => {
     it("is never suspended, deleted, recovered or limited through these routes", async () => {
       const own = await ensurePlatformOrganization(t.sql);
-      expect((await platform("DELETE", `/tenants/${own.id}`, { confirmName: own.name, reason: "r" })).status).toBe(404);
+      expect((await schedule(own.id, { confirmName: own.name, reason: "r" })).status).toBe(404);
       expect((await platform("DELETE", `/tenants/${own.id}/deletion`)).status).toBe(404);
       expect((await platform("GET", `/tenants/${own.id}/recoveries`)).status).toBe(404);
       expect((await platform("POST", `/tenants/${own.id}/recoveries`, { email: "x@example.org", reason: "r", ticket: "t" })).status).toBe(404);
@@ -307,14 +391,26 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect(await tokenCeilingReached(t.sql, id)).toBeNull();
       await platform("PUT", `/tenants/${id}/token-ceiling`, { dailyTokenCeiling: 1000 });
       await use(id, "wgt_k1", { output: 300 });
-      // An earlier day's use and another organization's do not count.
+      // An earlier day's use (yesterday's too) and another organization's do not count.
       await use(id, "wgt_k1", { input: 5000 }, 2);
+      await use(id, "wgt_k1", { input: 5000 }, 1);
       await use(other.id, "wgt_l1", { input: 5000 });
       expect(await tokenCeilingReached(t.sql, id)).toBeNull();
       // A second site of the same organization: every site together.
       await use(id, "wgt_k2", { input: 300 });
       expect(await tokenCeilingReached(t.sql, id)).toEqual({ ceiling: 1000, used: 1000 });
-      expect((await platform("GET", `/tenants/${id}`)).body.usage).toMatchObject({ inputTokens: 400 + 5000 + 300, outputTokens: 300 });
+      // The day is UTC's whatever the connection's time zone: Rome's date differs from UTC's an hour a day, and at any
+      // hour one of the two Pacific zones is on another date than UTC.
+      for (const zone of ["Europe/Rome", "Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+        const conn = await t.sql.reserve();
+        try {
+          await conn.unsafe(`SET TIME ZONE '${zone}'`);
+          expect(await tokenCeilingReached(conn as never, id), zone).toEqual({ ceiling: 1000, used: 1000 });
+        } finally {
+          conn.release();
+        }
+      }
+      expect((await platform("GET", `/tenants/${id}`)).body.usage).toMatchObject({ inputTokens: 400 + 5000 + 5000 + 300, outputTokens: 300 });
     });
 
     it("turns the organization's answers into quotes once reached, whichever site used the tokens", async () => {
@@ -363,7 +459,9 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const base = { reason: "Owner lost access", ticket: "T-1" };
       expect((await start({ ...base, email: editor.email })).body.error.details).toMatchObject({ reason: "not_on_record" });
       expect((await start({ ...base, email: "someone@elsewhere.example" })).body.error.details).toMatchObject({ reason: "not_on_record" });
-      expect((await start({ ...base, email: owner.email, newAddress: { writtenRequest: "Prot. 1/2026" } })).body.error.details).toMatchObject({ reason: "address_on_record" });
+      const op = await operator();
+      const asNew = await op.call("POST", `/tenants/${id}/recoveries`, { ...base, email: owner.email, newAddress: { writtenRequest: "Prot. 1/2026" } }, await op.code());
+      expect(asNew.body.error.details).toMatchObject({ reason: "address_on_record" });
 
       const before = Date.now();
       const r = await start({ ...base, email: owner.email.toUpperCase() });
@@ -383,6 +481,11 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const list = await t.call(owner.token, "GET", "/settings/recoveries");
       expect(list.body.items.map((x: { id: string }) => x.id)).toEqual([r.body.id]);
       expect((await t.call(editor.token, "POST", `/settings/recoveries/${r.body.id}/cancel`)).status).toBe(403);
+      // Another organization's owner does not reach it: 404, and it stays open.
+      const elsewhere = await organisation("Comune di esempio H2");
+      expect((await t.call(elsewhere.owner.token, "POST", `/settings/recoveries/${r.body.id}/cancel`)).status).toBe(404);
+      expect((await t.call(elsewhere.owner.token, "GET", "/settings/recoveries")).body.items).toEqual([]);
+      expect((await platform("GET", `/tenants/${id}/recoveries`)).body.items[0]).toMatchObject({ id: r.body.id, status: "waiting" });
       const cancelled = await t.call(owner.token, "POST", `/settings/recoveries/${r.body.id}/cancel`);
       expect(cancelled.body).toMatchObject({ status: "cancelled", cancelledBy: expect.any(String) });
       expect((await t.call(owner.token, "POST", `/settings/recoveries/${r.body.id}/cancel`)).body.error.details).toMatchObject({ reason: "not_open" });
@@ -409,17 +512,30 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       );
     });
 
-    it("needs a second named operator for a new address, then makes a new owner", async () => {
+    it("needs a named operator to start one to a new address and another to approve it, then makes a new owner", async () => {
       const { id, owner } = await organisation("Comune di esempio I");
-      const r = await platform("POST", `/tenants/${id}/recoveries`, { email: "new-owner@i.example", reason: "Owner left", ticket: "T-3", newAddress: { writtenRequest: "Prot. 7/2026" } });
-      expect(r.body).toMatchObject({ status: "awaiting_approval", sendAfter: null, approvedBy: null, writtenRequest: "Prot. 7/2026" });
-      // The shared token names no person: it never approves.
+      const body = { email: "new-owner@i.example", reason: "Owner left", ticket: "T-3", newAddress: { writtenRequest: "Prot. 7/2026" } };
+      // The shared token and a key name no person: they never start one, so one person cannot be both operators.
+      const byToken = await platform("POST", `/tenants/${id}/recoveries`, body);
+      expect([byToken.status, byToken.body.error.details.reason]).toEqual([403, "operator_required"]);
+      expect(await startRecovery(t.sql, id, body, { kind: "key", id: "pky_1", name: "Script" }, 24)).toBe("operator_required");
+      expect((await t.sql`SELECT 1 FROM tenant_recoveries WHERE tenant_id = ${id}`).length).toBe(0);
+      const first = await operator("First operator");
+      const second = await operator("Second operator");
+      const r = await first.call("POST", `/tenants/${id}/recoveries`, body, await first.code());
+      expect(r.body).toMatchObject({ status: "awaiting_approval", sendAfter: null, approvedBy: null, requestedBy: first.email, writtenRequest: "Prot. 7/2026" });
+      // Neither the token, a key, nor the operator who started it approves it.
+      const approve = (op: typeof first) => async () => op.call("POST", `/recoveries/${r.body.id}/approve`, undefined, await op.code());
       expect((await platform("POST", `/recoveries/${r.body.id}/approve`)).body.error.details).toMatchObject({ reason: "second_operator_required" });
-      await t.sql`UPDATE tenant_recoveries SET requested_by_id = 'usr_first' WHERE id = ${r.body.id}`;
-      expect(await approveRecovery(t.sql, r.body.id, { kind: "operator", id: "usr_first", name: "First" }, 24)).toBe("second_operator_required");
       expect(await approveRecovery(t.sql, r.body.id, { kind: "key", id: "pky_1", name: "Script" }, 24)).toBe("second_operator_required");
-      const approved = await approveRecovery(t.sql, r.body.id, { kind: "operator", id: "usr_second", name: "Second" }, 24);
-      expect(approved).toMatchObject({ approved_by: "Second" });
+      expect((await approve(first)()).body.error.details).toMatchObject({ reason: "second_operator_required" });
+      // One on record without the operator who started it (from before this rule) is never approved.
+      const [{ requested_by_id: starter }] = await t.sql<{ requested_by_id: string }[]>`SELECT requested_by_id FROM tenant_recoveries WHERE id = ${r.body.id}`;
+      await t.sql`UPDATE tenant_recoveries SET requested_by_id = NULL WHERE id = ${r.body.id}`;
+      expect((await approve(second)()).body.error.details).toMatchObject({ reason: "second_operator_required" });
+      await t.sql`UPDATE tenant_recoveries SET requested_by_id = ${starter} WHERE id = ${r.body.id}`;
+      const approved = await approve(second)();
+      expect(approved.body).toMatchObject({ status: "waiting", approvedBy: second.email });
       expect(await sendDueRecoveries(t.s)).toBe(0);
       await t.sql`UPDATE tenant_recoveries SET send_after = now() - interval '1 second' WHERE id = ${r.body.id}`;
       expect(await sendDueRecoveries(t.s)).toBe(1);
@@ -427,7 +543,7 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect(made).toEqual({ role: "owner" });
       expect(t.mail.to("new-owner@i.example").map((m) => m.subject)).toEqual([expect.stringMatching(/Set your password/)]);
       await settle();
-      expect(t.mail.to(owner.email).map((m) => m.subject)).toEqual([expect.stringMatching(/Recovery of access started/)]);
+      expect(t.mail.to(owner.email).map((m) => m.subject)).toEqual([expect.stringMatching(/Recovery of access started/), expect.stringMatching(/Recovery of access approved/)]);
     });
 
     it("is refused without e-mail or without passwords, and never reached with an organization's key", async () => {

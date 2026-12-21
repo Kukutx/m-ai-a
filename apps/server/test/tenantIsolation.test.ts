@@ -43,7 +43,7 @@ type Kind =
   | "assistant" | "widget" | "channelWidget" | "source" | "answersSource" | "document" | "answer" | "suggestion" | "action"
   | "webhook" | "key" | "user" | "passkey" | "topic" | "mcp" | "connection" | "reply" | "eval" | "evalCase" | "evalRun"
   | "playbook" | "conversation" | "channelConversation" | "attachment" | "outgoing" | "run" | "message" | "memory"
-  | "team" | "supportGrant" | "tenant" | "platformObject"
+  | "team" | "supportGrant" | "recovery" | "tenant" | "platformObject"
   | "subject" | "version" | "alias";
 
 /** The kind of a path parameter, by the collection before it. */
@@ -54,6 +54,7 @@ const OF: Record<string, Kind> = {
   conversations: "conversation", attachments: "attachment", outgoing: "outgoing", runs: "run", messages: "message", memories: "memory",
   articles: "document", channels: "channelWidget", subjects: "subject", versions: "version", "model-orders": "alias",
   teams: "team", support: "supportGrant", "support-grants": "supportGrant", tenants: "tenant", operators: "platformObject",
+  recoveries: "recovery",
 };
 
 /** Routes whose id must be of a narrower kind than its collection says (a channel widget, an answers source). */
@@ -334,6 +335,13 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     if (hasRoute("POST /v1/admin/teams")) {
       const team = await ok(side, "POST", "/teams", { name: `Office ${M}`, description: `Desk ${M}`, memberIds: [ids.user] });
       ids.team = team.id ?? team.team?.id;
+    }
+    // A recovery of access the provider started for the owner, waiting to be sent, where the app has them: an owner
+    // may cancel it (POST /v1/admin/settings/recoveries/{id}/cancel), an operator may approve or cancel it.
+    if (hasRoute("POST /v1/admin/settings/recoveries/{id}/cancel")) {
+      ids.recovery = made("rcv");
+      await c.sql`INSERT INTO tenant_recoveries (id, tenant_id, email, user_id, reason, ticket, requested_by, approved_by, approved_at, send_after)
+        VALUES (${ids.recovery}, ${tenantId}, ${ownerEmail}, ${owner.id}, 'Lost the password', 'T-1', 'Support 1', 'Support 1', now(), now() + interval '1 day')`;
     }
     // Alerts on the owner's computer, where the app has them: what GET /v1/admin/me/alerts lists.
     if (hasRoute("PUT /v1/admin/me/alerts/device")) {

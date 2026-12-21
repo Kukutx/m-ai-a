@@ -68,9 +68,12 @@ export interface Acting {
   name: string;
 }
 
-export type StartRefusal = "not_found" | "passwords_off" | "not_on_record" | "user_disabled" | "address_on_record" | "recovery_open";
+export type StartRefusal = "not_found" | "passwords_off" | "not_on_record" | "user_disabled" | "address_on_record" | "recovery_open" | "operator_required";
 
-/** Starts a recovery; `onStarted` runs in its transaction (the logs). */
+/**
+ * Starts a recovery; `onStarted` runs in its transaction (the logs). One to a new address only by a named operator:
+ * its approval needs another, so the two people on record are two operators' accounts (a key or the shared token names none).
+ */
 export async function startRecovery(
   sql: Sql,
   tenantId: string,
@@ -79,6 +82,7 @@ export async function startRecovery(
   waitHours: number,
   onStarted?: (tx: Tx, r: RecoveryRow) => Promise<unknown>,
 ): Promise<RecoveryRow | StartRefusal> {
+  if (input.newAddress && (by.kind !== "operator" || !by.id)) return "operator_required";
   const r = await sql.begin(async (tx) => {
     // The organization's row first: two recoveries started at once are one after the other here.
     const [t] = await tx<{ local_passwords: boolean }[]>`SELECT local_passwords FROM tenants WHERE id = ${tenantId} AND kind = 'customer' FOR UPDATE`;
@@ -128,7 +132,8 @@ export async function approveRecovery(
     const [row] = await tx<RecoveryRow[]>`SELECT * FROM tenant_recoveries WHERE id = ${id} FOR UPDATE`;
     if (!row) return "not_found" as const;
     if (recoveryStatus(row) !== "awaiting_approval") return "not_awaiting" as const;
-    if (by.kind !== "operator" || !by.id || by.id === row.requested_by_id) return "second_operator_required" as const;
+    // Two named operators: one started it, another approves (a recovery started without one is never approved).
+    if (by.kind !== "operator" || !by.id || !row.requested_by_id || by.id === row.requested_by_id) return "second_operator_required" as const;
     const [done] = await tx<RecoveryRow[]>`
       UPDATE tenant_recoveries SET approved_by_id = ${by.id}, approved_by = ${by.name.slice(0, 200)}, approved_at = now(),
         send_after = now() + make_interval(hours => ${waitHours})

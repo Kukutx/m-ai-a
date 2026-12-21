@@ -51,6 +51,15 @@ const NAMED = {
   "auth.console-handover": tx("Opened the new console"),
   "auth.console-handover-denied": tx("Opening the new console refused"),
   "tenant.create": tx("Organization created"),
+  // The provider's steps on the organization (1.0.55): its deletion, a recovery of access, the daily token ceiling.
+  "tenant.deletion-schedule": tx("Deletion of the organization scheduled"),
+  "tenant.deletion-cancel": tx("Deletion of the organization cancelled"),
+  "tenant.recovery-start": tx("Recovery of access started"),
+  "tenant.recovery-approve": tx("Recovery of access approved"),
+  "tenant.recovery-link": tx("Recovery of access: link sent"),
+  "tenant.recovery-cancel": tx("Recovery of access cancelled"),
+  "recoveries.cancel": tx("Recovery of access cancelled"),
+  "tenant.token-ceiling": tx("Daily token ceiling changed"),
   // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.
   "examples.create": tx("Ready-made quick replies added"),
   "greeting.upsert": `${tx("Greeting when taking over")}: ${tx("save")}`,

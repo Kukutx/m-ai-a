@@ -67,7 +67,8 @@ Each button appears only if your role allows it.
   your code. The customer is deleted for good after at least 7 days; until then **Cancel the deletion** stops it. Its
   owners are told by e-mail both times.
 - **Daily ceiling** (Usage, **Change**): tokens a day for the whole organisation. Past it, until midnight UTC, its
-  answers are quotes from its sources.
+  answers are quotes from its sources. Each answer checks it as it starts, so answers already running may go a little
+  past it.
 - **Recovery of access** (People): when none of its owners can sign in. Give the owner's address, or a new address the
   organisation asked for in writing (a second operator approves it), with a reason, a ticket and your code. The link
   goes by e-mail only, after at least 24 hours; the owners are told at once and can cancel it in their Settings.

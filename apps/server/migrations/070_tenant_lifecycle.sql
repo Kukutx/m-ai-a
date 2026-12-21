@@ -5,8 +5,8 @@
 -- only after a wait, to an owner on record, or to a new address that a second operator approved.
 -- Additive: older versions ignore the columns and the table (after a rollback a scheduled deletion is never carried
 -- out, the ceiling is not applied, recoveries waiting are not sent, and DELETE deletes at once again).
--- No default and no index on an existing table's column, so nothing is rewritten or scanned; the lock is waited for
--- at most 5 s (see 057).
+-- No default and no index on an existing table's column, so nothing is rewritten or scanned; every lock is waited for
+-- at most 5 s (see 057), the new table's foreign keys' too: the migrations run in one transaction, which holds tenants.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS suspension_reason jsonb;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deletion_scheduled_for timestamptz;
@@ -14,7 +14,6 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deletion_requested_at timestamptz;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deletion_requested_by text;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deletion_reason text;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS daily_token_ceiling integer;
-SET LOCAL lock_timeout = DEFAULT;
 
 CREATE TABLE IF NOT EXISTS tenant_recoveries (
   id               text PRIMARY KEY,

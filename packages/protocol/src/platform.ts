@@ -100,12 +100,14 @@ export const platformKeyPermissions = (role: PlatformKeyRole): PlatformPermissio
 
 /**
  * What the installation's shared PLATFORM_ADMIN_TOKEN holds (for scripts): what it could do before 1.0.55, without
- * support access, person search, exports and the managing of operators and keys. One exception: while the platform organization
- * has no enabled `platform_owner`, the token may invite one (POST /v1/platform/operators).
+ * support access, person search, exports, the deletion of a customer and the managing of operators and keys. A deletion
+ * removes a customer's data, so only a named operator schedules one, with a code of their authenticator app. One
+ * exception: while the platform organization has no enabled `platform_owner`, the token may invite one (POST /v1/platform/operators).
  */
 export const PLATFORM_TOKEN_PERMISSIONS: readonly PlatformPermission[] = PlatformPermission.options.filter(
   (p) =>
-    p !== "platform:support" && p !== "platform:people.search" && p !== "platform:tenants.export" && p !== "platform:operators.manage" && p !== "platform:keys.manage",
+    p !== "platform:support" && p !== "platform:people.search" && p !== "platform:tenants.export" && p !== "platform:tenants.delete" &&
+    p !== "platform:operators.manage" && p !== "platform:keys.manage",
 );
 
 /**
