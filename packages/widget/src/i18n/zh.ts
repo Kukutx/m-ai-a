@@ -183,3 +183,13 @@ export default {
   unkept: "此对话不再保留在此设备上：关闭此标签页后将被清除。",
   keepServer: "服务器会按本网站的规定另行保存此对话。",
 } satisfies Strings;
+
+/** The texts above that say 你, with 您, for an assistant set to the polite form (1.0.47). */
+export const formal = {
+  placeholder: "输入您的问题…",
+  thanks: "感谢您的反馈",
+  memoryHint: "您告诉过我、我会在之后的对话中记住的信息。不想让我记住的可以随时删除。",
+  handoffWith: "{name} 正在为您服务",
+  feedbackThanks: "感谢您的评价。",
+  errorAlternatives: "您也可以先查看：",
+} satisfies Partial<Strings>;

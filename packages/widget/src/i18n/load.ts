@@ -1,6 +1,8 @@
 /**
  * The interface texts in the chat UI: English is in it; each other language is a file next to it (`dist/i18n/<code>.json`,
  * written by build.mjs from index.ts), fetched the first time it is used. English stands in for a file that cannot be read.
+ * An assistant with a form of address other than the usual one (1.0.47) reads `<code>.formal.json` or
+ * `<code>.informal.json`: the language's texts in that form where it has them (index.ts VARIANTS), else the same texts.
  */
 import en from "./en.js";
 import type { Strings } from "./types.js";
@@ -23,10 +25,16 @@ export function stringsFrom(data: unknown): Strings | null {
   return found ? t : null;
 }
 
+/** The name of a language's texts file in a form of address ("" for the usual one, ".formal", ".informal"); English has one. */
+export const textsFile = (lang: string, form: string): string => (lang === "en" ? lang : lang + form);
+
 /** How long the chat waits for a language file before it goes on in English (the request is then stopped). */
 export const LANGUAGE_FILE_WAIT_MS = 3000;
 
-/** Texts by language: English, the language the loader fetched already, the others fetched once from `base`. */
+/**
+ * Texts by file (textsFile: a language, in a form of address): English, the one the loader fetched already, the others
+ * fetched once from `base`.
+ */
 export class StringsStore {
   private readonly loaded = new Map<string, Strings>([["en", en]]);
   private readonly loading = new Map<string, Promise<Strings | null>>();

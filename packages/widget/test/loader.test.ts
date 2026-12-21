@@ -352,6 +352,27 @@ describe("loader, texts in more than one language (1.0.43)", () => {
     expect(english.ctx().strings).toEqual(["en", false]);
   });
 
+  it("answer languages set (1.0.47): the button's language is one of them, also when data-locale or the page names another", async () => {
+    // As the server sends it: texts only in the listed languages.
+    config = { ...versions(), texts: { de: { launcherLabel: "Hilfe?" } }, languages: { it: { name: "Italiano" }, de: { name: "Deutsch" } }, answerLanguages: ["it", "de"] };
+    document.documentElement.lang = "en";
+    await load({ "data-widget-id": "wgt_1", "data-locale": "en" });
+    expect(host().lang).toBe("it");
+    expect(launcher().getAttribute("aria-label")).toBe("Serve aiuto?");
+    api().destroy();
+    document.head.innerHTML = "";
+    document.documentElement.lang = "de";
+    await load({ "data-widget-id": "wgt_1", "data-locale": "en" });
+    expect(host().lang).toBe("de");
+    expect(launcher().getAttribute("aria-label")).toBe("Hilfe?");
+    api().destroy();
+    document.head.innerHTML = "";
+    // One language listed: no choice, and data-locale outside it is skipped (it was the interface's language before).
+    config = { ...versions(), texts: {}, languages: { it: { name: "Italiano" } }, answerLanguages: ["it"] };
+    await load({ "data-widget-id": "wgt_1", "data-locale": "en" });
+    expect(host().lang).toBe("it");
+  });
+
   it("the chat UI still opens when the language file cannot be read (it shows English)", async () => {
     config = { ...config, defaultLocale: "de" };
     const app = fakeApp();

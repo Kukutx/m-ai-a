@@ -67,12 +67,17 @@ await writeFile("dist/manifest.json", JSON.stringify({ version: pkg.version, loa
 // The interface texts of each language but English (which the chat UI holds): dist/i18n/<code>.json, fetched only for
 // the language in use (src/i18n/load.ts). UTF-8 JSON: fetch reads it as UTF-8 whatever the charset, so letters stay unescaped.
 const i18n = await build({ ...common, format: "esm", entryPoints: ["src/i18n/index.ts"] });
-const { STRINGS } = await import(`data:text/javascript;base64,${Buffer.from(i18n.outputFiles[0].contents).toString("base64")}`);
+const { STRINGS, ADDRESS_FORMS, textsIn } = await import(`data:text/javascript;base64,${Buffer.from(i18n.outputFiles[0].contents).toString("base64")}`);
 await mkdir("dist/i18n", { recursive: true });
 const langFiles = Object.entries(STRINGS)
   .filter(([code]) => code !== "en")
   .map(([code, t]) => [`i18n/${code}.json`, Buffer.from(JSON.stringify(t))]);
-for (const [name, body] of langFiles) await writeFile(`dist/${name}`, body);
+// The same in each form of address (1.0.47), for an assistant set to one: <code>.formal.json and <code>.informal.json, the
+// language's texts in that form where index.ts VARIANTS has them, else its usual texts (so no form is ever a 404).
+const formFiles = Object.keys(STRINGS)
+  .filter((code) => code !== "en")
+  .flatMap((code) => ADDRESS_FORMS.map((form) => [`i18n/${code}.${form}.json`, Buffer.from(JSON.stringify(textsIn(code, form)))]));
+for (const [name, body] of [...langFiles, ...formFiles]) await writeFile(`dist/${name}`, body);
 // One language in the chat UI: the texts of every language in it mean that index.ts was imported there.
 if (app.outputFiles[0].text.match(/\bcloseChat:/g)?.length !== 1) {
   console.error("widget: the chat UI holds the texts of more than one language (import i18n/en.ts, not i18n/index.ts)");
@@ -196,7 +201,7 @@ for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, loo
 }
 
 const kb = (b) => `${(b.length / 1024).toFixed(1)} KB`;
-console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].contents)}, ${appFile} ${kb(appCode)}, ${lookFile} ${kb(lookCode)}, ${langFiles.map(([n, b]) => `${n} ${kb(b)}`).join(", ")}`);
+console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].contents)}, ${appFile} ${kb(appCode)}, ${lookFile} ${kb(lookCode)}, ${langFiles.map(([n, b]) => `${n} ${kb(b)}`).join(", ")}, ${formFiles.length} files in a form of address`);
 
 // Size budget: catches a runtime import that drags a library (e.g. zod from the protocol package) into the bundle.
 // The loader runs on every page view, so it also has a gzip budget (what visitors actually download).

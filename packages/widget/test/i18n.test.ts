@@ -9,9 +9,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
-import { LOCALES, STRINGS } from "../src/i18n/index.js";
+import { ADDRESS_FORMS, LOCALES, STRINGS, VARIANTS, textsIn, type Locale } from "../src/i18n/index.js";
 import { LAUNCHER_TEXTS, ships } from "../src/i18n/launcher.js";
-import { LANGUAGE_FILE_WAIT_MS, StringsStore, stringsFrom } from "../src/i18n/load.js";
+import { LANGUAGE_FILE_WAIT_MS, StringsStore, stringsFrom, textsFile } from "../src/i18n/load.js";
 import { localized } from "../src/i18n/versions.js";
 import { chooseLanguage, offeredLanguages, type LanguageConfig } from "../src/shared.js";
 
@@ -139,6 +139,104 @@ describe("choice of language", () => {
     expect(offeredLanguages({ mainLocale: "it", texts: { en: {}, de: {}, it: {} } }, ships)).toEqual(["it", "en", "de"]);
     expect(offeredLanguages({ defaultLocale: "it" }, ships)).toEqual([]);
     expect(offeredLanguages({}, ships)).toEqual([]);
+  });
+});
+
+describe("answer languages (1.0.47): the widget shows no other language", () => {
+  const choose = (locale: string | undefined, cfg: LanguageConfig, choice: string | null, page: string, browser: string[]) =>
+    chooseLanguage(locale, cfg, choice, ships, page, browser);
+
+  it("one offered: the order without versions, skipping a language outside the list; never one outside", () => {
+    const one = { defaultLocale: "it", mainLocale: "it", texts: {}, answerLanguages: ["it", "en"] };
+    // data-locale listed: it wins, as before.
+    expect(choose("en-GB", one, null, "de", ["fr"])).toBe("en");
+    // data-locale and the page outside the list are skipped: the widget's language.
+    expect(choose("fr", one, null, "de", ["es"])).toBe("it");
+    const auto = { defaultLocale: null, mainLocale: "it", texts: {}, answerLanguages: ["it", "en"] };
+    expect(choose("fr", auto, null, "en", ["es"])).toBe("en");
+    expect(choose(undefined, auto, null, "de", ["fr"])).toBe("it");
+    // Only the main language: whatever data-locale, a kept choice, the page and the browser say.
+    const only = { ...one, answerLanguages: ["it"] };
+    expect(choose("en", only, "en", "en", ["en"])).toBe("it");
+    // None of them shipped by the widget: English, its own last language.
+    expect(choose("fr", { defaultLocale: "ko", mainLocale: "ko", texts: {}, answerLanguages: ["ko"] }, null, "it", ["de"])).toBe("en");
+  });
+
+  it("several offered (the server sends texts only in the listed ones): the usual order among them", () => {
+    const cfg = { defaultLocale: "it", mainLocale: "it", texts: { de: {} }, answerLanguages: ["it", "de"] };
+    expect(offeredLanguages(cfg, ships)).toEqual(["it", "de"]);
+    expect(choose("en", cfg, null, "fr", ["de-AT"])).toBe("de");
+    expect(choose("en", cfg, null, "fr", ["ja"])).toBe("it");
+  });
+
+  it("without the list, as before", () => {
+    expect(choose("fr", { defaultLocale: "it", mainLocale: "it", texts: {} }, null, "de", [])).toBe("fr");
+  });
+});
+
+describe("forms of address (1.0.47)", () => {
+  // Words of the familiar and the polite "you" in the languages that have texts in both. Sentences that speak to the
+  // visitor; the visitor's own label (`you`) is left out.
+  const FAMILIAR: Partial<Record<Locale, RegExp>> = {
+    it: /(^|[^\p{L}'])(ti|tu|tuo|tua|tuoi|tue|hai|puoi|vuoi|risponderti|scrivile)(?=[^\p{L}]|$)/iu,
+    de: /(^|[^\p{L}])(du|dich|dir|dein|deine|deinen|deinem|deiner|brauchst|kannst|hast|bist)(?=[^\p{L}]|$)/iu,
+    zh: /你/u,
+  };
+  const POLITE: Partial<Record<Locale, RegExp>> = {
+    it: /(^|[^\p{L}'])(lei|le risponde|la ricontatterà|risponderle|vuole|sua|suo|sue|suoi|ha chiesto|ha scelto|ha annullato|ha ancora)(?=[^\p{L}]|$)/iu,
+    de: /(^|[^\p{L}])(Sie|Ihr|Ihre|Ihnen|Ihren|Ihrem|Ihrer)(?=[^\p{L}]|$)/u,
+    zh: /您/u,
+  };
+  const OWN_LABEL = new Set(["you"]);
+  const texts = (lang: Locale) => Object.entries(STRINGS[lang] as unknown as Record<string, string>).filter(([k]) => !OWN_LABEL.has(k));
+
+  it("Italian speaks to the visitor with «tu», German with «Sie», as their usual form", () => {
+    for (const [k, v] of texts("it")) expect(POLITE.it!.test(v), `it.${k}: ${v}`).toBe(false);
+    for (const [k, v] of texts("de")) expect(FAMILIAR.de!.test(v), `de.${k}: ${v}`).toBe(false);
+  });
+
+  it("every Italian text that says «tu» has its «Lei» version, which says «Lei»; every Chinese 你 its 您", () => {
+    const it = VARIANTS.it!.formal as Record<string, string>;
+    for (const [k, v] of texts("it")) if (FAMILIAR.it!.test(v)) expect(it[k], `it.${k} has no «Lei» version: ${v}`).toBeDefined();
+    for (const [k, v] of Object.entries(it)) expect(FAMILIAR.it!.test(v), `it.formal.${k}: ${v}`).toBe(false);
+    const zh = VARIANTS.zh!.formal as Record<string, string>;
+    for (const [k, v] of texts("zh")) if (FAMILIAR.zh!.test(v)) expect(zh[k], `zh.${k} has no 您 version: ${v}`).toBeDefined();
+    for (const [k, v] of Object.entries(zh)) expect([FAMILIAR.zh!.test(v), POLITE.zh!.test(v)], `zh.formal.${k}: ${v}`).toEqual([false, true]);
+  });
+
+  it("a version holds only texts the language has, each different, with the same placeholders", () => {
+    const marks = (t: string) => (t.match(/\{\w+\}/g) ?? []).sort().join();
+    for (const [lang, forms] of Object.entries(VARIANTS) as [Locale, Record<string, Record<string, string>>][]) {
+      expect(lang).not.toBe("en");
+      for (const [form, table] of Object.entries(forms)) {
+        expect(ADDRESS_FORMS).toContain(form);
+        expect(Object.keys(table).length, `${lang}.${form}`).toBeGreaterThan(0);
+        const base = STRINGS[lang] as unknown as Record<string, string>;
+        for (const [k, v] of Object.entries(table)) {
+          expect(Object.prototype.hasOwnProperty.call(base, k), `${lang}.${form}.${k}`).toBe(true);
+          expect(v, `${lang}.${form}.${k}`).not.toBe(base[k]);
+          expect(marks(v), `${lang}.${form}.${k}`).toBe(marks(base[k]!));
+        }
+      }
+    }
+  });
+
+  it("names the file of each language in a form; English has one file, in the chat UI", () => {
+    expect(textsFile("it", ".formal")).toBe("it.formal");
+    expect(textsFile("it", "")).toBe("it");
+    expect(textsFile("en", ".formal")).toBe("en");
+  });
+
+  it("each language but English has a file in each form: its version over its usual texts, else its usual texts", () => {
+    for (const lang of LOCALES.filter((l) => l !== "en"))
+      for (const form of ADDRESS_FORMS) expect(textsIn(lang, form), `${lang}.${form}`).toEqual({ ...STRINGS[lang], ...VARIANTS[lang]?.[form] });
+    expect(textsIn("it", "formal").placeholder).toBe("Scriva la sua domanda…");
+    expect(textsIn("it", "formal").retry).toBe(STRINGS.it.retry);
+    expect(textsIn("it", "informal")).toEqual(STRINGS.it);
+    expect(textsIn("de", "informal")).toEqual(STRINGS.de);
+    // The build writes them from this table (build.mjs).
+    const build = readFileSync(fileURLToPath(new URL("../build.mjs", import.meta.url)), "utf8");
+    expect(build).toMatch(/ADDRESS_FORMS\.map\(\(form\) => \[`i18n\/\$\{code\}\.\$\{form\}\.json`, Buffer\.from\(JSON\.stringify\(textsIn\(code, form\)\)\)\]\)/);
   });
 });
 

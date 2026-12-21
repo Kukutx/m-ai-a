@@ -1111,6 +1111,55 @@ describe("texts in more than one language (1.0.43)", () => {
     expect(languageFiles(w)).toEqual([]);
   });
 
+  it("an assistant in the polite form (1.0.47): the interface in that form, from its own file; the page's wording still wins", async () => {
+    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
+    const w = mount(undefined, {}, formal, { locale: "it" });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(placeholder(w)).toBe("Scriva la sua domanda…");
+    expect(placeholder(w)).not.toBe(IT.placeholder);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    // English has one form: its texts are in the chat UI.
+    menu(w).click();
+    radios(w)[1]!.click();
+    await until(() => placeholder(w) === STRINGS.en.placeholder);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    w.handle.destroy();
+    const own = mount(undefined, {}, formal, { locale: "it", strings: { placeholder: "La sua domanda" } });
+    own.handle.open();
+    await until(() => own.$(".ga-suggestion"));
+    expect(placeholder(own)).toBe("La sua domanda");
+  });
+
+  it("texts the loader fetched before it knew the form: the assistant's form shows once the settings say it, on screen at once", async () => {
+    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
+    const w = mount(undefined, {}, formal, { locale: "it", prefetched: ["it", STRINGS.it] });
+    w.handle.open();
+    expect(placeholder(w)).toBe(IT.placeholder);
+    await until(() => placeholder(w) === "Scriva la sua domanda…");
+    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    w.handle.destroy();
+    // A language without texts of its own in that form: its usual texts, from a file that is there.
+    const de = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), defaultLocale: "de", assistant: { ...(config().assistant as Json), address: "formal" } }) : undefined), { locale: "de" });
+    de.handle.open();
+    await until(() => de.$(".ga-suggestion"));
+    expect(placeholder(de)).toBe(STRINGS.de.placeholder);
+    expect(languageFiles(de)).toEqual(["/widget/i18n/de.formal.json"]);
+  });
+
+  it("answer languages set (1.0.47): the interface stays in them, also when data-locale or the page names another", async () => {
+    document.documentElement.lang = "en";
+    // As the server sends it in list mode: texts only in the listed languages.
+    const listed = versions({ texts: {}, languages: { it: { name: "Italiano" } }, answerLanguages: ["it"] });
+    const w = mount(undefined, {}, listed, { locale: "en" });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(placeholder(w)).toBe(IT.placeholder);
+    expect(w.$(".ga-panel")!.lang).toBe("it");
+    menu(w).click();
+    expect(radios(w)).toEqual([]);
+  });
+
   it("a language file that cannot be read: the interface in English, the texts of the language chosen", async () => {
     const w = mount(undefined, {}, (path) => (path === "/widget/i18n/it.json" ? json({ error: { code: "not_found", message: "no" } }, 404) : undefined), {
       locale: "it",
