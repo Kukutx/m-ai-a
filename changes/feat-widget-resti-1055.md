@@ -1,7 +1,6 @@
-### Added
+### New
 
 - **«New conversation» at the end of a conversation that is over.** Under the conversation, besides the menu, when the team closed the request for a person, when the visitor rated the last answer as helpful, or five minutes after a whole answer with nothing left open in it. It goes as soon as the visitor asks something else.
-- **A trial: the chat opens again on a page of the site opened from it.** With the embed option `data-follow-links="true"` (or `MAiAConfig.followLinks: true`), a link to another page of the same site followed from the chat in the same tab opens the chat again on that page, with its conversation, within 30 seconds. Off by default. Not where the chat fills the screen (phones), where it would cover the page; not for links that open a new tab or go to another site. The React package does not pass the option yet.
 
 ### Changed
 
@@ -18,7 +17,6 @@
   - cinque minuti dopo una risposta completa.
 
   Sparisce appena il visitatore fa un'altra domanda.
-- **In prova: la chat si riapre sulla pagina del sito aperta da un suo link.** Con l'opzione di incorporamento `data-follow-links="true"`, chi segue dalla chat un link verso un'altra pagina dello stesso sito ritrova la chat aperta, con la sua conversazione. Disattivata per impostazione predefinita, e mai sui telefoni, dove la chat coprirebbe la pagina.
 
 ### Modifiche
 

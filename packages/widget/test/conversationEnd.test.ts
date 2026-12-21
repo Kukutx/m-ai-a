@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * The 1.0.55 rest of the panel and writing branches, in parts: when a conversation counts as over (views/end.ts), the
- * followLinks trial's setting (shared.ts), and the sideways row's sides (views/home.ts).
+ * The 1.0.55 rest of the panel and writing branches, in parts: when a conversation counts as over (views/end.ts) and the
+ * sideways row's sides (views/home.ts).
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ViewMessage } from "../src/chat/model.js";
-import { followLinksOn } from "../src/shared.js";
 import { IDLE_MS, overAt } from "../src/views/end.js";
 import { scrollSides } from "../src/views/home.js";
 
@@ -38,38 +37,6 @@ describe("when a conversation counts as over", () => {
     expect(overAt(T, [answer({ proposal: { open: true } as ViewMessage["proposal"] })], false)).toBeNull();
     expect(overAt(T, [answer(), { role: "user", content: "E poi?", createdAt: AT } as ViewMessage], false)).toBeNull();
     expect(overAt(T, [answer({ createdAt: "not a date" })], false)).toBeNull();
-  });
-});
-
-describe("the followLinks trial's setting", () => {
-  const w = window as { MAiAConfig?: unknown };
-  afterEach(() => {
-    delete w.MAiAConfig;
-    document.querySelectorAll("script[data-test]").forEach((s) => s.remove());
-  });
-
-  it("off by default; the option, else MAiAConfig, else the loader's data-follow-links", () => {
-    expect(followLinksOn({})).toBe(false);
-    expect(followLinksOn({ followLinks: true })).toBe(true);
-    w.MAiAConfig = { followLinks: true };
-    expect(followLinksOn({})).toBe(true);
-    expect(followLinksOn({ followLinks: false })).toBe(false);
-    w.MAiAConfig = { followLinks: "false" };
-    expect(followLinksOn({})).toBe(false);
-    delete w.MAiAConfig;
-    const s = Object.assign(document.createElement("script"), { type: "text/plain" });
-    s.setAttribute("src", "https://cdn.example/widget/loader.js");
-    s.setAttribute("data-test", "");
-    s.setAttribute("data-follow-links", "true");
-    document.head.appendChild(s);
-    expect(followLinksOn({})).toBe(true);
-    s.setAttribute("data-follow-links", "0");
-    expect(followLinksOn({})).toBe(false);
-  });
-
-  it("a value inherited from the prototype is not a setting", () => {
-    w.MAiAConfig = Object.create({ followLinks: true });
-    expect(followLinksOn({})).toBe(false);
   });
 });
 

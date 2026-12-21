@@ -103,24 +103,6 @@ export interface WidgetOptions {
    * language the widget does not ship: `{ placeholder: "اكتب سؤالك", send: "إرسال" }` with `locale: "ar"`.
    */
   strings?: Record<string, string> | undefined;
-  /**
-   * A trial, off by default (data-follow-links="true", or MAiAConfig.followLinks): a page of this site opened from the
-   * chat (a link or a source in an answer, in the same tab) opens the chat again, where it does not fill the screen.
-   * The chat UI reads it from the page (followLinksOn); the loader carries nothing for it.
-   */
-  followLinks?: boolean | undefined;
-}
-
-/**
- * The followLinks trial's setting: the option when given, else MAiAConfig.followLinks, else the loader script's
- * data-follow-links ("true" or "1").
- */
-export function followLinksOn(o: Pick<WidgetOptions, "followLinks">): boolean {
-  if (o.followLinks !== undefined) return o.followLinks;
-  const cfg = (window as { MAiAConfig?: unknown }).MAiAConfig;
-  const given = cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "followLinks") ? (cfg as { followLinks?: unknown }).followLinks : undefined;
-  const v = given ?? document.querySelector<HTMLScriptElement>("script[src*='/widget/loader.js']")?.dataset.followLinks;
-  return v === true || v === "true" || v === "1";
 }
 
 /** One search hit: `title` is "Document › Section", `snippet` a short excerpt, `index` the rank (from 1). */

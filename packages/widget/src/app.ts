@@ -35,7 +35,6 @@ import {
   DEFAULT_ACCENT,
   baseLanguage,
   chooseLanguage,
-  followLinksOn,
   languages,
   lookIcon,
   offeredLanguages,
@@ -64,8 +63,6 @@ const RTL = new Set(["ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug"
 const FULLSCREEN = "(max-width: 640px), (max-height: 500px)";
 /** Key of the history entry added while the full-screen chat is open (Back closes the chat). */
 const HISTORY_KEY = "mAiAChat";
-/** How long after a link of this site was followed from the chat the next page counts as opened from it (followOpen). */
-const FOLLOW_MS = 30_000;
 /** How long a notice waits for the settings read again (a hand-back's, see readPaused) before it uses the last ones. */
 const SETTINGS_WAIT_MS = 3000;
 /**
@@ -134,8 +131,6 @@ class App {
   private readonly note = new TitleNote(() => this.env.t.titleReply);
   /** When «Nuova conversazione» comes at the end of an answered conversation left alone (views/end.ts). */
   private endTimer = 0;
-  /** The followLinks trial is on for this page (shared.ts followLinksOn). */
-  private readonly follows: boolean;
 
   // Built on first open
   private composer!: Composer;
@@ -236,11 +231,8 @@ class App {
     // previous visitor does not.
     client.onIdentity = (first) => this.newVisitor(first && (!!this.chat.running || this.chat.sendWaiting));
     this.autoOpen = o.open;
-    this.follows = followLinksOn(o);
     // Loaded on a page after a request for a person (see loader.ts): their replies are followed.
     setTimeout(() => this.watchHandoff());
-    // The followLinks trial (off by default): a page of this site opened from the chat a moment ago opens it again.
-    setTimeout(() => this.followOpen());
   }
 
   /**
@@ -791,25 +783,6 @@ class App {
   }
 
   /** A request for a person kept from an earlier page: their replies are followed until the panel opens. */
-  /**
-   * The followLinks trial (off by default): this page was opened a moment ago by a link of this site in the chat, so the
-   * chat opens again, as the page would open it (the focus stays on the page), unless it would fill the screen. The
-   * mark is used once.
-   */
-  private followOpen() {
-    const at = Number(this.client.get("follow", this.followStore()));
-    if (!at) return;
-    this.client.set("follow", null, this.followStore());
-    if (!this.follows || this.opened || Date.now() - at > FOLLOW_MS || this.mediaFull?.matches) return;
-    this.autoOpen = true;
-    this.open();
-  }
-
-  /** Where the loader looks for the mark (loader.ts stored): the embed's storage option, not the widget's setting. */
-  private followStore(): "session" | "local" {
-    return this.ctx.options.storage === "session" ? "session" : "local";
-  }
-
   private watchHandoff() {
     const { chat } = this;
     const note = chat.human.note();
@@ -1068,16 +1041,6 @@ class App {
     window.addEventListener("popstate", this.onPopState);
     window.addEventListener("storage", this.onStorage);
     document.addEventListener("visibilitychange", this.onVisibility);
-    // The followLinks trial: a link of this site followed from the chat marks the page it opens (followOpen). Not where
-    // the chat fills the screen: there it would cover the page.
-    if (this.follows)
-      this.panel.addEventListener("click", (e) => {
-        const a = (e.target as Element).closest?.("a[href]") as HTMLAnchorElement | null;
-        if (!a || a.target === "_blank" || a.hasAttribute("download") || a.origin !== location.origin || this.mediaFull?.matches) return;
-        // A place on this same page opens no page.
-        if (a.pathname === location.pathname && a.search === location.search) return;
-        this.client.set("follow", String(Date.now()), this.followStore());
-      });
     closeBtn.addEventListener("click", () => this.close());
     this.newBtn.addEventListener("click", () => {
       this.closeMenu(false);

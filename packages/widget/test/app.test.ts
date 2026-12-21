@@ -5493,8 +5493,7 @@ describe("files picked (1.0.50)", () => {
   });
 });
 
-describe("the end of a conversation, links followed, the AI notice folded (1.0.55)", () => {
-  const KEY = "m-ai-a:wgt_1:follow";
+describe("the end of a conversation, the AI notice folded, the sideways suggestions (1.0.55)", () => {
   /** The answer as the server would date it (`at`, ms since the epoch). */
   const answeredAt =
     (at: number): Route =>
@@ -5508,14 +5507,6 @@ describe("the end of a conversation, links followed, the AI notice folded (1.0.5
         ["run.completed", { usage: null }],
       ]);
     };
-  /** A link in the conversation, as an answer's would be (the test keeps the page where it is). */
-  const linkIn = (w: ReturnType<typeof mount>, href: string, target = "") => {
-    const a = Object.assign(document.createElement("a"), { href, target, textContent: "Anagrafe" });
-    a.addEventListener("click", (e) => e.preventDefault());
-    w.$(".ga-body")!.appendChild(a);
-    return a;
-  };
-
   it("«Nuova conversazione» under an answer the visitor said helped, last in the conversation; it starts a new one", async () => {
     const w = mount(undefined, {}, answeredAt(Date.now()));
     await ask(w);
@@ -5550,45 +5541,6 @@ describe("the end of a conversation, links followed, the AI notice folded (1.0.5
     expect(w.$(".ga-end")).toBeNull();
     await until(() => w.$(".ga-end"));
     expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
-  });
-
-  it("followLinks off (the default): a link of this site followed from the chat marks nothing", async () => {
-    const w = mount(undefined, {}, answeredAt(Date.now()));
-    await ask(w);
-    linkIn(w, "https://www.comune.example.com/servizi/tari").click();
-    expect(localStorage.getItem(KEY)).toBeNull();
-  });
-
-  it("followLinks on: a link of this site marks the page it opens; another site's, a new tab's or a place on this page do not", async () => {
-    const w = mount(undefined, {}, answeredAt(Date.now()), { followLinks: true });
-    await ask(w);
-    linkIn(w, "https://www.other.example/servizi").click();
-    linkIn(w, "https://www.comune.example.com/servizi/tari", "_blank").click();
-    linkIn(w, `${PAGE}#orari`).click();
-    expect(localStorage.getItem(KEY)).toBeNull();
-    linkIn(w, "https://www.comune.example.com/servizi/tari").click();
-    expect(Date.now() - Number(localStorage.getItem(KEY))).toBeLessThan(1000);
-  });
-
-  it("followLinks on: a page opened by such a link a moment ago opens the chat by itself; the mark is used once", async () => {
-    localStorage.setItem(KEY, String(Date.now() - 1000));
-    const w = mount(undefined, {}, undefined, { followLinks: true });
-    await until(() => w.$(".ga-panel.ga-open"));
-    expect(localStorage.getItem(KEY)).toBeNull();
-  });
-
-  it("a mark older than 30 s, or the trial off: the chat stays closed and the mark goes", async () => {
-    localStorage.setItem(KEY, String(Date.now() - 31_000));
-    const w = mount(undefined, {}, undefined, { followLinks: true });
-    await until(() => localStorage.getItem(KEY) === null);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(w.$(".ga-panel.ga-open")).toBeNull();
-    w.handle.destroy();
-    localStorage.setItem(KEY, String(Date.now() - 1000));
-    const off = mount(undefined);
-    await until(() => localStorage.getItem(KEY) === null);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(off.$(".ga-panel.ga-open")).toBeNull();
   });
 
   it("the AI notice: whole until the first answer; then a short line of the widget's own, which shows the whole text again with the focus", async () => {
