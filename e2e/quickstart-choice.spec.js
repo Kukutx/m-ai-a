@@ -51,7 +51,9 @@ test("Quick setup names a second assistant of one template apart, and «Fine-tun
   const template = dialog.getByRole("radio").first();
   await template.check();
   const first = await dialog.getByLabel(/^Name/).inputValue();
+  // A choice made is a change: Cancel asks first.
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Leave without saving" }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   // An assistant with that name exists (made here if none): the next one of the same template gets a number.
   const listed = async () => (await (await page.request.get("/v1/admin/assistants", { headers })).json()).map((a) => a.name);
