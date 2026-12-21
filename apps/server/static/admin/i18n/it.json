@@ -3125,7 +3125,7 @@
 "Set by {0} on {1}.": "Impostato da {0} il {1}.",
 "Set on {0}.": "Impostato il {0}.",
 "Not managed by the provider: it asks an owner for any access.": "Non gestita dal fornitore: per ogni accesso chiede a un proprietario.",
-"Allow entries again": "Consenti di nuovo gli ingressi",
+"Allow entries again": "Riattiva gli ingressi",
 "Let the operators of {0} enter again without asking each time?": "Consentire di nuovo agli operatori di {0} di entrare senza chiedere ogni volta?",
 "Allow": "Consenti",
 "Entries without asking are stopped since {0}, after {1} revoked one: an operator asks first, and an owner decides.": "Gli ingressi senza richiesta sono fermi dal {0}, dopo che {1} ne ha revocato uno: un operatore chiede prima e decide un proprietario.",
