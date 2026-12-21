@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ADDRESS_FORMS, LOCALES, STRINGS, VARIANTS, textsIn, type Locale } from "../src/i18n/index.js";
 import { LAUNCHER_TEXTS, ships } from "../src/i18n/launcher.js";
-import { LANGUAGE_FILE_WAIT_MS, StringsStore, stringsFrom, textsFile } from "../src/i18n/load.js";
+import { answerShips, LANGUAGE_FILE_WAIT_MS, StringsStore, stringsFrom, textsFile } from "../src/i18n/load.js";
 import { localized } from "../src/i18n/versions.js";
 import { chooseLanguage, offeredLanguages, type LanguageConfig } from "../src/shared.js";
 
@@ -142,9 +142,11 @@ describe("choice of language", () => {
   });
 });
 
-describe("answer languages (1.0.47): the widget shows no other language", () => {
-  const choose = (locale: string | undefined, cfg: LanguageConfig, choice: string | null, page: string, browser: string[]) =>
-    chooseLanguage(locale, cfg, choice, ships, page, browser);
+describe("answer languages (1.0.47): the chat UI shows no other language", () => {
+  type Listed = LanguageConfig & { answerLanguages?: string[] };
+  // As app.ts chooses: among the languages the widget ships, only the listed ones; English when none of them ships.
+  const choose = (locale: string | undefined, cfg: Listed, choice: string | null, page: string, browser: string[]) =>
+    chooseLanguage(locale, cfg, choice, answerShips(cfg.answerLanguages, ships), page, browser) || "en";
 
   it("one offered: the order without versions, skipping a language outside the list; never one outside", () => {
     const one = { defaultLocale: "it", mainLocale: "it", texts: {}, answerLanguages: ["it", "en"] };
@@ -162,15 +164,21 @@ describe("answer languages (1.0.47): the widget shows no other language", () => 
     expect(choose("fr", { defaultLocale: "ko", mainLocale: "ko", texts: {}, answerLanguages: ["ko"] }, null, "it", ["de"])).toBe("en");
   });
 
-  it("several offered (the server sends texts only in the listed ones): the usual order among them", () => {
-    const cfg = { defaultLocale: "it", mainLocale: "it", texts: { de: {} }, answerLanguages: ["it", "de"] };
-    expect(offeredLanguages(cfg, ships)).toEqual(["it", "de"]);
+  it("several offered: the usual order among the listed ones, also when a server sends texts in another", () => {
+    const cfg = { defaultLocale: "it", mainLocale: "it", texts: { de: {}, fr: {} }, answerLanguages: ["it", "de"] };
+    expect(offeredLanguages(cfg, answerShips(cfg.answerLanguages, ships))).toEqual(["it", "de"]);
+    expect(choose("fr", cfg, "fr", "fr", ["fr"])).toBe("it");
     expect(choose("en", cfg, null, "fr", ["de-AT"])).toBe("de");
     expect(choose("en", cfg, null, "fr", ["ja"])).toBe("it");
   });
 
-  it("without the list, as before", () => {
+  it("without the list, as before; the loader's choice (its button) keeps the order without it", () => {
     expect(choose("fr", { defaultLocale: "it", mainLocale: "it", texts: {} }, null, "de", [])).toBe("fr");
+    expect(answerShips(undefined, ships)("fr")).toBe(true);
+    expect(answerShips(["it"], ships)("fr")).toBe(false);
+    expect(answerShips(["ko"], ships)("ko")).toBe(false);
+    const listed = { defaultLocale: "it", mainLocale: "it", texts: {}, answerLanguages: ["it"] };
+    expect(chooseLanguage("en", listed, null, ships, "de", ["fr"])).toBe("en");
   });
 });
 

@@ -200,16 +200,11 @@ export const languages = (locale: string | null | undefined, widgetDefault?: str
 /** A locale's language alone, lowercase ("pt-BR" reads "pt"); "" for none. */
 export const baseLanguage = (locale: string | null | undefined): string => (locale ?? "").trim().toLowerCase().split(/[-_]/)[0]!;
 
-/** What the choice of language reads from the public config (all but the first are absent on older servers). */
+/** What the choice of language reads from the public config (the last two are absent on older servers). */
 export interface LanguageConfig {
   defaultLocale?: string | null | undefined;
   mainLocale?: string | undefined;
   texts?: Record<string, unknown> | undefined;
-  /**
-   * The only languages the widget answers in (1.0.47), absent for the visitor's. The server then sends texts in no
-   * other, so the widget offers no other; with one offered, its interface is in one of them.
-   */
-  answerLanguages?: string[] | undefined;
 }
 
 /** The languages a visitor can choose: the main texts' language and each language with a version, those the widget ships. */
@@ -220,9 +215,7 @@ export const offeredLanguages = (cfg: LanguageConfig, ships: (code: string) => b
  * The visitor's language, for the button, the chat and its texts, by base language. With one language offered (no
  * versions), the first the widget ships of the order above (`languages`), then the main texts' language, then English.
  * With two or more, the first offered of: the visitor's choice (`choice`), data-locale, the page's <html lang>, the
- * browser's languages, the main texts' language. With answer languages set and one offered, only those count in the
- * order without versions (data-locale or a page in another language is skipped); English when none of them ships.
- * `page` and `browser` default to the page's and the browser's.
+ * browser's languages, the main texts' language. `page` and `browser` default to the page's and the browser's.
  */
 export function chooseLanguage(
   locale: string | null | undefined,
@@ -234,13 +227,10 @@ export function chooseLanguage(
 ): string {
   const offer = offeredLanguages(cfg, ships);
   const many = offer[1];
-  const only = cfg.answerLanguages;
   return (
     [...(many ? [choice, locale, page, ...browser] : [locale, cfg.defaultLocale, page, browser[0]]), cfg.mainLocale, "en"]
       .map(baseLanguage)
-      .find((l) => (many ? offer.includes(l) : ships(l) && (!only || only.includes(l)))) ??
-    offer[0] ??
-    "en"
+      .find((l) => (many ? offer.includes(l) : ships(l))) ?? offer[0]!
   );
 }
 

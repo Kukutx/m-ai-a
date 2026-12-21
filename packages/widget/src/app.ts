@@ -24,7 +24,7 @@ import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
-import { StringsStore, textsFile } from "./i18n/load.js";
+import { answerShips, StringsStore, textsFile } from "./i18n/load.js";
 import type { Locale } from "./i18n/index.js";
 import type { Strings } from "./i18n/types.js";
 import { localized } from "./i18n/versions.js";
@@ -230,14 +230,17 @@ class App {
     return languages(this.ctx.options.locale, this.raw?.defaultLocale).find((l): l is string => !!l?.trim())?.trim();
   }
 
-  /** The languages the visitor can choose (one or none: no choice). */
+  /** The languages the visitor can choose (one or none: no choice), among the answer languages when they are set. */
   private offered(): string[] {
-    return offeredLanguages(this.raw ?? {}, ships);
+    return offeredLanguages(this.raw ?? {}, answerShips(this.raw?.answerLanguages, ships));
   }
 
-  /** The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts). */
+  /**
+   * The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts), among
+   * the answer languages when they are set; English when none of them ships.
+   */
   private language(): string {
-    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), ships);
+    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), answerShips(this.raw?.answerLanguages, ships)) || "en";
   }
 
   /** The assistant's form of address when not the usual one, as the texts' files name it (".formal"); "" otherwise. */

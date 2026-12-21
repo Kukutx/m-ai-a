@@ -28,6 +28,16 @@ export function stringsFrom(data: unknown): Strings | null {
 /** The name of a language's texts file in a form of address ("" for the usual one, ".formal", ".informal"); English has one. */
 export const textsFile = (lang: string, form: string): string => (lang === "en" ? lang : lang + form);
 
+/**
+ * The languages the chat UI may use (1.0.47): those the widget ships and, with answer languages set, only those listed,
+ * so its interface is in one of them, also when data-locale or the page names another (the server sends texts in no
+ * other). For shared.ts chooseLanguage, which the loader runs without it: its button keeps its order, in its budget.
+ */
+export const answerShips =
+  (only: readonly string[] | undefined, ships: (code: string) => boolean) =>
+  (code: string): boolean =>
+    ships(code) && (!only || only.includes(code));
+
 /** How long the chat waits for a language file before it goes on in English (the request is then stopped). */
 export const LANGUAGE_FILE_WAIT_MS = 3000;
 
