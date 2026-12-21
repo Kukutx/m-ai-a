@@ -33,6 +33,7 @@ import { ApiError, conflictBecause } from "../lib/errors.js";
 import { randomToken } from "../lib/ids.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
+import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
 import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
@@ -517,7 +518,9 @@ export class SignIns {
         WHERE id = ${account.id} AND (${sql(column)} IS NULL OR ${sql(column)} < now() - make_interval(secs => ${NOTICE_EVERY_SECONDS}))
         RETURNING email`;
       if (!r) return;
-      const text = mailText({ kind, organisation: account.tenant_name, email: r.email, at: new Date(), address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
+      const at = new Date();
+      const zone = await teamTimeZone(sql, account.tenant_id);
+      const text = mailText({ kind, organisation: account.tenant_name, email: r.email, at, zone, address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
       await trySend(mailer, log, kind, { to: r.email, ...text });
     });
   }
