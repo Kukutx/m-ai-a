@@ -368,6 +368,65 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("tells the others when a request is handed back to the waiting list, not whoever handed it back, and only while it is still so", async () => {
+    const anna = await person("anna17@shop.example", "agent");
+    const bruno = await person("bruno17@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna17`).subscription);
+    const b = browser(`${pushUrl}/send/bruno17`);
+    await register(bruno.token, b.subscription);
+    const r = await request();
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await runAlerts();
+    received.length = 0;
+    // Anna hands it back for someone else: it is in the Inbox's waiting list again, while the visitor talks to the assistant.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
+    expect((await admin("GET", `/conversations?handoff=waiting`)).items.map((c: { id: string }) => c.id)).toContain(r.id);
+    expect(await runAlerts()).toBe(1);
+    expect(received.map((x) => x.path)).toEqual(["/send/bruno17"]);
+    expect(b.open(received[0]!.body)).toMatchObject({ kind: "request", title: "Nuova richiesta", conversationId: r.id, view: "waiting" });
+    // Handed back, then taken and handed back again before the first alert went: one alert, for the list as it is now.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: bruno.token, body: {} }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: bruno.token, body: { resolve: false } }), 200);
+    received.length = 0;
+    expect(await runAlerts()).toBe(1);
+    expect(received.map((x) => x.path)).toEqual(["/send/anna17"]);
+    // Closed rather than handed back: nobody is told.
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true } }), 200);
+    received.length = 0;
+    expect(await runAlerts()).toBe(0);
+  });
+
+  it("reads again who may get an alert before each batch of computers, while slow push services answer", async () => {
+    const people = [];
+    for (let i = 0; i < 10; i++) {
+      const p = await person(`p${i}x18@shop.example`, "agent");
+      await register(p.token, browser(`${pushUrl}/send/p${i}x18`).subscription);
+      people.push(p);
+    }
+    const r = await request();
+    const jobs = await sql<{ id: string; tenant_id: string; payload: Record<string, unknown> }[]>`
+      DELETE FROM jobs WHERE type = 'operator_alert' RETURNING id, tenant_id, payload`;
+    expect(jobs.length).toBe(1);
+    const to: string[] = [];
+    let first = true;
+    // While the first computers' push services answer, the ninth person is disabled and the tenth signs out.
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      to.push(new URL(sub.endpoint).pathname);
+      if (first) {
+        first = false;
+        await sql`UPDATE console_users SET disabled = true WHERE id = ${people[8]!.id}`;
+        await endSession(sql, people[9]!.token);
+      }
+      return 201;
+    };
+    expect(await deliverOperatorAlert({ ...deps, send }, jobs[0]!)).toBe(8);
+    expect(to.sort()).toEqual(people.slice(0, 8).map((_, i) => `/send/p${i}x18`).sort());
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("forgets a computer the push service no longer knows, and one whose sign-in ended", async () => {
     const anna = await person("anna5@shop.example", "agent");
     const carla = await person("carla5@shop.example", "agent");

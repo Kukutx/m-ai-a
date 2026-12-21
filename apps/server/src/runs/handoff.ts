@@ -2,7 +2,7 @@ import type { HandoffContactLeft, HandoffResult, PageContext } from "@m-ai-a/pro
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { getAssistant, handoffOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { assignmentOf, getAssistant, handoffOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
@@ -167,7 +167,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const open = state?.notify;
   if (!open) return result(state?.at);
   // The people who answer, on their computers (1.0.55), before the summary below is written.
-  await queueOperatorAlert(sql, open, "request", deps.log);
+  await queueOperatorAlert(sql, open, "request", deps.log, { entry: assignmentOf(open) });
 
   const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date }[]>`
     SELECT id, role, content, author_name, citations, created_at FROM messages

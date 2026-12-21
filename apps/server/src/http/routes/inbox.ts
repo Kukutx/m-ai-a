@@ -21,6 +21,7 @@ import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
 import { eventCursor, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
+import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
@@ -357,6 +358,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       // Also when nobody had joined: the visitor is no longer waiting.
       if (conv.mode === "human" || handoffEnded(conv) !== handoffEnded(row!)) await announce(row!);
+      // Handed back to the Inbox's waiting list for someone else to take: those who may answer it are told, but whoever handed it back.
+      if (!body.resolve && conv.mode === "human" && row!.handoff_at) {
+        await queueOperatorAlert(sql, row!, "request", s.log, { entry: assignmentOf(row!), except: c.get("actor").id });
+      }
       return c.json(toAdminConversation(row!, true));
     });
 }

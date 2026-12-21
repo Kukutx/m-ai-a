@@ -546,6 +546,12 @@ export function handoffEndedAt(r: Pick<ConversationRow, EndedFields>): Date | nu
   return ended === null ? null : ended === "released" ? r.handoff_released_at! : r.handoff_resolved_at!;
 }
 
+/**
+ * SQL on a conversations row: in the Inbox's «Waiting» list (asked for, not closed, nobody on it), also after a hand-back
+ * while the visitor talks to the assistant again. The list, its counts and the operators' alerts read it from here.
+ */
+export const INBOX_WAITING = "handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AND mode = 'assistant'";
+
 /** SQL on a conversations row, before an UPDATE changes it: the visitor waits for a person (as visitorWaitingSince). */
 export const VISITOR_WAITING =
   "mode = 'assistant' AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AND (handoff_released_at IS NULL OR handoff_released_at < handoff_at)";
@@ -1385,7 +1391,7 @@ export async function adminListConversations(
     WHERE c.tenant_id = ${tenantId}
       ${page}
       ${h === "any" ? sql`AND c.handoff_at IS NOT NULL` : sql``}
-      ${h === "waiting" ? sql`AND c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'` : sql``}
+      ${h === "waiting" ? sql`AND ${sql.unsafe(INBOX_WAITING)}` : sql``}
       ${h === "active" ? sql`AND c.mode = 'human'` : sql``}
       ${h === "resolved" ? sql`AND c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant'` : sql``}
       ${filter.assigneeId ? sql`AND (c.assignee_id = ${filter.assigneeId} OR (c.assignee_key_id = ${filter.assigneeId} AND c.assignee_key_at = c.assigned_at))` : sql``}
@@ -1404,7 +1410,7 @@ export async function inboxCounts(
   filter: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">,
 ): Promise<{ waiting: number; unanswered: number; active: number; mine: number; resolved: number; waitingBySite: Record<string, number>; staleHours: number }> {
   const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
-  const waiting = sql`c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'`;
+  const waiting = sql.unsafe(INBOX_WAITING);
   const [[n], bySite] = await Promise.all([
     sql<{ waiting: string; unanswered: string; active: string; mine: string; resolved: string }[]>`
       SELECT

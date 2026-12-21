@@ -20,7 +20,7 @@ import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { scopable } from "../auth/permissions.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
-import { VISITOR_WAITING } from "../db/store.js";
+import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
@@ -60,15 +60,23 @@ export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise
 }
 
 /**
- * Queues the alert about a conversation: a new request (or one back in the queue), or a visitor's message to the person
- * handling it. Nothing is queued for an organization where nobody turned alerts on. Never throws: an alert that cannot
- * be queued must not fail the visitor's request.
+ * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's
+ * message to the person handling it. A request's alert names its place in the list (`entry`, the conversation's
+ * assignment as queued): taken, handed back again or closed before it goes, it is not sent. `except`: the person who
+ * handed it back. Nothing is queued for an organization where nobody turned alerts on. Never throws: an alert that
+ * cannot be queued must not fail the visitor's request.
  */
-export async function queueOperatorAlert(sql: Tx, conv: Pick<AlertConversation, "id" | "tenant_id">, kind: AlertKind, log: Pick<Logger, "warn">): Promise<void> {
+export async function queueOperatorAlert(
+  sql: Tx,
+  conv: Pick<AlertConversation, "id" | "tenant_id">,
+  kind: AlertKind,
+  log: Pick<Logger, "warn">,
+  extra: { entry?: string; except?: string } = {},
+): Promise<void> {
   try {
     const [any] = await sql`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
     if (!any) return;
-    await enqueueJob(sql as Sql, conv.tenant_id, "operator_alert", { kind, conversationId: conv.id, at: new Date().toISOString() });
+    await enqueueJob(sql as Sql, conv.tenant_id, "operator_alert", { kind, conversationId: conv.id, at: new Date().toISOString(), ...extra });
   } catch (err) {
     log.warn({ err }, "operator alert not queued");
   }
@@ -350,37 +358,52 @@ export interface DeviceRow {
   language: string;
 }
 
+/** Computers sent to at once; before each such batch, who may still get the alert is read again. */
+const SEND_BATCH = 8;
+
 /**
  * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
  * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
  * other failures count, and the computer is forgotten after MAX_FAILURES in a row. Returns how many were sent.
+ * `still`: the devices that may still get it, read again before each batch of SEND_BATCH (a person's access, sign-in
+ * or registration changed while slow push services were answering); the others are skipped.
  */
-export async function pushToDevices(deps: AlertDeps, keys: PushKeys, devices: DeviceRow[], payloadOf: (language: AlertLanguage) => AlertPayload): Promise<number> {
+export async function pushToDevices(
+  deps: AlertDeps,
+  keys: PushKeys,
+  devices: DeviceRow[],
+  payloadOf: (language: AlertLanguage) => AlertPayload,
+  still?: () => Promise<Set<string>>,
+): Promise<number> {
   const { sql } = deps;
   const send = deps.send ?? pushSender(deps.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS);
   let sent = 0;
-  const queue = [...devices];
-  const work = async () => {
-    for (let d = queue.shift(); d; d = queue.shift()) {
-      const sub = openSubscription(deps.key, d.subscription);
-      if (!sub || !pushEndpointAllowed(sub.endpoint, deps.cfg)) {
-        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-        continue;
-      }
-      const status = await send(sub, payloadOf(alertLanguage(d.language)), keys);
-      if (status >= 200 && status < 300) {
-        sent++;
-        await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
-      } else if ([401, 403, 404, 410].includes(status)) {
-        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-      } else {
-        deps.log.warn({ status }, "an operator alert was not accepted by the push service");
-        await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
-        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
-      }
+  const one = async (d: DeviceRow) => {
+    const sub = openSubscription(deps.key, d.subscription);
+    if (!sub || !pushEndpointAllowed(sub.endpoint, deps.cfg)) {
+      await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
+      return;
+    }
+    const status = await send(sub, payloadOf(alertLanguage(d.language)), keys);
+    if (status >= 200 && status < 300) {
+      sent++;
+      await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
+    } else if ([401, 403, 404, 410].includes(status)) {
+      await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
+    } else {
+      deps.log.warn({ status }, "an operator alert was not accepted by the push service");
+      await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
+      await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(8, devices.length) }, work));
+  for (let i = 0; i < devices.length; i += SEND_BATCH) {
+    let batch = devices.slice(i, i + SEND_BATCH);
+    if (still) {
+      const now = await still();
+      batch = batch.filter((d) => now.has(d.id));
+    }
+    await Promise.all(batch.map(one));
+  }
   return sent;
 }
 
@@ -397,26 +420,35 @@ export async function liveDevices(sql: Tx, tenantId: string, users: string[], id
 }
 
 /**
- * The `operator_alert` job: checks again that the alert still holds (a request still waiting, a request still handled
- * by a person), finds who gets it and sends it to their computers. Sent at most once: a failure is not tried again.
+ * The `operator_alert` job: checks again that the alert still holds (a request still in the Inbox's waiting list, as it
+ * was queued; a request still handled by a person), finds who gets it and sends it to their computers. Sent at most
+ * once: a failure is not tried again.
  */
 export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
   const { sql } = deps;
-  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string };
+  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string };
   if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
   if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) return 0;
   const keys = await pushKeys(deps);
   if (!keys) return 0;
-  const [conv] = await sql<(AlertConversation & { waiting: boolean; site: string })[]>`
-    SELECT c.*, w.name AS site FROM (
-      SELECT id, tenant_id, widget_id, mode, assignee_id, (${sql.unsafe(VISITOR_WAITING)}) AS waiting FROM conversations
-      WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId}
-    ) c JOIN widgets w ON w.id = c.widget_id`;
+  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at"> & { waiting: boolean; site: string };
+  /** The conversation now, while the alert still holds; and the computers that may get it now. */
+  const holding = async (): Promise<Row | null> => {
+    const [conv] = await sql<Row[]>`
+      SELECT c.*, w.name AS site FROM (
+        SELECT id, tenant_id, widget_id, mode, assignee_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at,
+          (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
+        WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
+      ) c JOIN widgets w ON w.id = c.widget_id`;
+    if (!conv) return null;
+    if (p.kind === "request" && (!conv.waiting || (p.entry !== undefined && assignmentOf(conv as never) !== p.entry))) return null;
+    if (p.kind === "message" && conv.mode !== "human") return null;
+    return conv;
+  };
+  const reachable = async (conv: Row) => liveDevices(sql, conv.tenant_id, (await alertRecipients(sql, conv)).filter((u) => u !== p.except), deps.cfg.CONSOLE_IDLE_MINUTES);
+  const conv = await holding();
   if (!conv) return 0;
-  if (p.kind === "request" && !conv.waiting) return 0;
-  if (p.kind === "message" && conv.mode !== "human") return 0;
-  const users = await alertRecipients(sql, conv);
-  let devices = await liveDevices(sql, conv.tenant_id, users, deps.cfg.CONSOLE_IDLE_MINUTES);
+  let devices = await reachable(conv);
   if (p.kind === "message") {
     const now = Date.now();
     for (const [k, at] of lastMessageAlert) if (now - at > MESSAGE_QUIET_MS) lastMessageAlert.delete(k);
@@ -424,5 +456,9 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
     for (const d of devices) lastMessageAlert.set(`${d.id}:${conv.id}`, now);
   }
   if (!devices.length) return 0;
-  return pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id));
+  const still = async () => {
+    const now = await holding();
+    return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
+  };
+  return pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id), still);
 }
