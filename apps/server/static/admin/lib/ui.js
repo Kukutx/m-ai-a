@@ -1,6 +1,6 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
-import { LANG, LANGS, setLang, tx } from "./i18n.js";
+import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
@@ -467,8 +467,18 @@ function pathLabel(path, form) {
 /** Why a test call was not made (its `code`), in words; null for any other code. */
 export function notCalledText(code) {
   if (code === "secret_unreadable") return tx("Headers not readable: enter them again.");
+  if (code === "invalid_arguments") return tx("Not called: the arguments do not match the action's parameters.");
   // In a test both mean that the arguments move the call to another site: the address has to change, not the headers.
   return code === "placeholder_in_host" || code === "secret_origin_changed" ? REASONS.placeholder_in_host(pathLabel("url")) : null;
+}
+
+/** The arguments at fault in a test call refused as `invalid_arguments` (its `details`), one line each, named as typed. */
+export function argumentProblems(details) {
+  return (Array.isArray(details) ? details : []).flatMap((d) =>
+    d.code === "unrecognized_keys" && Array.isArray(d.keys)
+      ? d.keys.map((k) => tx("{0}: the action has no parameter with this name.", String(k)))
+      : [issueText(d, d.path || null) ?? `${d.path || tx("A value")}: ${d.message}`],
+  );
 }
 
 /** One validation problem in words, or null when its kind is unknown. */
@@ -603,6 +613,8 @@ export function errorNotice(err, form) {
 }
 
 let fieldMessages = 0;
+/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
+const browserMarks = new WeakSet();
 /** Marks one control as wrong, with the reason next to it (after `at`: a box's label); typing in it clears the mark. */
 export function markField(el, text, at = el) {
   unmarkField(el);
@@ -617,6 +629,8 @@ export function markField(el, text, at = el) {
 }
 /** Clears markField's mark. */
 export function unmarkField(el) {
+  // A mark set again later (the server's, say) is not the browser's.
+  browserMarks.delete(el);
   const id = el.dataset.errorId;
   if (!id) return;
   document.getElementById(id)?.remove();
@@ -675,18 +689,165 @@ export function clearOfFooter(el) {
 // Any control that gets the focus (Tab, a label clicked) is not left under a form's sticky footer either.
 document.addEventListener("focusin", (e) => nextFrame(() => e.target instanceof Element && clearOfFooter(e.target)));
 
-// A field the browser finds invalid inside a closed fold: the browser cannot point at it, so Save seemed to do nothing.
-// The fold opens and the browser's message shows on the field, in every form.
+/**
+ * What a control the browser refuses lacks, in the console's language and words (the browser's own bubble speaks the
+ * browser's language, hides when the field scrolls, and cannot point into a closed fold).
+ */
+export function validityText(el) {
+  const v = el.validity;
+  if (v.customError) return el.validationMessage;
+  if (v.valueMissing) {
+    if (el.type === "checkbox") return tx("Tick this box to go on.");
+    if (el.type === "radio" || el.tagName === "SELECT") return tx("Choose one of the options.");
+    if (el.type === "file") return tx("Choose a file.");
+    return tx("Fill in this field.");
+  }
+  if (v.typeMismatch && el.type === "email") return tx("Enter an e-mail address, such as name@example.com.");
+  if (v.typeMismatch && el.type === "url") return tx("Enter a full address, starting with https://.");
+  // explainPattern's words (its title), else a general reason.
+  if (v.patternMismatch || v.typeMismatch) return el.title || tx("This value is not in the expected form.");
+  if (v.tooShort) return tx("At least {0} characters.", fmtNumber(el.minLength));
+  if (v.tooLong) return tx("At most {0} characters.", fmtNumber(el.maxLength));
+  if (v.rangeUnderflow) return tx("At least {0}.", el.min);
+  if (v.rangeOverflow) return tx("At most {0}.", el.max);
+  if (v.stepMismatch) return Number.isInteger(Number(el.step || 1)) && Number(el.step || 1) === 1 ? tx("Enter a whole number.") : tx("Enter a value in steps of {0}.", el.step);
+  if (v.badInput && el.type === "number") return tx("Enter a number.");
+  return tx("Enter a complete value.");
+}
+
+// A form the browser refuses (Save with a required field empty, a value of the wrong form): each refused control is
+// marked as the server's refusals are, its reason next to it in the console's language, instead of the browser's
+// bubble; the first in the page's order gets the focus, with the folds and tabs around it opened (a field under
+// «Advanced settings» seemed to make Save do nothing). The browser sends one "invalid" per control, in that order, in
+// one go; the hidden-tab handlers (languages.js, sections.js) show the first one's tab during it, so the focus moves
+// once they are done. Screen readers hear the first control's reason with the focus, and how many more there are.
+// A part of a form whose page says and focuses its own refusals carries data-own-validity and is left to that page.
+// Should the first control be in a part of the form hidden now (a page that hides a field without turning it off), the
+// same words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
+let refused = null;
 document.addEventListener(
   "invalid",
   (e) => {
     const el = e.target;
-    if (!el.closest?.("details:not([open])")) return;
-    reveal(el);
-    requestAnimationFrame(() => el.reportValidity());
+    if (!(el instanceof HTMLElement)) return;
+    if (!refused) {
+      clearValidMarks(el.form ?? el.closest("form"));
+      refused = [];
+      // The page's own refusal first: the page gives the focus and says it, the others are only marked.
+      refused.ownFirst = !!el.closest("[data-own-validity]");
+      setTimeout(sayRefused);
+    }
+    if (el.closest("[data-own-validity]")) return;
+    e.preventDefault();
+    // One mark for a group of radio buttons, under the group's first.
+    if (el.type === "radio" && refused.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
+    markField(el, validityText(el), el.type === "checkbox" || el.type === "radio" ? (el.closest("label") ?? el) : el);
+    browserMarks.add(el);
+    refused.push(el);
   },
   true,
 );
+/** Once the browser has sent all its "invalid" events: the first refused control focused and the refusal said. */
+function sayRefused() {
+  const list = refused;
+  refused = null;
+  const [first] = list;
+  if (list.ownFirst || !first?.isConnected) return;
+  reveal(first);
+  const form = first.form ?? first.closest("form");
+  // Focused, its reason is read with it: only how many more there are is said.
+  if (document.activeElement === first) {
+    dropRefusedNote(form);
+    if (list.length > 1) announce(moreToCorrect(list.length - 1));
+    return;
+  }
+  // Hidden itself but with its words in sight (a field shown in its place): those words are brought into view and said.
+  const mark = document.getElementById(first.dataset.errorId ?? "");
+  if (mark?.getClientRects().length) {
+    dropRefusedNote(form);
+    mark.scrollIntoView({ block: "nearest" });
+    announce(refusedText(list));
+    return;
+  }
+  showRefusedNote(form, first, refusedText(list));
+}
+
+// A value the page sets (a name from a template, a model picked from the list, a field another choice turns off)
+// fires no input event on that control: after each input or change in a form, once the page has done its part, the
+// marks of the browser's refusals go from controls now valid. A submit that goes ahead takes them, and the line of the
+// last refused one, with it.
+const recheck = new Set();
+const recheckSoon = (e) => {
+  const form = e.target instanceof Element ? (e.target.form ?? e.target.closest("form")) : null;
+  if (!form || recheck.has(form)) return;
+  recheck.add(form);
+  setTimeout(() => {
+    recheck.delete(form);
+    clearValidMarks(form);
+  });
+};
+document.addEventListener("input", recheckSoon, true);
+document.addEventListener("change", recheckSoon, true);
+document.addEventListener(
+  "submit",
+  (e) => {
+    dropRefusedNote(e.target);
+    clearValidMarks(e.target);
+  },
+  true,
+);
+
+/** The marks of the browser's refusals on controls now valid, or no longer checked (turned off). */
+function clearValidMarks(form) {
+  for (const c of form?.querySelectorAll?.("[data-error-id]") ?? []) if (browserMarks.has(c) && (!c.willValidate || c.validity?.valid)) unmarkField(c);
+}
+
+/** What a person calls a control, for words away from it: its label as shown, else the name read to screen readers. */
+function controlName(el) {
+  const named = (el.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .map((id) => (id && document.getElementById(id)?.textContent) || "")
+    .join(" ");
+  const text = el.dataset.label || el.getAttribute("aria-label") || named.trim() || el.labels?.[0]?.textContent || "";
+  return bareLabel(text.replace(/\s+/g, " ")).slice(0, 120);
+}
+
+/** A refused submit in one sentence: the first control by its name with its reason, and how many more there are. */
+function refusedText(list) {
+  const [first] = list;
+  const name = controlName(first);
+  const why = validityText(first);
+  // No «Not saved»: the form may sign in or search.
+  const said = name ? tx("«{0}»: {1}", name, why) : why;
+  return list.length > 1 ? `${said} ${moreToCorrect(list.length - 1)}` : said;
+}
+const moreToCorrect = (more) => plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more));
+
+const refusedNotes = new WeakMap();
+/** The refused submit's words beside the form's Save (in its sticky footer, when it has one), until it is valid. */
+function showRefusedNote(form, first, said) {
+  const host = form ?? first.parentElement;
+  dropRefusedNote(host);
+  const note = h("div", { class: "notice error", role: "alert", "data-refused-note": "" }, said, " ", tx("It is in a part of the form that is not shown now."));
+  const foot = form?.querySelector(".sf-foot");
+  const actions = form?.querySelector(".form-actions") ?? form?.querySelector("button[type=submit], button:not([type])")?.parentElement;
+  if (foot) foot.prepend(note);
+  else if (actions && actions !== form && form.contains(actions)) actions.before(note);
+  else host.append(note);
+  // Gone as soon as that control is valid, however it got there (corrected, or its part of the form changed).
+  const check = () => first.validity.valid && dropRefusedNote(host);
+  host.addEventListener("input", check, true);
+  host.addEventListener("change", check, true);
+  refusedNotes.set(host, { note, off: () => (host.removeEventListener("input", check, true), host.removeEventListener("change", check, true)) });
+  note.scrollIntoView({ block: "nearest" });
+}
+function dropRefusedNote(form) {
+  const was = form && refusedNotes.get(form);
+  if (!was) return;
+  refusedNotes.delete(form);
+  was.off();
+  was.note.remove();
+}
 
 /** JSON.parse with a plain message that says where the mistake is; `input`, when given, is marked with it. */
 export function parseJson(text, input) {
@@ -869,7 +1030,11 @@ export function readOnly(form) {
 }
 
 // ------------------------------------------------------------------ dialogs
-export function modal(title, content, { wide = false, full = false } = {}) {
+/**
+ * A dialog with `title` and `content`. `subtitle`: what it is about (a source's or a site's name) on a line under the
+ * title, so the title stays the action; a long title or subtitle shows two lines, the rest on hover.
+ */
+export function modal(title, content, { wide = false, full = false, subtitle = null } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
@@ -878,10 +1043,12 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   };
   // Only the body scrolls: the title and Close stay in view in long dialogs. data-modal: it leaves the page at its close,
   // so what is in it stops counting as unsaved once it closed (inClosedDialog).
+  const heading = h("h2", { text: title });
+  const sub = subtitle ? h("p", { class: "dlg-sub", dir: "auto", text: subtitle }) : null;
   const dlg = h(
     "dialog",
-    { "aria-label": title, "data-modal": true },
-    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
+    { "aria-label": subtitle ? `${title}: ${subtitle}` : title, "data-modal": true },
+    h("div", { class: "top" }, sub ? h("div", { class: "dlg-title" }, heading, sub) : heading, h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
@@ -906,6 +1073,8 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   });
   document.body.append(dlg);
   dlg.showModal();
+  // A title or subtitle cut at two lines (a long name, a visitor's question) shows whole on hover.
+  for (const el of [heading, sub]) if (el && el.scrollHeight > el.clientHeight + 1) el.title = el.textContent;
   focusStart(dlg);
   // A dialog asked meanwhile would open over this one (see opener).
   for (const attempt of opening) attempt.abort("dialog");
@@ -931,7 +1100,9 @@ function focusStart(dlg) {
  * title (heading and accessible name), and the focus on its Close (the caller removes its other buttons).
  */
 export function asMessage(dlg, title) {
-  dlg.querySelector(".top h2").textContent = title;
+  const heading = dlg.querySelector(".top h2");
+  heading.textContent = title;
+  heading.removeAttribute("title");
   dlg.setAttribute("aria-label", title);
   dlg.querySelector(".top button").focus();
 }

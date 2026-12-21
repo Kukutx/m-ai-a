@@ -375,7 +375,7 @@ test.describe("the form pattern", () => {
   test("after a move, the model list is the new server's and the saved key is said to stay with its server", async ({ page }) => {
     // One server lists a model, the other refuses.
     await recordProbes(page, (body) =>
-      body.baseUrl?.startsWith("https://llm.example.com") ? { json: { models: ["listed-model"] } } : { status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "unreachable" } } } },
+      URL.canParse(body.baseUrl ?? "") && new URL(body.baseUrl).host === "llm.example.com" ? { json: { models: ["listed-model"] } } : { status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "unreachable" } } } },
     );
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
     const saved = await (
@@ -538,7 +538,7 @@ test.describe("the form pattern", () => {
       // Filled in without an input event (as some password managers do): not sent, and the saved key not dropped.
       await key.evaluate((el) => (el.value = "sk-e2e-filled-not-a-real-key-1111"));
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(key).toHaveAccessibleDescription(new RegExp(again.replace(/\./g, "\\.")));
+      await expect(key).toHaveAccessibleDescription(new RegExp(again.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
       await expect(key).toBeFocused();
       expect(saves).toEqual([]);
       // Typed again: it goes to the server shown.
@@ -769,6 +769,373 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("a save made for the server the dialog was opened with is refused once another save moved the model", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms moved meanwhile", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    try {
+      allowConsoleError(page, /status of 409 .*\/model-connections\//);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${saved.id}`) && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms moved meanwhile" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      // Another tab moves it to another server, with that server's key.
+      const moved = await page.request.patch(`/v1/admin/model-connections/${saved.id}`, { headers: auth(), data: { baseUrl: "https://other.example.com/v1", apiKey: "sk-e2e-other-server-key-0123456789" } });
+      expect(moved.status()).toBe(200);
+      // Here, a new key for the server shown when the dialog opened.
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-for-the-first-server-4321");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.locator(".notice.error")).toHaveText(
+        "Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again.",
+      );
+      expect(saves.at(-1)).toMatchObject({ expectedProvider: "openai-compatible", expectedBaseUrl: "https://llm.example.com/v1", apiKey: "sk-e2e-for-the-first-server-4321" });
+      const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(now).toMatchObject({ baseUrl: "https://other.example.com/v1", apiKeyHint: "6789" });
+      await closeDialog(page);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("a save read before another save changed the key, or took the approval back, is refused", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms key changed meanwhile", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789" },
+      })
+    ).json();
+    const approved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approval taken back", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      allowConsoleError(page, /status of 409 .*\/model-connections\//);
+      await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${saved.id}`) && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms key changed meanwhile" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      // Another tab saves another key for the same server.
+      const changed = await page.request.patch(`/v1/admin/model-connections/${saved.id}`, { headers: auth(), data: { apiKey: "sk-e2e-another-account-key-9876" } });
+      expect(changed.status()).toBe(200);
+      await unfold(dialog);
+      await dialog.getByLabel("Name", { exact: true }).fill("Forms key changed meanwhile (renamed)");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.locator(".notice.error")).toHaveText(
+        "Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.",
+      );
+      expect(saves.at(-1)).toMatchObject({ expectedApiKeyVersion: saved.apiKeyVersion, expectedTrustedPrivate: false });
+      const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === saved.id);
+      expect(now).toMatchObject({ name: "Forms key changed meanwhile", apiKeyHint: "9876" });
+      await closeDialog(page);
+
+      // Another tab takes the approval back, with the same key: this window, which shows it given, cannot give it again.
+      await page.locator("main tr", { hasText: "Forms approval taken back" }).getByRole("button", { name: "Edit" }).click();
+      const withdrawn = await page.request.patch(`/v1/admin/model-connections/${approved.id}`, { headers: auth(), data: { trustedPrivate: false, aliases: ["standard"] } });
+      expect(withdrawn.status()).toBe(200);
+      await unfold(dialog);
+      await expect(dialog.getByRole("checkbox", { name: "Approved for confidential data" })).toBeChecked();
+      await dialog.getByLabel("Name", { exact: true }).fill("Forms approval taken back (renamed)");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.locator(".notice.error")).toHaveText(
+        "Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.",
+      );
+      const still = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === approved.id);
+      expect(still).toMatchObject({ name: "Forms approval taken back", trustedPrivate: false, aliases: ["standard"] });
+      await closeDialog(page);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+      await page.request.delete(`/v1/admin/model-connections/${approved.id}`, { headers: auth() });
+    }
+  });
+
+  test("where the calls go is the dialog's own state: an address shown or hidden by other means decides nothing", async ({ page }) => {
+    const make = async (name, baseUrl) =>
+      (await page.request.post("/v1/admin/model-connections", { headers: auth(), data: { name, provider: "anthropic", baseUrl, model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789" } })).json();
+    const own = await make("Forms own API", null);
+    const relay = await make("Forms relay hidden", "https://relay.example.com");
+    try {
+      const asked = await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes("/v1/admin/model-connections/") && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      const dialog = page.locator("dialog[open]");
+      const address = page.locator('dialog[open] input[name="baseUrl"]');
+
+      // Claude at Anthropic's own API: its address field, shown and filled by a script, is not where the calls go.
+      await page.locator("main tr", { hasText: "Forms own API" }).getByRole("button", { name: "Edit" }).click();
+      await address.evaluate((el) => {
+        el.closest(".fm-field").hidden = false;
+        el.disabled = false;
+        el.value = "https://elsewhere.example.com";
+      });
+      await dialog.getByRole("button", { name: "Test the connection" }).click();
+      await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+      expect(asked.filter((a) => a.path === "test").at(-1)).toMatchObject({ provider: "anthropic", baseUrl: null, connectionId: own.id });
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ provider: "anthropic", baseUrl: null });
+
+      // A relay whose address a style hides: nothing goes to it, and the dialog says why.
+      await page.locator("main tr", { hasText: "Forms relay hidden" }).getByRole("button", { name: "Edit" }).click();
+      await address.evaluate((el) => (el.closest(".fm-field").style.display = "none"));
+      const [probes, saved] = [asked.length, saves.length];
+      const why = dialog.locator(".notice.error", { hasText: "The server's address is not on screen, so nothing was sent. Close this window and open it again." });
+      await dialog.getByRole("button", { name: "Test the connection" }).click();
+      await expect(why).toHaveCount(1);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(why).toHaveCount(2);
+      expect([asked.length, saves.length]).toEqual([probes, saved]);
+      await closeDialog(page);
+    } finally {
+      for (const c of [own, relay]) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
+    }
+  });
+
+  test("a key saved for a server that may go without one can be removed on purpose", async ({ page }) => {
+    const make = async (name, data) => (await page.request.post("/v1/admin/model-connections", { headers: auth(), data: { name, model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", ...data } })).json();
+    const gateway = await make("Forms keyless now", { provider: "openai-compatible", baseUrl: "https://llm.example.com/v1" });
+    const claude = await make("Forms Claude key", { provider: "anthropic", baseUrl: null, model: "claude-haiku-5-5" });
+    try {
+      const asked = await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes("/v1/admin/model-connections/") && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      const dialog = page.locator("dialog[open]");
+      const remove = dialog.getByRole("checkbox", { name: "Remove the saved key" });
+      const key = dialog.getByLabel(/^API key/);
+
+      // A provider that needs a key: nothing to remove it with.
+      await page.locator("main tr", { hasText: "Forms Claude key" }).getByRole("button", { name: "Edit" }).click();
+      await expect(dialog.locator(".top h2")).toHaveText("Edit Forms Claude key");
+      await expect(remove).toHaveCount(0);
+      await closeDialog(page);
+
+      await page.locator("main tr", { hasText: "Forms keyless now" }).getByRole("button", { name: "Edit" }).click();
+      await key.fill("sk-e2e-typed-then-dropped-0123");
+      // Ticked: the field is emptied and off, and its hint says what saving does.
+      await remove.check();
+      await expect(key).toHaveValue("");
+      await expect(key).toBeDisabled();
+      await expect(key).toHaveAccessibleDescription("The saved key (…6789) is removed on saving.");
+      // The test goes without it: neither the saved key nor one typed.
+      await dialog.getByRole("button", { name: "Test the connection" }).click();
+      await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
+      const tried = asked.filter((a) => a.path === "test").at(-1);
+      expect(tried).toMatchObject({ provider: "openai-compatible", baseUrl: "https://llm.example.com/v1" });
+      expect(tried).not.toHaveProperty("connectionId");
+      expect(tried).not.toHaveProperty("apiKey");
+      // Unticked: the field is back, the saved key with it.
+      await remove.uncheck();
+      await expect(key).toBeEnabled();
+      await expect(key).toHaveAccessibleDescription("A key is saved (…6789). Leave empty to keep it.");
+      // Ticked and saved: removed.
+      await remove.check();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: null, baseUrl: "https://llm.example.com/v1" });
+      const now = (await (await page.request.get("/v1/admin/model-connections", { headers: auth() })).json()).find((c) => c.id === gateway.id);
+      expect(now).toMatchObject({ hasApiKey: false, baseUrl: "https://llm.example.com/v1" });
+    } finally {
+      for (const c of [gateway, claude]) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth() });
+    }
+  });
+
+  test("the approval for confidential data is for the key it was given with: another key, or none, asks for it again", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approved key", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${saved.id}`) && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      const row = page.locator("main tr", { hasText: "Forms approved key" });
+      const dialog = page.locator("dialog[open]");
+      const approval = dialog.getByRole("checkbox", { name: "Approved for confidential data" });
+      const privateBox = dialog.getByRole("checkbox", { name: "Private", exact: true });
+      const said = dialog.locator(".fm-note", { hasText: "The key changed: \"Approved for confidential data\" is no longer ticked" });
+
+      // A new key typed and saved at once: the first Save takes the approval back and says so; nothing is sent.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await expect(approval).toBeChecked();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-another-account-0001");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toContainText("The key changed: read what that changes above, then save again.");
+      await expect(said).toBeVisible();
+      await expect(approval).not.toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      expect(saves).toEqual([]);
+      // Given again for this key: saved with it.
+      await approval.check();
+      await privateBox.check();
+      await expect(said).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: "sk-e2e-another-account-0001", trustedPrivate: true, aliases: ["standard", "private"] });
+
+      // Another key typed, then cleared to keep the saved one; the removal ticked, then unticked: nothing taken back stays so.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-typed-then-cleared-0003");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(said).toBeVisible();
+      await expect(approval).not.toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      await dialog.getByLabel(/^API key/).fill("");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).toBeChecked();
+      await expect(privateBox).toBeChecked();
+      await expect(said).toHaveCount(0);
+      const remove = dialog.getByRole("checkbox", { name: "Remove the saved key" });
+      await remove.check();
+      await expect(approval).not.toBeChecked();
+      await remove.uncheck();
+      await expect(approval).toBeChecked();
+      await expect(privateBox).toBeChecked();
+      await expect(said).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ trustedPrivate: true, aliases: ["standard", "private"] });
+      expect(saves.at(-1)).not.toHaveProperty("apiKey");
+
+      // Ticked again for another key, then that key cleared: the tick was for the key gone; the saved key's come back.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-ticked-then-cleared-0004");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).not.toBeChecked();
+      await approval.check();
+      await expect(said).toHaveCount(0);
+      await dialog.getByLabel(/^API key/).fill("");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).toBeChecked();
+      await expect(privateBox).toBeChecked();
+      await expect(said).toHaveCount(0);
+      // Unticked by hand for the saved key before another key: back to the saved key, it stays unticked.
+      await privateBox.uncheck();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-unticked-then-cleared-0005");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).not.toBeChecked();
+      await dialog.getByLabel(/^API key/).fill("");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(approval).toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      await expect(said).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ trustedPrivate: true, aliases: ["standard"] });
+      expect(saves.at(-1)).not.toHaveProperty("apiKey");
+
+      // Another key, its field left for the next one: taken back at once, read there, and saved with one Save.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-third-account-0002");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(said).toBeVisible();
+      await expect(approval).not.toBeChecked();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: "sk-e2e-third-account-0002", trustedPrivate: false, aliases: ["standard"] });
+
+      // The key removed: the same.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await approval.check();
+      await dialog.getByRole("checkbox", { name: "Remove the saved key" }).check();
+      await expect(approval).not.toBeChecked();
+      await expect(said).toBeVisible();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: null, trustedPrivate: false, aliases: ["standard"] });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
+  test("another provider does not show the last one's region while its own is asked for", async ({ page }) => {
+    // The region of a local server is held until checked; Claude's comes from the server.
+    const held = [];
+    await page.route("**/v1/admin/model-connections/location?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("provider") === "anthropic") return route.continue();
+      await new Promise((ok) => held.push(ok));
+      return route.fulfill({ json: { location: "network", region: "eu" } });
+    });
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    const outsideEu = dialog.locator(".fm-note", { hasText: "Processes the data outside the EU" });
+    await expect(outsideEu).toBeVisible();
+    // Ollama: Claude's note goes at once, before Ollama's answer.
+    await dialog.getByLabel("Provider").selectOption("ollama");
+    await expect.poll(() => held.length).toBe(1);
+    await expect(outsideEu).toBeHidden();
+    held[0]();
+    await expect(dialog.getByLabel("Provider")).toHaveValue("ollama");
+    await expect(outsideEu).toBeHidden();
+    // Back to Claude, and to Ollama and back at once: Claude's region is asked again and said again.
+    await dialog.getByLabel("Provider").selectOption("anthropic");
+    await expect(outsideEu).toBeVisible();
+    await dialog.getByLabel("Provider").selectOption("ollama");
+    await dialog.getByLabel("Provider").selectOption("anthropic");
+    await expect(outsideEu).toBeVisible();
+    for (const open of held) open();
+    await closeDialog(page);
+  });
+
+  test("what another key took back is not given back on another server", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approved, then moved", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await recordProbes(page);
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms approved, then moved" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await unfold(dialog);
+      const approval = dialog.getByRole("checkbox", { name: "Approved for confidential data" });
+      const privateBox = dialog.getByRole("checkbox", { name: "Private", exact: true });
+      const key = dialog.getByLabel(/^API key/);
+      // Another key here takes the approval back; then another server.
+      await key.fill("sk-e2e-typed-at-the-first-0006");
+      await key.press("Tab");
+      await expect(approval).not.toBeChecked();
+      await dialog.getByLabel("Server address").fill("https://other.example.com/v1");
+      await dialog.getByLabel("Server address").press("Tab");
+      // There, a key typed and cleared: what was given for the first server is not ticked for this one.
+      await key.fill("sk-e2e-typed-at-the-second-0007");
+      await key.press("Tab");
+      await key.fill("");
+      await key.press("Tab");
+      await expect(approval).not.toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      await closeDialog(page);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
     // The list answers late, and with an error; the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
@@ -789,13 +1156,31 @@ test.describe("the form pattern", () => {
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {
+    // The key's list is held until the name and a price were emptied: answering after, it fills neither back.
+    let answer;
+    const held = new Promise((ok) => (answer = ok));
+    let asked = 0;
+    await page.route("**/v1/admin/model-connections/models", async (route) => {
+      asked++;
+      await held;
+      await route.fulfill({ json: { models: ["claude-opus-5-5", "claude-sonnet-5-5"] } });
+    });
     await signIn(page);
     await openPage(page, "models");
     await page.getByRole("button", { name: "Connect a model" }).click();
     const dialog = page.locator("dialog[open]");
     await dialog.getByLabel("API key").fill("sk-ant-e2e-not-a-real-key-0123456789");
+    // Leaving the key asks for the list.
     await unfold(dialog);
-    await dialog.getByLabel("Name", { exact: true }).fill("");
+    const name = dialog.getByLabel("Name", { exact: true });
+    const price = dialog.getByLabel("Input", { exact: true });
+    await name.fill("");
+    await price.fill("");
+    await expect.poll(() => asked).toBe(1);
+    answer();
+    await expect(dialog).toContainText("2 models on the server.");
+    await expect(name).toHaveValue("");
+    await expect(price).toHaveValue("");
     await dialog.locator("details.fm-more summary").click();
     await expect(dialog.locator("details.fm-more")).not.toHaveAttribute("open", "");
     await dialog.getByRole("button", { name: "Connect", exact: true }).click();
