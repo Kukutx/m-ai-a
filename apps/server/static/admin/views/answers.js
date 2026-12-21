@@ -453,6 +453,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               const details = h("p", { class: "small clamp", dir: "auto", text: existing.answer });
               if (!(await confirmAction(ask(tx("Replace the answer this question already has? It is in “{0}”: yours takes its place."), where), tx("Replace"), { details }))) {
                 msg.replaceChildren(h("div", { class: "notice warn", role: "status", text: tx("Not saved: the answer the question already has stays as it is.") }));
+                msg.scrollIntoView({ block: "center" });
                 return;
               }
               shown = existing;
