@@ -18,6 +18,7 @@ import { PageLink } from "../../links";
 import { useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
+import { useTiles } from "../../shell/TileGrid";
 import { useTestSets } from "../../testSets";
 import { dateTime } from "../../words";
 import { setSearch, useGoTo } from "./address";
@@ -97,13 +98,13 @@ export function SetList() {
               {shown.length === 1 ? t("1 test set found.") : t("{0} test sets found.", formats(lang).num(shown.length))}
             </p>
           ) : null}
-          <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label={t("Test sets")}>
+          <SetGrid aria-label={t("Test sets")}>
             {shown.map((s) => (
               <li key={s.id}>
                 <SetCard suite={s} assistant={names.get(s.assistantId) ?? null} />
               </li>
             ))}
-          </ul>
+          </SetGrid>
         </div>
       )}
       {creating && assistants.data ? (
@@ -120,6 +121,17 @@ export function SetList() {
         />
       ) : null}
     </>
+  );
+}
+
+/** The test sets in even rows that never end in an empty cell (shell/TileGrid's rule), each card at least 20rem wide. */
+function SetGrid({ children, ...props }: React.HTMLAttributes<HTMLUListElement>) {
+  const ref = React.useRef<HTMLUListElement>(null);
+  useTiles(ref, 1, 20);
+  return (
+    <ul ref={ref} className="tile-grid" {...props}>
+      {children}
+    </ul>
   );
 }
 
