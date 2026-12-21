@@ -1,4 +1,4 @@
-import { answeringAssistant, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, answeringAssistant, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 // The theme's pictures of 1.0.49 (the header's image, the image beside the answers, the picture above the greeting):
 // set in the console's widget form, whose preview shows a frame where each goes, saved, and drawn by the widget on the
@@ -104,4 +104,39 @@ test("the console saves the three pictures and previews where each goes; the wid
   for (const label of ["Header image (optional)", "Image beside the answers (optional)", "Picture in the welcome message (optional)"]) await again.getByLabel(label).fill("");
   await again.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => Object.keys(await theme()).filter((k) => ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"].includes(k))).toEqual([]);
+});
+
+test("the preview draws a picture at an address on the console's own server, and a frame for one elsewhere or one that fails", async ({ page, request, baseURL }) => {
+  await town.widget(request, {}, { name: "Pictures own e2e" });
+  // The console loads only its own images (img-src 'self'): its icon is one; a missing one fails to load.
+  const own = new URL("/admin/icon.svg", baseURL).href;
+  const missing = new URL("/admin/no-such-picture.svg", baseURL).href;
+  allowConsoleError(page, /status of 404 .*no-such-picture/);
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.locator("tr", { hasText: "Pictures own e2e" }).getByRole("button", { name: "Edit" }).click();
+  const form = page.locator("dialog[open]").last();
+  const preview = form.locator(".wl");
+  const caption = form.getByText("The image at the address is not shown in this preview.");
+  const drawn = (sel) => preview.locator(sel).evaluate((img) => img.complete && img.naturalWidth > 0);
+  await openCategory(page, "Appearance");
+  await form.locator('[name="theme.welcomeStyle"]').selectOption("hero");
+  await openCategory(page, "Images");
+  // On the console's own server: the picture itself, with nothing to say about it.
+  await form.getByLabel("Header image (optional)").fill(own);
+  await expect(preview.locator(".wl-avatar.own img")).toHaveAttribute("src", own);
+  await expect.poll(() => drawn(".wl-avatar.own img")).toBe(true);
+  await expect(caption).toBeHidden();
+  // On another site: the frame, and the line that says why.
+  await form.getByLabel("Image beside the answers (optional)").fill(MARK);
+  await expect(preview.locator(".wl-answer-icon svg")).toBeVisible();
+  await expect(preview.locator(".wl-answer-icon img")).toHaveCount(0);
+  await expect(caption).toBeVisible();
+  await form.getByLabel("Image beside the answers (optional)").fill("");
+  await expect(caption).toBeHidden();
+  // On the console's server but not there: the frame once it fails, and the line.
+  await form.getByLabel("Picture in the welcome message (optional)").fill(missing);
+  await expect(preview.locator(".wl-welcome svg")).toBeVisible();
+  await expect(preview.locator(".wl-welcome img")).toHaveCount(0);
+  await expect(caption).toBeVisible();
 });

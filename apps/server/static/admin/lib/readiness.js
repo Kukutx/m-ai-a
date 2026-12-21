@@ -5,7 +5,7 @@ import { allowed } from "./auth.js";
 import { LANG, plural, tx } from "./i18n.js";
 import { languageName } from "./languages.js";
 import { onIdentityChange } from "./session.js";
-import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, h, modal, notice, safely, viewerZone } from "./ui.js";
+import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, formActions, h, modal, notice, safely, viewerZone } from "./ui.js";
 import { channelName, fieldLabel } from "../views/channels.js";
 
 /** A calendar day (YYYY-MM-DD) in the console's language. */
@@ -156,6 +156,17 @@ const TITLES = () => ({
   security_contact: tx("Security contact published"),
 });
 
+/**
+ * The question asked for an item a person may confirm as intended: its title names what the check wants, the opposite
+ * of what is confirmed. Short, as a dialog's title on a phone; the text under it says what is confirmed. Items only a
+ * person decides keep «Confirm: <title>».
+ */
+const CONFIRM_TITLES = () => ({
+  model: tx("Confirm answers with quotes only?"),
+  ai_disclosure: tx("Confirm your notice about AI?"),
+  safeguards: tx("Confirm the safeguards left off?"),
+});
+
 /** Pages where items are fixed, by the name the menu shows. */
 const PAGES = () => ({
   widgets: tx("Widgets"),
@@ -278,9 +289,11 @@ function describe(item) {
     case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
     case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
-    case "model:quotes_only": return tx("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", p.alias);
+    // The alias is named in AI models, not here: office staff read this.
+    case "model:quotes_only": return tx("No AI model answers this assistant's questions: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok": return tx("A language model writes the answers.");
-    case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under Start screen and header.");
+    // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
+    case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
     case "privacy_notice:ok": return tx("Linked at the bottom of the chat: {0}", p.url);
     case "privacy_notice:channel_missing": return tx("The channel links no privacy notice. Enter its address in the channel's settings, under Answers.");
     case "privacy_notice:channel": return tx("Linked in the notice that opens each conversation: {0}", p.url);
@@ -382,11 +395,18 @@ const STATE = () => ({
   advice: ["warn", tx("Advice")],
 });
 
-/** Where the item is fixed: its page, and the item opened there. */
-function fixHref(fix) {
+/** The category of the widget editor where an item is fixed (its key in views/widgets.js): the link opens it there. */
+export const WIDGET_SECTIONS = { allowed_websites: "general", privacy_notice: "texts" };
+/** The field there, which the editor brings into view with the focus (views/widgets.js, showField). */
+const WIDGET_FIELDS = { allowed_websites: "origins", privacy_notice: "privacyUrl" };
+
+/** Where the item is fixed: its page, the item opened there and, in the widget editor, the category with the field. */
+export function fixHref(fix, itemId = null) {
   if (!fix?.page) return null;
   if (fix.page === "evals" && fix.id) return `#/evals/${encodeURIComponent(fix.id)}`;
-  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}`;
+  const section = fix.page === "widgets" ? WIDGET_SECTIONS[itemId] : null;
+  const place = section ? `&section=${section}${WIDGET_FIELDS[itemId] ? `&field=${WIDGET_FIELDS[itemId]}` : ""}` : "";
+  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}${place}`;
   return `#/${fix.page}`;
 }
 
@@ -425,9 +445,9 @@ function confirmDialog(widgetId, item) {
       text,
       field(tx("Note (optional)"), note, tx("Who decided, and on which document. Your name and today's date are recorded.")),
       msg,
-      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
     );
-    const dlg = modal(tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
+    const dlg = modal(CONFIRM_TITLES()[item.id] ?? tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
     dlg.classList.add("narrow");
     dlg.addEventListener("close", () => resolve(done));
     note.focus();
@@ -446,7 +466,7 @@ export function readinessPanel(r, refresh) {
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
   const rows = r.items.map((item) => {
     const [cls, label] = item.state === "todo" ? states[item.severity] : states[item.state];
-    const href = fixHref(item.fix);
+    const href = fixHref(item.fix, item.id);
     const c = item.confirmation;
     const actions = [];
     if (item.state === "todo" && href) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
@@ -534,7 +554,13 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
   for (const r of open) shown[r.widgetId] = blocking(r);
   keepShown(shown);
   if (!open.length) return;
-  const body = h("div", {}, h("p", { class: "muted", text: tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.") }));
+  // After an assistant's save, the widgets listed are other objects: the first line says why they are shown.
+  const intro = widgetId
+    ? tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.")
+    : open.length > 1
+      ? tx("Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open.length)
+      : tx("Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open[0].widgetName);
+  const body = h("div", {}, h("p", { class: "muted", dir: "auto", text: intro }));
   for (const r of open) {
     const box = h("div", { class: "rd-widget" }, open.length > 1 ? h("h3", { dir: "auto", text: r.widgetName }) : null);
     const reload = async () => box.lastChild.replaceWith(readinessPanel(await readinessOf(r.widgetId), reload));

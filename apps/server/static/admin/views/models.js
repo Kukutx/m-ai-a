@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
@@ -38,6 +38,8 @@ const PRESETS = [
   { id: "other", label: "", provider: "openai-compatible", baseUrl: "", key: "optional", example: "llama3.3" },
 ];
 const presetLabel = (p) => p.label || tx("Another OpenAI-compatible server");
+/** Claude's own API: where a Claude connection without an address of its own sends its calls (the server's ANTHROPIC_API_URL). */
+const ANTHROPIC_API = "https://api.anthropic.com";
 const presetOf = (x) =>
   x.provider === "anthropic"
     ? PRESETS[0]
@@ -534,13 +536,13 @@ function modelForm(x, names, markings, first, taken = []) {
     row(field(tx("Input"), inBox), field(tx("Output"), outBox)),
     priceHint,
   );
-  // The currency is the one of the model's list price, in the field whatever the price typed (Stripe's amounts); a
-  // model without a list price has no currency the console knows.
+  // The currency is said only with the list price the console fills in (Stripe's amounts show theirs in the field): a
+  // price of the person's (a contract's, saved or typed) has a currency the console does not know.
   const showPrice = () => {
     const known = listed(modelValue());
     const list = !!known && f.inPrice.value === String(known.input) && f.outPrice.value === String(known.output);
-    inBox.setUnit(known?.currency ?? null);
-    outBox.setUnit(known?.currency ?? null);
+    inBox.setUnit(list ? known.currency : null);
+    outBox.setUnit(list ? known.currency : null);
     priceHint.textContent = list ? tx("The provider's list price: change it if your contract says otherwise.") : tx("Only to estimate costs.");
   };
   f.inPrice.addEventListener("input", showPrice);
@@ -575,7 +577,7 @@ function modelForm(x, names, markings, first, taken = []) {
   );
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
-    if (preset.provider !== "anthropic" && f.baseUrl.value.trim()) q.set("baseUrl", f.baseUrl.value.trim());
+    if (shownAddress()) q.set("baseUrl", shownAddress());
     if (modelValue()) q.set("model", modelValue());
     const at = q.toString();
     if (at === asked) return;
@@ -626,77 +628,243 @@ function modelForm(x, names, markings, first, taken = []) {
 
   // ---- the key, the address and what depends on the kind of server
   const keyField = field(tx("API key"), f.apiKey);
-  const urlField = field(tx("Server address"), f.baseUrl, null, tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them."));
+  const urlHelp = () => tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.");
+  // A Claude address is a relay's or a gateway's, which passes the calls on to Anthropic's API: its own paths follow it.
+  const relayHelp = () => tx("A relay or gateway that passes the calls on to Anthropic's API: its address without the API version at the end (no /v1). Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.");
+  const urlField = field(tx("Server address"), f.baseUrl, null, urlHelp());
   const ctxField = field(tx("Context window (optional)"), f.contextTokens, tx("In tokens; only for small local models."));
   const vision = check(f.vision, tx("The model can see images"), tx("Visitors may attach screenshots."));
+  // ---- where the calls go. A typed key, the approval for confidential data and Private hold for the provider and the
+  // server they were given for, as a saved key does on the server: another provider or another server origin needs
+  // them given again
+  /** scheme://host:port of an address, or null when it is none (yet). */
+  const originOf = (url) => {
+    try {
+      const o = new URL(url).origin;
+      return o === "null" ? null : o;
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * The server's address as the form shows it, the one place every request and the save read it from: the field's
+   * while it is shown; a hidden field (Claude without a relay) gives none, whatever it holds.
+   */
+  const shownAddress = () => (urlField.hidden ? "" : f.baseUrl.value.trim());
+  /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
+  const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
+  // The address and the model each provider had in this dialog: going back to one gives them back (a Claude relay's
+  // included).
+  const hadFor = new Map();
+  const destination = () => ({ preset: preset.id, provider: preset.provider, origin: originOf(addressNow()) });
+  /** Whether the calls no longer go to `d` (given before any address, `d` goes nowhere: see bindTo). */
+  const movedFrom = (d) => {
+    const now = destination();
+    return d.preset !== now.preset || d.origin === null || d.origin !== now.origin;
+  };
+  /** Gives `d`, given before any address, the address the person has just left in its field. */
+  const bindTo = (d) => {
+    if (d.origin === null && d.preset === preset.id) d.origin = destination().origin;
+  };
+  // The saved key goes only where it was saved (the server checks it too): elsewhere a new one is needed.
+  const savedAt = x ? { provider: x.provider, origin: originOf(x.baseUrl || (x.provider === "anthropic" ? ANTHROPIC_API : "")) } : null;
+  const savedKeyHere = () => !!x?.hasApiKey && preset.provider === savedAt.provider && savedAt.origin !== null && destination().origin === savedAt.origin;
+  const keyHint = () =>
+    savedKeyHere()
+      ? // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
+        x.apiKeyUnreadable
+        ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
+        : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
+      : x?.hasApiKey
+        ? preset.key === "required"
+          ? tx("The saved key stays with the server it was saved for: enter the key for this one.")
+          : tx("The saved key stays with the server it was saved for and is removed on saving: enter one if this server asks for one.")
+        : preset.key === "required"
+          ? tx("Not shown again after saving.")
+          : tx("Only if the server asks for one. Stored encrypted.");
+  /** The key field as the provider and the saved key make it: shown, needed, its label and its hint. */
+  const keyRules = () => {
+    const usable = savedKeyHere();
+    // A server that needs no key asks for none, unless one saved for it is kept.
+    keyField.hidden = preset.key === "none" && !usable;
+    f.apiKey.disabled = keyField.hidden;
+    f.apiKey.required = preset.key === "required" && !usable;
+    // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
+    keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
+    setHint(keyField, keyHint());
+    // Its hint says when saving removes the saved key; with the field hidden, a line in its place says it.
+    if (keyField.hidden && x?.hasApiKey && !usable) keyField.after(keyGone);
+    else keyGone.remove();
+  };
+  const keyGone = note(tx("The saved key stays with the server it was saved for: saving removes it, as this server needs none."));
+  // The key typed and where it was typed for. It is sent only there, once that has an address the person has left in
+  // its field, only while the field still holds it, and never from a hidden field.
+  let keyFor = null;
+  const typedKey = () => (keyField.hidden || !keyFor || movedFrom(keyFor) || f.apiKey.value.trim() !== keyFor.key ? "" : keyFor.key);
+  /**
+   * Whether the field shows a key that cannot be sent: put there without typing (an input event), typed for other
+   * details, or before the address was left in its field. Nothing goes with it, and the saved key does not stand in:
+   * discovery waits, and the test and saving ask for it again (keyAgain).
+   */
+  const keyUnbound = () => !keyField.hidden && f.apiKey.value.trim() !== "" && !typedKey();
+  // On saving the field is focused; a test leaves the focus where it is (an address still being typed is not left).
+  const keyAgain = (focus = true) => {
+    markField(f.apiKey, tx("Enter the key again for the server shown above."), keyField.fmParts.hint ?? f.apiKey);
+    if (focus) f.apiKey.focus();
+  };
+  /** Drops the model list asked for, or on its way: its answer is for other details. */
+  const forgetList = () => {
+    clearTimeout(listTimer);
+    listRun++;
+  };
+  /** Takes out the typed key, with the model list asked for or on its way; says whether there was a key. */
+  const dropKey = () => {
+    forgetList();
+    found.replaceChildren();
+    const had = f.apiKey.value !== "";
+    f.apiKey.value = "";
+    keyFor = null;
+    unmarkField(f.apiKey);
+    return had;
+  };
+  /** Said in the key's hint after its rules (keyRules), with what becomes of a saved key. */
+  const keyDropped = () =>
+    setHint(keyField, h("span", {}, tx("The key typed was removed: the provider or the server changed. Enter it again."), ...(x?.hasApiKey ? [" ", keyHint()] : [])));
+  // A saved connection's approval and Private are for its own provider and server.
+  let approvedFor = destination();
+  // Said under the provider while they are unticked that way (they are under Advanced settings, closed).
+  const approvalNote = note(tx("The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.", typeName("private")));
+  const approvalsFollow = () => {
+    bindTo(approvedFor);
+    if (!movedFrom(approvedFor)) return;
+    const had = f.trusted.checked || !!privateBox?.checked;
+    f.trusted.checked = false;
+    if (privateBox) privateBox.checked = false;
+    approvedFor = destination();
+    syncPrivate();
+    if (had) regionNote.after(approvalNote);
+  };
+  const approved = () => {
+    approvedFor = destination();
+    approvalNote.remove();
+  };
+  /**
+   * After the server's address was changed and left: what was given or found for another server goes, a key typed
+   * before any address is now for this one, and the model list is the provider's again until this server's loads.
+   */
+  const serverChanged = () => {
+    forgetList();
+    found.replaceChildren();
+    if (keyFor) bindTo(keyFor);
+    const dropped = !!keyFor && movedFrom(keyFor) && dropKey();
+    // A key typed before any address can go now: it is asked for no more.
+    if (typedKey()) unmarkField(f.apiKey);
+    approvalsFollow();
+    keyRules();
+    if (dropped) keyDropped();
+    // A model picked from the old server's list stays, typed.
+    offer(preset.models ?? [], modelValue() || null);
+    setHint(modelField, null);
+    ruled();
+  };
+  // Where the calls went when the dialog's lines about the key and the approval were last drawn (serverChanged, a
+  // provider picked): saving checks it first (reconcile).
+  let ruledFor = "";
+  const ruled = () => (ruledFor = JSON.stringify(destination()));
+  /** What the dialog says about the key and the approval, to tell whether their rules changed it. */
+  const saying = () =>
+    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected]);
+  /**
+   * Saving reads the details as they are now: an address changed without its change event (a form filler, Enter in its
+   * field) gets its rules first. Whether that changed what the dialog says, which the person then reads before saving again.
+   */
+  const reconcile = () => {
+    if (JSON.stringify(destination()) === ruledFor) return false;
+    const before = saying();
+    serverChanged();
+    return saying() !== before;
+  };
+
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
-    urlField.hidden = claude;
+    // The address and the model this provider had in the dialog (a hidden address counts as none), else its usual ones.
+    const had = fromUser ? hadFor.get(p.id) : null;
+    if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
+    // Claude answers at its own API: an address shows only for a Claude connection with one (a relay), which stays its
+    // address until the person clears it.
+    urlField.hidden = claude && !f.baseUrl.value.trim();
+    // A field that does not apply is off as well as hidden: kept for when it applies again, and not checked on saving.
+    f.baseUrl.disabled = urlField.hidden;
+    f.baseUrl.placeholder = claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
+    urlField.fmParts.help.replaceChildren(claude ? relayHelp() : urlHelp());
     // An OpenAI-style model needs its server's address (the server refuses one without it).
     f.baseUrl.required = !claude;
     ctxField.hidden = claude;
+    f.contextTokens.disabled = claude;
     // Claude models always see images.
     vision.hidden = claude;
-    // A server that needs no key asks for none, unless one is saved.
-    keyField.hidden = p.key === "none" && !x?.hasApiKey;
-    if (fromUser) f.baseUrl.value = p.baseUrl;
+    f.vision.disabled = claude;
     // A local server's address is reached from this server, not from the browser: the usual mistake, said where it is typed.
     setHint(
       urlField,
-      p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
+      claude ? tx("Empty: Anthropic's own API.") : p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
     );
-    // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
-    setHint(
-      keyField,
-      x?.apiKeyUnreadable
-        ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
-        : x?.hasApiKey
-          ? tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
-          : p.key === "required"
-            ? tx("Not shown again after saving.")
-            : tx("Only if the server asks for one. Stored encrypted."),
-    );
-    f.apiKey.required = p.key === "required" && !x?.hasApiKey;
-    // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
-    keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
+    keyRules();
     const saved = x && presetOf(x) === p ? x.model : null;
-    offer(p.models ?? [], fromUser ? null : saved);
+    offer(p.models ?? [], fromUser ? had?.model || null : saved);
   };
 
   // ---- trying the details before saving: the server's model list (by itself, once a key or an address is given) and a test
+  // The test's result, and apart from it what loading the model list found wrong (under the key): the list loads by
+  // itself, so it never takes the place of a test the person asked for.
   const result = h("div", { "aria-live": "polite" });
+  const found = h("div", { "aria-live": "polite" });
   const probe = () => {
-    const body = { provider: preset.provider, baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null, model: modelValue() || undefined };
-    if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
-    else if (x) body.connectionId = x.id;
+    const body = { provider: preset.provider, baseUrl: shownAddress() || null, model: modelValue() || undefined };
+    const key = typedKey();
+    if (key) body.apiKey = key;
+    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound).
+    else if (savedKeyHere() && !f.apiKey.value.trim()) body.connectionId = x.id;
     return body;
   };
   /** What a request was about, but the model: its answer no longer applies once this changes. */
   const target = () => JSON.stringify({ ...probe(), model: undefined });
   let listTimer = 0;
+  // The model list asked for last: an answer to an earlier one, or to one taken back with the key, is dropped.
+  let listRun = 0;
   const loadModels = async () => {
     const body = probe();
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
+    // A key that cannot be sent (typed before any address, say) waits: nothing is asked without it meanwhile.
+    if (keyUnbound()) return;
+    const run = ++listRun;
     const at = target();
+    // Dropped when the kind of server, its address or the key changed meanwhile.
+    const current = () => run === listRun && target() === at;
     try {
       const r = await api("POST", "/model-connections/models", body);
-      // Dropped when the kind of server, its address or the key changed meanwhile.
-      if (target() !== at) return;
-      result.replaceChildren();
+      if (!current()) return;
+      found.replaceChildren();
       if (!r.models.length) return setHint(modelField, tx("The server lists no models: type the model's name."));
       // The model chosen stays; a listed one the console knows keeps its name in the list.
       offer(r.models, modelValue() || null);
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
       modelChanged();
     } catch (err) {
-      if (target() === at) result.replaceChildren(requestProblem(err, form));
+      if (current()) found.replaceChildren(requestProblem(err, form));
     }
   };
   const loadSoon = () => {
     clearTimeout(listTimer);
     listTimer = setTimeout(() => loadModels().catch(showError), 400);
+  };
+  // The test asked for last: its result goes once the address, the key or the model changes.
+  let testRun = 0;
+  const forgetTest = () => {
+    testRun++;
+    result.replaceChildren();
   };
   const testButton = h("button", {
     class: "btn",
@@ -705,37 +873,66 @@ function modelForm(x, names, markings, first, taken = []) {
     onclick: (e) =>
       busy(e.currentTarget, async () => {
         if (!modelValue()) return f.model.reportValidity();
+        if (keyUnbound()) return keyAgain(false);
+        const run = ++testRun;
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
         const at = JSON.stringify(probe());
+        // Shown only while the details are the ones tested (forgetTest).
+        const current = () => run === testRun && JSON.stringify(probe()) === at;
         try {
           const r = await api("POST", "/model-connections/test", probe());
-          result.replaceChildren(JSON.stringify(probe()) === at ? testResult(r) : "");
+          if (current()) result.replaceChildren(testResult(r));
         } catch (err) {
-          result.replaceChildren(JSON.stringify(probe()) === at ? requestProblem(err, form) : "");
+          if (current()) result.replaceChildren(requestProblem(err, form));
         }
       }),
   });
 
   f.preset.addEventListener("change", () => {
+    hadFor.set(preset.id, { address: shownAddress(), model: modelValue() });
     preset = PRESETS.find((p) => p.id === f.preset.value);
-    result.replaceChildren();
+    const dropped = dropKey();
+    forgetTest();
     setHint(modelField, null);
     applyPreset(true);
+    if (dropped) keyDropped();
+    approvalsFollow();
     modelChanged();
+    ruled();
   });
   f.pick.addEventListener("change", () => {
     if (f.pick.value === OTHER) f.model.value = "";
     showModel();
     if (f.pick.value === OTHER) f.model.focus();
+    forgetTest();
     modelChanged();
   });
-  f.model.addEventListener("input", modelChanged);
-  f.baseUrl.addEventListener("input", placeSoon);
-  f.baseUrl.addEventListener("change", loadSoon);
+  f.model.addEventListener("input", () => {
+    forgetTest();
+    modelChanged();
+  });
+  // While the address is typed, nothing goes to it: the list asked for is dropped, and asked again once it is left.
+  f.baseUrl.addEventListener("input", () => {
+    forgetList();
+    forgetTest();
+    placeSoon();
+  });
+  f.baseUrl.addEventListener("change", () => {
+    serverChanged();
+    loadSoon();
+  });
+  // The key is for where the calls go when it is typed (or, typed before any address, for the first one given).
+  f.apiKey.addEventListener("input", () => {
+    keyFor = f.apiKey.value.trim() ? { ...destination(), key: f.apiKey.value.trim() } : null;
+    forgetTest();
+    setHint(keyField, keyHint());
+  });
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
   f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
   f.apiKey.addEventListener("change", loadSoon);
   f.trusted.addEventListener("change", syncPrivate);
+  f.trusted.addEventListener("change", approved);
+  privateBox?.addEventListener("change", approved);
   f.region.addEventListener("change", showRegion);
 
   const msg = h("div");
@@ -744,6 +941,11 @@ function modelForm(x, names, markings, first, taken = []) {
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
+          // The rules first, on the details as they are now; what they changed is read before saving again.
+          if (reconcile()) return msg.replaceChildren(notice(tx("The server's address changed: read what that changes above, then save again."), true));
+          // A key in the field not tied to the server shown is asked again: it is neither sent elsewhere nor dropped
+          // with the saved one.
+          if (keyUnbound()) return keyAgain();
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
           if (!chosen.length) {
@@ -753,7 +955,7 @@ function modelForm(x, names, markings, first, taken = []) {
           const body = {
             name: f.name.value.trim(),
             provider: preset.provider,
-            baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null,
+            baseUrl: shownAddress() || null,
             model: modelValue(),
             aliases: chosen,
             vision: preset.provider === "anthropic" || f.vision.checked,
@@ -766,7 +968,11 @@ function modelForm(x, names, markings, first, taken = []) {
             outputMarking: f.outputMarking.value || null,
             region: f.region.value || null,
           };
-          if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
+          if (typedKey()) body.apiKey = typedKey();
+          // A saved key that cannot go to the new server (the field said so): removed, rather than refused on saving.
+          else if (x?.hasApiKey && !savedKeyHere()) body.apiKey = null;
+          // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
+          forgetList();
           msg.replaceChildren();
           try {
             const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", body);
@@ -817,6 +1023,7 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote,
     urlField,
     keyField,
+    found,
     h("div", { class: "row" }, testButton),
     result,
     more,
@@ -825,6 +1032,7 @@ function modelForm(x, names, markings, first, taken = []) {
   );
 
   applyPreset(false);
+  ruled();
   if (!x) f.name.value = unique(modelTitle(modelValue()));
   modelChanged();
   // What the form shows now is how it was drawn: the filled-in values are no change of the person's.
@@ -834,6 +1042,8 @@ function modelForm(x, names, markings, first, taken = []) {
   askPlace();
   guardUnsaved(form);
   const dlg = modal(x ? tx("Edit {0}", x.name) : tx("Connect a model"), form, { wide: true });
+  // Closed, saved or not: a model list still to be asked for is for nobody.
+  dlg.addEventListener("close", forgetList);
 }
 
 async function testDialog(x) {
