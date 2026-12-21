@@ -111,7 +111,8 @@ export async function knowledge(main) {
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
     list.length ? await searchTester() : null,
-    list.length ? await glossaryCard() : null,
+    // The organization's, with or without sources: a change typed before the last source is removed stays on screen.
+    await glossaryCard(),
   ));
   if (list.some((s) => s.status === "queued" || s.status === "running")) {
     // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
@@ -717,6 +718,7 @@ async function glossaryCard() {
             );
             if (now) {
               draw(now.groups);
+              card.dataset.revision = String(base.revision);
               done();
               msg.replaceChildren(notice(tx("Saved. The next question uses it.")));
             }
@@ -735,7 +737,7 @@ async function glossaryCard() {
   const done = guardUnsaved(form);
   const card = h(
     "div",
-    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary" },
+    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
       tx("Words visitors use and the words on your pages that mean the same: one group per box, one word or phrase per line."),

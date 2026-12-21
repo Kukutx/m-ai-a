@@ -150,3 +150,98 @@ test("Sync on a source while the glossary has unsaved changes keeps them", async
     await request.delete(`/v1/admin/sources/${source.id}`, { headers });
   }
 });
+
+/** A source of this test's own, synced from the page (the sync answered here, nothing fetched), removed after. */
+async function withSource(page, request, name, body) {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const made = await request.post("/v1/admin/sources", { headers, data: { name, type: "website", url: "https://glossary-sync.invalid/" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const source = await made.json();
+  await page.route(`**/v1/admin/sources/${source.id}/sync`, (route) => route.fulfill({ status: 202, json: { ok: true } }));
+  const sync = () => page.getByRole("row").filter({ hasText: name }).getByRole("button", { name: "Sync", exact: true }).click();
+  try {
+    await body(sync);
+  } finally {
+    await request.delete(`/v1/admin/sources/${source.id}`, { headers });
+  }
+}
+
+test("a redraw that fails keeps the page and the glossary's unsaved changes, and says so", async ({ page, request }) => {
+  allowConsoleError(page, /status of 503/);
+  await withSource(page, request, "Glossary failed redraw e2e", async (sync) => {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await group(page, 1).fill("draft one\ndraft two");
+    // The glossary's read fails during the redraw after Sync, then the list of sources does.
+    for (const path of ["**/v1/admin/search-glossary", "**/v1/admin/sources"]) {
+      const failing = (route) => (route.request().method() === "GET" ? route.fulfill({ status: 503, json: { error: { code: "busy", message: "busy" } } }) : route.fallback());
+      await page.route(path, failing);
+      await markShown(page);
+      await sync();
+      await expect(shown(page).getByRole("alert").filter({ hasText: "This page could not be updated; it still shows what it showed before." })).toBeVisible();
+      await expect(page.locator("section.page[data-before]")).toHaveCount(1);
+      await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+      await page.unroute(path, failing);
+    }
+    // The next redraw that works shows the page anew, without the line, the changes still there.
+    await sync();
+    await replaced(page);
+    await expect(shown(page).getByText("This page could not be updated")).toHaveCount(0);
+    await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+  });
+});
+
+test("the glossary's unsaved changes stay when the last source is removed", async ({ page, request }) => {
+  await withSource(page, request, "Glossary last source e2e", async (sync) => {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await group(page, 1).fill("draft one\ndraft two");
+    // Meanwhile every source was removed: the redraw after Sync finds none.
+    await page.route("**/v1/admin/sources", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+    await markShown(page);
+    await sync();
+    await replaced(page);
+    await expect(shown(page).getByText("No knowledge yet.")).toBeVisible();
+    await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
+  });
+});
+
+test("a refresh that read the glossary before a save does not put the older one back", async ({ page, request }) => {
+  const now = await saved(request);
+  expect((await api(request, "PUT", { groups: [{ terms: ["saved one", "saved two"] }], revision: now.revision })).status()).toBe(200);
+  // Sources show as syncing, so the page refreshes itself; the refresh's glossary waits until the save is done.
+  await page.route("**/v1/admin/sources", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: (await res.json()).map((s) => ({ ...s, status: "running" })) });
+  });
+  let hold = false;
+  let started;
+  const refreshing = new Promise((r) => (started = r));
+  let release;
+  await page.route("**/v1/admin/search-glossary", async (route) => {
+    if (route.request().method() !== "GET" || !hold) return route.continue();
+    hold = false;
+    const res = await route.fetch();
+    started();
+    await new Promise((r) => (release = r));
+    await route.fulfill({ response: res });
+  });
+  await signIn(page);
+  await openPage(page, "knowledge");
+  await expect(group(page, 1)).toHaveValue("saved one\nsaved two");
+  hold = true;
+  await refreshing;
+  await markShown(page);
+  await group(page, 1).fill("new one\nnew two");
+  await card(page).getByRole("button", { name: "Save" }).click();
+  await expect(card(page).getByText("Saved. The next question uses it.")).toBeVisible();
+  const after = String((await saved(request)).revision);
+  await expect(card(page)).toHaveAttribute("data-revision", after);
+  release();
+  await replaced(page);
+  // At once: the next refresh, 3 seconds later, reads the saved one anyway.
+  expect(await card(page).getAttribute("data-revision")).toBe(after);
+  expect(await group(page, 1).inputValue()).toBe("new one\nnew two");
+  expect((await saved(request)).groups).toEqual([{ terms: ["new one", "new two"], language: null }]);
+});

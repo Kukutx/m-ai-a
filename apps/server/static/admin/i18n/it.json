@@ -3061,5 +3061,6 @@
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
 "Context window": "Finestra di contesto",
-"e.g. {0}": "es. {0}"
+"e.g. {0}": "es. {0}",
+"This page could not be updated; it still shows what it showed before. {0}": "Non è stato possibile aggiornare questa pagina: mostra ancora quello che mostrava prima. {0}"
 }

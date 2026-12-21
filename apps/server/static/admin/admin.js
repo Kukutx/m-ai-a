@@ -84,6 +84,18 @@ async function route() {
       page.remove();
       return;
     }
+    // A refresh of the same page that fails (a poll, Sync, the server busy for a moment) keeps the page on screen, with
+    // what was typed in it, and says at its top that it could not be updated.
+    const current = changed ? null : [...main.children].find((child) => child !== page && child.matches(".page:not(.pending)") && child.dataset.route === page.dataset.route);
+    if (current) {
+      page.remove();
+      if (seq !== routeSeq) return;
+      current.querySelector("[data-refresh-error]")?.remove();
+      const line = notice(tx("This page could not be updated; it still shows what it showed before. {0}", errorText(err)), true);
+      line.dataset.refreshError = "";
+      current.querySelector(".content")?.prepend(line);
+      return;
+    }
     content.replaceChildren(notice(errorText(err), true));
   }
   clearTimeout(slow);
@@ -118,14 +130,15 @@ const take = (x) => {
 // A part of a page that names itself with data-keep (the search glossary of Knowledge) and whose form has unsaved
 // changes or is being saved (data-saving) stays as it is: it takes the place of its new copy, with its rows added or
 // removed, its focus and its cursor. Checked when the new page is shown, so a redraw that began before the first change
-// (a poll, Sync) keeps it too.
+// (a poll, Sync) keeps it too. So does a part that shows a later save (data-revision) than its new copy, read before it.
 function keepUnsaved(oldPages, page) {
   for (const old of oldPages) {
     for (const part of old.querySelectorAll("[data-keep]")) {
       const form = part.matches("form") ? part : part.querySelector("form");
-      if (!form?.dataset.dirty && !form?.dataset.saving) continue;
       const next = page.querySelector(`[data-keep="${CSS.escape(part.dataset.keep)}"]`);
       if (!next) continue;
+      const newer = Number(part.dataset.revision) > Number(next.dataset.revision);
+      if (!form?.dataset.dirty && !form?.dataset.saving && !newer) continue;
       const focused = part.contains(document.activeElement) ? document.activeElement : null;
       const cursor = typeof focused?.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
       next.replaceWith(part);
