@@ -33,6 +33,8 @@ export default {
   titleReply: "Nov odgovor",
   searchCount: "Zadetki: {n}",
   searchOne: "1 zadetek",
+  contactEmailInvalid: "Preverite e-poštni naslov.",
+  contactPhoneInvalid: "Preverite telefonsko številko.",
   retry: "Poskusi znova",
   thinking: "Pripravljam odgovor …",
   searching: "Iščem po virih …",

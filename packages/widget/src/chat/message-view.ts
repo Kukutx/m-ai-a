@@ -660,7 +660,7 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
   const copy = h("button", { class: "ga-icon-btn ga-copy", type: "button", html: I.copy, "aria-label": t.copy, title: t.copy });
   copy.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(plainText(vm.content, { urls: true }));
+      await copyAnswer(vm.content);
       copy.innerHTML = I.check;
       copy.title = t.copied;
       d.announce(t.copied);
@@ -720,6 +720,22 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
   if (asText) row.appendChild(h("div", { class: "ga-copy-row" }, meta, copy));
   else row.appendChild(meta);
   return row;
+}
+
+/**
+ * Copies an answer as text (a table's cells apart by tabs) and, when it holds a table, also as a document's table: pasted
+ * into a mail or a document it stays a table (1.0.55). Built as nodes like the answer (never from markup), without its
+ * source numbers.
+ */
+function copyAnswer(md: string): Promise<void> {
+  const text = plainText(md, { urls: true });
+  if (!/\|.*\n\s*\|?\s*:?-{2,}/.test(md) || typeof ClipboardItem !== "function" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
+  const doc = h("div");
+  doc.appendChild(renderMarkdown(md.replace(/[ \t]*\[\d{1,2}\](?!\()/g, ""), { link: () => {} }));
+  // The tables' scrolling boxes have names for screen readers only: the copy keeps the tables.
+  doc.querySelectorAll(".ga-table").forEach((box) => box.replaceWith(...box.childNodes));
+  const blob = (type: string, body: string) => new Blob([body], { type });
+  return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob("text/plain", text), "text/html": blob("text/html", doc.innerHTML) })]);
 }
 
 /** Thumbnails and file cards on a user message; stored ones are fetched with the session token. */

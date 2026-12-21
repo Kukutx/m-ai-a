@@ -33,6 +33,8 @@ export default {
   titleReply: "Нова відповідь",
   searchCount: "Результатів: {n}",
   searchOne: "1 результат",
+  contactEmailInvalid: "Перевірте адресу електронної пошти.",
+  contactPhoneInvalid: "Перевірте номер телефону.",
   retry: "Спробувати ще раз",
   thinking: "Готую відповідь…",
   searching: "Шукаю в джерелах…",

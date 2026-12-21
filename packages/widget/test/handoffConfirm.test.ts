@@ -1499,18 +1499,27 @@ describe("operator hours (1.0.49)", () => {
       expect(form.querySelector(".ga-contact-privacy")!.textContent).toContain(IT.contactFormPrivacy);
       expect(form.querySelector<HTMLAnchorElement>(".ga-contact-privacy a")!.getAttribute("href")).toBe(PRIVACY);
       const submit = () => form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
-      const error = form.querySelector<HTMLElement>(".ga-contact-error")!;
+      // Each field's error right under it (1.0.55).
+      const errorOf = (field: HTMLElement) => field.parentElement!.querySelector<HTMLElement>(".ga-contact-error")!;
+      const error = errorOf(email);
       // Nothing: asks for an e-mail or a phone, on the e-mail field; nothing is sent.
       submit();
       await tick();
       expect([error.hidden, error.getAttribute("role"), error.textContent]).toEqual([false, "alert", IT.contactFormNeeded]);
       expect([email.getAttribute("aria-invalid"), email.getAttribute("aria-describedby")]).toEqual(["true", error.id]);
       expect(w.root.activeElement).toBe(email);
-      // A wrong phone: on the phone field.
+      // A wrong phone: said under the phone field, the e-mail's cleared.
       phone.value = "chiamatemi";
       submit();
       await tick();
-      expect([error.textContent, phone.getAttribute("aria-invalid"), w.root.activeElement]).toEqual([IT.contactFormInvalid, "true", phone]);
+      expect([errorOf(phone).textContent, phone.getAttribute("aria-invalid"), phone.getAttribute("aria-describedby"), w.root.activeElement]).toEqual([IT.contactPhoneInvalid, "true", errorOf(phone).id, phone]);
+      expect([error.hidden, email.getAttribute("aria-invalid"), email.hasAttribute("aria-describedby")]).toEqual([true, "false", false]);
+      // Both wrong: each under its own field, the focus on the first.
+      email.value = "mario@";
+      submit();
+      await tick();
+      expect([error.textContent, errorOf(phone).textContent, w.root.activeElement]).toEqual([IT.contactEmailInvalid, IT.contactPhoneInvalid, email]);
+      email.value = "";
       expect(sent()).toHaveLength(0);
       phone.value = "";
       email.value = " mario.rossi@example.com ";

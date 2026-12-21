@@ -87,11 +87,12 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
     await page.screenshot({ path: test.info().outputPath("kept-notice.png") });
     expect(await stored(page)).toEqual([`m-ai-a:${w.widget.id}:kept`]);
     const [record] = await keptRecord(page, w.widget.id);
-    // 7 calendar days in the visitor's time zone, shown with the weekday and the time.
+    // 7 calendar days in the visitor's time zone, shown in figures with the time (1.0.55), the year when it is not this one.
     const shown = await page.evaluate(({ t, u }) => {
       const end = new Date(t);
       end.setDate(end.getDate() + 7);
-      return { same: end.getTime() === u, text: new Date(u).toLocaleString("it", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) };
+      const year = new Date(u).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
+      return { same: end.getTime() === u, text: new Date(u).toLocaleString("it", { day: "numeric", month: "numeric", year, hour: "numeric", minute: "2-digit" }) };
     }, record);
     expect(shown.same).toBe(true);
     await expect(banner).toContainText(`fino a ${shown.text}`);

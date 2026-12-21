@@ -33,6 +33,8 @@ export default {
   titleReply: "رد جديد",
   searchCount: "عدد النتائج: {n}",
   searchOne: "نتيجة واحدة",
+  contactEmailInvalid: "يرجى التحقق من عنوان البريد الإلكتروني.",
+  contactPhoneInvalid: "يرجى التحقق من رقم الهاتف.",
   retry: "إعادة المحاولة",
   thinking: "جارٍ إعداد الإجابة…",
   searching: "جارٍ البحث في المصادر…",

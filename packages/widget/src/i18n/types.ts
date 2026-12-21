@@ -49,6 +49,9 @@ export interface Strings {
   /** Read out after a Help search: the articles found (`{n}`, 2 or more; searchOne for one, noArticles for none). */
   searchCount: string;
   searchOne: string;
+  /** Under the leave-a-contact form's field that is wrong (1.0.55). */
+  contactEmailInvalid: string;
+  contactPhoneInvalid: string;
   retry: string;
   thinking: string;
   searching: string;

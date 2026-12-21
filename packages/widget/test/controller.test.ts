@@ -1,7 +1,7 @@
 // The conversation logic without a DOM (Node environment): a scripted client and a recording view.
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatController, type ChatDeps, type ChatView } from "../src/chat/controller.js";
+import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
 import { STRINGS } from "../src/i18n/index.js";
@@ -2920,5 +2920,53 @@ describe("the limit on a wait for a person (1.0.47)", () => {
     expect(s.chat.messages.filter((m) => m.content === T.handoffCancelled)).toHaveLength(1);
     expect(busy(s)).toEqual([]);
     expect(s.client.getConversation).not.toHaveBeenCalled();
+  });
+});
+
+describe("while the answer is prepared (1.0.55)", () => {
+  it("says once that it is being prepared when no words came after a moment", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ events: [ev("retrieval.completed", { sources: CITATIONS })], hold: true });
+      void s.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(THINKING_SAID_MS - 100);
+      expect(s.view.announce).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(s.view.announce.mock.calls).toEqual([[T.thinking]]);
+      // Once only: the answer's own announcement follows when it is complete.
+      await vi.advanceTimersByTimeAsync(10 * THINKING_SAID_MS);
+      expect(s.view.announce).toHaveBeenCalledOnce();
+      for (const e of ANSWER.slice(1)) s.stream.push(e);
+      s.stream.end();
+      await vi.waitFor(() => expect(s.chat.running).toBeNull());
+      expect(s.view.announce.mock.lastCall).toEqual([`${T.answerReady}. The office is open Monday to Friday.`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing when words came in time, a step waits for the visitor, or the answer ended", async () => {
+    vi.useFakeTimers();
+    try {
+      const words = setup({ events: [ev("message.started", { messageId: "msg_a" }), ev("message.delta", { messageId: "msg_a", text: "The" })], hold: true });
+      void words.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(words.view.announce).not.toHaveBeenCalled();
+      words.chat.disconnect();
+
+      const step = setup({ events: [ev("tool.input_required", { callId: "call_1", name: "book", title: "Book a visit", kind: "confirmation", input: {}, timeoutMs: 120_000 })], hold: true });
+      void step.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(step.view.announce.mock.calls).toEqual([[`${T.approvalNeeded} Book a visit`]]);
+      step.chat.disconnect();
+
+      const done = setup();
+      await done.chat.send("Q");
+      done.view.announce.mockClear();
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(done.view.announce).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

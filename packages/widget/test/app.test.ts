@@ -316,6 +316,61 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     }
   });
 
+  it("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table", async () => {
+    const table = "Orari:\n\n| Ufficio | Ore |\n|---|---|\n| Anagrafe | 9-12 [1] |";
+    const written: Record<string, Blob>[] = [];
+    class Item {
+      constructor(readonly parts: Record<string, Blob>) {}
+    }
+    vi.stubGlobal("ClipboardItem", Item);
+    const clipboard = { writeText: vi.fn(async () => {}), write: vi.fn(async (items: Item[]) => void written.push(items[0]!.parts)) };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+    try {
+      const w = mount(undefined, {}, (path) => {
+        if (path !== "/v1/runs/run_1/events") return undefined;
+        const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: table, citations: [], status: "complete", feedback: null, createdAt: OLD };
+        return sse([
+          ["message.started", { messageId: "msg_a" }],
+          ["message.delta", { messageId: "msg_a", text: table }],
+          ["message.completed", { message }],
+          ["run.completed", { usage: null }],
+        ]);
+      });
+      await ask(w);
+      w.$<HTMLButtonElement>(".ga-msg-assistant .ga-copy")!.click();
+      await until(() => written.length === 1);
+      expect(await written[0]!["text/plain"]!.text()).toBe("Orari:\n\nUfficio\tOre\nAnagrafe\t9-12");
+      const doc = document.createElement("div");
+      doc.innerHTML = await written[0]!["text/html"]!.text();
+      expect([...doc.querySelectorAll("table td, table th")].map((c) => c.textContent)).toEqual(["Ufficio", "Ore", "Anagrafe", "9-12"]);
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+    }
+  });
+
+  it("Enter sends from the box (its key says Send); on a touch screen the keyboard goes down, the focus on Send", async () => {
+    for (const touch of [false, true]) {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: touch && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      expect(input.getAttribute("enterkeyhint")).toBe("send");
+      input.focus();
+      input.value = "Orari dell'anagrafe";
+      input.dispatchEvent(new Event("input"));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      expect(w.root.activeElement, `touch ${touch}`).toBe(touch ? w.$(".ga-send") : input);
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      // Nothing to send: the focus stays.
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      expect(w.root.activeElement).toBe(input);
+      w.handle.destroy();
+    }
+  });
+
   it("a rating with the icons shows its thanks beside them for 3 seconds", async () => {
     const w = mount(undefined);
     await ask(w);
@@ -1486,7 +1541,7 @@ describe("texts in more than one language (1.0.43)", () => {
     h.handle.open();
     await until(() => h.$(".ga-suggestion"));
     h.$$("[role=menuitem]")[1]!.click(); // History
-    const deleteLabel = () => h.$(".ga-history-item .ga-icon-btn")?.getAttribute("aria-label");
+    const deleteLabel = () => h.$(".ga-history-item .ga-icon-btn:last-child")?.getAttribute("aria-label");
     await until(() => deleteLabel() === STRINGS.en.deleteConversation);
     await pick(h, () => deleteLabel() === IT.deleteConversation);
     await tick();
@@ -1553,7 +1608,7 @@ describe("texts in more than one language (1.0.43)", () => {
       radios(w)[0]!.click();
       const titles = () => w.$$(".ga-history-open span").map((e) => e.textContent);
       await until(() => titles().length === 2);
-      w.$$(".ga-history-item .ga-icon-btn")[1]!.click();
+      w.$$(".ga-history-item .ga-icon-btn:last-child")[1]!.click(); // the second row's Delete
       await until(() => titles().length === 1);
       answer();
       await tick();

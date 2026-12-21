@@ -33,6 +33,8 @@ export default {
   titleReply: "新しい返信",
   searchCount: "{n} 件の結果",
   searchOne: "1 件の結果",
+  contactEmailInvalid: "メールアドレスをご確認ください。",
+  contactPhoneInvalid: "電話番号をご確認ください。",
   retry: "再試行",
   thinking: "考えています…",
   searching: "検索しています…",

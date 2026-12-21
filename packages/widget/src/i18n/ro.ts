@@ -33,6 +33,8 @@ export default {
   titleReply: "Răspuns nou",
   searchCount: "Rezultate: {n}",
   searchOne: "1 rezultat",
+  contactEmailInvalid: "Verificați adresa de e-mail.",
+  contactPhoneInvalid: "Verificați numărul de telefon.",
   retry: "Încercați din nou",
   thinking: "Pregătesc răspunsul…",
   searching: "Caut în surse…",

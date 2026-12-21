@@ -108,6 +108,8 @@ export interface ChatDeps {
 const PREVIOUS_RUN_WAIT_MS = 7 * 60_000;
 /** How often an answer this page cannot follow is checked. */
 const POLL_MS = 3000;
+/** How long an answer may show no words before screen readers hear that it is being prepared. */
+export const THINKING_SAID_MS = 1500;
 /** Notices kept per conversation, and conversations kept. */
 const NOTES_PER_CONVERSATION = 20;
 const NOTES_CONVERSATIONS = 5;
@@ -708,6 +710,11 @@ export class ChatController {
     const left = () => this.resets !== gen;
     view.follow();
     view.busy();
+    // Still no words after a moment: screen readers hear once that the answer is on its way (the list is not read out
+    // while it changes; the answer is, once complete). Not while a step waits for the visitor: its card says it.
+    const waitSaid = setTimeout(() => {
+      if (!left() && this.running === run && vm.status === "streaming" && !vm.content && !vm.confirm) view.announce(vm.phase === "queued" ? this.d.env.t.waitingPrevious : this.d.env.t.thinking);
+    }, THINKING_SAID_MS);
 
     try {
       await this.d.ready();
@@ -873,6 +880,7 @@ export class ChatController {
         ...(err instanceof ApiError && err.requestId ? { requestId: err.requestId } : {}),
       });
     } finally {
+      clearTimeout(waitSaid);
       run.open = false;
       end();
       if (run.cancelTimer) clearTimeout(run.cancelTimer);

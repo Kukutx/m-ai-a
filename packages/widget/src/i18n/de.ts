@@ -33,6 +33,8 @@ export default {
   titleReply: "Neue Antwort",
   searchCount: "{n} Ergebnisse",
   searchOne: "1 Ergebnis",
+  contactEmailInvalid: "Prüfen Sie die E-Mail-Adresse.",
+  contactPhoneInvalid: "Prüfen Sie die Telefonnummer.",
   retry: "Erneut versuchen",
   thinking: "Denke nach…",
   searching: "Suche…",

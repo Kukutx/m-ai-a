@@ -33,6 +33,8 @@ export default {
   titleReply: "Përgjigje e re",
   searchCount: "{n} rezultate",
   searchOne: "1 rezultat",
+  contactEmailInvalid: "Kontrolloni adresën e e-mailit.",
+  contactPhoneInvalid: "Kontrolloni numrin e telefonit.",
   retry: "Provo sërish",
   thinking: "Po përgatis përgjigjen…",
   searching: "Po kërkoj në burime…",
