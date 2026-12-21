@@ -2,6 +2,8 @@
  * Console: words for every channel outside the Inbox (1.0.54). Quick replies, Conversations and Insights say «person»
  * and «channel», not «visitor» and «site»; a person on a messaging channel without a name is «Person on Telegram»,
  * never a chat id, which stays for a tip. The console modules run on a small stand-in for the browser's DOM, in English.
+ * Conversations' CSV export keeps the columns and values of 1.0.53 («Visitor»): a file other programs read, not words
+ * the page shows (1.0.55).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -83,7 +85,19 @@ beforeAll(async () => {
 
 const dir = join(import.meta.dirname, "..", "static", "admin");
 const catalog = (lang: string) => JSON.parse(readFileSync(join(dir, "i18n", `${lang}.json`), "utf8")) as Record<string, string>;
-const texts = (file: string) => [...readFileSync(join(dir, file), "utf8").matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
+const txTexts = (source: string) => [...source.matchAll(/\btx\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string);
+/** Where a page's CSV export is in its source, or null. */
+const csvExport = (source: string) => {
+  const from = source.indexOf("async function exportCsv(");
+  const to = from < 0 ? -1 : source.indexOf("\n}\n", from);
+  return to < 0 ? null : { from, to: to + 3 };
+};
+/** The words a page shows: its tx() texts, without those of its CSV export. */
+const texts = (file: string) => {
+  const source = readFileSync(join(dir, file), "utf8");
+  const csv = csvExport(source);
+  return txTexts(csv ? source.slice(0, csv.from) + source.slice(csv.to) : source);
+};
 
 describe("console: words for every channel, outside the Inbox", () => {
   const pages = ["views/replies.js", "views/conversations.js", "views/insights.js"];
@@ -93,6 +107,13 @@ describe("console: words for every channel, outside the Inbox", () => {
       const said = texts(page).filter((t) => /\b(visitors?|sites?)\b/i.test(t));
       expect(said, page).toEqual([]);
     }
+  });
+
+  it("leaves Conversations' CSV export the columns and values of 1.0.53, «Visitor» included", () => {
+    const source = readFileSync(join(dir, "views", "conversations.js"), "utf8");
+    const csv = csvExport(source);
+    expect(csv).not.toBeNull();
+    expect(txTexts(source.slice(csv!.from, csv!.to))).toContain("Visitor");
   });
 
   it("says person and channel in Italian and Chinese too", () => {
