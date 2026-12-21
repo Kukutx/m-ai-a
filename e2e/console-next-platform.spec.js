@@ -306,6 +306,18 @@ async function fits(page, label) {
   expect(over, `${label}: wider than the screen by ${over}px; sticking out: ${out.join(" | ")}`).toBeLessThanOrEqual(0);
 }
 
+/** A dialog's alert is in view whole: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
+async function alertInView(dialog) {
+  const hidden = () =>
+    dialog.evaluate((d) => {
+      const a = d.querySelector('[role="alert"]').getBoundingClientRect();
+      const box = d.getBoundingClientRect();
+      const foot = d.querySelector('[data-slot="dialog-footer"]')?.getBoundingClientRect().top ?? box.bottom;
+      return Math.round(Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot)));
+    });
+  await expect.poll(hidden, { message: "pixels of the alert out of view" }).toBeLessThanOrEqual(0);
+}
+
 const PAGES = [
   ["customers", "/console/platform", /^(Customers|Clienti)$/],
   ["customers-list", "/console/platform?view=list", /^(Customers|Clienti)$/],
@@ -560,7 +572,7 @@ test.describe("how the provider looks after each customer", () => {
     await dialog.getByLabel(CODE).fill("654321");
     await dialog.getByRole("button", { name: "Entra", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText("Il browser ha bloccato");
-    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await alertInView(dialog);
     expect(sent.entered).toEqual([]);
   });
 
@@ -579,8 +591,8 @@ test.describe("how the provider looks after each customer", () => {
     await dialog.getByRole("button", { name: "Entra", exact: true }).click();
     const tab = await opened;
     await expect(dialog.getByRole("alert")).toContainText("solo un proprietario può consentirli di nuovo");
-    // Below the form, on a 720 px screen it would sit under the fold: it is scrolled into the dialog's view, whole.
-    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    // Below the form, on a 720 px screen it would sit under the footer: it is scrolled into the dialog's view, whole.
+    await alertInView(dialog);
     // The tab opened for nothing is closed.
     await expect.poll(() => tab.isClosed()).toBe(true);
     await shot(page, "enter-paused");
