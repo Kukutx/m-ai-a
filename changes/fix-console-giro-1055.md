@@ -5,6 +5,7 @@
 - **New playbook: the code name made from the title.** The form starts with the title; the code name the assistant uses is made from it (a number is added when it is taken) and sits under «Advanced settings», where a conflict on it is shown. The list shows «3 steps» instead of the code name and «3 lines».
 - **Dialog titles take at most two lines.** A long name or a visitor's question as a dialog's title filled half of a phone's screen; titles and the new line under them (the name a dialog is about) now stop at two lines, the whole text on hover. A confirmation's question is still shown whole.
 - **Verified answers: plain words and a way to the form.** The dialog's title no longer repeats itself («Verified answers», the source's name under it); the intro is one line with the rest behind «?», without «embedding» or «Markdown» («you can use bold, lists and links»); «Add an answer» at the top brings the form into view, ready to type, also below a long list.
+- **User menu: the person's name.** The menu at the top showed the e-mail address instead of the name, and the first organization's own name «Default» under it; it shows the name (the address on hover, or when no name is set) and leaves out «Default» when it is the only organization. «API reference (OpenAPI)» is offered to those who can create API keys.
 
 ## Per i clienti
 
@@ -15,3 +16,4 @@
 - **Nuova procedura: nome tecnico creato dal titolo.** Il modulo parte dal titolo; il nome tecnico si crea da solo ed è in «Impostazioni avanzate». L'elenco mostra «3 passaggi».
 - **Titoli delle finestre su due righe al massimo.** Un nome lungo o la domanda di un visitatore occupavano metà dello schermo del telefono; ora il titolo si ferma a due righe (il testo intero passando sopra con il mouse). Le domande di conferma restano intere.
 - **Risposte verificate: parole semplici e il modulo a portata di mano.** Il titolo non si ripete più («Risposte verificate», sotto il nome della fonte); l'introduzione è una riga, il resto dietro «?», senza «embedding» né «Markdown» («puoi usare grassetto, elenchi e link»); «Aggiungi una risposta» in alto porta al modulo anche sotto un elenco lungo.
+- **Menu dell'utente: il nome della persona.** In alto compariva l'indirizzo e-mail al posto del nome e, sotto, «Default»; ora c'è il nome (l'indirizzo passando sopra con il mouse, o se il nome manca) e «Default» non compare quando è l'unica organizzazione. «Riferimento API (OpenAPI)» compare solo a chi può creare chiavi API.
