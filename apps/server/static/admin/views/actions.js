@@ -74,8 +74,14 @@ export async function actions(main) {
   );
 }
 
-/** A schema of no arguments (what an empty field saves), shown as an empty field. */
-const noArguments = (p) => !p || (Object.keys(p).every((k) => k === "type" || k === "properties") && !Object.keys(p.properties ?? {}).length);
+/** What an empty Parameters field saves: no arguments, and the server refuses any the model makes up. */
+const NO_ARGUMENTS = { type: "object", properties: {}, additionalProperties: false };
+/**
+ * Shown as an empty field: a new action, or NO_ARGUMENTS as stored (in any key order). Any other schema shows as it is,
+ * so saving never tightens one silently (`{ type: "object", properties: {} }` accepts any argument).
+ */
+const noArguments = (p) =>
+  !p || (Object.keys(p).length === 3 && p.type === "object" && p.additionalProperties === false && typeof p.properties === "object" && p.properties !== null && !Object.keys(p.properties).length);
 
 function actionForm(x) {
   const write = allowed("config:write");
@@ -120,7 +126,7 @@ function actionForm(x) {
               method: f.method.value,
               url: f.url.value.trim(),
               // Empty: no arguments.
-              parameters: f.parameters.value.trim() ? parseJson(f.parameters.value, f.parameters) : { type: "object", properties: {} },
+              parameters: f.parameters.value.trim() ? parseJson(f.parameters.value, f.parameters) : NO_ARGUMENTS,
               timeoutMs: secondsToMs(f.timeoutMs.value),
               confirm: f.confirm.checked,
               requireUser: f.requireUser.checked,
