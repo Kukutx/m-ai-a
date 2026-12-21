@@ -647,21 +647,223 @@ const SCENARIOS: Scenario[] = [
   { id: "echo-card-pay-faq", from: "CX21-5", make: (w, d) => ({ history: [w.cardQ], question: w.tariPayFollow, own: [d.cardPayFaq, d.tariPage], also: [d.cardPayFaq, d.tariPage], prev: [d.cardPayFaq], service: "tari", want: ["tariPage"], echo: true }) },
 ];
 
+// ---------------------------------------------------------------------------------------------------------------
+// Held out: services and phrasings written apart from the scenarios above (a resident parking permit, a nursery, a
+// driveway permit, a music school), the same rules. New words for a cost, a deadline, the hours, the place.
+
+interface Held {
+  parkingQ: string;
+  parkingPage: Page;
+  parkingFaq: Faq;
+  parkingDisabled: Page;
+  busResidentFaq: Faq;
+  drivewayPage: Page;
+  gymPage: Page;
+  nurseryQ: string;
+  nurseryPage: Page;
+  nurseryFaq: Faq;
+  musicFaq: Faq;
+  // Follow-ups.
+  howMuch: string[];
+  deadline: string[];
+  opens: string;
+  whereGo: string;
+  appointment: string;
+  disabledFor: string;
+  drivewayFor: string;
+  fee: string;
+  pickUp: string;
+  // A model's rewrites.
+  rwNurseryCost: string;
+  rwDriveway: string;
+}
+
+const HELD: Record<Lang, Held> = {
+  it: {
+    parkingQ: "Come si chiede il permesso di sosta per residenti?",
+    parkingPage: ["Permesso di sosta per residenti", "Costo e ufficio", "Il permesso di sosta per residenti costa 30 euro l'anno. Si chiede all'ufficio mobilità in piazza Esempio 2, aperto dal lunedì al venerdì dalle 9 alle 12."],
+    parkingFaq: ["Quanto costa il permesso di sosta per residenti?", "30 euro l'anno."],
+    parkingDisabled: ["Permesso di sosta per residenti", "Disabili", "Per i disabili il permesso è gratuito."],
+    busResidentFaq: ["Quanto costa l'abbonamento al bus per residenti?", "20 euro al mese."],
+    drivewayPage: ["Passo carrabile", null, "Il passo carrabile si chiede all'ufficio tecnico con la planimetria."],
+    gymPage: ["Palestra comunale", null, "L'abbonamento costa 20 euro al mese. Aperta dalle 8 alle 22. Le domande si presentano entro il 30 giugno."],
+    nurseryQ: "Iscrizione all'asilo nido",
+    nurseryPage: ["Asilo nido comunale", "Rette e iscrizioni", "La retta va da 100 a 400 euro al mese secondo il reddito. Le domande si presentano entro il 31 maggio."],
+    nurseryFaq: ["Quanto costa l'asilo nido?", "Da 100 a 400 euro al mese."],
+    musicFaq: ["Quanto è la retta della scuola di musica?", "60 euro al mese."],
+    howMuch: ["Quanto devo pagare?", "Quanto mi costa all'anno?", "Ha un costo?"],
+    deadline: ["Entro quando?", "Fino a quando posso iscriverlo?"],
+    opens: "A che ora apre?",
+    whereGo: "Dove devo andare?",
+    appointment: "Serve l'appuntamento?",
+    disabledFor: "E per i disabili?",
+    drivewayFor: "E per il passo carrabile?",
+    fee: "E la retta?",
+    pickUp: "E dove lo ritiro?",
+    rwNurseryCost: "Quanto costa l'asilo nido comunale per una famiglia residente?",
+    rwDriveway: "Come si chiede il passo carrabile?",
+  },
+  en: {
+    parkingQ: "How do I get a resident parking permit?",
+    parkingPage: ["Resident parking permit", "Cost and office", "The resident parking permit costs 30 euros a year. It is requested at the mobility office, 2 Example Square, open Monday to Friday from 9 to 12."],
+    parkingFaq: ["How much is the resident parking permit?", "30 euros a year."],
+    parkingDisabled: ["Resident parking permit", "Disabled people", "Disabled people get the permit free of charge."],
+    busResidentFaq: ["How much is the resident bus pass?", "20 euros a month."],
+    drivewayPage: ["Dropped kerb", null, "A dropped kerb is requested at the technical office with a site plan."],
+    gymPage: ["Municipal gym", null, "Membership costs 20 euros a month. Open from 8 am to 10 pm. Applications close on 30 June."],
+    nurseryQ: "Nursery enrolment",
+    nurseryPage: ["Municipal nursery", "Fees and enrolment", "The fee is 100 to 400 euros a month depending on income. Applications close on 31 May."],
+    nurseryFaq: ["How much does the nursery cost?", "From 100 to 400 euros a month."],
+    musicFaq: ["What is the music school tuition?", "60 euros a month."],
+    howMuch: ["How much would that be?", "What do I have to pay?", "Is it free?"],
+    deadline: ["Until when?", "What's the last day to apply?"],
+    opens: "When does it open?",
+    whereGo: "Where do I go?",
+    appointment: "Do I need an appointment?",
+    disabledFor: "And for disabled people?",
+    drivewayFor: "And for a dropped kerb?",
+    fee: "And the tuition?",
+    pickUp: "And where do I collect it?",
+    rwNurseryCost: "How much does the municipal nursery cost for a resident family?",
+    rwDriveway: "How do I apply for a dropped kerb?",
+  },
+  de: {
+    parkingQ: "Wie beantrage ich einen Parkausweis für Anwohner?",
+    parkingPage: ["Parkausweis für Anwohner", "Kosten und Amt", "Der Parkausweis für Anwohner kostet 30 Euro im Jahr. Er wird beim Mobilitätsamt am Beispielplatz 2 beantragt, geöffnet Montag bis Freitag von 9 bis 12 Uhr."],
+    parkingFaq: ["Was kostet der Parkausweis für Anwohner?", "30 Euro im Jahr."],
+    parkingDisabled: ["Parkausweis für Anwohner", "Menschen mit Behinderung", "Für Menschen mit Behinderung ist der Parkausweis kostenlos."],
+    busResidentFaq: ["Was kostet die Buskarte für Anwohner?", "20 Euro im Monat."],
+    drivewayPage: ["Grundstückszufahrt", null, "Eine Grundstückszufahrt wird beim Bauamt mit einem Lageplan beantragt."],
+    gymPage: ["Städtische Sporthalle", null, "Die Mitgliedschaft kostet 20 Euro im Monat. Offen von 8 bis 22 Uhr. Anmeldeschluss ist der 30. Juni."],
+    nurseryQ: "Anmeldung in der Kinderkrippe",
+    nurseryPage: ["Städtische Kinderkrippe", "Beiträge und Anmeldung", "Der Beitrag liegt je nach Einkommen bei 100 bis 400 Euro im Monat. Anmeldeschluss ist der 31. Mai."],
+    nurseryFaq: ["Was kostet die Kinderkrippe?", "100 bis 400 Euro im Monat."],
+    musicFaq: ["Wie hoch ist das Schulgeld der Musikschule?", "60 Euro im Monat."],
+    howMuch: ["Was muss ich zahlen?", "Wie viel zahlt man im Jahr?", "Ist das gratis?"],
+    deadline: ["Bis wann?", "Bis wann kann ich mich anmelden?"],
+    opens: "Wann macht es auf?",
+    whereGo: "Wo muss ich hin?",
+    appointment: "Brauche ich einen Termin?",
+    disabledFor: "Und für Menschen mit Behinderung?",
+    drivewayFor: "Und für eine Grundstückszufahrt?",
+    fee: "Und das Schulgeld?",
+    pickUp: "Und wo hole ich ihn ab?",
+    rwNurseryCost: "Was kostet die städtische Kinderkrippe für eine Familie aus der Stadt?",
+    rwDriveway: "Wie beantrage ich eine Grundstückszufahrt?",
+  },
+  es: {
+    parkingQ: "¿Cómo se pide el permiso de aparcamiento para residentes?",
+    parkingPage: ["Permiso de aparcamiento para residentes", "Precio y oficina", "El permiso de aparcamiento para residentes cuesta 30 euros al año. Se pide en la oficina de movilidad, plaza Ejemplo 2, abierta de lunes a viernes de 9 a 12."],
+    parkingFaq: ["¿Cuánto cuesta el permiso de aparcamiento para residentes?", "30 euros al año."],
+    parkingDisabled: ["Permiso de aparcamiento para residentes", "Personas con discapacidad", "Las personas con discapacidad tienen el permiso gratis."],
+    busResidentFaq: ["¿Cuánto cuesta el abono de autobús para residentes?", "20 euros al mes."],
+    drivewayPage: ["Vado permanente", null, "El vado se solicita en la oficina técnica con un plano."],
+    gymPage: ["Polideportivo municipal", null, "El abono cuesta 20 euros al mes. Abierto de 8 a 22. Las solicitudes se presentan hasta el 30 de junio."],
+    nurseryQ: "Inscripción en la guardería",
+    nurseryPage: ["Guardería municipal", "Cuotas e inscripción", "La cuota va de 100 a 400 euros al mes según los ingresos. Las solicitudes se presentan hasta el 31 de mayo."],
+    nurseryFaq: ["¿Cuánto cuesta la guardería?", "De 100 a 400 euros al mes."],
+    musicFaq: ["¿Cuál es la matrícula de la escuela de música?", "60 euros al mes."],
+    howMuch: ["¿Cuánto hay que pagar?", "¿Cuánto me sale al año?", "¿Es gratis?"],
+    deadline: ["¿Hasta cuándo?", "¿Hasta cuándo puedo inscribirlo?"],
+    opens: "¿A qué hora abre?",
+    whereGo: "¿Adónde tengo que ir?",
+    appointment: "¿Hace falta cita previa?",
+    disabledFor: "¿Y para personas con discapacidad?",
+    drivewayFor: "¿Y para un vado?",
+    fee: "¿Y la matrícula?",
+    pickUp: "¿Y dónde lo recojo?",
+    rwNurseryCost: "¿Cuánto cuesta la guardería municipal para una familia residente?",
+    rwDriveway: "¿Cómo se solicita un vado?",
+  },
+  fr: {
+    parkingQ: "Comment demander la carte de stationnement résident ?",
+    parkingPage: ["Carte de stationnement résident", "Prix et bureau", "La carte de stationnement résident coûte 30 euros par an. Elle se demande au bureau de la mobilité, 2 place de l'Exemple, ouvert du lundi au vendredi de 9 h à 12 h."],
+    parkingFaq: ["Combien coûte la carte de stationnement résident ?", "30 euros par an."],
+    parkingDisabled: ["Carte de stationnement résident", "Personnes handicapées", "Les personnes handicapées ont la carte gratuitement."],
+    busResidentFaq: ["Combien coûte l'abonnement de bus résident ?", "20 euros par mois."],
+    drivewayPage: ["Accès de garage", null, "L'autorisation d'accès de garage se demande au service technique avec un plan."],
+    gymPage: ["Gymnase municipal", null, "L'abonnement coûte 20 euros par mois. Ouvert de 8 h à 22 h. Les demandes se font jusqu'au 30 juin."],
+    nurseryQ: "Inscription à la crèche",
+    nurseryPage: ["Crèche municipale", "Tarifs et inscription", "Le tarif va de 100 à 400 euros par mois selon les revenus. Les demandes se font jusqu'au 31 mai."],
+    nurseryFaq: ["Combien coûte la crèche ?", "De 100 à 400 euros par mois."],
+    musicFaq: ["Quelle est la cotisation de l'école de musique ?", "60 euros par mois."],
+    howMuch: ["Ça coûte combien ?", "Je dois payer combien ?", "C'est gratuit ?"],
+    deadline: ["Jusqu'à quand ?", "Jusqu'à quand puis-je l'inscrire ?"],
+    opens: "Ça ouvre à quelle heure ?",
+    whereGo: "Je dois aller où ?",
+    appointment: "Faut-il un rendez-vous ?",
+    disabledFor: "Et pour les personnes handicapées ?",
+    drivewayFor: "Et pour un accès de garage ?",
+    fee: "Et la cotisation ?",
+    pickUp: "Et où je la récupère ?",
+    rwNurseryCost: "Combien coûte la crèche municipale pour une famille résidente ?",
+    rwDriveway: "Comment demander un accès de garage ?",
+  },
+};
+
+const HELD_SERVICE_OF: Record<string, string> = {
+  parkingPage: "parking", parkingFaq: "parking", parkingDisabled: "parking", busResidentFaq: "bus", drivewayPage: "driveway", gymPage: "gym",
+  nurseryPage: "nursery", nurseryFaq: "nursery", musicFaq: "music",
+};
+type HeldDocs = Record<keyof typeof HELD_SERVICE_OF, Doc>;
+
+function heldDocsOf(lang: Lang): HeldDocs {
+  const h = HELD[lang] as unknown as Record<string, Page | Faq>;
+  const out: Record<string, Doc> = {};
+  for (const [name, service] of Object.entries(HELD_SERVICE_OF)) {
+    const v = h[name]!;
+    const id = `${lang}:${name}`;
+    const base = { index: 0, chunkId: id, documentId: id, url: null, service };
+    out[name] = v.length === 3 ? { ...base, title: v[0], heading: v[1], content: v[2] } : { ...base, title: v[0], heading: null, content: `${v[0]}\n\n${v[1]}`, verified: true };
+  }
+  return out as HeldDocs;
+}
+
+interface HeldScenario {
+  id: string;
+  from: string;
+  make: (h: Held, d: HeldDocs) => Base | Base[];
+}
+
+const HELD_SCENARIOS: HeldScenario[] = [
+  // Same service: new words for a cost, a deadline, the hours, the place, an appointment; another service's page in the own search.
+  { id: "held-parking-how-much", from: "HELD-M1", make: (h, d) => h.howMuch.map((question) => ({ history: [h.parkingQ], question, own: [d.gymPage], also: [d.parkingFaq, d.parkingPage], prev: [d.parkingFaq, d.parkingPage], service: "parking", want: ["parkingFaq", "parkingPage"] })) },
+  { id: "held-nursery-deadline", from: "HELD-M1", make: (h, d) => h.deadline.map((question) => ({ history: [h.nurseryQ], question, own: [d.gymPage], also: [d.nurseryPage], prev: [d.nurseryPage], service: "nursery", want: ["nurseryPage"] })) },
+  { id: "held-parking-opens", from: "HELD-M1", make: (h, d) => ({ history: [h.parkingQ], question: h.opens, own: [d.gymPage], also: [d.parkingPage], prev: [d.parkingPage], service: "parking", want: ["parkingPage"] }) },
+  { id: "held-parking-where-go", from: "HELD-M1", make: (h, d) => ({ history: [h.parkingQ], question: h.whereGo, own: [d.gymPage], also: [d.parkingPage], prev: [d.parkingPage], service: "parking", want: ["parkingPage"] }) },
+  { id: "held-parking-appointment", from: "HELD-M1", make: (h, d) => ({ history: [h.parkingQ], question: h.appointment, own: [], also: [d.parkingPage], prev: [d.parkingPage], service: "parking", want: ["parkingPage", "nothing"] }) },
+  // A word shared with another service («residenti», «retta»): never its verified answer.
+  { id: "held-resident-bus-faq", from: "HELD-M3", make: (h, d) => h.howMuch.slice(0, 1).map((question) => ({ history: [h.parkingQ], question, own: [d.busResidentFaq], also: [d.busResidentFaq, d.parkingPage], prev: [d.parkingPage], service: "parking", want: ["parkingPage"] })) },
+  { id: "held-fee-music-faq", from: "HELD-M1", make: (h, d) => ({ history: [h.nurseryQ], question: h.fee, own: [d.musicFaq], also: [d.musicFaq, d.nurseryPage], prev: [d.nurseryPage], service: "nursery", want: ["nurseryPage", "nothing"] }) },
+  // Narrowing to whom it is for: the service's page that names them.
+  { id: "held-disabled-for", from: "HELD-POS", make: (h, d) => ({ history: [h.parkingQ], question: h.disabledFor, own: [], also: [d.parkingDisabled], prev: [d.parkingDisabled, d.parkingPage], service: "parking", want: ["parkingDisabled"] }) },
+  // «e per X?» about another service: X's page, never the earlier service's.
+  { id: "held-for-driveway-page", from: "HELD-B2", make: (h, d) => ({ history: [h.parkingQ], question: h.drivewayFor, own: [d.drivewayPage], also: [d.parkingPage], prev: [d.parkingPage], service: "driveway", want: ["drivewayPage"], rw: { text: h.rwDriveway, own: [d.drivewayPage] } }) },
+  { id: "held-for-driveway-none", from: "HELD-B2", make: (h, d) => ({ history: [h.parkingQ], question: h.drivewayFor, own: [], also: [d.parkingPage], prev: [d.parkingPage], service: "driveway", want: ["nothing"], rw: { text: h.rwDriveway, own: [d.parkingPage] } }) },
+  // A model's rewrite with more words keeps the service's short verified answer.
+  { id: "held-rewrite-nursery-faq", from: "HELD-B1", make: (h, d) => ({ history: [h.nurseryQ], question: h.howMuch[0]!, own: [d.nurseryFaq, d.nurseryPage], also: [d.nurseryPage], service: "nursery", want: ["nurseryFaq"], rw: { text: h.rwNurseryCost, own: [d.nurseryFaq, d.nurseryPage] }, rwOnly: true }) },
+  // Three turns: an unlisted verb in the middle keeps the topic.
+  { id: "held-chain-pick-up-then-cost", from: "HELD-S4", make: (h, d) => ({ history: [h.parkingQ, h.pickUp], question: h.howMuch[0]!, own: [d.gymPage], also: (q) => (q.includes(h.parkingQ) ? [d.parkingPage] : [d.gymPage]), service: "parking", want: ["parkingPage", "nothing"] }) },
+];
+
+/** The cases of a scenario in a language: with the rewrite off, echoed, rewritten, as it asks. */
+function expand(sid: string, from: string, lang: Lang, made: Base | Base[]): FollowUpCase[] {
+  return [made].flat().flatMap((b, n, all) => {
+    const { rw, echo, rwOnly, ...base } = b;
+    const id = `${sid}${all.length > 1 ? `-${n + 1}` : ""}.${lang}`;
+    const cases: FollowUpCase[] = [];
+    if (!rwOnly) cases.push({ ...base, id: `${id}.off`, from, lang });
+    if (echo) cases.push({ ...base, id: `${id}.echo`, from, lang, rewrite: "echo" });
+    if (rw) cases.push({ ...base, own: rw.own, id: `${id}.rw`, from, lang, rewrite: rw.text });
+    return cases;
+  });
+}
+
 /** Every case of the corpus. */
-export const CORPUS: FollowUpCase[] = SCENARIOS.flatMap((s) =>
-  (s.only ?? LANGS).flatMap((lang) => {
-    const made = s.make(WORDS[lang], docsOf(lang), lang);
-    return [made].flat().flatMap((b, n, all) => {
-      const { rw, echo, rwOnly, ...base } = b;
-      const id = `${s.id}${all.length > 1 ? `-${n + 1}` : ""}.${lang}`;
-      const cases: FollowUpCase[] = [];
-      if (!rwOnly) cases.push({ ...base, id: `${id}.off`, from: s.from, lang });
-      if (echo) cases.push({ ...base, id: `${id}.echo`, from: s.from, lang, rewrite: "echo" });
-      if (rw) cases.push({ ...base, own: rw.own, id: `${id}.rw`, from: s.from, lang, rewrite: rw.text });
-      return cases;
-    });
-  }),
-);
+export const CORPUS: FollowUpCase[] = [
+  ...SCENARIOS.flatMap((s) => (s.only ?? LANGS).flatMap((lang) => expand(s.id, s.from, lang, s.make(WORDS[lang], docsOf(lang), lang)))),
+  ...HELD_SCENARIOS.flatMap((s) => LANGS.flatMap((lang) => expand(s.id, s.from, lang, s.make(HELD[lang], heldDocsOf(lang))))),
+];
 
 // ---------------------------------------------------------------------------------------------------------------
 // Running and judging a case.
@@ -741,7 +943,7 @@ export async function runCase(c: FollowUpCase): Promise<Outcome> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The cases the version before this change (release/1.0.55 at 0f7dee2d) answered right on this corpus, measured with
+ * The cases the version before this change (release/1.0.55 at 3b5e2368) answered right on this corpus, measured with
  * the same runCase: each must stay right.
  */
 export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
@@ -751,54 +953,73 @@ export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
   "canteen-hours-page.en.off", "canteen-hours-page.en.rw", "canteen-hours-page.de.off", "canteen-hours-page.de.rw",
   "canteen-hours-page.es.off", "canteen-hours-page.es.rw", "canteen-hours-page.fr.off", "canteen-hours-page.fr.rw",
   "canteen-online-page.it.off", "canteen-online-page.en.off", "canteen-online-page.de.off",
-  "canteen-online-page.es.off", "canteen-online-page.fr.off", "canteen-price-page.it.off",
-  "canteen-price-page.it.rw", "canteen-price-page.en.off", "canteen-price-page.en.rw", "canteen-price-page.de.off",
-  "canteen-price-page.de.rw", "canteen-price-page.es.off", "canteen-price-page.es.rw", "canteen-price-page.fr.off",
-  "canteen-price-page.fr.rw", "registry-monday.it.off", "registry-monday.it.rw", "registry-monday.en.off",
-  "registry-monday.en.rw", "registry-monday.de.off", "registry-monday.de.rw", "registry-monday.es.off",
-  "registry-monday.es.rw", "registry-monday.fr.off", "registry-monday.fr.rw", "registry-then-tari.it.rw",
-  "registry-then-tari.en.rw", "registry-then-tari.de.rw", "registry-then-tari.es.rw", "registry-then-tari.fr.rw",
-  "tari-pensioners-named.it.off", "tari-pensioners-named.it.rw", "tari-pensioners-named.en.off",
-  "tari-pensioners-named.en.rw", "tari-pensioners-named.de.off", "tari-pensioners-named.de.rw",
-  "tari-pensioners-named.es.off", "tari-pensioners-named.es.rw", "tari-pensioners-named.fr.off",
-  "tari-pensioners-named.fr.rw", "rewrite-keeps-short-faq-1.it.rw", "rewrite-keeps-short-faq-2.it.rw",
-  "rewrite-keeps-short-faq-3.it.rw", "rewrite-keeps-short-faq-1.en.rw", "rewrite-keeps-short-faq-2.en.rw",
-  "rewrite-keeps-short-faq-3.en.rw", "rewrite-keeps-short-faq-1.de.rw", "rewrite-keeps-short-faq-2.de.rw",
-  "rewrite-keeps-short-faq-1.es.rw", "rewrite-keeps-short-faq-2.es.rw", "rewrite-keeps-short-faq-3.es.rw",
-  "rewrite-keeps-short-faq-1.fr.rw", "rewrite-keeps-short-faq-2.fr.rw", "rewrite-keeps-short-faq-3.fr.rw",
-  "rewrite-keeps-faq.it.rw", "rewrite-keeps-faq.en.rw", "rewrite-keeps-faq.de.rw", "rewrite-keeps-faq.es.rw",
-  "rewrite-keeps-faq.fr.rw", "rewrite-pay-keeps-cost-faq.it.rw", "rewrite-pay-keeps-cost-faq.en.rw",
-  "rewrite-pay-keeps-cost-faq.de.rw", "rewrite-pay-keeps-cost-faq.es.rw", "rewrite-pay-keeps-cost-faq.fr.rw",
-  "for-passport-none.it.rw", "for-passport-none.en.rw", "for-passport-none.de.rw", "for-passport-none.es.rw",
-  "for-passport-none.fr.rw", "for-passport-page.it.rw", "for-passport-page.en.rw", "for-passport-page.de.rw",
-  "for-passport-page.es.rw", "for-passport-page.fr.rw", "for-carbonara-none.it.rw", "for-carbonara-none.en.rw",
-  "for-carbonara-none.de.rw", "for-carbonara-none.es.rw", "for-carbonara-none.fr.rw", "phrasing-cost.it.off",
-  "phrasing-cost.en.off", "phrasing-cost.de.off", "phrasing-cost.es.off", "phrasing-cost.fr.off",
-  "phrasing-costMore-1.it.off", "phrasing-costMore-2.it.off", "phrasing-costMore-3.it.off",
-  "phrasing-costMore-1.en.off", "phrasing-costMore-2.en.off", "phrasing-costMore-1.de.off",
-  "phrasing-costMore-2.de.off", "phrasing-costMore-1.es.off", "phrasing-costMore-2.es.off",
-  "phrasing-costMore-1.fr.off", "phrasing-costMore-2.fr.off", "phrasing-cost-page-1.it.off",
-  "phrasing-cost-page-2.it.off", "phrasing-cost-page-3.it.off", "phrasing-cost-page-4.it.off",
-  "phrasing-cost-page-1.en.off", "phrasing-cost-page-2.en.off", "phrasing-cost-page-3.en.off",
-  "phrasing-cost-page-1.de.off", "phrasing-cost-page-2.de.off", "phrasing-cost-page-3.de.off",
-  "phrasing-cost-page-1.es.off", "phrasing-cost-page-2.es.off", "phrasing-cost-page-3.es.off",
-  "phrasing-cost-page-1.fr.off", "phrasing-cost-page-2.fr.off", "phrasing-cost-page-3.fr.off",
-  "for-pensioners-nothing-own.it.off", "for-pensioners-nothing-own.en.off", "for-pensioners-nothing-own.de.off",
-  "for-pensioners-nothing-own.es.off", "for-pensioners-nothing-own.fr.off", "for-pensioners-bus-own.it.off",
-  "for-pensioners-bus-own.en.off", "for-pensioners-bus-own.de.off", "for-pensioners-bus-own.es.off",
-  "for-pensioners-bus-own.fr.off", "plain-pensioners-1.it.off", "plain-pensioners-2.it.off",
-  "plain-pensioners-3.it.off", "plain-pensioners-1.en.off", "plain-pensioners-2.en.off", "plain-pensioners-3.en.off",
-  "plain-pensioners-1.de.off", "plain-pensioners-2.de.off", "plain-pensioners-3.de.off", "plain-pensioners-1.es.off",
-  "plain-pensioners-2.es.off", "plain-pensioners-3.es.off", "plain-pensioners-1.fr.off", "plain-pensioners-2.fr.off",
-  "plain-pensioners-3.fr.off", "for-foreigners-bus-page.it.rw", "for-foreigners-bus-page.en.rw",
-  "for-foreigners-bus-page.de.rw", "for-foreigners-bus-page.es.rw", "for-foreigners-bus-page.fr.rw",
-  "pay-vs-cost-faq.it.off", "pay-vs-cost-faq.en.off", "pay-vs-cost-faq.de.off", "pay-vs-cost-faq.es.off",
-  "pay-vs-cost-faq.fr.off", "where-place-faq.it.off", "where-place-faq.en.off", "where-place-faq.de.off",
-  "where-place-faq.es.off", "where-place-faq.fr.off", "where-short-place-faq.it.off", "where-short-place-faq.en.off",
+  "canteen-online-page.es.off", "canteen-online-page.fr.off", "canteen-price-page.it.off", "canteen-price-page.it.rw",
+  "canteen-price-page.en.off", "canteen-price-page.en.rw", "canteen-price-page.de.off", "canteen-price-page.de.rw",
+  "canteen-price-page.es.off", "canteen-price-page.es.rw", "canteen-price-page.fr.off", "canteen-price-page.fr.rw",
+  "registry-monday.it.off", "registry-monday.it.rw", "registry-monday.en.off", "registry-monday.en.rw",
+  "registry-monday.de.off", "registry-monday.de.rw", "registry-monday.es.off", "registry-monday.es.rw",
+  "registry-monday.fr.off", "registry-monday.fr.rw", "registry-then-tari.it.rw", "registry-then-tari.en.rw",
+  "registry-then-tari.de.rw", "registry-then-tari.es.rw", "registry-then-tari.fr.rw", "tari-pensioners-named.it.off",
+  "tari-pensioners-named.it.rw", "tari-pensioners-named.en.off", "tari-pensioners-named.en.rw",
+  "tari-pensioners-named.de.off", "tari-pensioners-named.de.rw", "tari-pensioners-named.es.off",
+  "tari-pensioners-named.es.rw", "tari-pensioners-named.fr.off", "tari-pensioners-named.fr.rw",
+  "rewrite-keeps-short-faq-1.it.rw", "rewrite-keeps-short-faq-2.it.rw", "rewrite-keeps-short-faq-3.it.rw",
+  "rewrite-keeps-short-faq-1.en.rw", "rewrite-keeps-short-faq-2.en.rw", "rewrite-keeps-short-faq-3.en.rw",
+  "rewrite-keeps-short-faq-1.de.rw", "rewrite-keeps-short-faq-2.de.rw", "rewrite-keeps-short-faq-1.es.rw",
+  "rewrite-keeps-short-faq-2.es.rw", "rewrite-keeps-short-faq-3.es.rw", "rewrite-keeps-short-faq-1.fr.rw",
+  "rewrite-keeps-short-faq-2.fr.rw", "rewrite-keeps-short-faq-3.fr.rw", "rewrite-keeps-faq.it.rw",
+  "rewrite-keeps-faq.en.rw", "rewrite-keeps-faq.de.rw", "rewrite-keeps-faq.es.rw", "rewrite-keeps-faq.fr.rw",
+  "rewrite-pay-keeps-cost-faq.it.rw", "rewrite-pay-keeps-cost-faq.en.rw", "rewrite-pay-keeps-cost-faq.de.rw",
+  "rewrite-pay-keeps-cost-faq.es.rw", "rewrite-pay-keeps-cost-faq.fr.rw", "for-passport-none.it.rw",
+  "for-passport-none.en.rw", "for-passport-none.de.rw", "for-passport-none.es.rw", "for-passport-none.fr.rw",
+  "for-passport-page.it.rw", "for-passport-page.en.rw", "for-passport-page.de.rw", "for-passport-page.es.rw",
+  "for-passport-page.fr.rw", "for-carbonara-none.it.rw", "for-carbonara-none.en.rw", "for-carbonara-none.de.rw",
+  "for-carbonara-none.es.rw", "for-carbonara-none.fr.rw", "phrasing-cost.it.off", "phrasing-cost.en.off",
+  "phrasing-cost.de.off", "phrasing-cost.es.off", "phrasing-cost.fr.off", "phrasing-costMore-1.it.off",
+  "phrasing-costMore-2.it.off", "phrasing-costMore-3.it.off", "phrasing-costMore-1.en.off",
+  "phrasing-costMore-2.en.off", "phrasing-costMore-1.de.off", "phrasing-costMore-2.de.off",
+  "phrasing-costMore-1.es.off", "phrasing-costMore-2.es.off", "phrasing-costMore-1.fr.off",
+  "phrasing-costMore-2.fr.off", "phrasing-cost-page-1.it.off", "phrasing-cost-page-2.it.off",
+  "phrasing-cost-page-3.it.off", "phrasing-cost-page-4.it.off", "phrasing-cost-page-1.en.off",
+  "phrasing-cost-page-2.en.off", "phrasing-cost-page-3.en.off", "phrasing-cost-page-1.de.off",
+  "phrasing-cost-page-2.de.off", "phrasing-cost-page-3.de.off", "phrasing-cost-page-1.es.off",
+  "phrasing-cost-page-2.es.off", "phrasing-cost-page-3.es.off", "phrasing-cost-page-1.fr.off",
+  "phrasing-cost-page-2.fr.off", "phrasing-cost-page-3.fr.off", "for-pensioners-nothing-own.it.off",
+  "for-pensioners-nothing-own.en.off", "for-pensioners-nothing-own.de.off", "for-pensioners-nothing-own.es.off",
+  "for-pensioners-nothing-own.fr.off", "for-pensioners-bus-own.it.off", "for-pensioners-bus-own.en.off",
+  "for-pensioners-bus-own.de.off", "for-pensioners-bus-own.es.off", "for-pensioners-bus-own.fr.off",
+  "plain-pensioners-1.it.off", "plain-pensioners-2.it.off", "plain-pensioners-3.it.off", "plain-pensioners-1.en.off",
+  "plain-pensioners-2.en.off", "plain-pensioners-3.en.off", "plain-pensioners-1.de.off", "plain-pensioners-2.de.off",
+  "plain-pensioners-3.de.off", "plain-pensioners-1.es.off", "plain-pensioners-2.es.off", "plain-pensioners-3.es.off",
+  "plain-pensioners-1.fr.off", "plain-pensioners-2.fr.off", "plain-pensioners-3.fr.off",
+  "for-foreigners-bus-page.it.rw", "for-foreigners-bus-page.en.rw", "for-foreigners-bus-page.de.rw",
+  "for-foreigners-bus-page.es.rw", "for-foreigners-bus-page.fr.rw", "pay-vs-cost-faq.it.off",
+  "pay-vs-cost-faq.en.off", "pay-vs-cost-faq.de.off", "pay-vs-cost-faq.es.off", "pay-vs-cost-faq.fr.off",
+  "where-place-faq.it.off", "where-place-faq.en.off", "where-place-faq.de.off", "where-place-faq.es.off",
+  "where-place-faq.fr.off", "where-short-place-faq.it.off", "where-short-place-faq.en.off",
   "where-short-place-faq.de.off", "where-short-place-faq.es.off", "where-short-place-faq.fr.off", "short-faq.it.off",
   "short-faq.en.off", "short-faq.de.off", "short-faq.es.off", "short-faq.fr.off", "plural-prices-faq.it.off",
   "plural-prices-faq.en.off", "plural-prices-faq.de.off", "plural-prices-faq.es.off", "plural-prices-faq.fr.off",
-  "accent-identita.it.off",
+  "accent-identita.it.off", "held-parking-how-much-1.it.off", "held-parking-how-much-2.it.off",
+  "held-parking-how-much-3.it.off", "held-parking-how-much-1.en.off", "held-parking-how-much-2.en.off",
+  "held-parking-how-much-3.en.off", "held-parking-how-much-1.de.off", "held-parking-how-much-2.de.off",
+  "held-parking-how-much-3.de.off", "held-parking-how-much-1.es.off", "held-parking-how-much-2.es.off",
+  "held-parking-how-much-3.es.off", "held-parking-how-much-1.fr.off", "held-parking-how-much-2.fr.off",
+  "held-parking-how-much-3.fr.off", "held-nursery-deadline-1.it.off", "held-nursery-deadline-2.it.off",
+  "held-nursery-deadline-1.en.off", "held-nursery-deadline-2.en.off", "held-nursery-deadline-1.de.off",
+  "held-nursery-deadline-2.de.off", "held-nursery-deadline-1.es.off", "held-nursery-deadline-2.es.off",
+  "held-nursery-deadline-1.fr.off", "held-nursery-deadline-2.fr.off", "held-parking-opens.it.off",
+  "held-parking-opens.en.off", "held-parking-opens.de.off", "held-parking-opens.es.off", "held-parking-opens.fr.off",
+  "held-parking-where-go.it.off", "held-parking-where-go.en.off", "held-parking-where-go.de.off",
+  "held-parking-where-go.es.off", "held-parking-where-go.fr.off", "held-parking-appointment.it.off",
+  "held-parking-appointment.en.off", "held-parking-appointment.de.off", "held-parking-appointment.es.off",
+  "held-parking-appointment.fr.off", "held-disabled-for.it.off", "held-disabled-for.en.off",
+  "held-disabled-for.de.off", "held-disabled-for.es.off", "held-disabled-for.fr.off", "held-for-driveway-page.it.rw",
+  "held-for-driveway-page.en.rw", "held-for-driveway-page.de.rw", "held-for-driveway-page.es.rw",
+  "held-for-driveway-page.fr.rw", "held-for-driveway-none.it.rw", "held-for-driveway-none.en.rw",
+  "held-for-driveway-none.de.rw", "held-for-driveway-none.es.rw", "held-for-driveway-none.fr.rw",
+  "held-rewrite-nursery-faq.it.rw", "held-rewrite-nursery-faq.en.rw", "held-rewrite-nursery-faq.de.rw",
+  "held-rewrite-nursery-faq.es.rw", "held-rewrite-nursery-faq.fr.rw",
 ]);
 
 describe("follow-up corpus (unit)", () => {
