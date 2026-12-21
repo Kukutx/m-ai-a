@@ -15,13 +15,14 @@
 - **Law texts: a right sentence on an article read is no longer taken out for how it states its numbers or names its act.**
   - The numbers an article states are its own: not its commi numbers, the references it makes («ai sensi dell'articolo 7, comma 3»), its update notes, the date of an act it cites, nor «una»; «un anno» states 1. Shapes that are always references («2016/679», «22 gennaio 2008, n. 37», «n. 12 del 2015», a regional law's number) state no number.
   - A sentence's numbers and dates are compared with the passages its own references match, and with the passages it cites only when it names no law.
-  - A counting word from two to ten is a number only next to a unit («entro tre giorni», «cinque euro»), not in «le due parti».
+  - A counting word from two to ten is a number («servono due testimoni», «in tre rate», «dei due terzi», «entro i tre giorni») except when it counts the things it names after an article, with no unit or quantity word («le due parti», «i tre moduli»).
   - An act's own date after its name («il regolamento anagrafico del 1989») is no claim.
   - A sentence that repeats what an article read says of another article («nei casi previsti dall'art. 24», after art. 25 that says so) stays; one that says what the other article provides, unread, still goes.
-  - An act named only by its number and year («D.M. 37/2008», «decreto 36/2023») stays when a page or an article the sentence relies on names it the same way; an act the reader does not know stays when the cited article's title names it.
+  - An act named only by its number and year («D.M. 37/2008», «decreto 36/2023») stays when a page or an article the sentence relies on names it the same way; «decreto 36/2023» is the act read, or named by the organisation's page («D.Lgs. 36/2023», «codice dei contratti pubblici»), with that number and year; an act the reader does not know stays when the cited article's title names it.
   - A link to an article on normattiva.it names that article: the words around it are checked against it, and its address is neither a reference nor a number.
-  - The «taken from normattiva.it» line is only the server's own words or the site with its links; a sentence that points to the site is judged as law.
-  - How many sentences with a number but no law an answer that relies on a law keeps is logged (`unchecked`, a count, no text).
+  - The «taken from normattiva.it» line is only the server's own words or the site with its links; a sentence that points to the site is judged as law. The line whose own words name or cite an article read is law: it stays with the sentence it stands for.
+  - A sentence that repeats what an article read says of another keeps a word that turns or narrows it («non», «mai», «senza», «solo», «salvo», «entro», «dopo» …) only when the article's line says it too: «non è mai ammesso» of what the article says «è ammesso» goes.
+  - How many sentences with a number but no law an answer that relies on a law keeps is logged (`unchecked`, a count, no text); numbers the organisation's page they cite states (its hours, fees) are not counted.
 - **Law texts: decrees of the President of the Council of Ministers are read from their page.** The open-data API refuses their addresses, as it does those of decrees of the President of the Republic; a refusal no longer pauses the API for everyone.
 - **Law texts: an article page whose blocks never end is read in linear time.** Each comma without its end runs to the next comma.
 
