@@ -95,6 +95,81 @@ describe("the full-screen panel follows the visible part of the page (1.0.55)", 
     expect(panel.classList.contains("ga-vv")).toBe(false);
   });
 
+  it("an offset Safari keeps after the keyboard has gone is not followed, and one larger than the room lost is cut to it", async () => {
+    const panel = document.createElement("div");
+    const stop = fitViewport(panel, () => conversation(700), () => true);
+    vv.height = 420;
+    vv.offsetTop = 500;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    // 380px lost to the keyboard: the panel's top never goes lower than that, its bottom stays on the window's.
+    expect(panel.style.getPropertyValue("--ga-vv-top")).toBe("380px");
+    // The keyboard gone, the height back, the offset still reported: the panel is the window's again.
+    vv.height = 800;
+    vv.offsetTop = 24;
+    panel.dispatchEvent(new Event("focusout"));
+    await frame();
+    expect(panel.classList.contains("ga-vv")).toBe(false);
+    expect(panel.style.getPropertyValue("--ga-vv-top")).toBe("");
+    stop();
+  });
+
+  it("the keyboard closing and a turned phone are looked at again without a viewport event", async () => {
+    const panel = document.createElement("div");
+    const stop = fitViewport(panel, () => null, () => true);
+    vv.height = 420;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    expect(panel.classList.contains("ga-vv")).toBe(true);
+    // Turned: the window's own size changes, the viewport sends nothing.
+    Object.defineProperty(window, "innerHeight", { value: 420, configurable: true });
+    window.dispatchEvent(new Event("resize"));
+    await frame();
+    expect(panel.classList.contains("ga-vv")).toBe(false);
+    stop();
+    // Closed: neither is followed any more.
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+    window.dispatchEvent(new Event("resize"));
+    panel.dispatchEvent(new Event("focusout"));
+    await frame();
+    expect(panel.classList.contains("ga-vv")).toBe(false);
+  });
+
+  it("a panel not full screen and a zoomed page keep their conversation where the visitor left it", async () => {
+    const panel = document.createElement("div");
+    // 5px above the end: close enough to count as read to the end, but nothing of the panel changes.
+    const body = conversation(695);
+    let full = false;
+    const stop = fitViewport(panel, () => body, () => full);
+    vv.height = 420;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    await frame();
+    expect(body.scrollTop).toBe(695);
+    full = true;
+    vv.scale = 2;
+    vv.dispatchEvent(new Event("scroll"));
+    await frame();
+    await frame();
+    expect(body.scrollTop).toBe(695);
+    stop();
+  });
+
+  it("a conversation at its end is put back there once more after the layout has settled", async () => {
+    const panel = document.createElement("div");
+    const body = conversation(700);
+    const stop = fitViewport(panel, () => body, () => true);
+    vv.height = 420;
+    vv.dispatchEvent(new Event("resize"));
+    await frame();
+    expect(body.scrollTop).toBe(1000);
+    // Something grew after the first correction (the notice folding, a late reflow).
+    Object.defineProperty(body, "scrollHeight", { value: 1200, configurable: true });
+    await frame();
+    expect(body.scrollTop).toBe(1200);
+    stop();
+  });
+
   it("a browser without visualViewport: nothing to follow", () => {
     Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
     const panel = document.createElement("div");

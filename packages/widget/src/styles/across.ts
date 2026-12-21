@@ -22,10 +22,14 @@ export const ACROSS = /* css */ `
 /* Room for the conversation (1.0.55): on a window under 600px high, and in the full-screen panel while the visitor writes
    (a phone's keyboard is open), the AI notice folds behind the same button. The full-screen panel is as high as the
    visible part of the page: 100dvh, and with a keyboard open the visual viewport (viewport-fit.ts), so the message
-   box stays above the keyboard. Keep the full-screen query in sync with FULLSCREEN in app.ts. */
+   box stays above the keyboard. Full screen, the height does not animate (a conversation kept at its end would slip
+   while it did), and the message box grows at most to what leaves the header, the send button and a little of the
+   conversation in view (a landscape phone with its keyboard open has 160-240px). Keep the full-screen query in sync
+   with FULLSCREEN in app.ts. */
 @media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
 @media (max-width:640px),(max-height:500px){
-  .ga-panel:not(.ga-inline){height:100dvh}
+  .ga-panel:not(.ga-inline){height:100dvh;transition-property:opacity,transform}
+  .ga-panel:not(.ga-inline) .ga-input{max-height:max(36px,min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
   .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
   @supports selector(:has(a)){.ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
     .ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}}

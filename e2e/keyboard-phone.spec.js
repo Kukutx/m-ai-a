@@ -1,4 +1,4 @@
-import { expect, seed, test } from "./helpers.js";
+import { answeringAssistant, expect, seed, test } from "./helpers.js";
 
 // A phone's keyboard (1.0.55). Chromium here cannot open a real one: it is played by a visual viewport the test shrinks
 // (what Safari on iOS and Chrome on Android do), and by a shorter window. Not a real device.
@@ -79,4 +79,78 @@ test("a window under 600 px high keeps the notice behind its button, and the but
   await fold.click();
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(panel.locator(".ga-disclaimer")).toBeVisible();
+});
+
+/** How far the conversation is from its end, in px. */
+const fromEnd = (panel) => panel.locator(".ga-body").evaluate((b) => Math.round(b.scrollHeight - b.scrollTop - b.clientHeight));
+
+test("a long conversation read to its end stays at its end while the keyboard opens and closes", async ({ page }) => {
+  await page.addInitScript(fakeViewport);
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  const panel = page.locator(".ga-panel");
+  await expect(panel).toHaveClass(/ga-open/);
+  await panel.getByRole("textbox").last().click();
+  // A conversation much longer than the screen, read to its end.
+  await panel.locator(".ga-body").evaluate((b) => {
+    for (let i = 0; i < 14; i++) {
+      const line = document.createElement("p");
+      line.style.cssText = "height:120px;margin:0";
+      line.textContent = `Message ${i + 1}`;
+      b.appendChild(line);
+    }
+    b.style.scrollBehavior = "auto";
+    b.scrollTop = b.scrollHeight;
+    b.style.scrollBehavior = "";
+  });
+  expect(await fromEnd(panel)).toBeLessThan(8);
+  const height = await page.evaluate(() => innerHeight);
+  await page.evaluate(([v]) => window.__keyboard(v, 0), [Math.round(height * 0.5)]);
+  // Past any height animation (the panel's was 200 ms): the last message still in view.
+  await page.waitForTimeout(500);
+  expect(await panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(Math.round(height * 0.5));
+  expect(await fromEnd(panel)).toBeLessThan(8);
+  await page.evaluate(([h]) => window.__keyboard(h, 0), [height]);
+  await page.waitForTimeout(500);
+  expect(await panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(height);
+  expect(await fromEnd(panel)).toBeLessThan(8);
+});
+
+test.describe("a landscape phone with its keyboard open", () => {
+  let town;
+  test.beforeAll(async ({ request }) => {
+    town = await answeringAssistant(request);
+  });
+  test.afterAll(async ({ request }) => {
+    await town?.remove(request);
+  });
+
+  for (const preset of ["default", "institutional"]) {
+    test(`${preset}: a question of many lines leaves the header and the send button in view at 160-240 px`, async ({ page }) => {
+      const w = await town.widget(page.request, { preset });
+      await page.addInitScript(fakeViewport);
+      await page.setViewportSize({ width: 800, height: 400 });
+      await page.goto(`/demo?widget=${w.id}`);
+      await page.getByRole("button", { name: "Virtual assistant" }).click();
+      const panel = page.locator(".ga-panel");
+      await expect(panel).toHaveClass(/ga-open/);
+      const input = panel.getByRole("textbox").last();
+      await input.fill(Array.from({ length: 9 }, (_, i) => `Line ${i + 1} of a long question`).join("\n"));
+      for (const visible of [160, 200, 240]) {
+        await page.evaluate(([v]) => window.__keyboard(v, 0), [visible]);
+        await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(visible);
+        const fit = await panel.evaluate((p) => {
+          const r = p.getBoundingClientRect();
+          const send = p.querySelector(".ga-send").getBoundingClientRect();
+          const head = p.querySelector(".ga-header").getBoundingClientRect();
+          const field = p.querySelector(".ga-input").getBoundingClientRect();
+          return { bottom: r.bottom, send: send.bottom, sendTop: send.top, head: head.bottom, field: field.height };
+        });
+        expect(fit.send, `${visible}px`).toBeLessThanOrEqual(fit.bottom + 0.5);
+        expect(fit.sendTop, `${visible}px`).toBeGreaterThanOrEqual(fit.head);
+        // The box still shows at least a line of what is being written.
+        expect(fit.field, `${visible}px`).toBeGreaterThanOrEqual(24);
+      }
+    });
+  }
 });
