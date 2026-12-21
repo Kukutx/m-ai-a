@@ -211,6 +211,20 @@ export const ATTRIBUTE_WORDS: Readonly<Record<string, Readonly<Record<string, re
 };
 
 /**
+ * A follow-up that starts with one of these ("e per i pensionati?", "and for students?", "e se sono straniero?")
+ * narrows the earlier request to whom or what case it is for, rather than asking about another subject: the earlier
+ * service's page stays with it (runs/assist.ts). `lead` may come before (and, but). Lowercase, also without accents.
+ */
+export const QUALIFIER_WORDS: Readonly<Record<string, { lead: readonly string[]; words: readonly string[] }>> = {
+  it: { lead: ["e", "ed", "ma"], words: ["per", "se", "nel", "nei", "in"] },
+  en: { lead: ["and", "but"], words: ["for", "if", "in"] },
+  es: { lead: ["y", "e", "pero"], words: ["para", "si", "en"] },
+  fr: { lead: ["et", "mais"], words: ["pour", "si", "en"] },
+  de: { lead: ["und", "aber"], words: ["für", "fur", "wenn", "falls", "bei"] },
+  pt: { lead: ["e", "mas"], words: ["para", "se", "em"] },
+};
+
+/**
  * The keyword search's own, shorter list (questions only; documents keep every word). Its filter
  * "more than a third of the question's words" is tuned to it: without more fillers one word passes
  * it more easily, so "che tempo fa domani?" found pages on the "temporaneo" use of sports halls. The

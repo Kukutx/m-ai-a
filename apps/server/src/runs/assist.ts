@@ -3,7 +3,7 @@ import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { Logger } from "pino";
 import { questionPart } from "../knowledge/answerText.js";
 import { coversPassage } from "../knowledge/retrieve.js";
-import { ATTRIBUTE_WORDS } from "../knowledge/stopwords.js";
+import { ATTRIBUTE_WORDS, QUALIFIER_WORDS } from "../knowledge/stopwords.js";
 import { sameWord } from "../knowledge/relevance.js";
 import { cjkPairs, foldLanguage, queryParts, queryTokens, searchTokens, stripAccents, termMatches } from "../knowledge/tokenize.js";
 import { languageName, type Language } from "../i18n/messages.js";
@@ -175,6 +175,15 @@ function askedIn(question: string): Asked {
   return { subject: [...new Set([...subject, ...queryParts(question).cjk.flatMap(cjkPairs)])], kinds, language };
 }
 
+/** Whether a follow-up narrows the earlier request ("e per i pensionati?"; QUALIFIER_WORDS): its first word, or the one after a lead. */
+function narrows(question: string): boolean {
+  const tokens = searchTokens(question).map(stripAccents);
+  return Object.values(QUALIFIER_WORDS).some(({ lead, words }) => {
+    const i = tokens[0] !== undefined && lead.includes(tokens[0]) ? 1 : 0;
+    return tokens[i] !== undefined && words.includes(tokens[i]!);
+  });
+}
+
 /** The words of a question that name a subject (askedIn). */
 const subjectWords = (question: string): string[] => askedIn(question).subject;
 
@@ -238,7 +247,10 @@ export interface TurnPassages {
  * PagoPA?" after the identity card's price): its own passages only, quotes judged on its words alone. Otherwise it goes
  * on with the earlier topic, which then gives only its passages that name the follow-up's subject themselves and are
  * of the same service ("e per i pensionati?" after the waste tax's reductions: a passage of those pages that names
- * pensioners), first, then the follow-up's own; never one that does not name it ("e la carbonara?").
+ * pensioners), first, then the follow-up's own; never one that does not name it ("e la carbonara?"). One that narrows
+ * the earlier request ("e per gli stranieri?", "and for students?"; narrows) and finds none that names it keeps two
+ * ordinary passages of the earlier service: after its own that name it elsewhere (then quoted by its words alone), else
+ * first. That is the path of a follow-up no model rewrote (rewrite off, failed, timed out or unchanged).
  *
  * A follow-up that only asks about the earlier topic ("e quanto costa?", "e gli orari?", "posso farla online?", "and
  * the price?") or asks nothing of its own goes on with it as before: first the passages of the second search that hold
@@ -290,8 +302,18 @@ export async function turnPassages(
   if (asked.subject.length) {
     const about = holdsSame(asked.subject, asked.language, aboutText);
     const names = holdsSame(asked.subject, asked.language);
-    if (own.some((x) => about(x) && !topic.has(x.documentId)) && !topicPassages.some((x) => about(x) || names(x))) return { sources: renumbered(mine), also: null, earlierOnly: 0 };
     const first = found.filter((x) => names(x) && ofService(x) && fits(x));
+    // Narrowing the earlier request with nothing of it that names the case: the earlier service's page stays, after
+    // the follow-up's own passages that name it elsewhere (then quoted by its words alone), else first.
+    const page = !first.length && narrows(p.question) ? found.filter((x) => !x.verified && ofService(x)).slice(0, EARLIER_MOST) : [];
+    if (page.length) {
+      const ownFirst = mine.some((x) => names(x) && !ofService(x));
+      const sources = ownFirst ? merged([...mine.slice(0, PASSAGES - page.length), ...page], queryTokens(p.question)) : merged([...page, ...mine], queryTokens(also));
+      const theirs = new Set(mine.flatMap((x) => [x, ...(x.copies ?? [])]).map(passageKey));
+      const earlierOnly = sources.filter((x) => ![x, ...(x.copies ?? [])].some((c) => theirs.has(passageKey(c)))).length;
+      return { sources, also: ownFirst ? null : also, earlierOnly };
+    }
+    if (own.some((x) => about(x) && !topic.has(x.documentId)) && !topicPassages.some((x) => about(x) || names(x))) return { sources: renumbered(mine), also: null, earlierOnly: 0 };
     return first.length ? { sources: merged([...first, ...mine], queryTokens(also)), also, earlierOnly: 0 } : ownOnly({ also });
   }
   const first = found.filter((x) => holdsOwn(x) && fits(x));

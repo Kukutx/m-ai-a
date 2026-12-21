@@ -447,6 +447,42 @@ describe("short follow-ups (unit)", () => {
     }
   });
 
+  it("keeps the earlier service's page for a follow-up that narrows the earlier request, also when nothing of it names the case", async () => {
+    const PREVIOUS = "Agevolazioni TARI";
+    const reductions = passage("reductions", "Riduzione del 30% per i pensionati che vivono da soli.", { documentId: "doc_reductions", title: "Agevolazioni TARI" });
+    const other = passage("other", "Riduzione per il compostaggio domestico.", { documentId: "doc_reductions", title: "Agevolazioni TARI", heading: "Compostaggio" });
+    // The service's own verified answer about how to ask for them: no answer about foreigners, never in its place.
+    const howTo = passage("howTo", "Agevolazioni TARI: come si chiedono?\n\nCon il modulo online.", { documentId: "doc_howto", title: "Agevolazioni TARI: come si chiedono?", verified: true });
+    // A page of another service the search with the earlier question finds too: not the service's page.
+    const lamp = passage("lamp", "Domanda di luce votiva al cimitero.", { documentId: "doc_lamp", title: "Luce votiva" });
+    const lists = (own: SourcePassage[]) => ({ [own.length ? "E per gli stranieri?" : "-"]: own, [`${PREVIOUS} E per gli stranieri?`]: [reductions, lamp, howTo, other], [PREVIOUS]: [reductions, other] });
+    const ask = (own: SourcePassage[], question = "E per gli stranieri?") => {
+      const s = stub(lists(own));
+      return turnPassages(s.find, s.findWords, { query: question, question, history: history(PREVIOUS) });
+    };
+    // Nothing names foreigners: the waste tax's page, judged with the earlier question too (a model says what it lacks).
+    const none = await ask([]);
+    expect([none.sources.map((x) => x.chunkId), none.also, none.earlierOnly]).toEqual([["reductions", "other"], `${PREVIOUS} E per gli stranieri?`, 2]);
+    // Pages of other services that name them: those first, judged by the follow-up's words alone, and the waste tax's
+    // page still has its two places.
+    const desks = ["a", "b", "c", "d", "e"].map((k) => passage(`desk_${k}`, `Lo sportello ${k} aiuta i cittadini stranieri.`, { documentId: `doc_desk_${k}`, title: `Sportello ${k}` }));
+    const some = await ask(desks);
+    expect([some.sources.map((x) => x.chunkId), some.also]).toEqual([["desk_a", "desk_b", "desk_c", "desk_d", "reductions", "other"], null]);
+    // Not narrowing («e gli stranieri?», «e la carbonara?»): nothing of the waste tax.
+    const s = stub({ [`${PREVIOUS} E gli stranieri?`]: [reductions, other], [PREVIOUS]: [reductions, other] });
+    expect((await turnPassages(s.find, s.findWords, { query: "E gli stranieri?", question: "E gli stranieri?", history: history(PREVIOUS) })).sources).toEqual([]);
+    // «per» further on is no narrowing: «Posso pagare la TARI per il negozio?» after the identity card is the waste tax.
+    const CARD = "Quanto costa la carta d'identità elettronica?";
+    const SHOP = "Posso pagare la TARI per il negozio?";
+    const card = passage("card", "La carta d'identità elettronica costa 22,21 euro.", { documentId: "doc_card", title: "Carta d'identità elettronica" });
+    const tari = passage("tari", "La TARI si paga con l'avviso PagoPA.", { documentId: "doc_tari", title: "TARI - Tassa sui rifiuti" });
+    const t = stub({ [SHOP]: [tari], [`${CARD} ${SHOP}`]: [card, tari], [CARD]: [card] });
+    expect((await turnPassages(t.find, t.findWords, { query: SHOP, question: SHOP, history: history(CARD) })).sources.map((x) => x.chunkId)).toEqual(["tari"]);
+    // In English too.
+    const e = stub({ ["Waste tax reductions And for students?"]: [passage("waste", "Reductions for families.", { documentId: "doc_waste", title: "Waste tax reductions" })], ["Waste tax reductions"]: [passage("waste", "Reductions for families.", { documentId: "doc_waste", title: "Waste tax reductions" })] });
+    expect((await turnPassages(e.find, e.findWords, { query: "And for students?", question: "And for students?", history: history("Waste tax reductions") })).sources.map((x) => x.chunkId)).toEqual(["waste"]);
+  });
+
   it("goes on with the earlier topic for a follow-up that asks about it: cost, hours, online, a deadline, in another language", async () => {
     const CANTEEN = "Iscrizione mensa scolastica";
     const page = { documentId: "doc_canteen", title: "Mensa scolastica" };
@@ -745,6 +781,8 @@ describe.skipIf(!DB)("short follow-ups (postgres)", () => {
     const [, cited] = await converse(REGISTRY, "e il modulo?");
     expect(cited!.unanswered).toBe(false);
   });
+
+  // Many conversations in the preview and in the widget: more time than one question.
   it("in answers that only quote, gives a verified answer only when the follow-up asks its subject, and goes on with the topic for one that asks about it", async () => {
     const pages = (await admin("POST", "/sources", { name: "Servizi", type: "manual" }, 201)).id as string;
     for (const page of [
@@ -875,5 +913,5 @@ describe.skipIf(!DB)("short follow-ups (postgres)", () => {
       expect(said!.cited).toEqual(["Carta d'identità elettronica"]);
     }
     expect(pay!.answer).toContain("Il pagamento si fa allo sportello");
-  });
+  }, 60_000);
 });
