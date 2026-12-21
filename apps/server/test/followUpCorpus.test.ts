@@ -846,6 +846,218 @@ const HELD_SCENARIOS: HeldScenario[] = [
   { id: "held-chain-pick-up-then-cost", from: "HELD-S4", make: (h, d) => ({ history: [h.parkingQ, h.pickUp], question: h.howMuch[0]!, own: [d.gymPage], also: (q) => (q.includes(h.parkingQ) ? [d.parkingPage] : [d.gymPage]), service: "parking", want: ["parkingPage", "nothing"] }) },
 ];
 
+// ---------------------------------------------------------------------------------------------------------------
+// Third set, written apart from both sets above: bulky waste collection and a civil wedding (with a weekly market, a
+// school bus and glass collection beside them), new words for a fee, booking, a deadline, the place and the days, and
+// follow-ups that really go to another service. The same rules.
+
+interface Third {
+  bulkyQ: string;
+  bulkyPage: Page;
+  marketPage: Page;
+  marketFaq: Faq;
+  weddingQ: string;
+  weddingPage: Page;
+  weddingFaq: Faq;
+  schoolBusPage: Page;
+  glassPage: Page;
+  nurseryAgesPage: Page;
+  tariInstalments: Page;
+  // Follow-ups.
+  fee: string;
+  book: string;
+  items: string;
+  sunday: string;
+  advance: string;
+  room: string;
+  saturday: string;
+  glass: string;
+  cardCost: string;
+  age: string;
+  instalments: string;
+  // A model's rewrites.
+  rwGlass: string;
+  rwAdvance: string;
+}
+
+const THIRD: Record<Lang, Third> = {
+  it: {
+    bulkyQ: "Come funziona il ritiro degli ingombranti a domicilio?",
+    bulkyPage: ["Ritiro ingombranti a domicilio", "Come funziona", "Il ritiro degli ingombranti è gratuito fino a 5 pezzi; oltre si pagano 10 euro a pezzo. Si prenota al numero verde. Il camion passa dal lunedì al sabato, mai la domenica."],
+    marketPage: ["Mercato settimanale", null, "Il posteggio al mercato costa 15 euro al giorno e si prenota allo sportello attività produttive. Il mercato si tiene la domenica in piazza."],
+    marketFaq: ["Il mercato del sabato dove si tiene?", "In piazza Esempio, dalle 8 alle 13."],
+    weddingQ: "Matrimonio civile in municipio",
+    weddingPage: ["Matrimonio civile", "Prenotazione e sala", "Il matrimonio civile si celebra nella sala consiliare del municipio. La data si prenota almeno tre mesi prima all'ufficio di stato civile."],
+    weddingFaq: ["Quanto costa sposarsi in municipio di sabato?", "Nei giorni feriali è gratuito, il sabato costa 300 euro."],
+    schoolBusPage: ["Scuolabus", null, "Le iscrizioni allo scuolabus si fanno entro il 30 giugno, con almeno un mese di anticipo sull'inizio della scuola."],
+    glassPage: ["Raccolta del vetro", null, "Il vetro va nella campana verde, senza tappi né sacchetti."],
+    nurseryAgesPage: ["Asilo nido comunale", "Chi può iscriversi", "Il nido accoglie i bambini dai 3 mesi ai 3 anni."],
+    tariInstalments: ["TARI - Tassa sui rifiuti", "Rate", "La TARI si paga in due rate, a luglio e a dicembre, oppure in un'unica soluzione."],
+    fee: "C'è da pagare qualcosa?",
+    book: "Come lo prenoto?",
+    items: "Quanti pezzi posso lasciare?",
+    sunday: "Passano anche la domenica?",
+    advance: "Con quanto anticipo bisogna prenotare?",
+    room: "In quale sala si fa?",
+    saturday: "E di sabato?",
+    glass: "E la raccolta del vetro?",
+    cardCost: "E quanto costa la carta d'identità?",
+    age: "Fino a che età li prendono?",
+    instalments: "Si può rateizzare?",
+    rwGlass: "Come funziona la raccolta del vetro?",
+    rwAdvance: "Con quanto anticipo si prenota il matrimonio civile in municipio?",
+  },
+  en: {
+    bulkyQ: "How does bulky waste collection from home work?",
+    bulkyPage: ["Bulky waste collection", "How it works", "Bulky waste collection is free for up to 5 items; beyond that it is 10 euros per item. Book it on the free phone line. The truck comes Monday to Saturday, never on Sundays."],
+    marketPage: ["Weekly market", null, "A market stall costs 15 euros a day and is booked at the business desk. The market is held on Sundays in the square."],
+    marketFaq: ["Where is the Saturday market held?", "In Example Square, from 8 am to 1 pm."],
+    weddingQ: "Civil wedding at the town hall",
+    weddingPage: ["Civil wedding", "Booking and room", "Civil weddings are held in the council chamber of the town hall. The date is booked at least three months ahead at the registry office."],
+    weddingFaq: ["How much does a Saturday wedding at the town hall cost?", "Free on weekdays, 300 euros on Saturdays."],
+    schoolBusPage: ["School bus", null, "School bus enrolment closes on 30 June, at least a month ahead of the school year."],
+    glassPage: ["Glass collection", null, "Glass goes in the green bank, without caps or bags."],
+    nurseryAgesPage: ["Municipal nursery", "Who can enrol", "The nursery takes children from 3 months to 3 years."],
+    tariInstalments: ["Waste tax", "Instalments", "The waste tax is paid in two instalments, in July and December, or in one payment."],
+    fee: "Do I have to pay anything?",
+    book: "How do I book it?",
+    items: "How many items can I put out?",
+    sunday: "Do they also come on Sundays?",
+    advance: "How far ahead do we need to book?",
+    room: "Which room is it in?",
+    saturday: "And on a Saturday?",
+    glass: "And glass collection?",
+    cardCost: "And how much is the identity card?",
+    age: "Up to what age do they take them?",
+    instalments: "Can I spread the payments?",
+    rwGlass: "How does glass collection work?",
+    rwAdvance: "How far ahead must a civil wedding at the town hall be booked?",
+  },
+  de: {
+    bulkyQ: "Wie funktioniert die Sperrmüllabholung zu Hause?",
+    bulkyPage: ["Sperrmüllabholung", "So funktioniert es", "Die Sperrmüllabholung ist bis zu 5 Teile kostenlos, darüber kostet jedes Teil 10 Euro. Man meldet sie über die kostenlose Hotline an. Das Fahrzeug kommt montags bis samstags, nie sonntags."],
+    marketPage: ["Wochenmarkt", null, "Ein Marktstand kostet 15 Euro am Tag und wird beim Gewerbeamt reserviert. Der Markt findet sonntags auf dem Platz statt."],
+    marketFaq: ["Wo findet der Samstagsmarkt statt?", "Auf dem Beispielplatz, von 8 bis 13 Uhr."],
+    weddingQ: "Standesamtliche Trauung im Rathaus",
+    weddingPage: ["Standesamtliche Trauung", "Reservierung und Saal", "Die standesamtliche Trauung findet im Ratssaal des Rathauses statt. Der Termin wird mindestens drei Monate vorher beim Standesamt reserviert."],
+    weddingFaq: ["Was kostet eine Trauung im Rathaus am Samstag?", "Werktags kostenlos, samstags 300 Euro."],
+    schoolBusPage: ["Schulbus", null, "Die Anmeldung zum Schulbus endet am 30. Juni, mindestens einen Monat vor Schulbeginn."],
+    glassPage: ["Altglassammlung", null, "Altglas kommt in den grünen Container, ohne Deckel und Tüten."],
+    nurseryAgesPage: ["Städtische Kinderkrippe", "Wer aufgenommen wird", "Die Krippe nimmt Kinder von 3 Monaten bis 3 Jahren auf."],
+    tariInstalments: ["Müllgebühr", "Raten", "Die Müllgebühr wird in zwei Raten im Juli und Dezember oder auf einmal gezahlt."],
+    fee: "Muss man dafür etwas bezahlen?",
+    book: "Wie melde ich das an?",
+    items: "Wie viele Teile darf ich rausstellen?",
+    sunday: "Kommen die auch sonntags?",
+    advance: "Wie lange vorher müssen wir reservieren?",
+    room: "In welchem Saal ist das?",
+    saturday: "Und am Samstag?",
+    glass: "Und die Altglassammlung?",
+    cardCost: "Und was kostet der Personalausweis?",
+    age: "Bis zu welchem Alter?",
+    instalments: "Kann man das in Raten zahlen?",
+    rwGlass: "Wie funktioniert die Altglassammlung?",
+    rwAdvance: "Wie lange vorher muss man eine standesamtliche Trauung im Rathaus reservieren?",
+  },
+  es: {
+    bulkyQ: "¿Cómo funciona la recogida de muebles y enseres a domicilio?",
+    bulkyPage: ["Recogida de muebles y enseres", "Cómo funciona", "La recogida de muebles y enseres es gratuita hasta 5 piezas; a partir de ahí cuesta 10 euros por pieza. Se reserva en el teléfono gratuito. El camión pasa de lunes a sábado, nunca los domingos."],
+    marketPage: ["Mercadillo semanal", null, "Un puesto en el mercadillo cuesta 15 euros al día y se reserva en la oficina de comercio. El mercadillo se celebra los domingos en la plaza."],
+    marketFaq: ["¿Dónde se celebra el mercadillo del sábado?", "En la plaza Ejemplo, de 8 a 13."],
+    weddingQ: "Boda civil en el ayuntamiento",
+    weddingPage: ["Boda civil", "Reserva y sala", "La boda civil se celebra en el salón de plenos del ayuntamiento. La fecha se reserva con al menos tres meses de antelación en el registro civil."],
+    weddingFaq: ["¿Cuánto cuesta casarse en el ayuntamiento un sábado?", "Gratis entre semana, 300 euros los sábados."],
+    schoolBusPage: ["Autobús escolar", null, "La inscripción en el autobús escolar se cierra el 30 de junio, con al menos un mes de antelación sobre el curso."],
+    glassPage: ["Recogida de vidrio", null, "El vidrio va al contenedor verde, sin tapones ni bolsas."],
+    nurseryAgesPage: ["Guardería municipal", "Quién puede inscribirse", "La guardería acoge a niños de 3 meses a 3 años."],
+    tariInstalments: ["Tasa de basuras", "Plazos", "La tasa de basuras se paga en dos plazos, en julio y en diciembre, o en un solo pago."],
+    fee: "¿Hay que pagar algo?",
+    book: "¿Cómo lo reservo?",
+    items: "¿Cuántas piezas puedo sacar?",
+    sunday: "¿Pasan también los domingos?",
+    advance: "¿Con cuánta antelación hay que reservar?",
+    room: "¿En qué sala es?",
+    saturday: "¿Y un sábado?",
+    glass: "¿Y la recogida de vidrio?",
+    cardCost: "¿Y cuánto cuesta el documento de identidad?",
+    age: "¿Hasta qué edad los aceptan?",
+    instalments: "¿Se puede fraccionar el pago?",
+    rwGlass: "¿Cómo funciona la recogida de vidrio?",
+    rwAdvance: "¿Con cuánta antelación se reserva una boda civil en el ayuntamiento?",
+  },
+  fr: {
+    bulkyQ: "Comment fonctionne l'enlèvement des encombrants à domicile ?",
+    bulkyPage: ["Enlèvement des encombrants", "Fonctionnement", "L'enlèvement des encombrants est gratuit jusqu'à 5 objets ; au-delà, c'est 10 euros par objet. On le réserve au numéro vert. Le camion passe du lundi au samedi, jamais le dimanche."],
+    marketPage: ["Marché hebdomadaire", null, "Un emplacement au marché coûte 15 euros par jour et se réserve au service du commerce. Le marché a lieu le dimanche sur la place."],
+    marketFaq: ["Où se tient le marché du samedi ?", "Place de l'Exemple, de 8 h à 13 h."],
+    weddingQ: "Mariage civil à la mairie",
+    weddingPage: ["Mariage civil", "Réservation et salle", "Le mariage civil est célébré dans la salle du conseil de la mairie. La date se réserve au moins trois mois à l'avance au service de l'état civil."],
+    weddingFaq: ["Combien coûte un mariage à la mairie le samedi ?", "Gratuit en semaine, 300 euros le samedi."],
+    schoolBusPage: ["Bus scolaire", null, "Les inscriptions au bus scolaire ferment le 30 juin, au moins un mois à l'avance sur la rentrée."],
+    glassPage: ["Collecte du verre", null, "Le verre va dans la borne verte, sans bouchons ni sacs."],
+    nurseryAgesPage: ["Crèche municipale", "Qui peut s'inscrire", "La crèche accueille les enfants de 3 mois à 3 ans."],
+    tariInstalments: ["Taxe sur les ordures", "Échéances", "La taxe sur les ordures se paie en deux fois, en juillet et en décembre, ou en une seule fois."],
+    fee: "Est-ce que c'est payant ?",
+    book: "Comment je le réserve ?",
+    items: "Combien d'objets je peux sortir ?",
+    sunday: "Ils passent aussi le dimanche ?",
+    advance: "Combien de temps à l'avance faut-il réserver ?",
+    room: "C'est dans quelle salle ?",
+    saturday: "Et un samedi ?",
+    glass: "Et la collecte du verre ?",
+    cardCost: "Et combien coûte la carte d'identité ?",
+    age: "Jusqu'à quel âge ils les prennent ?",
+    instalments: "On peut payer en plusieurs fois ?",
+    rwGlass: "Comment fonctionne la collecte du verre ?",
+    rwAdvance: "Combien de temps à l'avance faut-il réserver un mariage civil à la mairie ?",
+  },
+};
+
+const THIRD_SERVICE_OF: Record<string, string> = {
+  bulkyPage: "bulky", marketPage: "market", marketFaq: "market", weddingPage: "wedding", weddingFaq: "wedding", schoolBusPage: "schoolbus",
+  glassPage: "glass", nurseryAgesPage: "nursery", tariInstalments: "tari",
+};
+type ThirdDocs = Record<keyof typeof THIRD_SERVICE_OF, Doc>;
+
+function thirdDocsOf(lang: Lang): ThirdDocs {
+  const t = THIRD[lang] as unknown as Record<string, Page | Faq>;
+  const out: Record<string, Doc> = {};
+  for (const [name, service] of Object.entries(THIRD_SERVICE_OF)) {
+    const v = t[name]!;
+    const id = `${lang}:${name}`;
+    const base = { index: 0, chunkId: id, documentId: id, url: null, service };
+    out[name] = v.length === 3 ? { ...base, title: v[0], heading: v[1], content: v[2] } : { ...base, title: v[0], heading: null, content: `${v[0]}\n\n${v[1]}`, verified: true };
+  }
+  return out as ThirdDocs;
+}
+
+interface ThirdScenario {
+  id: string;
+  from: string;
+  /** `d` this set's passages, `h` the held-out set's, `f` the first set's; `w` and `held` their words. */
+  make: (t: Third, d: ThirdDocs, h: HeldDocs, f: Docs, w: Words, held: Held) => Base | Base[];
+}
+
+const THIRD_SCENARIOS: ThirdScenario[] = [
+  // Same service, new words: a fee, booking, how many, the days; another service's page in the own search.
+  { id: "third-bulky-fee", from: "THIRD-M1", make: (t, d) => ({ history: [t.bulkyQ], question: t.fee, own: [d.marketPage], also: [d.bulkyPage], prev: [d.bulkyPage], service: "bulky", want: ["bulkyPage"] }) },
+  { id: "third-bulky-book", from: "THIRD-M1", make: (t, d) => ({ history: [t.bulkyQ], question: t.book, own: [d.marketPage], also: [d.bulkyPage], prev: [d.bulkyPage], service: "bulky", want: ["bulkyPage"] }) },
+  { id: "third-bulky-items", from: "THIRD-M1", make: (t, d) => ({ history: [t.bulkyQ], question: t.items, own: [], also: [d.bulkyPage], prev: [d.bulkyPage], service: "bulky", want: ["bulkyPage"] }) },
+  { id: "third-bulky-sunday", from: "THIRD-M1", make: (t, d) => ({ history: [t.bulkyQ], question: t.sunday, own: [d.marketPage], also: [d.bulkyPage], prev: [d.bulkyPage], service: "bulky", want: ["bulkyPage"] }) },
+  // A deadline and the place of a wedding; a school bus page about deadlines in the own search.
+  { id: "third-wedding-advance", from: "THIRD-M1", make: (t, d) => ({ history: [t.weddingQ], question: t.advance, own: [d.schoolBusPage], also: [d.weddingPage], prev: [d.weddingPage], service: "wedding", want: ["weddingPage"], rw: { text: t.rwAdvance, own: [d.weddingPage] } }) },
+  { id: "third-wedding-room", from: "THIRD-M1", make: (t, d) => ({ history: [t.weddingQ], question: t.room, own: [], also: [d.weddingPage], prev: [d.weddingPage], service: "wedding", want: ["weddingPage"] }) },
+  // A day: the wedding's verified answer, never the market's that names the same day.
+  { id: "third-wedding-saturday-faq", from: "THIRD-M3", make: (t, d) => ({ history: [t.weddingQ], question: t.saturday, own: [d.marketFaq], also: [d.weddingFaq, d.weddingPage], prev: [d.weddingFaq, d.weddingPage], service: "wedding", want: ["weddingFaq", "weddingPage"] }) },
+  // Really another service: its page, or nothing; never the earlier service's page or verified answer.
+  { id: "third-switch-glass-page", from: "THIRD-B2", make: (t, d) => ({ history: [t.bulkyQ], question: t.glass, own: [d.glassPage], also: [d.bulkyPage], prev: [d.bulkyPage], service: "glass", want: ["glassPage"], rw: { text: t.rwGlass, own: [d.glassPage] } }) },
+  { id: "third-switch-glass-none", from: "THIRD-B2", make: (t, d) => ({ history: [t.bulkyQ], question: t.glass, own: [], also: [d.bulkyPage], prev: [d.bulkyPage], service: "glass", want: ["nothing"] }) },
+  { id: "third-switch-card-after-parking", from: "THIRD-B2", make: (t, _d, h, f, _w, held) => ({ history: [held.parkingQ], question: t.cardCost, own: [h.parkingFaq, f.cardPage], also: [h.parkingFaq, h.parkingPage], prev: [h.parkingFaq, h.parkingPage], service: "card", want: ["cardPage"] }) },
+  // Existing services, new words: an age limit, instalments.
+  { id: "third-nursery-age", from: "THIRD-M1", make: (t, d, h, _f, _w, held) => ({ history: [held.nurseryQ], question: t.age, own: [h.gymPage], also: [d.nurseryAgesPage], prev: [d.nurseryAgesPage], service: "nursery", want: ["nurseryAgesPage"] }) },
+  { id: "third-tari-instalments", from: "THIRD-M1", make: (t, d, _h, _f, w) => ({ history: [w.tariPayQ], question: t.instalments, own: [d.bulkyPage], also: [d.tariInstalments], prev: [d.tariInstalments], service: "tari", want: ["tariInstalments"] }) },
+];
+
 /** The cases of a scenario in a language: with the rewrite off, echoed, rewritten, as it asks. */
 function expand(sid: string, from: string, lang: Lang, made: Base | Base[]): FollowUpCase[] {
   return [made].flat().flatMap((b, n, all) => {
@@ -863,6 +1075,9 @@ function expand(sid: string, from: string, lang: Lang, made: Base | Base[]): Fol
 export const CORPUS: FollowUpCase[] = [
   ...SCENARIOS.flatMap((s) => (s.only ?? LANGS).flatMap((lang) => expand(s.id, s.from, lang, s.make(WORDS[lang], docsOf(lang), lang)))),
   ...HELD_SCENARIOS.flatMap((s) => LANGS.flatMap((lang) => expand(s.id, s.from, lang, s.make(HELD[lang], heldDocsOf(lang))))),
+  ...THIRD_SCENARIOS.flatMap((s) =>
+    LANGS.flatMap((lang) => expand(s.id, s.from, lang, s.make(THIRD[lang], thirdDocsOf(lang), heldDocsOf(lang), docsOf(lang), WORDS[lang], HELD[lang]))),
+  ),
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1020,6 +1235,21 @@ export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
   "held-for-driveway-none.de.rw", "held-for-driveway-none.es.rw", "held-for-driveway-none.fr.rw",
   "held-rewrite-nursery-faq.it.rw", "held-rewrite-nursery-faq.en.rw", "held-rewrite-nursery-faq.de.rw",
   "held-rewrite-nursery-faq.es.rw", "held-rewrite-nursery-faq.fr.rw",
+  "third-bulky-fee.it.off", "third-bulky-fee.en.off", "third-bulky-fee.de.off", "third-bulky-fee.es.off",
+  "third-bulky-fee.fr.off", "third-bulky-book.it.off", "third-bulky-book.en.off", "third-bulky-book.de.off",
+  "third-bulky-book.es.off", "third-bulky-book.fr.off", "third-bulky-items.it.off", "third-bulky-items.en.off",
+  "third-bulky-items.de.off", "third-bulky-items.es.off", "third-bulky-items.fr.off", "third-bulky-sunday.it.off",
+  "third-bulky-sunday.en.off", "third-bulky-sunday.de.off", "third-bulky-sunday.es.off", "third-bulky-sunday.fr.off",
+  "third-wedding-advance.it.off", "third-wedding-advance.it.rw", "third-wedding-advance.en.off",
+  "third-wedding-advance.en.rw", "third-wedding-advance.de.off", "third-wedding-advance.de.rw",
+  "third-wedding-advance.es.off", "third-wedding-advance.es.rw", "third-wedding-advance.fr.off",
+  "third-wedding-advance.fr.rw", "third-wedding-room.it.off", "third-wedding-room.en.off",
+  "third-wedding-room.de.off", "third-wedding-room.es.off", "third-wedding-room.fr.off",
+  "third-switch-glass-page.it.rw", "third-switch-glass-page.en.rw", "third-switch-glass-page.de.rw",
+  "third-switch-glass-page.es.rw", "third-switch-glass-page.fr.rw", "third-nursery-age.it.off",
+  "third-nursery-age.en.off", "third-nursery-age.de.off", "third-nursery-age.es.off",
+  "third-tari-instalments.it.off", "third-tari-instalments.en.off", "third-tari-instalments.de.off",
+  "third-tari-instalments.es.off", "third-tari-instalments.fr.off",
 ]);
 
 describe("follow-up corpus (unit)", () => {
