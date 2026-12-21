@@ -33,7 +33,7 @@ function parseFrame(text) {
 
 /**
  * Follows `/v1/admin<path>`: `onOpen()` each time the stream opens (what came before it is read then), `onEvent(event)`
- * for each event once, in the order of its id. After a drop or the server's close it opens again from the last id read
+ * for each event once, as the server sends them (in the order of their ids, but for one written earlier and seen later). After a drop or the server's close it opens again from the last id read
  * (Last-Event-ID), at once after a close and after a growing wait after a failure. It stops for good on stop(), on
  * signing out or in as someone else, and on 401, 403 or 404 (not this person's, or a server without the stream).
  * `live()`: open now.
@@ -44,9 +44,11 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
   const stop = () => stopper.abort();
   identity.addEventListener("abort", stop, { once: true });
   let last = null;
+  /** The ids read lately: an event written earlier but seen later comes after newer ones, and is read once. */
+  const read = new Set();
   let open = false;
   let failures = 0;
-  const read = async (res) => {
+  const readAll = async (res) => {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     const cancel = () => reader.cancel().catch(() => {});
     stopper.signal.addEventListener("abort", cancel, { once: true });
@@ -67,9 +69,11 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
         buf = buf.slice(end).replace(/^\r?\n\r?\n/, "");
         const frame = parseFrame(text);
         if (frame.id === null) continue;
-        // Each event once: one read again after a reconnect, or older than the last, is left out.
-        if (last !== null && frame.id <= last) continue;
-        last = frame.id;
+        // Each event once, in the order it comes: one read again after a reconnect is left out.
+        if (read.has(frame.id)) continue;
+        read.add(frame.id);
+        if (read.size > 2000) read.delete(read.values().next().value);
+        last = Math.max(last ?? 0, frame.id);
         if (frame.event && frame.data && !stopper.signal.aborted) onEvent(frame.data);
       }
     }
@@ -95,7 +99,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
         open = true;
         onOpen();
         try {
-          await read(res);
+          await readAll(res);
           closedByServer = !stopper.signal.aborted && Date.now() - since >= 1000;
         } catch {
           // Dropped: opened again below.

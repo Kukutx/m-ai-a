@@ -11,7 +11,7 @@ import { z } from "zod";
 import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, type AlertDeps } from "../../inbox/alerts.js";
-import { eventCursor, newestEventId } from "../../inbox/eventCursor.js";
+import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
 import { encrypt, sha256 } from "../../lib/crypto.js";
 import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
@@ -131,7 +131,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
         "handles and `update` otherwise. No text of the conversation. The first line, `: ready`, carries the id it starts after; reconnect with " +
-        "Last-Event-ID to go on after the last event read. The server closes the stream after a minute; reconnect to continue. 429 with more than " +
+        "Last-Event-ID to go on after the last event read (from the last 5 minutes at most). An event written earlier but seen later comes after " +
+        "newer ones: keep each id once. The server closes the stream after a minute; reconnect to continue. 429 with more than " +
         `${STREAMS_PER_ACTOR} open at once for one person or key.`,
       auth: "admin", response: { status: 200, description: "text/event-stream of changes", contentType: "text/event-stream" },
     },
@@ -152,11 +153,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         else streams.delete(who);
       };
       try {
-        const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
-        // Resumed from an id read before, never further back than the last 500 events (a stale or made-up id), nor past
-        // the newest (a database restored from before it).
-        const newest = await newestEventId(sql);
-        let last = Number.isFinite(header) && header >= 0 ? Math.min(newest, Math.max(header, newest - 500)) : newest;
+        // Resumed from an id read before, within the last minutes (eventCursor.ts).
+        let last = await resumeAfter(sql, c.req.header("last-event-id"), await newestEventId(sql));
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         return streamSSE(c, async (stream) => {
@@ -175,8 +173,9 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
           const may = writeGate(stillServed, started + STREAM_MAX_MS);
           let lastWrite = Date.now();
           let lastRead = 0;
-          // Never past an event written earlier but not visible yet (eventCursor.ts).
+          // Never past an event written earlier but not visible yet (eventCursor.ts); one gone past is looked for again.
           const settled = eventCursor(sql);
+          const late = lateEvents();
           try {
             await stream.write(`: ready\nid: ${last}\n\n`);
             while (!closed && Date.now() - started < STREAM_MAX_MS) {
@@ -184,7 +183,30 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               const pause = lastRead + STREAM_MIN_GAP_MS - Date.now();
               if (pause > 0) await new Promise((r) => setTimeout(r, pause));
               lastRead = Date.now();
-              const { upTo, held, more } = await settled(last, await newestEventId(sql));
+              const { upTo, held, more, skipped } = await settled(last, await newestEventId(sql));
+              late.add(skipped);
+              const lateIds = late.ids();
+              if (lateIds.length) {
+                const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; message: boolean }[]>`
+                  SELECT e.id, e.conversation_id, c.widget_id, c.tenant_id,
+                    (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
+                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message
+                  FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id WHERE e.id = ANY(${lateIds}) ORDER BY e.id`;
+                shown.forEach((r) => late.found(Number(r.id)));
+                const mine = shown.filter((r) => r.tenant_id === tenantId && (!scope || scope.includes(r.widget_id)));
+                if (mine.length > 0 && !(await may(true))) break;
+                let ended = false;
+                for (const r of mine) {
+                  if (!(await may())) {
+                    ended = true;
+                    break;
+                  }
+                  const data = { id: Number(r.id), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  await stream.writeSSE({ id: r.id, event: "changed", data: JSON.stringify(data) });
+                  lastWrite = Date.now();
+                }
+                if (ended) break;
+              }
               if (upTo > last) {
                 const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id,

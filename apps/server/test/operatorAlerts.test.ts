@@ -604,6 +604,46 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${other.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("sends an event seen only after the streams went past it, and resumes after many other events", async () => {
+    const anna = await person("anna20@shop.example", "agent");
+    const r = await request();
+    const inbox = await req("GET", "/v1/admin/conversations/events", { token: anna.token });
+    const one = await req("GET", `/v1/admin/conversations/${r.id}/events`, { token: anna.token });
+    expect([inbox.status, one.status]).toEqual([200, 200]);
+    let commit!: () => void;
+    let first = 0;
+    const written = new Promise<void>((ok) => {
+      void sql.begin(async (tx) => {
+        first = Number((await tx<{ id: string }[]>`INSERT INTO conversation_events (conversation_id, type, data) VALUES (${r.id}, 'conversation.updated', '{}') RETURNING id`)[0]!.id);
+        // Announced when it commits, as the event bus does.
+        await tx`SELECT pg_notify('ga_conversation_events', ${r.id})`;
+        ok();
+        await new Promise<void>((done) => (commit = done));
+      });
+    });
+    await written;
+    const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
+    // Seen after the streams stopped waiting for it (3 s): sent then, after the newer one.
+    setTimeout(() => commit(), 4500);
+    const ids = async (res: Response) =>
+      (await readEvents<{ id: number }>(res, (e) => e.filter((x) => x.data?.id === first || x.data?.id === second).length >= 2, 9000))
+        .filter((x) => x.data?.id === first || x.data?.id === second)
+        .map((x) => x.data!.id);
+    const [a, b] = await Promise.all([ids(inbox), ids(one)]);
+    expect(a).toEqual([second, first]);
+    expect(b).toEqual([second, first]);
+
+    // Many events elsewhere since the last one read (another site's conversation): resumed after it all the same.
+    const there = await request(otherWidget);
+    const before = String(await s.bus.lastConversationEventId(r.id));
+    const mine = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
+    await sql`INSERT INTO conversation_events (conversation_id, type, data) SELECT ${there.id}, 'conversation.updated', '{}' FROM generate_series(1, 700)`;
+    const again = await req("GET", "/v1/admin/conversations/events", { token: anna.token, headers: { "last-event-id": before } });
+    const got = await readEvents<{ id: number }>(again, (e) => e.some((x) => x.data?.id === mine), 6000);
+    expect(got.some((x) => x.data?.id === mine)).toBe(true);
+    for (const id of [r.id, there.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("tells an open inbox at once what changed, only for the conversations its person may see", async () => {
     const anna = await person("anna7@shop.example", "agent");
     const bruno = await person("bruno7@shop.example", "agent", [otherWidget]);
