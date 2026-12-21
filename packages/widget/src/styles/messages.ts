@@ -101,7 +101,7 @@ export const MESSAGES = /* css */ `
 }
 /* A source's number: small, raised, muted, tight to the word before it (1.0.50). The muted text on the panel's colour
    with a hairline (1.0.54): at least 4.5:1 in every preset, light and dark, also inside a bubble (test: contrast.test.ts). */
-.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.7em;font-weight:600;
+.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.8em;font-weight:600;
   line-height:1;vertical-align:.5em;background:var(--ga-bg);box-shadow:inset 0 0 0 1px var(--ga-border);color:var(--ga-muted);text-decoration:none!important;border:0;cursor:pointer;font-family:inherit}
 .ga-content .ga-cite{color:var(--ga-muted)}
 a.ga-cite:hover,button.ga-cite:hover,.ga-content a.ga-cite:hover{background:var(--ga-accent);color:var(--ga-accent-text)}

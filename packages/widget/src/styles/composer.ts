@@ -66,9 +66,9 @@ export const COMPOSER = /* css */ `
 .ga-panel.ga-drop .ga-composer{border-color:var(--ga-accent-ui,var(--ga-accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}
 @keyframes ga-pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}}
 
-/* The AI notice in full, the privacy link on its last line: two lines under the field at 390px and 400px (1.0.54),
-   at most 11.75px whatever the text size, in the faint colour (4.5:1 and more in every preset). */
-.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),11.75px);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
+/* The AI notice in full, the privacy link on its last line, in the faint colour (4.5:1 and more in every preset): at
+   least 12px, larger with the visitor's text size (1.0.55; 10.2px on a computer before, and capped at 11.75px). */
+.ga-disclaimer{margin:6px -8px 0;font-size:max(calc(12px * var(--ga-text-scale)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
 .ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
