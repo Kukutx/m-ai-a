@@ -11,6 +11,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR, readVendor, writeVendor } from "../src/lib/vendor.js";
+import { updateConnection } from "../src/models/connections.js";
 import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ENDPOINT_FAMILIES } from "../src/models/endpointRegions.js";
@@ -425,6 +426,27 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     // A Claude model of Anthropic's own API keeps working without an address.
     const own = await admin("POST", "/model-connections", { name: "Claude API", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
     for (const id of [saved.id, own.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
+  });
+
+  it("checks In the EU and AWS's address on the row it writes, under its lock, not on the one the route read", async () => {
+    const claude = { name: "Claude Bedrock (lock)", provider: "anthropic", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic", model: "eu.anthropic.claude-haiku-5-5", apiKey: "test-bedrock-key-0000000000000000" };
+    const c = await admin("POST", "/model-connections", claude, 201);
+    const deps = { sql, key: built[0]!.secretsKey, allowPrivate: false };
+    const stored = async (id: string) => (await sql<{ model: string; base_url: string | null }[]>`SELECT model, base_url FROM model_connections WHERE id = ${id}`)[0];
+    // Another save moved it to a global profile after this change's route read the row: In the EU is refused for what
+    // the row holds now, and nothing is saved.
+    await sql`UPDATE model_connections SET model = 'global.anthropic.claude-haiku-5-5' WHERE id = ${c.id}`;
+    await expect(updateConnection(deps, tenantId, c.id, { region: "eu" })).rejects.toMatchObject({ details: [expect.objectContaining({ path: "region", reason: "region_outside_eu" })] });
+    expect((await admin("GET", "/model-connections")).find((x: { id: string }) => x.id === c.id)).toMatchObject({ region: "non_eu", regionAuto: true });
+    // A connection to Anthropic's own API that another save moved to Bedrock meanwhile: a change taking the address
+    // away is refused, as the model it would call is a Bedrock id.
+    const own = await admin("POST", "/model-connections", { name: "Claude API (lock)", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
+    await sql`UPDATE model_connections SET base_url = ${claude.baseUrl}, model = ${claude.model} WHERE id = ${own.id}`;
+    await expect(updateConnection(deps, tenantId, own.id, { baseUrl: null, apiKey: "sk-ant-test-000000000001" })).rejects.toMatchObject({
+      details: [expect.objectContaining({ path: "baseUrl", reason: "bedrock_address_required" })],
+    });
+    expect(await stored(own.id)).toEqual({ model: claude.model, base_url: claude.baseUrl });
+    for (const id of [c.id, own.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
   });
 
   it("follows the hosting country for models on this network", async () => {
