@@ -762,16 +762,16 @@ function refusedText(list) {
 const refusedNotes = new WeakMap();
 /** The refused submit's words beside the form's Save (in its sticky footer, when it has one), until it is valid. */
 function showRefusedNote(form, first, said) {
-  dropRefusedNote(form);
-  const note = h("div", { class: "notice error", role: "alert", "data-refused-note": "" }, said, " ", tx("It is in a part of the form that is not shown now."));
   const host = form ?? first.parentElement;
+  dropRefusedNote(host);
+  const note = h("div", { class: "notice error", role: "alert", "data-refused-note": "" }, said, " ", tx("It is in a part of the form that is not shown now."));
   const foot = form?.querySelector(".sf-foot");
   const actions = form?.querySelector(".form-actions") ?? form?.querySelector("button[type=submit], button:not([type])")?.parentElement;
   if (foot) foot.prepend(note);
   else if (actions && actions !== form && form.contains(actions)) actions.before(note);
   else host.append(note);
   // Gone as soon as that control is valid, however it got there (corrected, or its part of the form changed).
-  const check = () => first.validity.valid && dropRefusedNote(form);
+  const check = () => first.validity.valid && dropRefusedNote(host);
   host.addEventListener("input", check, true);
   host.addEventListener("change", check, true);
   refusedNotes.set(host, { note, off: () => (host.removeEventListener("input", check, true), host.removeEventListener("change", check, true)) });
