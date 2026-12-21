@@ -2458,6 +2458,19 @@ describe("groups to write to (1.0.55)", () => {
     (c.features as Json).contactForm = true;
     return c;
   };
+  /** Every group with someone who can answer now. */
+  const openTeams = () => config({ teams: TEAMS.map((t) => ({ ...t, open: true })) }, { handoff: { ...HO, teams: WORDS } });
+  /** Tributi chosen while someone of it can answer (the server's answer, 1.0.55): a wait with its limit, its page and contacts. */
+  const waitTeam = (): Json => ({
+    message: "Un operatore ti risponderà al più presto.",
+    url: TEAM_PAGE,
+    contacts: { phone: "+39 06 5555 0101", email: null },
+    requestedAt: iso(-1000),
+    expiresAt: iso(179_000),
+    recorded: true,
+    available: true,
+    opensAt: null,
+  });
   const gone = { error: { code: "conflict", message: "not offered", details: { reason: "team_not_offered" } } };
   const hrefs = (el: Element | null) => [...(el?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
   /** Leaves an e-mail in the newest form. */
@@ -2488,21 +2501,64 @@ describe("groups to write to (1.0.55)", () => {
     expect(hrefs(w.$(".ga-handoff"))).toEqual([TEAM_PAGE, "tel:+390655550101", "mailto:urp@comune.example.com"]);
   });
 
-  it("a wait for a group that ended at its limit: the busy text with that group's contacts", async () => {
+  it("a wait for a group that ended at its limit: the busy text with that group's contacts, sent with the request", async () => {
     const s = server({
-      config: withTeams(),
+      config: openTeams(),
       conversation: conv(),
       messages: [question],
-      route: (path, method) => (path === HANDOFF && method === "POST" ? json(closedTeam({ recorded: true, available: true, expiresAt: iso(179_000), opensAt: null })) : undefined),
+      route: (path, method) => (path === HANDOFF && method === "POST" ? json(waitTeam()) : undefined),
     });
     vi.stubGlobal("localStorage", memoryStorage(STORED));
     const w = tab();
     await until(() => s.follows.length === 1);
     await choose(w, "Tributi");
     await until(() => !w.waitBar().hidden);
+    // While someone of it can answer: its page alone under the notice.
+    expect(hrefs(w.$(".ga-handoff"))).toEqual([TEAM_PAGE]);
     s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => w.$(".ga-busy a"));
     expect(hrefs(w.$(".ga-busy"))).toEqual([TEAM_PAGE, "tel:+390655550101", "mailto:urp@comune.example.com"]);
+  });
+
+  it("a run's reminder while a group's request waits, then its limit: the contact under the busy text names no group (the server keeps the request's)", async () => {
+    const answer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000) };
+    const cfg = openTeams();
+    (cfg.features as Json).contactForm = true;
+    const s = server({
+      config: cfg,
+      conversation: conv(),
+      messages: [question],
+      route: (path, method) =>
+        path === HANDOFF && method === "POST"
+          ? json(waitTeam())
+          : path === CONTACT && method === "POST"
+            ? json({ ...waitTeam(), message: "Grazie", expiresAt: null, available: false })
+            : undefined,
+      // The reminder carries the request's state, never the group chosen on a card.
+      runs: [
+        [
+          ["run.started", {}],
+          ["message.started", { messageId: "msg_a" }],
+          ["handoff.requested", { message: "Un operatore ti risponderà al più presto.", url: TEAM_PAGE, contacts: { phone: "+39 06 5555 0101", email: null }, recorded: true, available: true }],
+          ["message.completed", { message: answer }],
+          ["run.completed", { usage: null }],
+        ],
+      ],
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const sent = () => s.sent.filter((r) => r.path === CONTACT).map((r) => r.body);
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    await choose(w, "Tributi");
+    await until(() => !w.waitBar().hidden);
+    w.type("Voglio parlare con un operatore");
+    await until(() => w.$$(".ga-handoff").length === 2);
+    s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => w.$(".ga-busy") && w.$$(".ga-contact-form").length > 0);
+    expect(hrefs(w.$(".ga-busy"))).toEqual([TEAM_PAGE, "tel:+390655550101", "mailto:urp@comune.example.com"]);
+    fill(w);
+    await until(() => sent().length === 1);
+    expect(sent()).toEqual([{ email: "mario.rossi@example.com" }]);
   });
 
   it("a contact left under the notice of a group chosen goes to that group, also after a reload", async () => {

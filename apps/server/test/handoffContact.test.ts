@@ -185,14 +185,16 @@ describe.skipIf(!DB)("leave-a-contact form (postgres)", () => {
     const v = await visitor();
     await handoff(v);
     await contact(v, { email: "mario.rossi@example.com" }, 200);
+    // A console sends the assignment it read with a hand-back or a close (1.0.55).
+    const seen = async () => (await admin("GET", `/conversations/${v.conv}`, undefined, 200, agentToken)).assignment;
     await admin("POST", `/conversations/${v.conv}/assign`, {}, 200, agentToken);
-    await admin("POST", `/conversations/${v.conv}/release`, { resolve: false }, 200, agentToken);
+    await admin("POST", `/conversations/${v.conv}/release`, { resolve: false, ifAssignment: await seen() }, 200, agentToken);
     const again = await handoff(v);
     expect(again.expiresAt).toBeNull();
     const mine = await json(req("GET", `/v1/conversations/${v.conv}`, { token: v.token }), 200);
     expect([mine.handoffContactLeft, mine.handoffExpiresAt]).toEqual([true, null]);
     // A new request once it was resolved: the contact is no more, the limit is back.
-    await admin("POST", `/conversations/${v.conv}/release`, { resolve: true }, 200, agentToken);
+    await admin("POST", `/conversations/${v.conv}/release`, { resolve: true, ifAssignment: await seen() }, 200, agentToken);
     expect((await handoff(v)).expiresAt).not.toBeNull();
   });
 
