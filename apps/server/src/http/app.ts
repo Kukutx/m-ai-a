@@ -41,6 +41,7 @@ import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir, widgetCacheControl } from "./static.js";
@@ -242,6 +243,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   const gate = consoleSessionGate(s);
   for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
+  // CONSOLE_PREVIEW=platform: the new console's calls only from the provider's operators and their support sessions.
+  app.use("/v1/admin/*", platformConsoleOnly(s));
   app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).afterSignIn(c, next));
   // Support sessions: their scope's allow-list before anything else, their reads recorded (support/guard.ts).
   app.use("/v1/admin/*", supportGuard(s));

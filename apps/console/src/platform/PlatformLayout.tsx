@@ -128,8 +128,8 @@ function SecondFactorFirst() {
           <EmptyMedia variant="icon">
             <ShieldAlert aria-hidden="true" />
           </EmptyMedia>
-          <EmptyTitle>{t("Set up two-step verification first")}</EmptyTitle>
-          <EmptyDescription>{t("The provider console opens only for operators with two-step verification. Set it up in My account, then come back.")}</EmptyDescription>
+          <EmptyTitle>{t("Set up an authenticator app first")}</EmptyTitle>
+          <EmptyDescription>{t("The provider console opens only for operators with an authenticator app: entering a customer's console and changing its management ask for its code. Set it up in My account, then come back.")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button asChild>

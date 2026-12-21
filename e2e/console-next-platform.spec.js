@@ -8,7 +8,7 @@
 // signs in from the page that opened it, under a banner that says so.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { clearSignInLimits, expect, seed, test as base } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const test = base.extend({
@@ -63,6 +63,30 @@ test("a customer's person who opens the provider console finds no page, and noth
   await go(page, "/console/platform/customers/ten_x/overview");
   await expect(page.getByText(NOT_FOUND)).toBeVisible();
   expect(platformCalls).toEqual([]);
+});
+
+test("with CONSOLE_PREVIEW=platform, a customer's person who signs in to the new console ends up in the classic one", async ({ page }) => {
+  // The server's answer under platform mode (its own test: consolePlatformMode.test.ts), here for the sign-in's first call.
+  allowConsoleError(page, /status of 403 .*\/v1\/admin\/me/);
+  const loggedOut = [];
+  await page.route("**/v1/admin/me", (route) =>
+    route.request().headers()["x-m-ai-a-console"] === "1"
+      ? route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "this console is for the provider's staff", details: { reason: "console_platform_only" } } } })
+      : route.fallback(),
+  );
+  await page.route("**/v1/admin/logout", (route) => {
+    loggedOut.push(route.request().headers()["authorization"]);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/console/");
+  const field = page.locator("#signin-key");
+  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
+  await expect(field.or(keyWay).first()).toBeVisible();
+  if (!(await field.isVisible())) await keyWay.click();
+  await field.fill(key());
+  await field.press("Enter");
+  await page.waitForURL(/\/admin\//);
+  expect(loggedOut).toEqual([`Bearer ${key()}`]);
 });
 
 // --- The platform API's answers for an operator (example data only) ---
@@ -478,6 +502,55 @@ test.describe("how the provider looks after each customer", () => {
     const closed = tab.waitForEvent("close");
     await banner.getByRole("button", { name: "Esci" }).click();
     await closed;
+  });
+
+  test("a tab ready before the server answers still gets its session, and lets go of the provider console's tab", async ({ page, context }) => {
+    await asOperator(page);
+    // The server answers late (a slow network, the e-mail to the owners): the new tab has loaded and said it is ready.
+    await page.route("**/v1/platform/tenants/*/enter", async (route) => {
+      await new Promise((r) => setTimeout(r, 1_500));
+      return route.fallback();
+    });
+    await context.route("**/v1/admin/**", async (route) => {
+      const req = route.request();
+      if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
+      const path = new URL(req.url()).pathname;
+      if (path === "/v1/admin/me/support-session") {
+        return route.fulfill({
+          json: { grantId: "spg_1", scope: "write", sites: null, operator: { id: "usr_op1", name: "Operatrice di esempio" }, provider: "Fornitore di esempio", tenantName: "Comune di esempio", expiresAt: at(-4 * HOUR) },
+        });
+      }
+      const res = await route.fetch({ headers: { ...req.headers(), authorization: `Bearer ${key()}` } });
+      if (path === "/v1/admin/me" && res.ok()) return route.fulfill({ response: res, json: { ...(await res.json()), type: "support", id: "usr_op1", name: "Operatrice di esempio", email: null, role: "viewer" } });
+      return route.fulfill({ response: res });
+    });
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await page.getByRole("button", { name: "Entra nella console" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(CODE).fill("654321");
+    const opened = page.waitForEvent("popup");
+    await dialog.getByRole("button", { name: "Entra", exact: true }).click();
+    const tab = await opened;
+    await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
+    expect(await tab.evaluate(() => window.opener)).toBeNull();
+    await tab.close();
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
+  test("a blocked new tab asks nothing of the server: no session, no log entry, no e-mail", async ({ page }) => {
+    const sent = await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await page.evaluate(() => {
+      window.open = () => null;
+    });
+    await page.getByRole("button", { name: "Entra nella console" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(CODE).fill("654321");
+    await dialog.getByRole("button", { name: "Entra", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Il browser ha bloccato");
+    expect(sent.entered).toEqual([]);
   });
 
   test("the entry tab opened on its own signs nobody in and says where to start", async ({ page }) => {

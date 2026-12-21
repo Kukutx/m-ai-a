@@ -102,13 +102,14 @@ export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
         fromConsolePage(c, publicOrigin(s.cfg));
         const session = await findCookieSession(s.sql, cookie, s.cfg.CONSOLE_IDLE_MINUTES);
         if (!session) throw sessionEnded();
-        const account = (id: string) => signIns(s).account(id);
-        if (c.req.header(CONSOLE_SESSION_HEADER) !== session.publicId) {
-          const info = sessionInfo(s.cfg, session, session.userId ? await account(session.userId) : null);
-          throw new ApiError(ErrorCode.Conflict, "this browser is signed in to another session now", { reason: "session_changed", session: info });
-        }
+        // A customer's session (a person's or an admin key's) is refused as such first, and told nothing about itself.
         if (!session.userId || !session.email) throw notOperator();
         const op = await operatorOf(s, { id: session.userId, email: session.email, tenant_id: session.tenantId }, { kind: "cookie", tokenHash: session.tokenHash });
+        const account = (id: string) => signIns(s).account(id);
+        if (c.req.header(CONSOLE_SESSION_HEADER) !== session.publicId) {
+          const info = sessionInfo(s.cfg, session, await account(session.userId));
+          throw new ApiError(ErrorCode.Conflict, "this browser is signed in to another session now", { reason: "session_changed", session: info });
+        }
         await limit(op);
         c.set("operator", op);
         c.set("cookieSession", session);

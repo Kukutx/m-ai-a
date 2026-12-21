@@ -11,7 +11,8 @@ Contents: [Opening it](#opening-it) · [Customers](#customers) · [A customer's 
 ## Opening it
 
 Sign in on the console's usual sign-in page with your operator account: the **Provider console** opens on
-**Customers**. If it asks you to set up two-step verification first, do it in **My account** and come back. The menu
+**Customers**. If it asks you to set up an authenticator app first (a passkey alone is not enough: entering a customer's console and
+changing its management ask for the app's code), do it in **My account** and come back. The menu
 shows only the pages your role may open; your name, e-mail and role are at the bottom of the menu, with **Sign out**.
 
 | Role | Can |
