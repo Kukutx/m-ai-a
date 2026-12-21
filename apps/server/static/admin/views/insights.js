@@ -2,7 +2,8 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
-import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
+import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
@@ -224,8 +225,8 @@ async function addSuggestionDialog(question) {
           }
         }),
     },
-    field(tx("Assistant"), pick),
-    langField,
+    // One assistant with no other languages: the assistant's field takes the row.
+    row(field(tx("Assistant"), pick), langField),
     field(tx("Suggested question"), text, mark),
     current,
     h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),

@@ -103,19 +103,23 @@ describe("presets", () => {
     }
   });
 
-  it("institutional: icon feedback (1.0.50), author and time, the modern chat (1.0.54), z-index 1035, 16px title", () => {
+  it("institutional: icon feedback (1.0.50), author and time, section titles in the primary colour, z-index 1035, 16px title", () => {
     expect(PRESETS.institutional).toMatchObject({ meta: "name-time", sections: true, zIndex: 1035 });
     expect(PRESETS.institutional.feedback).toBeUndefined();
-    // 1.0.54: cards and bubbles as every preset (no list rows, no full-width boxes), rounded, quiet section titles.
-    expect(PRESETS.institutional.suggestions).toBeUndefined();
-    expect(PRESETS.institutional.messages).toBeUndefined();
-    expect(PRESET_BASE.institutional.tokens?.["--ga-radius"]).toBe("16px");
+    // The greeting in the text colour (1.0.50); section titles in capitals in the primary colour (the institutional look,
+    // also after 1.0.54's modern look of the other presets: institutionalLook.test.ts).
     expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-heading-color");
-    for (const k of ["--ga-label-color", "--ga-label-weight", "--ga-label-case", "--ga-label-spacing", "--ga-label-size", "--ga-radius-control", "--ga-disclaimer-align"])
-      expect(PRESETS.institutional.tokens, k).not.toHaveProperty(k);
+    expect(PRESETS.institutional.tokens).toMatchObject({
+      "--ga-label-color": "var(--ga-accent-link)",
+      "--ga-label-weight": "700",
+      "--ga-label-case": "uppercase",
+      "--ga-label-spacing": ".04em",
+      "--ga-label-size": "var(--ga-fs-xs)",
+    });
+    // Other presets keep the quiet, sentence-case titles.
+    expect(PRESETS.default.tokens?.["--ga-label-color"]).toBeUndefined();
     expect(PRESETS.institutional.tokens?.["--ga-title-size"]).toBe("16px");
-    expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00" });
-    expect(PRESET_BASE.institutional.tokens).not.toHaveProperty("--ga-launcher-pill-radius");
+    expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
 
   // A source's number is small (11.2 px in the institutional preset), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
@@ -351,9 +355,10 @@ describe("theme resolution", () => {
     expect(sheets(root).at(-1)![1]).toContain("--ga-accent: #305631");
     const host = root.host;
     expect(host.getAttribute("data-ga-header")).toBe("solid");
-    // Cards and bubbles since 1.0.54 (list rows and full-width boxes before).
-    expect(host.getAttribute("data-ga-suggestions")).toBe("cards");
-    expect(host.getAttribute("data-ga-messages")).toBe("bubble");
+    // List rows and full-width boxes: the institutional look (the other presets' cards and bubbles since 1.0.54).
+    expect(host.getAttribute("data-ga-suggestions")).toBe("list");
+    expect(host.getAttribute("data-ga-messages")).toBe("boxed");
+    expect(host.getAttribute("data-ga-preset")).toBe("institutional");
     expect(host.getAttribute("data-ga-feedback")).toBe("icons");
     expect(host.getAttribute("data-ga-meta")).toBe("name-time");
     expect(host.getAttribute("data-ga-meta-show")).toBe("hover");
@@ -373,7 +378,7 @@ describe("theme resolution", () => {
 
   it("applies the saved radius only with the default preset", () => {
     expect(themeCss(state({ radius: 0 }))).toContain("--ga-radius:0px");
-    expect(themeCss(state({ preset: "institutional", radius: 0 }))).toContain("--ga-radius:16px");
+    expect(themeCss(state({ preset: "institutional", radius: 0 }))).toContain("--ga-radius:4px");
     expect(themeCss(state({ preset: "institutional", radius: 0 }))).not.toContain("--ga-radius:0px");
   });
 

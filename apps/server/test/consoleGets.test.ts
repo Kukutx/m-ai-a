@@ -161,6 +161,9 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     const channel = (await made("/widgets", { kind: "channel", assistantId: sites[0]!.assistantId, name: "Channel", defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" } })).widget.id as string;
     const connected = await t.call(token, "PUT", `/widgets/${channel}/channel`, { provider: "simulator", settings: {} });
     if (connected.status !== 200) throw new Error(`PUT channel: ${connected.status} ${JSON.stringify(connected.body)}`);
+    // A security contact, so that security.txt answers (it is not found without one).
+    const vendor = await t.call(token, "PATCH", "/settings/vendor", { securityContact: "security@example.com" });
+    if (vendor.status !== 200) throw new Error(`PATCH vendor: ${vendor.status} ${JSON.stringify(vendor.body)}`);
     await sql`INSERT INTO channel_threads (id, tenant_id, widget_id, address, display_name) VALUES ('thr_gets_0001', ${t.tenantId}, ${channel}, '+100000000042', 'Channel person')`;
     const onChannel = await createConversation(sql, { tenantId: t.tenantId, widgetId: channel, subjectId: channelSubject("thr_gets_0001"), assistantId: sites[0]!.assistantId, subjectKind: "anonymous" }, null);
     await sql`UPDATE channel_threads SET conversation_id = ${onChannel.id} WHERE id = 'thr_gets_0001'`;

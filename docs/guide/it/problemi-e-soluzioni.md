@@ -75,7 +75,7 @@ L'avviso della Panoramica dice «Il …% delle risposte è stato dato da un sist
 | «la chiave API è stata rifiutata» | La chiave è sbagliata, revocata o scaduta | Crea una nuova chiave presso il fornitore; **Modelli di IA → Modifica → Chiave API**, **Prova la connessione**, **Salva** |
 | «il credito dell'account è esaurito» | Credito prepagato o tetto di spesa raggiunto | Ricarica o alza il tetto nell'account del fornitore; poi **Prova** |
 | «troppe richieste, oppure quota esaurita» | Limite di richieste o quota del fornitore | Chiedi al fornitore di alzarlo, oppure aggiungi un secondo modello per lo stesso tipo di modello |
-| «il modello non è stato trovato sul server» | Nome del modello sbagliato, modello ritirato dal fornitore o non caricato sul server locale | **Carica i modelli del server** e scegline uno valido |
+| «il modello non è stato trovato sul server» | Nome del modello sbagliato, modello ritirato dal fornitore o non caricato sul server locale | **Modifica** il modello, incolla di nuovo la chiave se richiesto e scegline uno dall'elenco **Modello**: è quello del server |
 | «non ha risposto in tempo» / «il server del fornitore ha restituito errori» | Fornitore lento o in difficoltà | Di solito è temporaneo; se persiste, aggiungi un altro modello o passa a un altro |
 | «non era raggiungibile» | Indirizzo sbagliato, problema di rete, server locale spento | Controlla l'indirizzo; per i server locali avvisa l'assistenza tecnica |
 

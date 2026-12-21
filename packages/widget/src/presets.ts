@@ -58,11 +58,12 @@ export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "ac
     tokens: {
       // Titillium Web where the site loads it (Bootstrap Italia), else the system font (Tahoma looked oversized).
       "--ga-font": `"Titillium Web",${SYSTEM_FONT}`,
-      // 16px since 1.0.54 (4px before): the modern chat, rounded panel, bubbles and pills.
-      "--ga-radius": "16px",
+      // 4px: Bootstrap Italia's corners (the look up to 1.0.53, kept: styles/institutional.ts).
+      "--ga-radius": "4px",
       "--ga-fg": "#1a1a1a",
       "--ga-focus": "#c46a00",
       "--ga-launcher-border": "2px solid #fff",
+      "--ga-launcher-pill-radius": "4px",
       "--ga-launcher-shadow": "0 2px 12px rgba(0,0,0,.25)",
     },
     dark: {

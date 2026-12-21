@@ -1,6 +1,6 @@
 name: security
 
-# Repository-wide security checks: code scanning (CodeQL), leaked secrets (gitleaks), known vulnerabilities in dependencies a PR adds (dependency review), security problems in the workflows themselves (zizmor).
+# Repository-wide security checks: code scanning (CodeQL), leaked secrets (gitleaks), known vulnerabilities in dependencies a PR adds (dependency review), security problems in the workflows themselves (zizmor), and the source SBOM each release carries (CycloneDX).
 # Runs again every week to catch newly published advisories and updated rules.
 on:
   push:
@@ -106,3 +106,15 @@ jobs:
         with:
           sarif_file: zizmor.sarif
           category: zizmor
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The source SBOM the Release workflow attaches to each release (scripts/sbom.sh), made on every PR so that a
+      # broken step shows before a release does.
+      - run: scripts/sbom.sh source "$RUNNER_TEMP/sbom/m-ai-a-source.cdx.json"

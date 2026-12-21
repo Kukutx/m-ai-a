@@ -34,6 +34,7 @@ import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
+import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
@@ -48,6 +49,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   opsRoutes(app, s);
   publicRoutes(app, s, widgets);
+  securityRoutes(app, s);
   chatRoutes(app, s, widgets);
   memoryRoutes(app, s);
   searchRoutes(app, s);

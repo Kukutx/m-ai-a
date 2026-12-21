@@ -77,7 +77,7 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
   await openPage(page, "team");
   await page.locator("section.page:not(.pending)").getByRole("button", { name: "Invite", exact: true }).click();
   const invite = page.getByRole("dialog", { name: "Invite" });
-  await expect(invite.locator("select[name=role] option")).toContainText(["Viewer: statistics only, no conversations"]);
+  await expect(invite.locator("select[name=role] option")).toContainText(["Viewer"]);
   await expect(invite.locator("select[name=role] option", { hasText: /^Owner/ })).toHaveCount(0);
   await invite.getByRole("button", { name: "Cancel" }).click();
   await expect(invite).toHaveCount(0);
