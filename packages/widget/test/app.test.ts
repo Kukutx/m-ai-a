@@ -385,6 +385,40 @@ describe("focus", () => {
     expect([send.disabled, send.hasAttribute("aria-disabled")]).toEqual([true, false]);
   });
 
+  it("a link or a table box with the focus keeps it, and a box its sideways scroll, while the answer streams on (1.0.55)", async () => {
+    const { w, s } = streaming();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("message.delta", { messageId: "msg_a", text: "| Ufficio | [Prenota](https://www.example.com/prenota) |\n| --- | --- |\n| Anagrafe | 9:00 |\n" });
+    const words = () => w.$(".ga-msg-assistant .ga-content")?.textContent ?? "";
+    await until(() => w.$(".ga-msg-assistant .ga-table a"));
+    const link = w.$<HTMLAnchorElement>(".ga-msg-assistant .ga-table a")!;
+    link.focus();
+    s.push!("message.delta", { messageId: "msg_a", text: "| Tributi | 10:00 |\n\nIl resto della risposta." });
+    await until(() => words().includes("Il resto"));
+    const again = w.$<HTMLAnchorElement>(".ga-msg-assistant .ga-table a")!;
+    expect(again).not.toBe(link); // drawn again
+    expect(w.root.activeElement).toBe(again);
+    // The table's own box, scrolled sideways.
+    const box = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    box.focus();
+    box.scrollLeft = 40;
+    s.push!("message.delta", { messageId: "msg_a", text: " Ancora." });
+    await until(() => words().includes("Ancora"));
+    const box2 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    expect(box2).not.toBe(box);
+    expect([w.root.activeElement === box2, box2.scrollLeft]).toEqual([true, box.scrollLeft]);
+    // Elsewhere (the message box), the focus stays where it is.
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.focus();
+    s.push!("message.delta", { messageId: "msg_a", text: " Fine." });
+    await until(() => words().includes("Fine"));
+    expect(w.root.activeElement).toBe(input);
+  });
+
   it("a switch to another window and back keeps Stop's fix: the button stays focusable (W04)", async () => {
     const { w, s } = streaming((path) => (path === "/v1/runs/run_1/cancel" ? (setTimeout(() => (s.push!("run.cancelled", {}), s.end!())), json({})) : undefined));
     w.handle.open();

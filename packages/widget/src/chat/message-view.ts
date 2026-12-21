@@ -299,6 +299,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const kept = vm.proposal && active && wrap.contains(active) ? (active as HTMLElement).dataset.k : undefined;
   // The picture beside an answer is kept while it is drawn again (an answer streams), so it does not load again.
   const icon = wrap.querySelector<HTMLImageElement>(":scope > .ga-msg-icon");
+  const place = wordsPlace(wrap, active);
   wrap.replaceChildren();
   wrap.classList.remove("ga-with-icon");
   if (vm.role === "user") {
@@ -363,6 +364,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (streaming && vm.offline) content.appendChild(h("div", { class: "ga-status ga-offline", text: t.reconnecting }));
   // Never an empty box: a failed answer with no text shows only the error, a step under way (an approval card) only itself.
   if (content.firstChild) wrap.appendChild(content);
+  if (place) backInPlace(content, place);
   if (offer && !answered) wrap.appendChild(offer);
   // Who wrote the answer and when: beside its copy and rating icons, or, without them, the message's last part (below).
   const meta = metaLine(env, vm);
@@ -424,6 +426,40 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // A person's reply (1.0.54): its bubble in a tint of the theme colour.
   wrap.classList.toggle("ga-msg-person", !!vm.author);
   if (pic) wrap.appendChild(pic);
+}
+
+/** What takes the keyboard in an answer's words: links, source numbers, the table and code boxes that scroll sideways. */
+const WORDS_FOCUS = "a[href],button,[tabindex]";
+
+/**
+ * Where the visitor was in an answer's words before they are drawn again (the answer streams on, 1.0.55): the control
+ * with the focus, by its place among those of the words, and how far each box was scrolled sideways.
+ */
+interface WordsPlace {
+  at: number;
+  tag: string;
+  href: string | null;
+  scrolled: number[];
+}
+
+function wordsPlace(wrap: HTMLElement, active: Element | null): WordsPlace | undefined {
+  const old = wrap.querySelector<HTMLElement>(":scope > .ga-content");
+  if (!old) return undefined;
+  const scrolled = [...old.querySelectorAll<HTMLElement>("[role=region]")].map((r) => r.scrollLeft);
+  const at = active && old.contains(active) ? [...old.querySelectorAll(WORDS_FOCUS)].indexOf(active) : -1;
+  if (at < 0 && !scrolled.some(Boolean)) return undefined;
+  return { at, tag: active?.tagName ?? "", href: active?.getAttribute("href") ?? null, scrolled };
+}
+
+/** The same place in the words drawn again: each box's sideways scroll, and the focus on the same kind of control there. */
+function backInPlace(content: HTMLElement, p: WordsPlace) {
+  const boxes = content.querySelectorAll<HTMLElement>("[role=region]");
+  p.scrolled.forEach((x, i) => {
+    if (x && boxes[i]) boxes[i].scrollLeft = x;
+  });
+  if (p.at < 0) return;
+  const next = content.querySelectorAll<HTMLElement>(WORDS_FOCUS)[p.at];
+  if (next && next.tagName === p.tag && next.getAttribute("href") === p.href) next.focus({ preventScroll: true });
 }
 
 /**
