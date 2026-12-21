@@ -402,3 +402,49 @@ test("No in one tab: a duplicated tab's copy of the conversation's id and sessio
     await w.remove();
   }
 });
+
+test("a kept conversation, a request for a person in it, then New conversation: both in History, and the person's reply is there", async ({ page, request }) => {
+  const w = await handoffWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const current = await w.admin("GET", `/widgets/${wid}`);
+    await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
+    const { panel, person } = await openHandoffChat(page, wid);
+    await ask(panel, FIRST);
+    const waiting = await conversation(page, wid);
+    // Kept from the menu (the server closes its id to it), then a person asked for in it.
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: /Conserva per 7 giorni/ }).click();
+    await expect.poll(() => kept(page, wid)).toEqual([waiting]);
+    await person.click();
+    await panel.getByRole("button", { name: "Sì, parla con un operatore" }).click();
+    await expect(panel.locator(".ga-wait")).toBeVisible();
+
+    // New conversation: its id is closed to the kept one, so the next starts under a new id.
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await ask(panel, "Quando è aperto lo sportello?");
+    const next = await conversation(page, wid);
+    expect(next).not.toBe(waiting);
+
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(panel.locator(".ga-history-item")).toHaveCount(2);
+
+    await w.admin("POST", `/conversations/${waiting}/assign`, { displayName: "Maria Rossi" });
+    await w.admin("POST", `/conversations/${waiting}/reply`, { content: "Buongiorno, la aiuto io." });
+    await panel.locator(".ga-history-item").filter({ hasText: "carta d'identità" }).first().locator(".ga-history-open").click();
+    await expect(panel.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+    expect(await conversation(page, wid)).toBe(waiting);
+
+    // The other one is still listed, under its own id.
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(panel.locator(".ga-history-item")).toHaveCount(2);
+    await panel.locator(".ga-history-item").filter({ hasText: "sportello" }).first().locator(".ga-history-open").click();
+    await expect(panel.locator(".ga-msg-user").filter({ hasText: "Quando è aperto lo sportello?" })).toBeVisible();
+  } finally {
+    await w.remove();
+  }
+});

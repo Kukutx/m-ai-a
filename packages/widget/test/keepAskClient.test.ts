@@ -20,6 +20,9 @@ let closeUntil: number | null = null;
 let refuseUser = false;
 /** The anonymous ids the server was asked to end (revoke-identity), by the id whose session asked. */
 let ended: string[] = [];
+/** Who started each conversation (its anonymous id), and each read of one: the conversation and the id whose session read it. */
+let owners: Record<string, string> = {};
+let reads: { c: string; anon: string }[] = [];
 
 function stub(features: object) {
   vi.stubGlobal(
@@ -47,7 +50,18 @@ function stub(features: object) {
         return new Response(null, { status: 204 });
       }
       if (path === "/v1/conversations" && closed[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
-      if (path === "/v1/conversations") return json({ id: `conv_${++n}`, title: null, createdAt: OLD, updatedAt: OLD });
+      if (path === "/v1/conversations" && (init?.method ?? "GET") === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations" && (init?.method ?? "GET") === "POST") {
+        owners[`conv_${++n}`] = anon;
+        return json({ id: `conv_${n}`, title: null, createdAt: OLD, updatedAt: OLD });
+      }
+      const one = /^\/v1\/conversations\/([^/]+)$/.exec(path);
+      if (one && (init?.method ?? "GET") === "GET") {
+        reads.push({ c: one[1]!, anon });
+        // Another id's, or one this id is not closed to: not found.
+        if (owners[one[1]!] !== anon || (closed[anon] && closed[anon] !== one[1])) return json({ error: { code: "not_found", message: "no" } }, 404);
+        return json({ id: one[1], title: "Orari", createdAt: OLD, updatedAt: OLD });
+      }
       return new Response("{}", { status: 404 });
     }),
   );
@@ -70,6 +84,8 @@ beforeEach(() => {
   closeUntil = null;
   refuseUser = false;
   ended = [];
+  owners = {};
+  reads = [];
 });
 
 afterEach(() => {
@@ -265,5 +281,40 @@ describe("each conversation on its own whatever the page's sign-in gives (the se
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "conflict", message: "others", details: { reason: "other_conversations" } } }), { status: 409, headers: { "content-type": "application/json" } })));
     expect(await c.keep(a.id)).toBeNull();
     expect(localStorage.getItem(KEY("kept"))).toBeNull();
+  });
+});
+
+describe("a kept conversation in which a person was asked for, then New conversation (1.0.55)", () => {
+  it("History lists it, read with its own id's session; opened, its id is the tab's and the new one is put aside, still listed", async () => {
+    const c = await client();
+    const a = await c.createConversation();
+    const kept = c.get("anon")!;
+    expect(await c.keep(a.id)).not.toBeNull();
+    // A request for a person in it, followed in this tab; then New conversation: refused under the kept id, started under a new one.
+    c.set("handoff", JSON.stringify({ c: a.id, t: Date.now() }));
+    const b = await c.createConversation();
+    c.set("conversation", b.id); // in use (the chat sets it)
+    const next = c.get("anon")!;
+    expect(next).not.toBe(kept);
+    expect(owners[b.id]).toBe(next);
+    expect(c.isHeld(a.id)).toBe(true);
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual([a.id]);
+    expect(reads).toEqual([{ c: a.id, anon: kept }]);
+    // Opened from History: the kept id is the tab's again; the new conversation is listed under its own id.
+    expect(c.takeUp(a.id)).toBe(true);
+    expect(c.get("anon")).toBe(kept);
+    expect(c.get("conversation")).toBe(a.id);
+    expect(c.isHeld(b.id)).toBe(true);
+    reads = [];
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual([b.id]);
+    expect(reads).toEqual([{ c: b.id, anon: next }]);
+  });
+
+  it("the question off: nothing is listed under another id", async () => {
+    const c = await client({ storage: "session", keep: true, keepDays: 7 });
+    const a = await c.createConversation();
+    await c.keep(a.id);
+    expect(await c.heldConversations()).toEqual([]);
+    expect(c.isHeld(a.id)).toBe(false);
   });
 });
