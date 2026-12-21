@@ -252,7 +252,7 @@ test("choosing a channel behind «More channels» keeps it open, marks the chann
   await expect(other.locator(".ib-item .ib-from-site")).toHaveCount(0);
 });
 
-test("requests that start waiting on an idle channel: every number refreshes together, nothing moves, and the channel comes in sight", async ({ page }) => {
+test("requests that start waiting on an idle channel: every number refreshes together, nothing moves, and the channel comes in sight", async ({ page, request }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page);
   const shown = await inboxAt(page, "#/inbox?tab=waiting");
@@ -261,9 +261,14 @@ test("requests that start waiting on an idle channel: every number refreshes tog
   const idle = made.widgets[10];
   expect(before).not.toContain(idle.name);
   const viewCount = shown.locator('.ib-view[data-view="waiting"] .ib-count');
+  const listCount = shown.locator(".ib-listtitle > .muted");
   const menuCount = page.locator('.nav [data-view="inbox"] .nav-count > [aria-hidden="true"]');
-  await expect(menuCount).toHaveText(await viewCount.textContent());
-  const was = Number(await viewCount.textContent());
+  // The organization's number waiting, as the server counts it now. Tests of other files add and close requests of
+  // this organization meanwhile, so the page's numbers are held against it, not against a number read before.
+  const waitingNow = async () => (await (await request.get("/v1/admin/conversations/counts", { headers: headers() })).json()).waiting;
+  const numbers = async () => [await viewCount.textContent(), await listCount.textContent(), await menuCount.textContent(), String(await waitingNow())];
+  const agree = async () => new Set(await numbers()).size === 1;
+  await expect.poll(agree, { timeout: 30_000 }).toBe(true);
   const ids = [];
   await withTestDatabase(async (sql) => {
     for (let i = 0; i < 3; i++) {
@@ -274,12 +279,11 @@ test("requests that start waiting on an idle channel: every number refreshes tog
     }
   });
   try {
-    // Within a refresh: the view, the list's own number, the menu and «More channels» all say it, at once.
-    await expect(viewCount).toHaveText(String(was + 3), { timeout: 20_000 });
-    await expect(shown.locator(".ib-listtitle > .muted")).toHaveText(String(was + 3));
-    await expect(menuCount).toHaveText(String(was + 3), { timeout: 10_000 });
+    // Within a refresh: the list shows them, «More channels» counts them, and the view, the list's own number and the
+    // menu all say the organization's number now.
+    await expect(shown.locator(`.ib-item .ib-open[href*="${ids[0]}"]`)).toHaveCount(1, { timeout: 20_000 });
     await expect(shown.locator(".ib-more > summary")).toHaveText(/· 3 waiting$/);
-    await expect(shown.locator(`.ib-item .ib-open[href*="${ids[0]}"]`)).toHaveCount(1);
+    await expect.poll(agree, { timeout: 30_000 }).toBe(true);
     // Nothing in the column moved under the pointer.
     expect(await sites(shown)).toEqual(before);
     // The next page drawn (a click, the console still open) brings that channel in sight, after the others, which
@@ -611,6 +615,9 @@ test("Take over keeps the request open, in its list, with the focus in the reply
     await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${cid}$`));
     await expect(page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=waiting&c=${cid}"] .ib-input`)).toBeFocused();
   } finally {
+    // The open page keeps reading the request (its messages, its stream, its answers' details): closed first, so none
+    // of its reads lands after the request is deleted.
+    await page.close();
     await drop([cid]);
   }
 });
