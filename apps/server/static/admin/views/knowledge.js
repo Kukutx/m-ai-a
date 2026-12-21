@@ -3,6 +3,7 @@ import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
+import { installation, interfaceLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -101,6 +102,7 @@ export async function knowledge(main) {
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
     list.length ? await searchTester() : null,
+    list.length ? await glossaryCard() : null,
   ));
   if (list.some((s) => s.status === "queued" || s.status === "running")) refreshLater(() => route(), 3000);
 }
@@ -550,6 +552,109 @@ async function searchTester() {
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h("form", { class: "row", onsubmit: run }, pick, q, groups, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
     out,
+  );
+}
+
+/** Search glossary limits, as the server's (MAX_GLOSSARY_GROUPS, MAX_GLOSSARY_TERMS, MAX_GLOSSARY_TERM). */
+const GLOSSARY = { groups: 200, terms: 10, term: 80 };
+/** Terms compared as the server keeps them once: any case, with or without accents, spaces collapsed. */
+const glossaryKey = (t) => t.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * The organization's search glossary (1.0.55): one group of words or phrases that mean the same per row, for the
+ * search of every assistant. Read-only roles see it; those who write the knowledge change it.
+ */
+async function glossaryCard() {
+  const [saved] = await Promise.all([api("GET", "/search-glossary").catch(() => null), installation()]);
+  if (!saved) return null;
+  const edit = canEdit();
+  const languages = interfaceLanguages();
+  const rows = h("div", { class: "stack", style: "gap:8px" });
+  const addRow = (g = { terms: [], language: null }) => {
+    const terms = h("input", {
+      value: g.terms.join(", "),
+      placeholder: tx("e.g. waste collection, refuse collection, bin day"),
+      "aria-label": tx("Words or phrases that mean the same, separated by commas"),
+      style: "flex:1;min-width:220px",
+      readonly: !edit,
+    });
+    const known = languages.some(([code]) => code === g.language);
+    const language = h(
+      "select",
+      { "aria-label": tx("Questions in"), disabled: !edit },
+      h("option", { value: "", text: tx("Every language") }),
+      ...languages.map(([code, name]) => h("option", { value: code, text: name, selected: g.language === code })),
+      g.language && !known ? h("option", { value: g.language, text: g.language, selected: true }) : null,
+    );
+    const row = h("div", { class: "row glossary-row" }, terms, language, edit ? h("button", { class: "btn", type: "button", text: tx("Remove"), onclick: () => row.remove() }) : null);
+    rows.append(row);
+    return terms;
+  };
+  for (const g of saved.groups) addRow(g);
+  if (!saved.groups.length && edit) addRow();
+  const msg = h("div", { "aria-live": "polite" });
+  /** The rows as groups, or the first mistake in the console's words. */
+  const read = () => {
+    const groups = [];
+    for (const [i, row] of [...rows.querySelectorAll(".glossary-row")].entries()) {
+      const input = row.querySelector("input");
+      const terms = input.value.split(",").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (!terms.length) continue;
+      const long = terms.find((t) => t.length > GLOSSARY.term);
+      if (long) return { error: tx("Row {0}: “{1}” is longer than {2} characters.", i + 1, long, GLOSSARY.term), input };
+      if (terms.some((t) => !glossaryKey(t))) return { error: tx("Row {0}: each word or phrase needs a letter or a digit.", i + 1), input };
+      if (new Set(terms.map(glossaryKey)).size < 2) return { error: tx("Row {0}: write at least two different words or phrases, separated by commas.", i + 1), input };
+      if (terms.length > GLOSSARY.terms) return { error: tx("Row {0}: at most {1} words or phrases.", i + 1, GLOSSARY.terms), input };
+      groups.push({ terms, language: row.querySelector("select").value || null });
+    }
+    if (groups.length > GLOSSARY.groups) return { error: tx("At most {0} rows.", GLOSSARY.groups) };
+    return { groups };
+  };
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          const r = read();
+          if (r.error) {
+            msg.replaceChildren(notice(r.error, true));
+            r.input?.focus();
+            return;
+          }
+          try {
+            const now = await api("PUT", "/search-glossary", { groups: r.groups });
+            rows.replaceChildren();
+            for (const g of now.groups) addRow(g);
+            if (!now.groups.length) addRow();
+            done();
+            msg.replaceChildren(notice(tx("Saved. The next question uses it.")));
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    rows,
+    msg,
+    edit
+      ? h(
+          "div",
+          { class: "row" },
+          h("button", { class: "btn", type: "button", text: tx("Add row"), onclick: () => addRow().focus() }),
+          h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
+        )
+      : null,
+  );
+  const done = guardUnsaved(form);
+  if (!edit && !saved.groups.length) return null;
+  return h(
+    "div",
+    { class: "card", style: "margin-top:16px" },
+    h("h2", { text: tx("Search glossary") }),
+    helpLine(
+      tx("Words visitors use and the words on your pages that mean the same: one row per group, separated by commas."),
+      tx("A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case, with or without accents; a phrase matches its words in that order. Check the result with Test search above."),
+    ),
+    form,
   );
 }
 

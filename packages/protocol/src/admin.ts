@@ -3249,6 +3249,29 @@ export const AdminDefaults = z.object({
 });
 export type AdminDefaults = z.infer<typeof AdminDefaults>;
 
+/** Search glossary (1.0.55): the most groups, terms in a group, and characters in a term. */
+export const MAX_GLOSSARY_GROUPS = 200;
+export const MAX_GLOSSARY_TERMS = 10;
+export const MAX_GLOSSARY_TERM = 80;
+/**
+ * Words or phrases that mean the same for the search, in both directions: a question with one of them also finds the
+ * passages that use another ("waste collection" also finds "refuse collection"). A term matches whole words, in any
+ * case and with or without accents; a phrase matches its words in that order. `language`: the questions it applies to
+ * (null: every language; a question whose language is unclear gets every group).
+ */
+export const GlossaryGroup = z.object({
+  terms: z.array(z.string().trim().min(1).max(MAX_GLOSSARY_TERM)).min(2).max(MAX_GLOSSARY_TERMS),
+  language: LanguageCode.nullable().default(null),
+});
+export type GlossaryGroup = z.infer<typeof GlossaryGroup>;
+/**
+ * The organization's search glossary, for every assistant (1.0.55). Saving replaces every group. A term with no
+ * letter or digit is refused with the reason `glossary_term_empty`; a group left with fewer than two different terms
+ * (the same word in another case or without accents counts once) with `glossary_group_short`.
+ */
+export const SearchGlossary = z.object({ groups: z.array(GlossaryGroup).max(MAX_GLOSSARY_GROUPS) });
+export type SearchGlossary = z.infer<typeof SearchGlossary>;
+
 export const TenantSettings = z.object({
   /**
    * Conversations untouched for this many days are deleted permanently. null = the server default

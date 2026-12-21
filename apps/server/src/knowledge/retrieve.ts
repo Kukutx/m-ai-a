@@ -4,6 +4,8 @@ import type { Reranker } from "../models/rerank.js";
 import type { EmbeddingModel, SourcePassage } from "../models/types.js";
 import { indexedText, questionLines } from "./answerText.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
+import { glossaryCredit, glossaryMatches, NO_CREDIT, readGlossary, withGlossary, type GlossaryCredit } from "./glossary.js";
+import { textLanguage } from "../i18n/messages.js";
 import { foldLanguage, queryTokens, searchTokens, termMatches, toTsQuery } from "./tokenize.js";
 
 export interface RetrieveParams {
@@ -51,12 +53,17 @@ const excluded = (p: { exclude?: string[] | undefined }) => (p.exclude ?? []).fi
  * three-word question is not enough (counted in whole numbers, without rounding).
  */
 export const coversQuestion = (hit: number, words: number) => words > 0 && hit * 3 > words;
-/** Whether a passage holds enough of the terms (coversQuestion), matched as the keyword search matches them. */
-const coversTerms = (c: PassageText, terms: Set<string>) => {
+/**
+ * Whether a passage holds enough of the terms (coversQuestion), matched as the keyword search matches them. `glossary`:
+ * the terms the passage covers through the search glossary (another term of a group the question holds).
+ */
+const coversTerms = (c: PassageText, terms: Set<string>, glossary: GlossaryCredit = NO_CREDIT) => {
   if (terms.size === 0) return false;
-  const words = new Set(searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`));
+  const list = searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`);
+  const words = new Set(list);
+  const credited = glossary(list);
   let hit = 0;
-  for (const t of terms) if (termMatches(t, words)) hit++;
+  for (const t of terms) if (termMatches(t, words) || credited.has(t)) hit++;
   return coversQuestion(hit, terms.size);
 };
 
@@ -66,11 +73,17 @@ const coversTerms = (c: PassageText, terms: Set<string>) => {
  * "document…" finds "documentazione"), after them. A form also finds words that only share its start
  * ("pubblico" as "pubblic…" finds "pubblicazione"), so it adds passages and never moves one the words found.
  */
-export function withWordForms<T extends PassageText & { id: string }>(found: T[], terms: string[], formsFound: T[], forms: string[]): T[] {
+export function withWordForms<T extends PassageText & { id: string }>(
+  found: T[],
+  terms: string[],
+  formsFound: T[],
+  forms: string[],
+  glossary: { terms: GlossaryCredit; forms: GlossaryCredit } = { terms: NO_CREDIT, forms: NO_CREDIT },
+): T[] {
   const [words, wordForms] = [new Set(terms), new Set(forms)];
-  const kept = found.filter((c) => coversTerms(c, words));
+  const kept = found.filter((c) => coversTerms(c, words, glossary.terms));
   const seen = new Set(kept.map((c) => c.id));
-  return [...kept, ...formsFound.filter((c) => !seen.has(c.id) && coversTerms(c, wordForms))];
+  return [...kept, ...formsFound.filter((c) => !seen.has(c.id) && coversTerms(c, wordForms, glossary.forms))];
 }
 /** Fused candidates sent to the reranker, when one is configured. */
 const RERANK_CANDIDATES = 20;
@@ -336,12 +349,16 @@ export async function retrieve(
         ORDER BY ts_rank_cd(c.tsv, q, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
         LIMIT ${PER_SOURCE_LIMIT}`
       : Promise.resolve([]);
-  const keywordP = keywordSearch(toTsQuery(tokens));
+  // The organization's search glossary: the question's terms found in a group also search for the group's other terms.
+  const foldsIn = foldLanguage(p.query);
+  const matches = glossaryMatches(p.query, await readGlossary(sql, log, p.tenantId), textLanguage(p.query));
+  const credit = { terms: glossaryCredit(matches, null), forms: glossaryCredit(matches, foldsIn) };
+  const keywordP = keywordSearch(withGlossary(toTsQuery(tokens), matches));
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
-  const forms = queryTokens(p.query, foldLanguage(p.query));
+  const forms = queryTokens(p.query, foldsIn);
   const folds = forms.join(" ") !== tokens.join(" ");
-  const foldsP = folds && !embeddings ? keywordSearch(toTsQuery(forms)) : null;
+  const foldsP = folds && !embeddings ? keywordSearch(withGlossary(toTsQuery(forms), matches)) : null;
   // Awaited below; when the other searches fail first, its own failure is theirs.
   foldsP?.catch(() => {});
 
@@ -415,7 +432,7 @@ export async function retrieve(
   const [keyword, { hits: vector, offTopic }, described] = await Promise.all([keywordP, vectorP, describedP]);
 
   const queryTokenSet = new Set(tokens);
-  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(toTsQuery(forms)));
+  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(withGlossary(toTsQuery(forms), matches)));
   const scores = new Map<string, { c: Candidate; score: number }>();
   const add = (list: Candidate[], filter: (c: Candidate) => boolean) =>
     list.forEach((c, rank) => {
@@ -424,13 +441,13 @@ export async function retrieve(
       scores.set(c.id, { c, score: (prev?.score ?? 0) + 1 / (RRF_K + rank + 1) });
     });
   add(vector, () => true);
-  if (formsFound) add(withWordForms(keyword, tokens, formsFound, forms), () => true);
+  if (formsFound) add(withWordForms(keyword, tokens, formsFound, forms, credit), () => true);
   else
     add(keyword, (c) => {
       // With a similarity threshold, keyword hits must cover the question too, so an off-topic question finds nothing.
       if (vector.length && !minSimilarity) return true;
       // Without vectors, drop weak keyword matches (e.g. a single common word).
-      return coversTerms(c, queryTokenSet);
+      return coversTerms(c, queryTokenSet, credit.terms);
     });
 
   // The source the question is about, by the descriptions admins wrote, gets its best passages moved up (which

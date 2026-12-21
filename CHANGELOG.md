@@ -2,6 +2,16 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (unreleased)
+
+### Before you upgrade
+
+- **Migration 067** adds `tenants.search_glossary` (no default: nothing is rewritten; the lock is waited for at most 5 s). Going back to an earlier version leaves it unused: searches no longer use the glossary.
+
+### New
+
+- **A search glossary for words that mean the same.** Visitors often ask with other words than the pages use: a page about *refuse collection* was not found for *waste collection* when the keyword search alone answers (no embeddings model), and the assistant said the site does not tell. The organization can now list groups of words or phrases that mean the same (*Knowledge → Search glossary* in the classic console, one group per row, or `PUT /v1/admin/search-glossary`). A question with one term of a group also searches for the others, in both directions; a phrase counts only as a whole, in its order, so its common words do not bring in unrelated pages. A group can apply to one language. It applies to every assistant of the organization and to every search (answers, the model's own searches, `POST /v1/search`, **Test search**), from the next question on. Empty by default: nothing changes until groups are saved. Measured on 173 questions of a municipal portal with keyword search only: one group took the expected page from 133 to 135 questions, with none lost and 3 of 173 result lists changed. Saving is recorded in the audit log as «Search glossary saved». Later: extra groups per assistant on the same function, and the quote-only answers' relevance check reading the glossary too. [Search](docs/knowledge.md#search).
+
 ## 1.0.54
 
 ### Before you upgrade

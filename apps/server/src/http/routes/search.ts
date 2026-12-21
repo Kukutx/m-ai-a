@@ -1,8 +1,9 @@
 /** Knowledge search without an answer: for a help-center search box, or to test what the assistant would find. */
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SearchRequest, SearchResponse } from "@m-ai-a/protocol";
+import { SearchGlossary, SearchRequest, SearchResponse } from "@m-ai-a/protocol";
 import { getAssistant, widgetPausedNow } from "../../db/store.js";
+import { cleanGlossary, readGlossary } from "../../knowledge/glossary.js";
 import { retrieve } from "../../knowledge/retrieve.js";
 import { notFound, widgetPaused } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
@@ -81,5 +82,29 @@ export function searchRoutes(app: Hono<AppEnv>, s: Services): void {
         limit: query.limit,
       });
       return c.json({ results: passages.slice(0, query.limit).map(toCitation) });
+    });
+
+  // The organization's search glossary (1.0.55): read by every search, so a save applies to the next question.
+  route(app, {
+      method: "get", path: "/v1/admin/search-glossary", tag: "Admin", summary: "The search glossary",
+      description:
+        "Groups of words and phrases that mean the same for the search of every assistant of the organization, in both directions: a question " +
+        "with one term of a group also finds the passages that use another. Empty when none is set. The same shape as PUT, so it can be saved and imported again.",
+      auth: "admin", response: { status: 200, schema: SearchGlossary },
+    },
+    async (c) => c.json({ groups: await readGlossary(sql, s.log, c.get("tenantId")) }));
+
+  route(app, {
+      method: "put", path: "/v1/admin/search-glossary", tag: "Admin", summary: "Save the search glossary",
+      description:
+        "Replaces every group; `{\"groups\": []}` removes the glossary. The next question of any assistant uses it. Terms are trimmed and kept once " +
+        "(the same word in another case or without accents counts once). 400 with `reason: \"glossary_term_empty\"` for a term with no letter or digit, " +
+        "and `reason: \"glossary_group_short\"` for a group left with fewer than two different terms (`group`: its place, from 0). Needs `knowledge:write`.",
+      auth: "admin", body: SearchGlossary, response: { status: 200, schema: SearchGlossary },
+    },
+    async (c, { body }) => {
+      const groups = cleanGlossary(body.groups);
+      await sql`UPDATE tenants SET search_glossary = ${groups.length ? sql.json(groups) : null} WHERE id = ${c.get("tenantId")}`;
+      return c.json({ groups: await readGlossary(sql, s.log, c.get("tenantId")) });
     });
 }

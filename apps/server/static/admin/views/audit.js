@@ -43,6 +43,7 @@ const NAMED = {
   "auth.passkey-renamed": tx("Passkey renamed"),
   "auth.recovery-cli": tx("Recovery command run on the server"),
   "tenant.create": tx("Organization created"),
+  "search-glossary.upsert": tx("Search glossary saved"),
   "import.create": `${tx("Verified answer")}: ${tx("import")}`,
   "models.create": `${tx("AI model")}: ${tx("list models")}`,
   "test.create": `${tx("AI model")}: ${tx("test")}`,

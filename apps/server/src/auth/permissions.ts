@@ -73,6 +73,8 @@ export function routePermission(method: string, path: string): Permission | null
   // Testing api or feed settings sends request headers (credentials) to an API: like actions, config:write.
   if (first === "sources" && (segs[1] === "test-api" || segs[1] === "test-feed")) return "config:write";
   if (first === "sources") return "knowledge:write";
+  // The search glossary (1.0.55) says which words mean the same in the knowledge: for those who write it.
+  if (first === "search-glossary") return "knowledge:write";
   return "config:write";
 }
 
