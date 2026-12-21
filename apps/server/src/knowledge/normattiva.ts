@@ -707,7 +707,7 @@ const KIND_WORDS: [NormattivaKind, string][] = [
   ["legge.costituzionale", String.raw`legge\s+costituzionale`],
   ["legge", String.raw`legge|l\.`],
   // «decreto 36/2023» without its kind (legislative, law-decree, presidential): the answer check matches it against
-  // the acts the run read.
+  // the acts the run read, then the acts its pages name; when none fits exactly, against its shape «36/2023».
   ["decreto" as NormattivaKind, String.raw`decreto`],
 ];
 /** Acts usually named by their name (an apostrophe may be typographic). */
