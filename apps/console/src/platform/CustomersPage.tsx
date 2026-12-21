@@ -17,7 +17,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Columns2, List, Search } from "lucide-react";
+import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
 import { formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
@@ -90,6 +90,7 @@ export function CustomersPage() {
             value={search.management ?? "all"}
             onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
             aria-label={t("Management")}
+            className="flex-wrap"
           >
             <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
             <ToggleGroupItem value="managed">{t(MANAGEMENT.managed)}</ToggleGroupItem>
@@ -276,7 +277,7 @@ function CustomerCard({ customer: c }: { customer: Customer }) {
         </div>
         <Labels customer={c} />
       </CardHeader>
-      <CardContent className="grow">{h ? <Signals h={h} customerId={c.id} /> : null}</CardContent>
+      <CardContent className="grow">{h ? <SignalLines h={h} customerId={c.id} /> : null}</CardContent>
       <CardFooter>
         <div className="flex w-full flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
           {h ? <Activity h={h} /> : <span />}
@@ -342,16 +343,20 @@ function Today({ h }: { h: TenantHealth }) {
   );
 }
 
+function AllInOrder() {
+  const { t } = useI18n();
+  return (
+    <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+      <CircleCheck aria-hidden="true" className="size-4 text-success" />
+      {t("All in order")}
+    </span>
+  );
+}
+
 function Signals({ h, customerId }: { h: TenantHealth; customerId: string }) {
   const i18n = useI18n();
   const list = signals(i18n, h);
-  if (!list.length)
-    return (
-      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <CircleCheck aria-hidden="true" className="size-4 text-success" />
-        {i18n.t("All in order")}
-      </span>
-    );
+  if (!list.length) return <AllInOrder />;
   return (
     <ul className="flex flex-wrap gap-1.5">
       {list.map((s) => (
@@ -361,6 +366,29 @@ function Signals({ h, customerId }: { h: TenantHealth; customerId: string }) {
               {s.text}
             </Link>
           </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The same signals on a card, one per line: a long one wraps on a narrow screen instead of leaving the card. */
+function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string }) {
+  const i18n = useI18n();
+  const list = signals(i18n, h);
+  if (!list.length) return <AllInOrder />;
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm">
+      {list.map((s) => (
+        <li key={s.text} className="flex items-start gap-2">
+          <TriangleAlert aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${s.tone === "attention" ? "text-attention" : "text-warning"}`} />
+          <Link
+            to="/platform/customers/$tenantId/$tab"
+            params={{ tenantId: customerId, tab: s.tab }}
+            className="min-w-0 font-medium wrap-anywhere underline-offset-4 hover:underline"
+          >
+            {s.text}
+          </Link>
         </li>
       ))}
     </ul>
