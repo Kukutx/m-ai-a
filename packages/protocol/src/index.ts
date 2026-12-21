@@ -160,6 +160,11 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    keepAskQuestion: z.string(),
+    keepAskText: z.string(),
+    keepAskYes: z.string(),
+    keepAskNo: z.string(),
+    keepAskReplaces: z.string(),
   })
   .partial();
 export type PublicTextVersion = z.infer<typeof PublicTextVersion>;
@@ -396,8 +401,23 @@ export const Session = z.object({
   token: z.string().describe("Bearer token for the /v1 chat endpoints"),
   expiresAt: Timestamp,
   subject: Subject,
+  /**
+   * The one conversation this anonymous visitor id is closed to (1.0.55, POST /v1/conversations/{id}/close-identity),
+   * else null. Absent from servers before 1.0.55.
+   */
+  closedTo: z.string().nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
+
+/**
+ * An anonymous visitor id closed to one conversation (1.0.55): it starts no other (409 `conflict`, `details.reason`
+ * `identity_closed`) and reads no other, until `until` (the widget's days kept on the device, as the server reads them).
+ */
+export const ClosedIdentity = z.object({
+  conversationId: Id,
+  until: Timestamp,
+});
+export type ClosedIdentity = z.infer<typeof ClosedIdentity>;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages

@@ -1125,10 +1125,15 @@ class App {
       const until = client.asksKeep && !(await client.soleConversation(id)) ? null : client.keep(id);
       if (this.chat.conversationId !== id) return;
       if (until === null) return void (this.syncKeep(), this.showBanner(t.errorGeneric)); // or storage full or blocked meanwhile
-      said = t.kept.replace("{date}", this.untilText(until)) + (replaces ? ` ${t.keepAskReplaces}` : "");
+      said = t.kept.replace("{date}", this.untilText(until)) + (replaces ? ` ${this.replacesText()}` : "");
     }
     this.syncKeep();
     this.showBanner(`${said} ${t.keepServer}`, true);
+  }
+
+  /** That keeping this conversation replaces the one kept before on this device: the site's text, else the built-in one. */
+  private replacesText(): string {
+    return this.env.cfg?.theme?.keepAskReplaces?.trim() || this.env.t.keepAskReplaces;
   }
 
   /** When keeping ends, in the visitor's language and time zone: the day and the time, the year when it is not this one. */
@@ -1684,17 +1689,21 @@ class App {
     const { chat, client } = this;
     const t = this.env.t;
     const days = client.keepDays;
-    const privacy = webUrl(this.env.cfg?.theme?.privacyUrl);
-    const line = [t.keepAskWho, t.keepAskOwn, ...(client.replacesKept(id) ? [t.keepAskReplaces] : []), t.keepServer].join(" ");
-    const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.keepAskYes, "aria-describedby": "ga-keep-d" });
-    const no = h("button", { class: "ga-btn", type: "button", text: t.keepAskNo });
+    const theme = this.env.cfg?.theme;
+    const privacy = webUrl(theme?.privacyUrl);
+    // The site's own texts in the visitor's language where it set them (theme.keepAsk…); the server's line always.
+    const own = (v: string | null | undefined) => v?.trim() || null;
+    const question = own(theme?.keepAskQuestion)?.replace("{n}", String(days)) ?? (days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", String(days)));
+    const line = [own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`, ...(client.replacesKept(id) ? [this.replacesText()] : []), t.keepServer].join(" ");
+    const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: own(theme?.keepAskYes) ?? t.keepAskYes, "aria-describedby": "ga-keep-d" });
+    const no = h("button", { class: "ga-btn", type: "button", text: own(theme?.keepAskNo) ?? t.keepAskNo });
     const card = (this.keepCard = h(
       "div",
       { class: "ga-resume ga-keep-ask", role: "group", tabindex: "-1", "aria-labelledby": "ga-keep-q", "aria-describedby": "ga-keep-d" },
       h(
         "div",
         { class: "ga-keep-text" },
-        h("p", { class: "ga-resume-q", id: "ga-keep-q", text: days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", String(days)) }),
+        h("p", { class: "ga-resume-q", id: "ga-keep-q", text: question }),
         h("p", { class: "ga-keep-d", id: "ga-keep-d" }, line, privacy ? " " : null, privacy ? link(t, privacy, "inline", {}, t.privacy) : null),
       ),
       h("div", { class: "ga-confirm-row" }, yes, no),

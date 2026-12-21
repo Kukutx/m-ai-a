@@ -3043,5 +3043,18 @@
 "Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）",
 "Headers": "请求头",
 "Context window": "上下文窗口",
-"e.g. {0}": "例如 {0}"
+"e.g. {0}": "例如 {0}",
+"Keep this conversation on this device for {n} days?": "在此设备上保留此对话 {n} 天？",
+"Anyone using this browser can open it. Choose “Yes” only on your own device, not on a public computer.": "使用此浏览器的任何人都能打开它。只在你自己的设备上选择“是”，不要在公共电脑上选择。",
+"Yes, keep it": "是，保留",
+"It replaces the conversation kept here before.": "它会替换此前保留在这里的对话。",
+"Line under the question": "问题下方的说明",
+"Yes button": "“是”按钮",
+"No button": "“否”按钮",
+"Line when it replaces the conversation kept before": "替换此前保留的对话时的说明",
+"Question at the first close": "首次关闭时的提问",
+"Texts of the question": "提问的文字",
+"{n} stands for the days kept.": "{n} 代表保留的天数。",
+"Keep the advice to choose Yes only on one's own device.": "请保留“只在自己的设备上选择‘是’”的提醒。",
+"Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.": "留空：使用内置文字，以访客的语言显示。服务器保留的说明和隐私声明的链接始终跟在后面。其他语言：见“面向访客的文字”。"
 }

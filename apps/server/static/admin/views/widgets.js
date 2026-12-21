@@ -1026,6 +1026,29 @@ function widgetLook(f, t, assistantsList) {
   };
 }
 
+/**
+ * The texts of the question at the first close (1.0.55), in the widget's language, folded: most keep the built-in ones.
+ * Their versions in other languages are under the texts for visitors.
+ */
+function keepAskTexts(f) {
+  const fold = h(
+    "details",
+    { class: "fm-more" },
+    h("summary", {}, h("span", { text: tx("Texts of the question") })),
+    h(
+      "div",
+      { class: "fm-more-body" },
+      field(tx("Question"), f.keepAskQuestion, tx("{n} stands for the days kept.")),
+      field(tx("Line under the question"), f.keepAskText, tx("Keep the advice to choose Yes only on one's own device.")),
+      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo)),
+      field(tx("Line when it replaces the conversation kept before"), f.keepAskReplaces),
+      h("span", { class: "hint", text: tx("Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.") }),
+    ),
+  );
+  fold.addEventListener("invalid", () => (fold.open = true), true);
+  return fold;
+}
+
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 
@@ -1053,6 +1076,10 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       });
     };
     const signedIn = () => f.access.value === "signed-in";
+    // The question at the first close (1.0.55): its texts matter only while visitors are asked.
+    const asks = () => f.storage.value === "session" && f.keep.checked && f.keepAsk.checked;
+    const askText = (key, label, max, area = false) =>
+      text(key, label, f[key], { max, area, builtIn: BUILT_IN(), counts: () => asks() && !!f[key].value.trim() });
     const fields = {
       launcherLabel: text("launcherLabel", tx("Button text"), f.launcherLabel, { max: 40 }),
       teaser: text("teaser", tx("Hint message"), f.teaser, { max: 140 }),
@@ -1065,6 +1092,11 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       privacyUrl: text("privacyUrl", tx("Privacy notice (optional)"), f.privacyUrl, { address: true }),
       signInUrl: text("signInUrl", tx("Sign-in page address"), f.signInUrl, { address: true }),
       signInMessage: text("signInMessage", tx("Message for visitors who are not signed in"), f.signInMessage, { max: 200, builtIn: BUILT_IN(), counts: () => signedIn() && !!f.signInMessage.value.trim() }),
+      keepAskQuestion: askText("keepAskQuestion", tx("Question"), 140),
+      keepAskText: askText("keepAskText", tx("Line under the question"), 300, true),
+      keepAskYes: askText("keepAskYes", tx("Yes button"), 40),
+      keepAskNo: askText("keepAskNo", tx("No button"), 40),
+      keepAskReplaces: askText("keepAskReplaces", tx("Line when it replaces the conversation kept before"), 140),
     };
     // Links: the version's list replaces the main one; empty, the main links are shown.
     const linkHint = h("span", {});
@@ -1081,6 +1113,15 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       },
     };
     const signIn = row(fields.signInUrl.el, fields.signInMessage.el);
+    const keepAsk = h(
+      "fieldset",
+      { class: "fm-group" },
+      h("legend", { text: tx("Question at the first close") }),
+      fields.keepAskQuestion.el,
+      fields.keepAskText.el,
+      row(fields.keepAskYes.el, fields.keepAskNo.el),
+      fields.keepAskReplaces.el,
+    );
     return {
       el: [
         row(fields.launcherLabel.el, fields.teaser.el),
@@ -1091,6 +1132,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         fields.privacyUrl.el,
         linkList.el,
         signIn,
+        keepAsk,
       ],
       missing: () => Object.values(fields).filter((x) => x.missing()).length,
       onScreen: () => showsWidgetTexts(versionValue(s, fields)),
@@ -1098,6 +1140,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         for (const x of Object.values(fields)) x.refresh(lang);
         // As in the main texts: the sign-in texts matter only for a widget for signed-in people.
         signIn.hidden = !signedIn();
+        keepAsk.hidden = !asks();
       },
       value: () => versionValue(s, fields),
     };
@@ -1245,6 +1288,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7, required: true }),
     keepAsk: h("input", { type: "checkbox", checked: w?.features.keepAsk === true }),
+    // Its texts (1.0.55); empty: the built-in ones, in the visitor's language (the placeholders).
+    keepAskQuestion: h("input", { value: t.keepAskQuestion ?? "", maxlength: 140, placeholder: tx("Keep this conversation on this device for {n} days?") }),
+    keepAskText: h("textarea", { value: t.keepAskText ?? "", maxlength: 300, rows: 2, placeholder: tx("Anyone using this browser can open it. Choose “Yes” only on your own device, not on a public computer.") }),
+    keepAskYes: h("input", { value: t.keepAskYes ?? "", maxlength: 40, placeholder: tx("Yes, keep it") }),
+    keepAskNo: h("input", { value: t.keepAskNo ?? "", maxlength: 40, placeholder: tx("No") }),
+    keepAskReplaces: h("input", { value: t.keepAskReplaces ?? "", maxlength: 140, placeholder: tx("It replaces the conversation kept here before.") }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
@@ -1324,6 +1373,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // The question at the first close (1.0.55): only with keeping on. With "Ask whether to continue" too, a visitor who
   // closed without choosing is asked a second time at the next open: said under it, not refused.
   const askTwice = note(tx("With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open."));
+  const askTexts = keepAskTexts(f);
   const keepAskBox = h(
     "div",
     { style: "display:grid;gap:var(--space-4);min-width:0" },
@@ -1334,11 +1384,13 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
+    askTexts,
   );
   keepBox.append(keepAskBox);
   const syncKeep = () => {
     keepBox.hidden = f.storage.value !== "session";
     keepDaysField.hidden = keepAskBox.hidden = !f.keep.checked;
+    askTexts.hidden = !f.keepAsk.checked;
     askTwice.hidden = !f.keepAsk.checked || f.resumeConversation.value !== "ask";
     // A hidden field never blocks saving.
     f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
@@ -1478,6 +1530,11 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             privacyUrl: textOrNull(f.privacyUrl),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
+            keepAskQuestion: textOrNull(f.keepAskQuestion),
+            keepAskText: textOrNull(f.keepAskText),
+            keepAskYes: textOrNull(f.keepAskYes),
+            keepAskNo: textOrNull(f.keepAskNo),
+            keepAskReplaces: textOrNull(f.keepAskReplaces),
           },
           defaultLocale: f.locale.value || null,
           texts: versionTexts(texts.bar.versions()),

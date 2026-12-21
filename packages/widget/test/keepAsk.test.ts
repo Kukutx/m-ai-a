@@ -265,6 +265,17 @@ describe("the question at the first close whether to keep the conversation (keep
     expect(opened(w)).toBe(true);
   });
 
+  it("the site's own texts, where it set them: the question with its days, the line, the buttons; the server's line always", async () => {
+    server(ASK, {}, { keepAskQuestion: "Teniamo la chat per {n} giorni?", keepAskText: "Solo sul tuo telefono.", keepAskYes: "Tienila", keepAskNo: "Lascia" });
+    const w = mount();
+    await ask(w);
+    await closeAsks(w);
+    expect(w.$("#ga-keep-q")!.textContent).toBe("Teniamo la chat per 7 giorni?");
+    expect(w.$("#ga-keep-d")!.textContent).toBe(`Solo sul tuo telefono. ${IT.keepServer}`);
+    expect(yes(w).textContent).toBe("Tienila");
+    expect(no(w).textContent).toBe("Lascia");
+  });
+
   it("the menu's Keep counts again when it writes: owned with another one meanwhile, not kept, said", async () => {
     server(ASK);
     const w = mount();

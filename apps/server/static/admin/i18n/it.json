@@ -3043,5 +3043,18 @@
 "Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
 "Headers": "Intestazioni",
 "Context window": "Finestra di contesto",
-"e.g. {0}": "es. {0}"
+"e.g. {0}": "es. {0}",
+"Keep this conversation on this device for {n} days?": "Conservare questa conversazione su questo dispositivo per {n} giorni?",
+"Anyone using this browser can open it. Choose “Yes” only on your own device, not on a public computer.": "Chi usa questo browser potrà riaprirla. Scegli «Sì» solo se usi un tuo dispositivo, non un computer pubblico.",
+"Yes, keep it": "Sì, conserva",
+"It replaces the conversation kept here before.": "Sostituisce la conversazione conservata prima su questo dispositivo.",
+"Line under the question": "Riga sotto la domanda",
+"Yes button": "Pulsante «Sì»",
+"No button": "Pulsante «No»",
+"Line when it replaces the conversation kept before": "Riga quando sostituisce la conversazione conservata prima",
+"Question at the first close": "Domanda alla prima chiusura",
+"Texts of the question": "Testi della domanda",
+"{n} stands for the days kept.": "{n} sta per i giorni di conservazione.",
+"Keep the advice to choose Yes only on one's own device.": "Mantieni l'avviso di scegliere «Sì» solo sul proprio dispositivo.",
+"Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.": "Vuoti: i testi predefiniti, nella lingua del visitatore. Seguono sempre la riga sulla conservazione sul server e il link all'informativa privacy. Altre lingue: in Testi per i visitatori."
 }

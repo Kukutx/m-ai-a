@@ -191,7 +191,7 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `open` | `sessionStorage` | `1` while this tab has the chat open (1.0.50), so the next pages of the tab show the conversation without asking; another tab, or this one after it is closed, asks first | Removed when the visitor closes the chat; gone when the tab closes |
 | `hidden` | The widget's storage | The last 50 conversations deleted from this device with **Delete conversation** in the chat's menu (1.0.50), which History in this browser then no longer lists | Until the visitor clears the site's data; removed when someone else uses the widget in this browser |
 | `kept` | `localStorage`, only with `features.storage: "session"` and `features.keep` (1.0.49) | The conversations the visitor chose to keep on this device from the chat's menu: for each, its id, the `anon` id and `who` tag that read it again, when it was kept and until when. A new tab takes up the latest one (`anon`, `who` and `conversation` in its `sessionStorage`, and `shown`, the ids its History lists: the kept ones and those used in that tab). With `features.keepAsk`, one at a time, each with an `anon` id of its own. Anyone using the same browser profile in that time can open it; it is never offered to signed-in visitors | `features.keepDays` (7 by default, 1 to 30) calendar days in the visitor's time zone from when it was kept, the date the menu shows; fixed then (fewer days set later shorten it, more never extend it). Removed when the visitor stops keeping it or deletes it, when the server no longer has it (404), and when the setting is off or the widget keeps everything in `localStorage`; once ended, deleted the next time the chat loads on the site (nothing runs while the site is closed) |
-| `previous` | `sessionStorage` | The id of the conversation an opening of the chat left for a new one (`resumeConversation: "new"`, 1.0.55), so **Continue the previous conversation** stays on the tab's next pages ([below](#opening-the-chat-again)) | Removed when the visitor asks something, opens a conversation or starts a new chat, and when someone else uses the widget in this browser; gone when the tab closes |
+| `previous` | `sessionStorage` | The id of the conversation an opening of the chat left for a new one (`resumeConversation: "new"`, 1.0.55), with the `who` tag of the visitor it was left by, so **Continue the previous conversation** stays on the tab's next pages ([below](#opening-the-chat-again)). The line is checked again when pressed, and goes at once when the conversation goes from this device in another tab or someone else uses the widget in this browser | Removed when the visitor asks something, opens a conversation or starts a new chat, when the conversation is deleted in History or is gone on the server, and when someone else uses the widget in this browser; gone when the tab closes |
 | `asked` | The widget's storage, only with `features.keepAsk` (1.0.55) | The last 20 conversations the chat asked about keeping at a close (each once), so it asks once per conversation; also those the visitor stopped keeping from the menu | Until the visitor clears the site's data (gone with the tab with `features.storage: "session"`); removed when someone else uses the widget in this browser, and when a new conversation starts under a new id |
 | `lang` | The widget's storage | The language the visitor chose in the chat's menu (only when they choose one) | Until the visitor clears the site's data; removed when someone else uses the widget in this browser |
 | `mark:<answer id>` | The widget's storage, and `sessionStorage` for this tab | The last event of an answer this browser, and this tab, has handled (`<number>,<time>`), so a reload neither shows nor runs it twice | Once an hour old, deleted the next time the chat loads on a page of the site |
@@ -237,7 +237,9 @@ A conversation stays on the device as the widget's storage says (above). What a 
 - `resumeAfterMinutes` (30 when absent, 0 never, at most 1,440): a conversation left alone longer starts new at the next
   opening without asking, whatever the setting, unless a person on the team is handling it or a request for one is open.
 - The chat's menu has **Delete conversation**, which removes the open conversation from this device at any time: it is
-  no longer kept, and History in this browser no longer lists it.
+  no longer kept, and History in this browser no longer lists it. When the browser does not take these records (its
+  storage full or blocked), the page lists it no more all the same, no record keeps it, and the anonymous id that
+  reaches it goes from the device: the next conversation starts under a new one.
 - **Ask when the chat is closed** (`features.keepAsk`, 1.0.55, off by default; with `features.keep`, so only with
   `features.storage: "session"`): the first time the visitor closes the chat (its close button, Escape, the button on
   the page, a phone's Back) or chooses **New conversation**, after a question and its answer, a card in the panel asks
@@ -252,7 +254,9 @@ A conversation stays on the device as the widget's storage says (above). What a 
   the browser asks nothing, and the widget adds no "leave this page?" box: then the storage setting decides, so with tab
   storage a conversation not kept is gone. With `ask` as well, a visitor who closed without choosing is asked again at
   the next opening, so `new` goes better with it. Like keeping itself, it is for widgets whose visitors use their own
-  devices, not for public computers.
+  devices, not for public computers. Its texts (the question, the line under it, the buttons, the line on replacing the
+  conversation kept before) can be the site's own, in each language ([theming](theming.md#start-screen-and-header));
+  the line on the server's own keeping and the privacy notice's link always follow.
 
   With the question on, each conversation is kept on its own. Each new conversation in the tab starts under a new
   anonymous id (and session), and a conversation is offered for keeping, by the card or the menu, only while its id has

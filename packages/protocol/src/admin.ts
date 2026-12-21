@@ -1152,6 +1152,17 @@ const ThemeExtras = {
   resumeConversation: z.enum(["ask", "continue", "new"]).optional(),
   /** Minutes without activity after which the next opening starts a new conversation without asking (1.0.50); absent = 30, 0 = never. */
   resumeAfterMinutes: z.number().int().min(0).max(1440).optional(),
+  /**
+   * The texts of the question at the first close (`features.keepAsk`, 1.0.55), instead of the built-in ones in the
+   * visitor's language: the question (`{n}` stands for the days kept), the line under it, the two buttons, and the line
+   * added when keeping it replaces the conversation kept before on the device (also after Keep in the menu). The line on
+   * the server's own keeping and the privacy notice's link always follow. Absent or null = the built-in text.
+   */
+  keepAskQuestion: OneLine().max(140).nullable().optional(),
+  keepAskText: OneLine().max(300).nullable().optional(),
+  keepAskYes: OneLine().max(40).nullable().optional(),
+  keepAskNo: OneLine().max(40).nullable().optional(),
+  keepAskReplaces: OneLine().max(140).nullable().optional(),
   /** Headings on the start screen. */
   sections: z.boolean().optional(),
   /** Floating button shape; absent = the preset's (round in every built-in preset). */
@@ -1260,7 +1271,8 @@ export const QuickLink = z.object({
 export type QuickLink = z.infer<typeof QuickLink>;
 
 /**
- * A widget's visitor texts in one more language (1.0.43): the theme's texts and the sign-in message. Every field is
+ * A widget's visitor texts in one more language (1.0.43): the theme's texts (1.0.55: also those of the question at the
+ * first close) and the sign-in message. Every field is
  * optional (one left out shows the main text); same limits as the main fields; `links` is replaced as a whole.
  */
 export const WidgetTextVersion = z
@@ -1278,6 +1290,12 @@ export const WidgetTextVersion = z
     privacyUrl: WebUrl.refine(linksWhole, LINKS_WHOLE),
     signInMessage: VisibleLine().min(1).max(200),
     signInUrl: WebUrl,
+    // The question at the first close (1.0.55).
+    keepAskQuestion: OneLine().min(1).max(140),
+    keepAskText: OneLine().min(1).max(300),
+    keepAskYes: OneLine().min(1).max(40),
+    keepAskNo: OneLine().min(1).max(40),
+    keepAskReplaces: OneLine().min(1).max(140),
   })
   .partial();
 export type WidgetTextVersion = z.infer<typeof WidgetTextVersion>;
