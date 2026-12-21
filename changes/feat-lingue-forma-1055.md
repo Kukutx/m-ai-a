@@ -1,4 +1,4 @@
-### Features
+### New
 
 - **Answer languages work.** A widget's answer languages (1.0.47) were stored but no answer used them. With **Only some languages**, the assistant now answers only in the widget's main language and the languages ticked. A question in another language gets its answer in the page's language when listed, otherwise in the main language. The first such answer in a conversation opens with one line in the visitor's language («Ich antworte nur auf Italienisch.»), once per conversation. The server's own texts follow the same language: failures, the handoff card, quotes-only answers, follow-up questions and the operator's reply drafts. Refusals, guardrail answers and quotes-only answers get no line. With **The visitor's language** (the default) the prompt is the same as before.
 - **The official text's language under an answer.** With **Under answers in another language, name the language of the official text**, an answer that cites pages written in another language ends with «Official text in Italian: [1]» in the answer's language. This works with either answer-language choice.

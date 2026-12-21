@@ -285,6 +285,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, { method: "get", path: "/v1/admin/webhooks/{id}/deliveries", tag: A, summary: "Recent deliveries of a webhook", description: "`lastError`: the status and its standard phrase (`HTTP 500 Internal Server Error`), or why it could not be sent; never what the receiver answered (1.0.45).", auth: "admin", response: { status: 200, schema: z.array(WebhookDelivery) } },
     async (c) => {
+      // Another organisation's webhook, or none: not found, as for every route naming one.
+      if (!(await getWebhook(sql, tid(c), param(c, "id")))) throw notFound("webhook");
       const rows = await sql<{ id: string; payload: { event: string }; status: "queued"; attempts: number; last_error: string | null; created_at: Date; updated_at: Date }[]>`
         SELECT id, payload, status, attempts, last_error, created_at, updated_at FROM jobs
         WHERE tenant_id = ${tid(c)} AND type = 'deliver_webhook' AND payload->>'webhookId' = ${param(c, "id")}

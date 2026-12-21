@@ -45,7 +45,7 @@ export function answerLanguagesField(saved, main) {
     { class: "fm-group answer-languages" },
     h("legend", { text: tx("Answer languages") }),
     option(visitor, tx("The visitor's language"), tx("Answers follow the language each visitor writes in.")),
-    option(listed, tx("Only some languages"), tx("A question in another language gets an answer in the main language, with a note that says so.")),
+    option(listed, tx("Only some languages"), tx("A question in another language gets an answer in the page's language when it is one of them, otherwise in the main language, with a note that says so.")),
     list,
     tick(sourceNote, tx("Under answers in another language, name the language of the official text"), tx("For example «Official text in Italian: [1]», when the cited pages are in another language than the answer.")),
   );
