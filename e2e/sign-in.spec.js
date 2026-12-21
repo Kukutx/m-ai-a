@@ -87,8 +87,9 @@ test("a new installation offers the admin key first, with the password folded", 
   await expect(title(page)).toBeVisible();
   // Signed in with a key: the menu names it as a key, not as a person.
   await expect(page.locator(".side .who .name")).toHaveText("seed");
-  // The organization open now follows the role (1.0.51): a new installation's is "Default".
-  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner · Default");
+  // The organization open now follows the role (1.0.51); a new installation's first one, "Default", says nothing and is
+  // left out while it is the only one.
+  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner");
   await expect(page.locator(".side .who .avatar svg.icon")).toHaveCount(1);
 });
 
