@@ -9,7 +9,7 @@
  *   follow-up's own search is quoted there as for a first question);
  * - a verified answer of another service (or of the same service for another kind of thing, `never`) is never quoted
  *   nor given to a model;
- * - right: a passage it wants is quoted at 0.25 (or nothing, where nothing is right), and a model gets one;
+ * - right: a passage it wants is quoted at 0.25 (or nothing, where nothing is right), and a model gets one when a search found one;
  * - a case the version before this one answered right (RIGHT_BEFORE) is still answered right.
  * Invented public services only. Unit: no database, model or network.
  */
@@ -690,6 +690,9 @@ async function quoted(c: FollowUpCase, sources: SourcePassage[], quotesQuery: st
 export async function runCase(c: FollowUpCase): Promise<Outcome> {
   const query = c.rewrite === undefined ? c.question : c.rewrite === "echo" ? echoed(c.question) : c.rewrite;
   const listOf = (l: FollowUpCase["also"], q: string) => (typeof l === "function" ? l(q) : l);
+  // What the searches can find, by name (the search with the whole conversation): a model can only lack one of those.
+  const whole = [...c.history, c.question].join(" ");
+  const found = new Set([...c.own, ...(c.prev ?? []), ...listOf(c.also, whole)].map((x) => nameOf(x).replace(/^V:/, "")));
   const find = async () => numbered(c.own);
   const findWords = async (q: string) => {
     const isAlso = q.endsWith(c.question);
@@ -724,7 +727,8 @@ export async function runCase(c: FollowUpCase): Promise<Outcome> {
 
   const quotesRight = q25.some(wanted) || (c.want.includes("nothing") && !q25.length);
   if (!quotesRight) miss.push(`quotes ${q25.length ? names(q25) : "nothing"} at 0.25`);
-  if (wantDocs.length && !turn.sources.some(wanted)) miss.push(`model lacks ${wantDocs.join("/")}`);
+  const findable = wantDocs.filter((w) => found.has(w));
+  if (findable.length && !turn.sources.some(wanted)) miss.push(`model lacks ${findable.join("/")}`);
   const noise = turn.sources.filter((x) => !x.verified && bad(x) && fromEarlier(x));
   if (noise.length) miss.push(`model also gets ${names(noise)} from the earlier topic`);
 
