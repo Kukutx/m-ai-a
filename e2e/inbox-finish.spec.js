@@ -388,3 +388,31 @@ test("bulk «Segna come risolta» leaves out a request a colleague took over whi
     await drop(ids);
   }
 });
+
+test("«Segna come risolta» and «Restituisci all'assistente» on one request leave it as it is when a colleague took it over meanwhile, and say so", async ({ page }) => {
+  const w = made.widgets[2];
+  const ids = [await request(w, 52 * MIN, "Presa mentre era aperta", [Q, A]), await request(w, 53 * MIN, "Ripresa da un collega", [Q, A])];
+  // The server refuses each (409); the browser logs that answer.
+  allowConsoleError(page, /status of 409 .*\/release/);
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    // Waiting, nobody on it: a colleague takes it over while it is open here.
+    let shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${ids[0]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[0]}`);
+    await shown.getByRole("button", { name: "Segna come risolta" }).first().click();
+    const said = page.locator("dialog[open] .notice");
+    await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
+    await page.keyboard.press("Escape");
+    // Taken by this person, then by a colleague meanwhile: handing it back leaves it with the colleague.
+    shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${ids[1]}`);
+    await shown.getByRole("button", { name: "Prendi in carico" }).first().click();
+    await expect(shown.getByRole("button", { name: "Restituisci all'assistente" }).first()).toBeVisible();
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = NULL, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
+    await page.locator(`section.page:not(.pending)`).getByRole("button", { name: "Restituisci all'assistente" }).first().click();
+    await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
+    const rows = await withTestDatabase((sql) => sql`SELECT id, mode, assignee_name, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);
+    for (const r of rows) expect([r.mode, r.assignee_name, r.handoff_resolved_at]).toEqual(["human", "Collega", null]);
+  } finally {
+    await drop(ids);
+  }
+});

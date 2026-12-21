@@ -16,7 +16,8 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { alertPayload, alertRecipients, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, type AlertDeps } from "../src/inbox/alerts.js";
+import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, type AlertDeps } from "../src/inbox/alerts.js";
+import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
@@ -326,6 +327,12 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     // The push service sees no text: the body is ciphertext.
     expect(push.body.toString("latin1")).not.toContain("Nuova");
     expect(push.body.toString("latin1")).not.toContain(r.id);
+    // One alert per request at a time, by a tag that names neither the request nor the same one on another computer.
+    const topic = String(push.headers.topic);
+    expect(topic).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(topic).not.toContain(r.id.replace(/^conv_/, "").slice(0, 8));
+    expect(alertTopic(a.subscription, r.id)).toBe(topic);
+    expect(alertTopic(b.subscription, r.id)).not.toBe(topic);
     const payload = a.open(push.body);
     expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting" });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
@@ -341,6 +348,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/conversations/${taken.id}/messages`, { token: taken.token, body: { content: "Sono ancora qui, il mio IBAN è IT60X0542811101000000123456" } }), 201);
     expect(await runAlerts()).toBe(1);
     const message = a.open(received[0]!.body) as { kind: string; title: string; body: string; view: string };
+    expect(received[0]!.headers.topic).toBe(alertTopic(a.subscription, taken.id));
+    expect(received[0]!.headers.topic).not.toBe(topic);
     expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine" });
     expect(JSON.stringify(message)).not.toContain("IBAN");
     // Several messages in a row: one alert per request for a while.
@@ -424,6 +433,41 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(logged.join("")).not.toContain(after.privateKey);
   });
 
+  it("encrypts the computers' addresses and the kept pair again with a new SECRET_KEY, leaving what no key reads", async () => {
+    const anna = await person("anna14@shop.example", "agent");
+    const bruno = await person("bruno14@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna14`).subscription);
+    await register(bruno.token, browser(`${pushUrl}/send/bruno14`).subscription);
+    // Bruno's address was written under a key nobody has any more.
+    const lost = encrypt(deriveKey("a-key-nobody-has-any-more-0123456789abcdef", "alerts-test"), "{}");
+    await sql`UPDATE operator_push_devices SET subscription = ${lost} WHERE user_id = ${bruno.id}`;
+    const read = async () => ({
+      anna: (await sql<{ subscription: string }[]>`SELECT subscription FROM operator_push_devices WHERE user_id = ${anna.id}`)[0]!.subscription,
+      bruno: (await sql<{ subscription: string }[]>`SELECT subscription FROM operator_push_devices WHERE user_id = ${bruno.id}`)[0]!.subscription,
+      pair: (await sql<{ value: { privateKey: string } }[]>`SELECT value FROM instance_settings WHERE key = 'web-push'`)[0]!.value.privateKey,
+    });
+    const before = await read();
+    const next = keyring(deriveKey("the-new-secret-key-of-this-test-0123456789ab", "alerts-test"), [s.secretsKey]);
+    const counts = [
+      { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1 },
+      { table: "instance_settings", total: 1, rotated: 1, unreadable: 0 },
+    ];
+    // A dry run counts and writes nothing.
+    expect(await rotateAlertSecrets(sql, next, { dryRun: true })).toMatchObject(counts);
+    expect(await read()).toEqual(before);
+    expect(await rotateAlertSecrets(sql, next)).toMatchObject(counts);
+    const after = await read();
+    expect(isCurrent(next, after.anna) && isCurrent(next, after.pair)).toBe(true);
+    expect(decrypt(next, after.anna)).toBe(decrypt(s.secretsKey, before.anna));
+    expect(decrypt(next, after.pair)).toBe(decrypt(s.secretsKey, before.pair));
+    expect(after.bruno).toBe(lost);
+    // Once is enough.
+    expect(await rotateAlertSecrets(sql, next)).toMatchObject([{ rotated: 0 }, { rotated: 0 }]);
+    // Back to the tests' own key.
+    await rotateAlertSecrets(sql, keyring(s.secretsKey, [next]));
+    expect(decrypt(s.secretsKey, (await read()).pair)).toBe(decrypt(s.secretsKey, before.pair));
+  });
+
   it("sends to a private address only where the server's outgoing calls may reach one", async () => {
     const anna = await person("anna10@shop.example", "agent");
     await register(anna.token, browser(`${pushUrl}/send/anna10`).subscription);
@@ -460,6 +504,42 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(events.filter((x) => x.event === "changed").map((x) => x.data!.id)).toEqual([first, second]);
   });
 
+  it("a request's own stream waits the same way, and keeps up behind many other conversations' events", async () => {
+    const anna = await person("anna13@shop.example", "agent");
+    const r = await request();
+    const other = await request();
+    // Many events of another conversation since this one's last: its next event still comes at once.
+    await sql`INSERT INTO conversation_events (conversation_id, type, data) SELECT ${other.id}, 'conversation.updated', '{}' FROM generate_series(1, 2500)`;
+    const quick = await req("GET", `/v1/admin/conversations/${r.id}/events`, { token: anna.token });
+    expect(quick.status).toBe(200);
+    const at = Date.now();
+    const next = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
+    const got = await readEvents<{ id: number }>(quick, (e) => e.some((x) => x.data?.id === next), 6000);
+    expect(got.some((x) => x.data?.id === next)).toBe(true);
+    expect(Date.now() - at).toBeLessThan(2500);
+
+    // One written before another but seen after it: held, then both in order.
+    const res = await req("GET", `/v1/admin/conversations/${r.id}/events`, { token: anna.token });
+    expect(res.status).toBe(200);
+    let commit!: () => void;
+    let first = 0;
+    const written = new Promise<void>((ok) => {
+      void sql.begin(async (tx) => {
+        first = Number((await tx<{ id: string }[]>`INSERT INTO conversation_events (conversation_id, type, data) VALUES (${r.id}, 'conversation.updated', '{}') RETURNING id`)[0]!.id);
+        ok();
+        await new Promise<void>((done) => (commit = done));
+      });
+    });
+    await written;
+    const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
+    expect(second).toBeGreaterThan(first);
+    setTimeout(() => commit(), 1200);
+    const events = await readEvents<{ id: number }>(res, (e) => e.some((x) => x.data?.id === second), 6000);
+    expect(events.filter((x) => x.data && x.data.id >= first).map((x) => x.data!.id)).toEqual([first, second]);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${other.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("tells an open inbox at once what changed, only for the conversations its person may see", async () => {
     const anna = await person("anna7@shop.example", "agent");
     const bruno = await person("bruno7@shop.example", "agent", [otherWidget]);
@@ -467,8 +547,10 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const stranger = await person("x@elsewhere7.example", "agent", null, elsewhere);
     const follow = (token: string) => req("GET", "/v1/admin/conversations/events", { token });
     const [sa, sb, sx] = await Promise.all([follow(anna.token), follow(bruno.token), follow(stranger.token)]);
-    expect(sa.status).toBe(200);
-    expect(sa.headers.get("content-type")).toMatch(/text\/event-stream/);
+    for (const res of [sa, sb, sx]) {
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toMatch(/text\/event-stream/);
+    }
     const r = await request();
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
     await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
@@ -478,10 +560,23 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
     expect(changes.at(-1)!.kind).toBe("message");
     expect(JSON.stringify(ea)).not.toContain("Grazie");
-    // Bruno works on another site, the stranger in another organization: nothing.
-    expect((await read(sb, () => false, 1500)).filter((x) => x.event)).toEqual([]);
+    // Bruno works on another site: told of a request there, never of the one on Anna's site; the stranger, in another
+    // organization, of nothing.
+    const there = await request(otherWidget);
+    const eb = await read(sb, (e) => e.some((x) => (x.data as { conversationId?: string } | null)?.conversationId === there.id));
+    const told = eb.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string });
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.every((c) => c.conversationId === there.id && c.widgetId === otherWidget)).toBe(true);
     expect((await read(sx, () => false, 500)).filter((x) => x.event)).toEqual([]);
+    // A request's own stream, the same: open on his site, unknown on the other.
+    const own = await req("GET", `/v1/admin/conversations/${there.id}/events`, { token: bruno.token });
+    expect(own.status).toBe(200);
+    await own.body?.cancel();
+    const not = await req("GET", `/v1/admin/conversations/${r.id}/events`, { token: bruno.token });
+    expect(not.status).toBe(404);
+    await not.body?.cancel();
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    await json(req("POST", `/v1/admin/conversations/${there.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
   it("closes in bulk only what is still as its person saw it", async () => {

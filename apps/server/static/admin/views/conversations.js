@@ -19,7 +19,7 @@ const answerState = (status, t) => (status === "cancelled" && t?.error?.code ===
 /** How the latest request for a person ended (1.0.47; closed by the team, with when, since 1.0.55), in words; null otherwise. */
 export const endedText = (c) =>
   c.handoffEnded === "resolved"
-    ? tx("Resolved: {0}", fmtDate(c.handoffResolvedAt))
+    ? c.handoffResolvedAt ? tx("Resolved: {0}", fmtDate(c.handoffResolvedAt)) : tx("Resolved request")
     : (({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null);
 /** The badge of a request: done when resolved; plain when the visitor cancelled (their own choice); a warning otherwise. */
 export const endedBadge = (c) => (c.handoffEnded === "resolved" ? "badge ok" : c.handoffEnded === "cancelled" ? "badge" : "badge warn");

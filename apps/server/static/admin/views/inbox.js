@@ -1525,14 +1525,31 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         return busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply"))));
       },
     });
-  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved", true)) });
+  /**
+   * Resolve or hand back the request as this page shows it: the server refuses (409) when someone else took it over
+   * meanwhile; then it is left as it is, said, and drawn again with who has it.
+   */
+  const release = (resolve) => async () => {
+    const seen = human ? (state.assignee?.id ? { ifHandledBy: state.assignee.id } : {}) : { ifHandledBy: null };
+    try {
+      await api("POST", `/conversations/${id}/release`, { resolve, ...seen });
+    } catch (err) {
+      if (err?.status !== 409 || err.details?.reason !== "already_handled") throw err;
+      const who = typeof err.details?.assignee === "string" && err.details.assignee ? err.details.assignee : null;
+      showError(who ? tx("{0} took this request over meanwhile: it was left as it is.", who) : tx("Someone took this request over meanwhile: it was left as it is."));
+      checkWaitingNow();
+      redraw();
+      return false;
+    }
+  };
+  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(release(true), "resolved", true)) });
   const handBackButton = () =>
     h("button", {
       class: "btn",
       type: "button",
       text: tx("Hand back to assistant"),
       title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
-      onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: false }), "waiting")),
+      onclick: (e) => busy(e.currentTarget, () => act(release(false), "waiting")),
     });
   // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
   // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
@@ -1812,8 +1829,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   addEventListener("resize", onResize);
   // Live updates of the open conversation: its events as they happen (a message, taken over, handed back, resolved), from
   // the server's stream (lib/follow.js), each read at once. Read again every 2.5 s while the stream is not open (an older
-  // server, a drop), or while the assistant answers (its answers are not on the stream), and every 15 s otherwise, in
-  // case. Everything stops once the page goes.
+  // server, a drop), while the assistant answers (its answers are not on the stream), or while a channel's texts are on
+  // their way (what became of them is not on the stream), and every 15 s otherwise, in case. Everything stops once the
+  // page goes.
   let reading = null;
   let readAgain = false;
   const readAll = async () => {
@@ -1836,6 +1854,18 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     return (reading = readAll().finally(() => (reading = null)));
   };
   let mode = state?.mode;
+  let timer = null;
+  let due = 0;
+  // A channel text queued, kept or being sent, or a reply just written: its delivery line follows within seconds.
+  const textsMoving = () => !!provider && (!chan || chan.kept || chan.waiting || Date.now() < chanUntil);
+  const next = () => (events.live() && mode === "human" && !textsMoving() ? 15_000 : 2500);
+  // The next read in `ms` at the latest: one already due sooner stays.
+  const plan = (ms) => {
+    if (timer && due <= Date.now() + ms) return;
+    clearTimeout(timer);
+    due = Date.now() + ms;
+    timer = setTimeout(check, ms);
+  };
   const events = followEvents(`/conversations/${encodeURIComponent(id)}/events`, {
     onOpen: refresh,
     onEvent: (e) => {
@@ -1844,10 +1874,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         mode = e.data?.conversation?.mode ?? mode;
         if (!ownActs && !ownChange) ctx.changed?.()?.catch(() => {});
       }
-      refresh();
+      // A reply on a channel starts its texts on their way: read again soon, not at the next check 15 s on.
+      Promise.resolve(refresh())
+        .catch(() => {})
+        .finally(() => pane.isConnected && plan(next()));
     },
   });
-  let timer = null;
   const stop = () => {
     clearTimeout(timer);
     events.stop();
@@ -1855,11 +1887,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     stopWatching();
   };
   const check = () => {
+    timer = null;
     if (!pane.isConnected) return stop();
     refresh();
-    timer = setTimeout(check, events.live() && mode === "human" ? 15_000 : 2500);
+    plan(next());
   };
-  timer = setTimeout(check, 2500);
+  plan(2500);
   const gone = new MutationObserver(() => pane.isConnected || stop());
   gone.observe(page?.parentElement ?? document.body, { childList: true });
 }

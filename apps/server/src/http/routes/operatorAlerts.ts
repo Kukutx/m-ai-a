@@ -11,6 +11,7 @@ import { z } from "zod";
 import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, type AlertDeps } from "../../inbox/alerts.js";
+import { eventCursor, newestEventId } from "../../inbox/eventCursor.js";
 import { encrypt, sha256 } from "../../lib/crypto.js";
 import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
@@ -23,8 +24,6 @@ const STREAM_KEEPALIVE_MS = 15_000;
 const STREAM_CHECK_MS = 5_000;
 /** At most one read per stream in this time: events of every organization wake every stream. */
 const STREAM_MIN_GAP_MS = 1_000;
-/** An event id not visible yet (written by a transaction still open) holds the stream this long, then is passed over. */
-const STREAM_GAP_WAIT_MS = 3_000;
 /** Open inbox streams per console user or API key at once (tabs left open add up); more answer 429. */
 const STREAMS_PER_ACTOR = 12;
 
@@ -151,11 +150,10 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         else streams.delete(who);
       };
       try {
-        const top = async () => Number((await sql<{ id: string | null }[]>`SELECT max(id) AS id FROM conversation_events`)[0]?.id ?? 0);
         const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
         // Resumed from an id read before, never further back than the last 500 events (a stale or made-up id), nor past
         // the newest (a database restored from before it).
-        const newest = await top();
+        const newest = await newestEventId(sql);
         let last = Number.isFinite(header) && header >= 0 ? Math.min(newest, Math.max(header, newest - 500)) : newest;
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
@@ -174,25 +172,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
           const started = Date.now();
           let lastWrite = Date.now();
           let lastRead = 0;
-          let gap: { id: number; since: number } | null = null;
-          /**
-           * How far every event is visible: ids are taken when events are written and become visible when their
-           * transaction commits, so a later one can show first. The stream waits at the first id missing, for
-           * STREAM_GAP_WAIT_MS at most (an id of a transaction rolled back never shows). `held`: waiting at one.
-           */
-          const settled = async (to: number): Promise<{ upTo: number; held: boolean }> => {
-            const ids = await sql<{ id: string }[]>`SELECT id FROM conversation_events WHERE id > ${last} AND id <= ${to} ORDER BY id LIMIT 1000`;
-            let upTo = last;
-            for (const { id } of ids) {
-              const n = Number(id);
-              if (n !== upTo + 1) {
-                if (gap?.id !== upTo + 1) gap = { id: upTo + 1, since: Date.now() };
-                if (Date.now() - gap.since < STREAM_GAP_WAIT_MS) return { upTo, held: true };
-              }
-              upTo = n;
-            }
-            return { upTo, held: false };
-          };
+          // Never past an event written earlier but not visible yet (eventCursor.ts).
+          const settled = eventCursor(sql);
           try {
             await stream.write(`: ready\nid: ${last}\n\n`);
             while (!closed && Date.now() - started < STREAM_MAX_MS) {
@@ -200,7 +181,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               const pause = lastRead + STREAM_MIN_GAP_MS - Date.now();
               if (pause > 0) await new Promise((r) => setTimeout(r, pause));
               lastRead = Date.now();
-              const { upTo, held } = await settled(await top());
+              const { upTo, held, more } = await settled(last, await newestEventId(sql));
               if (upTo > last) {
                 const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id,
@@ -216,7 +197,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                   lastWrite = Date.now();
                 }
                 last = rows.length === 200 ? Number(rows.at(-1)!.id) : upTo;
-                if (rows.length === 200) continue;
+                if (rows.length === 200 || more) continue;
               }
               if (Date.now() - lastWrite >= STREAM_KEEPALIVE_MS) {
                 await stream.write(": keepalive\n\n");

@@ -179,6 +179,25 @@ export async function turnAlertsOff() {
   await dropSubscription();
 }
 
+/** The Inbox's settings in this browser (lib/waiting.js), where 1.0.54 kept its «Browser notification». */
+const OLD_SETTINGS = "m-ai-a-admin-inbox-alerts";
+
+/**
+ * 1.0.54's «Browser notification» turned on in this browser carries over, once, to the first person who signs in here and
+ * answers requests, while the browser still allows notifications; then it is gone (the sound stays).
+ */
+function carryOver() {
+  try {
+    const old = JSON.parse(localStorage.getItem(OLD_SETTINGS) ?? "{}");
+    if (!old || typeof old !== "object" || !("notify" in old)) return;
+    const allowedHere = notificationsSupported() && Notification.permission === "granted";
+    if (old.notify === true && allowedHere && !answers()) return;
+    if (old.notify === true && allowedHere && localStorage.getItem(onKey()) === null) setOn(true);
+    delete old.notify;
+    localStorage.setItem(OLD_SETTINGS, JSON.stringify(old));
+  } catch {}
+}
+
 /**
  * Once signed in (each page load): another person's subscription held by this browser is dropped; this person's alerts,
  * when on here, are registered with this sign-in (a new one each day).
@@ -190,6 +209,7 @@ export async function resumeAlerts() {
     owner = localStorage.getItem(OWNER);
   } catch {}
   if (owner && owner !== ownerId()) await dropSubscription();
+  carryOver();
   if (alertsOn()) await connectPush();
 }
 

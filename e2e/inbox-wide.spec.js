@@ -991,15 +991,17 @@ test("on a phone, opened from another page while the request loads slowly, it op
       await page.goto("/admin/#/overview");
       await expect(page.locator("section.page:not(.pending):not([aria-busy])[data-route='#/overview']")).toBeAttached();
       // The request's own reads take 700 ms: the page shows early, with «Loading…» above it, and moves when done.
+      // Its event streams are not reads and go on at once.
       await page.route(/\/v1\/admin\/conversations\//, async (route) => {
-        await new Promise((r) => setTimeout(r, 700));
+        if (!/\/events(\?|$)/.test(route.request().url())) await new Promise((r) => setTimeout(r, 700));
         await route.continue();
       });
       await page.goto(`/admin/#/inbox?tab=waiting&c=${cid}`);
       await expect(page.locator(".loading")).toBeVisible();
       const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&c=${cid}"]`);
       await expect(shown.locator(".ib-thread .ib-msg").last()).toBeAttached({ timeout: 15_000 });
-      await page.unroute(/\/v1\/admin\/conversations\//);
+      // A read still held (a refresh after the first) finishes before the route goes.
+      await page.unroute(/\/v1\/admin\/conversations\//, { behavior: "wait" });
       return shown;
     };
     expectNewest(await (await slowly()).evaluate(phoneView), "slowly from the Overview");

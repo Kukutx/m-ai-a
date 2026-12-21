@@ -19,6 +19,7 @@ import { adminGetConversation, channelProvider, getAssistant, handoffEnded, inse
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
+import { eventCursor, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
@@ -70,6 +71,8 @@ function ownStoredName(conv: ConversationRow, actor: Pick<Actor, "type" | "id">)
 const FOLLOW_MAX_MS = 60_000;
 const FOLLOW_KEEPALIVE_MS = 15_000;
 const FOLLOW_CHECK_MS = 4_000;
+/** How many of all conversations' latest events a new stream checks for one written earlier and seen later. */
+const FOLLOW_LOOKBACK = 200;
 /** Open streams per console user or API key at once (tabs left open add up); more answer 429. */
 const FOLLOWS_PER_ACTOR = 24;
 
@@ -167,6 +170,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         // Never past the conversation's newest event (a database restored from before it would leave the stream silent).
         const newest = await s.bus.lastConversationEventId(conv.id);
         let last = Number.isFinite(header) && header >= 0 ? Math.min(header, newest) : newest;
+        // How far all events are visible (eventCursor.ts), of every conversation: from a little before the newest at the
+        // start. This conversation's events up to there are read at once; one written earlier and seen later is waited for.
+        let seen = Math.max(last, (await newestEventId(sql)) - FOLLOW_LOOKBACK);
+        const settled = eventCursor(sql);
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         return streamSSE(c, async (stream) => {
@@ -183,23 +190,29 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           });
           const started = Date.now();
           let lastWrite = Date.now();
+          let held = false;
           try {
             await stream.write(`: ready\nid: ${last}\n\n`);
             while (!closed && Date.now() - started < FOLLOW_MAX_MS) {
               dirty = false;
-              const events = await s.bus.conversationSince(conv.id, last);
+              const { upTo, held: wait, more } = await settled(seen, await newestEventId(sql));
+              held = wait;
+              const events = upTo > last ? (await s.bus.conversationSince(conv.id, last)).filter((e) => e.id <= upTo) : [];
               for (const e of events) {
                 await stream.writeSSE({ id: String(e.id), event: e.type, data: JSON.stringify(e) });
                 last = e.id;
                 lastWrite = Date.now();
               }
+              seen = Math.max(seen, upTo);
+              // A full page, or more events to check: read on at once.
+              if (events.length === 200 || more) continue;
               if (Date.now() - lastWrite >= FOLLOW_KEEPALIVE_MS) {
                 await stream.write(": keepalive\n\n");
                 lastWrite = Date.now();
               }
               if (dirty || closed) continue;
               await new Promise<void>((resolve) => {
-                const t = setTimeout(resolve, Math.min(FOLLOW_CHECK_MS, Math.max(0, FOLLOW_MAX_MS - (Date.now() - started))));
+                const t = setTimeout(resolve, Math.min(held ? 250 : FOLLOW_CHECK_MS, Math.max(0, FOLLOW_MAX_MS - (Date.now() - started))));
                 wake = () => {
                   clearTimeout(t);
                   resolve();

@@ -2978,10 +2978,13 @@
 "The test could not be shown. Check that this browser and the system allow notifications from this site.": "Non è stato possibile mostrare la prova. Verifica che il browser e il sistema consentano le notifiche di questo sito.",
 "The last alerts did not reach this computer: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.": "Gli ultimi avvisi non sono arrivati su questo computer: il server non riesce a consegnarli al servizio di notifiche del browser. Finché non si risolve, gli avvisi arrivano solo mentre la console è aperta in una scheda.",
 "Last alert sent to this computer: {0}": "Ultimo avviso inviato a questo computer: {0}",
+"Resolved request": "Richiesta risolta",
 "Resolved: {0}": "Risolta: {0}",
 "Handled by {0}": "In carico a {0}",
 "Handled by someone on the team": "In carico a un operatore",
 "Reopen": "Riapri",
 "The request opens again, handled by you.": "La richiesta si riapre, in carico a te.",
-"Replying reopens the request…": "Rispondi per riaprire la richiesta…"
+"Replying reopens the request…": "Rispondi per riaprire la richiesta…",
+"{0} took this request over meanwhile: it was left as it is.": "{0} ha preso in carico la richiesta nel frattempo: è rimasta com'era.",
+"Someone took this request over meanwhile: it was left as it is.": "Un collega ha preso in carico la richiesta nel frattempo: è rimasta com'era."
 }

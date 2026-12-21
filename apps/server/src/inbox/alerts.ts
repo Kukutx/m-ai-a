@@ -5,13 +5,15 @@
  *
  * What an alert says: «New request» or «New message in a request» and the site's or channel's name, never a visitor's
  * words (a notification can show on a locked or shared screen), and which request it opens. The words travel encrypted
- * to the browser (RFC 8291): the push service sees neither them nor the request.
+ * to the browser (RFC 8291): the push service sees when an alert goes to which computer, its size and an opaque tag
+ * per request and computer, never the words or the request.
  *
  * Who gets one: alertRecipients. Which computers: those whose console sign-in still lasts (a row of
  * operator_push_devices goes with its sign-in: signing out, the sign-in ending, the person removed). Each alert is a
  * job of the queue, sent by one instance; a computer the push service no longer knows (404, 410) is forgotten, and an
  * alert older than a few minutes is dropped.
  */
+import { createHmac } from "node:crypto";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
@@ -279,9 +281,10 @@ const SEND_TIMEOUT_MS = 5_000;
 
 /**
  * Sends one notification: encrypted for the browser (aes128gcm), signed with the server's pair, kept by the push
- * service for 5 minutes at most (an alert later than that helps nobody), one per request at a time (`Topic`). The
- * push service's status, or 0 when it could not be reached. No redirect is followed; nothing of the address or the
- * answer is logged.
+ * service for 5 minutes at most (an alert later than that helps nobody), one per request at a time (`Topic`, an
+ * opaque tag keyed by the computer's own secret, so the push service cannot tell the request nor match it across
+ * computers). The push service's status, or 0 when it could not be reached. No redirect is followed; nothing of the
+ * address or the answer is logged.
  */
 export const pushSender = (allowPrivate: boolean): PushSender => {
   // The same address checks as the server's other outgoing calls (private networks refused unless allowed), at connect time.
@@ -289,13 +292,17 @@ export const pushSender = (allowPrivate: boolean): PushSender => {
   return (subscription, payload, keys) => sendPush(subscription, payload, keys, fetchGuarded);
 };
 
+/** `Topic` (RFC 8030: at most 32 characters of base64url): the same for one request on one computer, opaque to the push service. */
+export const alertTopic = (subscription: BrowserSubscription, conversationId: string): string =>
+  createHmac("sha256", subscription.keys.auth).update(conversationId).digest("base64url").slice(0, 32);
+
 async function sendPush(subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys, fetchGuarded: typeof fetch): Promise<number> {
   try {
     const details = generateRequestDetails(subscription, JSON.stringify(payload), {
       vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
       TTL: 300,
       urgency: "high",
-      ...(payload.conversationId ? { topic: payload.conversationId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) } : {}),
+      ...(payload.conversationId ? { topic: alertTopic(subscription, payload.conversationId) } : {}),
     });
     const res = await fetchGuarded(details.endpoint, {
       method: "POST",
