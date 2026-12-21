@@ -1065,6 +1065,8 @@ tbody tr td{transition:background-color .1s}
   .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>:not(label,.two){grid-column:1/-1}
   .page:is([data-route^="#/settings"],[data-route^="#/account"]) .card form:not(:has(table)){max-width:64rem}
   .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
+  /* A list's footnote: its line goes across the card, its text keeps the reading width. */
+  .card p.owner-note{max-width:none;padding-inline-end:max(0px,calc(100% - 66ch))}
   dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
 }
