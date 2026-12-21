@@ -72,7 +72,7 @@ export function configNotice(env: Env, asked: string): (Notice & { asked: boolea
   const speaks = languageOf(asked) === lang;
   const text = own ?? (speaks ? t.privacyAckText : null) ?? textFor(a.texts, main) ?? t.privacyAckText;
   const shown = (own !== null || speaks ? languageOf(asked) : main && languageOf(main)) || "";
-  const version = (Object.hasOwn(a.versions ?? {}, shown) && a.versions![shown]) || a.version;
+  const version = (Object.prototype.hasOwnProperty.call(a.versions ?? {}, shown) && a.versions![shown]) || a.version;
   const earlier = a.earlier?.languages.includes(shown) ? a.earlier.version : null;
   // The notice in the language shown, when that language's texts have an address of their own.
   return { version, text, url: cfg.theme.privacyUrl || a.url, reaskDays: a.reaskDays, earlier, asked: own !== null || speaks };

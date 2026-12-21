@@ -10,7 +10,7 @@ import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
 import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
-import { safeImageUrl, type MountContext } from "../shared.js";
+import { lastOf, safeImageUrl, type MountContext } from "../shared.js";
 import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
@@ -192,7 +192,7 @@ export class MessageView {
 
   /** The last message, when it is an answer written in full. */
   private written(): ViewMessage | undefined {
-    const m = this.d.chat.messages.at(-1);
+    const m = lastOf(this.d.chat.messages);
     return m?.role === "assistant" && m.status !== "streaming" ? m : undefined;
   }
 
@@ -292,7 +292,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const streaming = vm.status === "streaming";
   const done = vm.status === "complete";
   const stopped = vm.status === "cancelled";
-  const last = chat.messages.at(-1) === vm;
+  const last = lastOf(chat.messages) === vm;
   // The focus in an offer's card stays where it was when the message is drawn again (its answer streams on).
   const active = (wrap.getRootNode() as Document | ShadowRoot).activeElement;
   const kept = vm.proposal && active && wrap.contains(active) ? (active as HTMLElement).dataset.k : undefined;
