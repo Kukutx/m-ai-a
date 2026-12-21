@@ -39,14 +39,14 @@ function sse(text: string): Response {
 let pausedNow = false;
 /** The conversations the server lists for the session's identity (History). */
 let listedIds: string[] = ["conv_1"];
-/** The anonymous ids the server closed to a conversation (close-identity), and those ended (revoke-identity). */
+/** The anonymous ids the server closed to a conversation (close-identity), and those ended (POST /v1/sessions/end). */
 let closedIds: Record<string, string> = {};
 let endedIds: string[] = [];
 /** close-identity answers when this resolves (a late answer), else at once. */
 let closeGate: Promise<void> | null = null;
 /** More of the public config (a person on call). */
 let configExtra: Json = {};
-/** revoke-identity's next answers, in turn (0: no network; 401: the session past its time); then it ends the id. */
+/** The next answers to ending an id (POST /v1/sessions/end), in turn (0: no network; 503: the server busy); then it ends the id. */
 let revokeFails: number[] = [];
 /** A request for a person is answered when this resolves, else at once; `handoffFails`: refused (a server error). */
 let handoffGate: Promise<void> | null = null;
@@ -100,13 +100,14 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
       }
       // The conversation's own events: open, nothing comes.
       if (path === "/v1/conversations/conv_1/events") return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start() {} }) } as unknown as Response;
-      if (path === "/v1/conversations/conv_1/revoke-identity") {
+      if (path === "/v1/sessions/end") {
         const fail = revokeFails.shift();
         if (fail === 0) throw new TypeError("offline");
-        if (fail) return json({ error: { code: "unauthorized", message: "no" } }, fail);
-        if (endedIds.includes(anon)) return json({ error: { code: "unauthorized", message: "ended", details: { reason: "identity_ended" } } }, 401);
-        endedIds.push(anon);
-        return json(undefined, 204);
+        if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
+        const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
+        if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
+        if (!endedIds.includes(anonymousId)) endedIds.push(anonymousId);
+        return new Response(null, { status: 204 });
       }
       if (path === "/v1/conversations" && method === "POST" && closedIds[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
       if (path === "/v1/conversations" && method === "POST") return json(one("conv_1", "Orari"));
@@ -1308,7 +1309,7 @@ describe("deleted from this device in another tab, or while the page was in the 
     await ask(w);
     await keepFromMenu(w);
     menuItem(w, IT.clearChat).click();
-    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/revoke-identity"));
+    await until(() => sent.some((r) => r.path === "/v1/sessions/end"));
     expect(sent.filter((r) => r.method === "DELETE")).toEqual([]);
     expect(kept()).toEqual([]);
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
@@ -1368,7 +1369,7 @@ describe("deleted from this device in another tab, or while the page was in the 
 
 describe("No and Delete conversation end the conversation's id on the server (1.0.55)", () => {
   const ANON = "m-ai-a:wgt_1:anon";
-  const revokes = (sent: { path: string; anon: string }[]) => sent.filter((r) => r.path.endsWith("/revoke-identity")).map((r) => r.anon);
+  const revokes = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions/end").map((r) => (r.body as { anonymousId: string }).anonymousId);
 
   it("No on a conversation never kept: its id is ended with its own session, so a copy of the id or its session reads nothing", async () => {
     const sent = server(ASK);
@@ -1383,20 +1384,50 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     expect(revokes(sent)).toEqual([anon]);
   });
 
-  it("Delete conversation with its session past its time: a session for the same id, then it is ended; never the tab's next id", async () => {
+  it("Delete conversation: ended by a request a page being left still sends (plain text, kept alive, no session), for the conversation's own id", async () => {
     const sent = server(ASK);
-    revokeFails = [401];
+    const calls = (fetch as unknown as { mock: { calls: [string, RequestInit | undefined][] } }).mock.calls;
     const w = mount();
     await ask(w);
     const anon = window.sessionStorage.getItem(ANON)!;
     menuItem(w, IT.clearChat).click();
     await until(() => endedIds.length === 1);
     expect(endedIds).toEqual([anon]);
-    expect(revokes(sent)).toEqual([anon, anon]);
-    // The session started again was the id's own.
-    const starts = sent.filter((r) => r.path === "/v1/sessions").map((r) => (r.body as { anonymousId?: string }).anonymousId);
-    expect(starts.filter((a) => a === anon)).toHaveLength(2);
+    const [, init] = calls.find(([url]) => new URL(url).pathname === "/v1/sessions/end")!;
+    expect(init).toMatchObject({ method: "POST", keepalive: true, credentials: "omit" });
+    // No header that asks the browser for a preflight first: no session, no JSON type.
+    expect(init!.headers).toBeUndefined();
+    expect(typeof init!.body).toBe("string");
+    expect(JSON.parse(String(init!.body))).toEqual({ widgetId: "wgt_1", anonymousId: anon, conversationId: "conv_1" });
+    // Never the tab's next id, and the server busy once is told again.
+    expect(revokes(sent)).toEqual([anon]);
     expect(w.$(".ga-banner")).toBeNull();
+  });
+
+  it("Delete conversation with the server busy once: told again, ended, nothing said", async () => {
+    server(ASK);
+    revokeFails = [503];
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem(ANON)!;
+    menuItem(w, IT.clearChat).click();
+    await until(() => endedIds.length === 1, 3000);
+    expect(endedIds).toEqual([anon]);
+    expect(w.$(".ga-banner")).toBeNull();
+  });
+
+  it("Delete conversation when the server has nothing of the id to end (404): gone, told once, nothing said", async () => {
+    const sent = server(ASK);
+    revokeFails = [404];
+    const w = mount();
+    await ask(w);
+    const anon = window.sessionStorage.getItem(ANON)!;
+    menuItem(w, IT.clearChat).click();
+    expect(window.sessionStorage.getItem(ANON)).toBeNull();
+    await until(() => revokeFails.length === 0, 3000);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(revokes(sent)).toEqual([anon]);
   });
 
   it("Delete conversation offline: gone from the device at once, told again, and then said that the server could not be told", async () => {

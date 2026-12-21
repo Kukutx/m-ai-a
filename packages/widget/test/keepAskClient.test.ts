@@ -20,7 +20,7 @@ let closeGate: Promise<void> | null = null;
 let closeUntil: number | null = null;
 /** The server refuses the page's sign-in token (expired, wrong secret): 401. */
 let refuseUser = false;
-/** The anonymous ids the server was asked to end (revoke-identity), by the id whose session asked. */
+/** The anonymous ids the server was asked to end (POST /v1/sessions/end). */
 let ended: string[] = [];
 /** Who started each conversation (its anonymous id), and each read of one: the conversation and the id whose session read it. */
 let owners: Record<string, string> = {};
@@ -50,8 +50,8 @@ function stub(features: object) {
         closed[anon] = close[1]!;
         return json({ conversationId: close[1], until: new Date(closeUntil ?? Date.now() + 7 * 86_400_000).toISOString() });
       }
-      if (/^\/v1\/conversations\/[^/]+\/revoke-identity$/.test(path)) {
-        ended.push(anon);
+      if (path === "/v1/sessions/end") {
+        ended.push(body.anonymousId!);
         return new Response(null, { status: 204 });
       }
       if (path === "/v1/conversations" && (init?.method ?? "GET") === "POST") posts.push(anon);
@@ -138,13 +138,41 @@ describe("each conversation kept on its own (keepAsk)", () => {
     c.set("handoff", null); // New conversation: the request is not followed in this tab any more
     await c.createConversation();
     expect(anonIds).toHaveLength(1);
-    // A new id once the visitor is someone else: the next conversation is on its own again.
-    c.set("handoff", JSON.stringify({ c: "conv_2", t: Date.now() }));
-    c.set("handoff", null);
-    expect(c.forget("conv_2").gone).toBe(true);
-    await c.createConversation();
-    await c.createConversation();
-    expect(anonIds).toHaveLength(3);
+  });
+
+  it("Delete conversation on the next one under that id: only hidden here, the id stays and is not ended, so the conversation the person answers stays reachable", async () => {
+    const c = await client();
+    const first = await c.createConversation();
+    c.set("handoff", JSON.stringify({ c: first.id, t: Date.now() }));
+    c.set("handoff", null); // New conversation: the note goes, the id stays
+    const next = await c.createConversation();
+    const anon = c.get("anon");
+    expect(anonIds).toHaveLength(1);
+    const { gone, ended: told } = c.forget(next.id);
+    expect(gone).toBe(true);
+    expect(told).toBeNull();
+    expect(c.get("anon")).toBe(anon);
+    expect(c.listed(next.id)).toBe(false);
+    expect(c.listed(first.id)).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ended).toEqual([]);
+  });
+
+  it("a request for a person open in this tab, found after a reload: Delete conversation only hides it here, the id stays and is not ended", async () => {
+    const before = await client();
+    const first = await before.createConversation();
+    before.set("handoff", JSON.stringify({ c: first.id, t: Date.now() }));
+    // The page loaded again: the note is in the tab, this page followed no request yet.
+    const c = new Client("https://a.example", "wgt_1", "it");
+    await c.config();
+    const anon = c.get("anon");
+    expect(anon).not.toBeNull();
+    const { gone, ended: told } = c.forget(first.id);
+    expect(gone).toBe(true);
+    expect(told).toBeNull();
+    expect(c.get("anon")).toBe(anon);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ended).toEqual([]);
   });
 
   it("the question off: one id for the tab, as before", async () => {

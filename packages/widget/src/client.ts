@@ -525,61 +525,43 @@ export class Client {
   forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
     this.hiddenHere.add(id);
     const a = this.get("anon");
-    const helped = this.helpedConversation();
-    const ending = this.isolated && !!a && !(helped && helped !== id);
-    // Its own session, taken before the id goes: the next id's is never the one that ends it.
-    const own = ending ? this.ownSession() : null;
+    const ending = this.isolated && !!a && this.ownsOne();
     this.unkeep(id);
     if (!ending) this.hide(id);
     if (!ending && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return { gone: true, ended: null };
     if (this.keptIds().includes(id)) this.set("kept", null, "local");
     this.newVisitor();
     const gone = !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
-    return { gone, ended: ending ? this.endIdentity(id, a!, own) : null };
-  }
-
-  /** The conversation of the request for a person kept in the browser (Human.note), if any. */
-  private helpedConversation(): string | null {
-    try {
-      const c: unknown = (JSON.parse(this.get("handoff") ?? "null") as { c?: unknown } | null)?.c;
-      return typeof c === "string" ? c : null;
-    } catch {
-      return null;
-    }
-  }
-
-  /** This tab's anonymous session: the one in use, else the one the browser keeps for the next page. */
-  private ownSession(): Session | null {
-    if (this.session) return this.session.subject.kind === "anonymous" ? this.session : null;
-    try {
-      const s = JSON.parse(this.get("session") ?? "null") as Session | null;
-      return s?.subject?.kind === "anonymous" ? s : null;
-    } catch {
-      return null;
-    }
+    return { gone, ended: ending ? this.endIdentity(id, a!) : null };
   }
 
   /**
-   * The server ends anonymous id `a`, the one of conversation `id` (revoke-identity, 1.0.55): its sessions, copies
-   * too, read nothing more and it gets no new one. With its own session `s` while it lasts, else one started for that
-   * id, never under this tab's next id; told again after a failure (END_RETRY_MS). True once the server says it is
-   * ended (now or before) or that the id has nothing to end there; false when it could not be told.
+   * This tab's id reaches its one conversation only: not an id a request for a person was followed under in this tab,
+   * also one New conversation stopped following (its conversation stays reachable, and the next one shares the id),
+   * unless the id is closed to the conversation kept with it, which it alone reaches.
    */
-  private async endIdentity(id: string, a: string, s: Session | null): Promise<boolean> {
-    let token = this.fresh(s) ? s.token : null;
+  private ownsOne(): boolean {
+    return !(this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"))) || this.holdsKept();
+  }
+
+  /**
+   * The server ends anonymous id `a`, the one of conversation `id` (POST /v1/sessions/end, 1.0.55): its sessions, copies
+   * too, read nothing more and it gets no new one. A plain-text body without a session, kept alive: no preflight, so a
+   * page being left still sends it. Told again after a failure (END_RETRY_MS). True once the server says it is ended
+   * (now or before) or that the id has nothing to end there; false when it could not be told.
+   */
+  private async endIdentity(id: string, a: string): Promise<boolean> {
     for (const wait of [0, ...END_RETRY_MS]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
+      let status = 0;
       try {
-        token ??= (await this.startAs(a)).token;
-        await this.sendWith("POST", `/v1/conversations/${encodeURIComponent(id)}/revoke-identity`, token);
-        return true;
-      } catch (err) {
-        if (!(err instanceof ApiError)) return false;
-        if (reasonOf(err) === "identity_ended" || err.status === 404) return true;
-        // Past its time: a session for the same id, then again.
-        if (err.status === 401) token = null;
-        else if (err.status !== 0 && err.status !== 429 && err.status < 500) return false;
+        const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id });
+        status = (await fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" })).status;
+      } catch {
+        /* no network: told again */
       }
+      if (status === 204 || status === 404) return true;
+      if (status && status !== 429 && status < 500) return false;
     }
     return false;
   }
@@ -811,12 +793,9 @@ export class Client {
    * records stay (the id is new, the visitor is not).
    */
   private ownPerConversation() {
-    // A request for a person followed in this tab under this id, also one the new conversation stopped following: its
-    // conversation stays reachable, so the id stays (it then owns two conversations, and neither is kept: see
-    // soleConversation). Not an id closed to the conversation kept with it: it starts no other, so a new one at once
-    // (that conversation stays in History, see held).
-    const helped = this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"));
-    if (this.isolated && (!helped || this.holdsKept())) this.newVisitor();
+    // Not under an id that reaches another conversation still (ownsOne): it then owns two, and neither is kept (see
+    // soleConversation). The conversation kept under an id closed to it stays in History (see held).
+    if (this.isolated && this.ownsOne()) this.newVisitor();
   }
 
   /**

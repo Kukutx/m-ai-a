@@ -403,6 +403,29 @@ test("No in one tab: a duplicated tab's copy of the conversation's id and sessio
   }
 });
 
+test("No, then the page left at once: the server still ends the id, and a copy of its session reads nothing", async ({ page, request }) => {
+  const w = await askWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const panel = await openChat(page, wid);
+    await ask(panel, FIRST);
+    const id = await conversation(page, wid);
+    const token = await page.evaluate((x) => JSON.parse(sessionStorage.getItem(`m-ai-a:${x}:session`) ?? "null")?.token, wid);
+    expect(token && id).toBeTruthy();
+    expect((await request.get(`/v1/conversations/${id}/messages`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(200);
+    await closeButton(panel).click();
+    await card(panel).getByRole("button", { name: "No", exact: true }).click();
+    // Away at once, as with a link of the site: the request that ends the id goes on without the page.
+    await page.goto("about:blank");
+    await expect
+      .poll(async () => (await request.get(`/v1/conversations/${id}/messages`, { headers: { authorization: `Bearer ${token}` } })).status(), { timeout: 10_000 })
+      .toBe(401);
+  } finally {
+    await w.remove();
+  }
+});
+
 test("a kept conversation, a request for a person in it, then New conversation: both in History, and the person's reply is there", async ({ page, request }) => {
   const w = await handoffWidget(request);
   const wid = w.widget.id;
