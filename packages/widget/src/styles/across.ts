@@ -24,4 +24,21 @@ export const ACROSS = /* css */ `
   .ga-tab[aria-current=page],.ga-actions [aria-pressed=true],.ga-rate-btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:1px}
   .ga-tab[aria-current=page]::before{background:Highlight}
   .ga-send{border:1px solid ButtonText;forced-color-adjust:none;background:ButtonText;color:ButtonFace}.ga-composer:focus-within{outline:2px solid Highlight}}
+/* Any touch screen, a laptop's too (1.0.55): every control answers a touch of at least 44px, in a box of its own where
+   it stands beside another (the header's, panel.ts): the copy and rating buttons under an answer 44px boxes side by
+   side (their icons where they were: the row moved back by the box's extra half; the line after them as far from the
+   last icon as the icons are from each other, and in line with the answer where it goes under them), text buttons
+   (Riprova, cancel a request, Sì/No and the other answers of a card) 44px high, the banner's close button 44px; a
+   source number in the text a touch area 24px high around it (an inline target, its line's height). Round buttons alone
+   keep their 44px area (panel.ts). */
+@media (any-pointer:coarse){
+  .ga-actions .ga-icon-btn{width:44px;height:44px}
+  .ga-actions .ga-icon-btn::before{content:none}
+  .ga-actions:not(.ga-actions-text){gap:0;margin-inline-start:-13px}
+  .ga-actions:not(.ga-actions-text)>.ga-meta{margin-inline-start:13px;max-width:calc(100% - 13px)}
+  .ga-link-btn,.ga-confirm-row .ga-btn{min-height:44px}
+  .ga-banner .ga-icon-btn{width:44px;height:44px;margin-block:-9px}
+  .ga-cite{position:relative}
+  .ga-cite::before{content:"";position:absolute;inset:-6px -2px}
+}
 `;
