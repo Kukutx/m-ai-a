@@ -342,11 +342,15 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         "With `resolve: true` (default) the handoff leaves the inbox; with false it goes back to the waiting queue. " +
         "Either way the widget stops waiting and tells the visitor (`handoffEnded` on the conversation). " +
         "1.0.55: with `ifAssignment` (the conversation's `assignment` as read) it changes only a conversation still handled as the caller saw it; " +
-        "otherwise 409, `already_handled` with who handles it now when someone else does, else `request_changed`.",
+        "otherwise 409, `already_handled` with who handles it now when someone else does, else `request_changed`. Without it, a release with an " +
+        "admin key changes the conversation as before 1.0.55; one from a console session is refused with 409 `refresh` (a console page from " +
+        "before 1.0.55 left open across the upgrade: it is reloaded first).",
       auth: "admin", body: ReleaseRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const { conv, row } = await locked(c, async (tx, conv) => {
+        // A console sends what it read; a page older than 1.0.55 does not, and would close a request someone took meanwhile.
+        if (body.ifAssignment === undefined && c.get("consoleToken")) throw conflictBecause("this page is out of date: reload it, then try again", "refresh");
         // Checked under the row's lock: taken over (by a colleague, a key, or forced), handed back, closed or asked for
         // again since the caller read it: left as it is, and said who handles it now when someone else does.
         if (body.ifAssignment !== undefined && assignmentOf(conv) !== body.ifAssignment) {

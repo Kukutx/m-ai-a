@@ -185,6 +185,9 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     for (const j of jobs) sent += await deliverOperatorAlert(deps, j);
     return sent;
   };
+  /** A release from the console, with what it read. */
+  const releaseAs = async (token: string, id: string, resolve: boolean) =>
+    json(req("POST", `/v1/admin/conversations/${id}/release`, { token, body: { resolve, ifAssignment: (await admin("GET", `/conversations/${id}`)).assignment } }), 200);
   const register = (token: string, subscription: unknown, language = "it") => json(req("PUT", "/v1/admin/me/alerts/device", { token, body: { subscription, language } }), 200);
 
   beforeAll(async () => {
@@ -379,22 +382,22 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await runAlerts();
     received.length = 0;
     // Anna hands it back for someone else: it is in the Inbox's waiting list again, while the visitor talks to the assistant.
-    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
+    await releaseAs(anna.token, r.id, false);
     expect((await admin("GET", `/conversations?handoff=waiting`)).items.map((c: { id: string }) => c.id)).toContain(r.id);
     expect(await runAlerts()).toBe(1);
     expect(received.map((x) => x.path)).toEqual(["/send/bruno17"]);
     expect(b.open(received[0]!.body)).toMatchObject({ kind: "request", title: "Nuova richiesta", conversationId: r.id, view: "waiting" });
     // Handed back, then taken and handed back again before the first alert went: one alert, for the list as it is now.
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
-    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
+    await releaseAs(anna.token, r.id, false);
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: bruno.token, body: {} }), 200);
-    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: bruno.token, body: { resolve: false } }), 200);
+    await releaseAs(bruno.token, r.id, false);
     received.length = 0;
     expect(await runAlerts()).toBe(1);
     expect(received.map((x) => x.path)).toEqual(["/send/anna17"]);
     // Closed rather than handed back: nobody is told.
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
-    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true } }), 200);
+    await releaseAs(anna.token, r.id, true);
     received.length = 0;
     expect(await runAlerts()).toBe(0);
   });
@@ -747,8 +750,15 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: carla.token, body: {} }), 200);
     expect((await close(r.id, waiting, 409)).error.details).toMatchObject({ reason: "already_handled", assignee: "carla8" });
     expect(await admin("GET", `/conversations/${r.id}`)).toMatchObject({ mode: "human", assignee: { id: carla.id } });
+    // A console page from before 1.0.55 sends nothing to compare: refused, to be reloaded; Carla keeps it.
+    const old = await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: anna.token, body: { resolve: true } }), 409);
+    expect(old.error.details).toMatchObject({ reason: "refresh" });
+    expect(await admin("GET", `/conversations/${r.id}`)).toMatchObject({ mode: "human", assignee: { id: carla.id } });
     // As seen now (handled by Carla): closed.
     expect(await close(r.id, await seen(r.id), 200)).toMatchObject({ mode: "assistant", handoffEnded: "resolved" });
+    // An admin key without it: as before 1.0.55.
+    const bare = await request();
+    expect(await admin("POST", `/conversations/${bare.id}/release`, { resolve: true })).toMatchObject({ mode: "assistant", handoffEnded: "resolved" });
     // A key handles it; another key takes it over by force while Anna's question is open: no person's id to compare, the token still differs.
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "desk8", k.hash, k.prefix);
@@ -762,13 +772,13 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const back = await request();
     const before = await seen(back.id);
     await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: carla.token, body: {} }), 200);
-    await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: carla.token, body: { resolve: false } }), 200);
+    await releaseAs(carla.token, back.id, false);
     expect((await close(back.id, before, 409)).error.details).toMatchObject({ reason: "request_changed" });
     expect(await admin("GET", `/conversations/${back.id}`)).toMatchObject({ mode: "assistant", handoffEnded: "released" });
     // Anna took it over again in another tab: the same person, a new take-over; the page that saw her first one learns it.
     await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
     const first = await seen(back.id);
-    await json(req("POST", `/v1/admin/conversations/${back.id}/release`, { token: anna.token, body: { resolve: false } }), 200);
+    await releaseAs(anna.token, back.id, false);
     await json(req("POST", `/v1/admin/conversations/${back.id}/assign`, { token: anna.token, body: {} }), 200);
     expect((await close(back.id, first, 409)).error.details).toMatchObject({ reason: "request_changed" });
     for (const id of [keyed.id, back.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);

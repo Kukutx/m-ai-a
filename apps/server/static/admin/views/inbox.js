@@ -549,10 +549,12 @@ export async function inbox(main) {
               const close = async (id) => {
                 const c = seen.get(id);
                 try {
-                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ...(c?.assignment ? { ifAssignment: c.assignment } : {}) });
+                  // Never without what this page read: the server would refuse it.
+                  if (!c?.assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
+                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ifAssignment: c.assignment });
                 } catch (err) {
                   const reason = err?.status === 409 ? err.details?.reason : null;
-                  if (reason !== "already_handled" && reason !== "request_changed") throw err;
+                  if (reason !== "already_handled" && reason !== "request_changed" && reason !== "refresh") throw err;
                   taken.push({ c: c ?? { id }, reason });
                   bulkSkipped = { titles: taken.map((x) => `«${titleText(x.c)}»`), taken: taken.every((x) => x.reason === "already_handled") };
                   return false;
@@ -1536,10 +1538,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    */
   const release = (resolve) => async () => {
     try {
-      await api("POST", `/conversations/${id}/release`, { resolve, ...(state.assignment ? { ifAssignment: state.assignment } : {}) });
+      // Never without what this page read: the server would refuse it.
+      if (!state.assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
+      await api("POST", `/conversations/${id}/release`, { resolve, ifAssignment: state.assignment });
     } catch (err) {
       const reason = err?.status === 409 ? err.details?.reason : null;
-      if (reason !== "already_handled" && reason !== "request_changed") throw err;
+      if (reason !== "already_handled" && reason !== "request_changed" && reason !== "refresh") throw err;
       const who = reason === "already_handled" && typeof err.details?.assignee === "string" && err.details.assignee ? err.details.assignee : null;
       showError(
         who

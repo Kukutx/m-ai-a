@@ -2592,7 +2592,7 @@ export const ReleaseRequest = z.object({
    * Only if it is still handled as the caller saw it (1.0.55): the conversation's `assignment` as read. Otherwise nothing
    * changes and the answer is 409: `already_handled`, with who handles it now, when someone else does; `request_changed`
    * when it was handed back, closed or asked for again meanwhile. A close does not close a request a colleague took
-   * meanwhile, a key's included. Left out: no check.
+   * meanwhile, a key's included. Left out: no check with an admin key (as before 1.0.55); 409 `refresh` from a console session.
    */
   ifAssignment: z.string().max(64).optional(),
 });
