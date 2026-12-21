@@ -350,7 +350,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const md = collapseCitations(vm.content);
   const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
   if (vm.content) {
-    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
+    // Numbers to call only once the answer is written: a number still being written would call a part of it.
+    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { phones: done, citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
