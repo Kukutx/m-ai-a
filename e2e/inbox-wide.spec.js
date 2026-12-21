@@ -1120,7 +1120,11 @@ test("on a phone a channel conversation's refresh does not move the page after i
       lines = Math.max(2, lines + Math.round((20 - p.end) / p.line));
       await reply(lines);
       await expect(msgs).toHaveCount(count + 1);
+      // Measured once the reply's line says what became of it: the reply shows at once from the stream, «Invio in corso…»
+      // under it, and the channel's state, read again within seconds, then takes its place (here «In attesa…» with
+      // «Ritira la risposta», a line taller): measured before that, the length chosen next missed the room by that much.
       await expect(msgs.last().locator(".delivery")).toBeAttached();
+      await expect(msgs.last().locator(".delivery")).not.toHaveText("Invio in corso…", { timeout: 10_000 });
       await page.waitForTimeout(300);
       p = await past(lines);
     }
