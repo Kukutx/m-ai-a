@@ -271,6 +271,9 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
   };
 }
 
+/** A problem shown under the form is scrolled into the dialog's view: on a short screen it would sit below the fold. */
+const showProblem = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 /** Enter a managed customer's console: what for, how far, and the operator's code; it opens in a new tab. */
 export function EnterDialog({ customer, onClose }: { customer: Customer; onClose: () => void }) {
   const { t } = useI18n();
@@ -362,14 +365,20 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             <FieldDescription id="enter-reason-hint">{t("The customer reads it in its log. At least 10 characters.")}</FieldDescription>
           </Field>
           <CodeInput id="enter-code" value={code} onChange={setCode} />
-          {blocked ? <p role="alert" className="text-sm text-attention">{t("The browser blocked the new tab: allow pop-ups for this site, then try again.")}</p> : null}
+          {blocked ? (
+            <p ref={showProblem} role="alert" className="text-sm text-attention">
+              {t("The browser blocked the new tab: allow pop-ups for this site, then try again.")}
+            </p>
+          ) : null}
           {enter.error ? (
             enterRefusal(enter.error) ? (
-              <p role="alert" className="text-sm text-attention">
+              <p ref={showProblem} role="alert" className="text-sm text-attention">
                 {t(enterRefusal(enter.error)!)}
               </p>
             ) : (
-              <ErrorNotice error={enter.error} />
+              <div ref={showProblem}>
+                <ErrorNotice error={enter.error} />
+              </div>
             )
           ) : null}
         </form>

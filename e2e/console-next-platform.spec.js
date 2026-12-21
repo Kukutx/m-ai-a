@@ -560,6 +560,7 @@ test.describe("how the provider looks after each customer", () => {
     await dialog.getByLabel(CODE).fill("654321");
     await dialog.getByRole("button", { name: "Entra", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText("Il browser ha bloccato");
+    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
     expect(sent.entered).toEqual([]);
   });
 
@@ -578,6 +579,8 @@ test.describe("how the provider looks after each customer", () => {
     await dialog.getByRole("button", { name: "Entra", exact: true }).click();
     const tab = await opened;
     await expect(dialog.getByRole("alert")).toContainText("solo un proprietario può consentirli di nuovo");
+    // Below the form, on a 720 px screen it would sit under the fold: it is scrolled into the dialog's view, whole.
+    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
     // The tab opened for nothing is closed.
     await expect.poll(() => tab.isClosed()).toBe(true);
     await shot(page, "enter-paused");
