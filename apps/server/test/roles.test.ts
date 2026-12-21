@@ -80,6 +80,10 @@ const VIEWER_ROUTES = [
   "PUT /v1/admin/me/password",
   // The name visitors see when the person answers (1.0.51).
   "PUT /v1/admin/me/public-name",
+  // Available or away for visitors (1.0.55): the person's own state and the team's, no visitor text; a role that does
+  // not answer requests reads answers: false and may not change it (403 cannot_answer).
+  "GET /v1/admin/me/presence",
+  "PUT /v1/admin/me/presence",
   "POST /v1/admin/me/totp",
   "POST /v1/admin/me/totp/confirm",
   "DELETE /v1/admin/me/totp",

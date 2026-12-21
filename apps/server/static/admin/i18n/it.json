@@ -2364,6 +2364,7 @@
 "Now: outside hours, with no opening in the next 400 days.": "Ora: fuori orario, senza aperture nei prossimi 400 giorni.",
 "Now: within the hours, but no operator is online and available: visitors read that nobody is available right now.": "Ora: in orario, ma nessun operatore è collegato e disponibile: i visitatori leggono che al momento non c'è nessuno.",
 "Available": "Disponibile",
+"Available or away": "Disponibile o assente",
 "Away: visitors are not told that you are available. You still see and answer requests.": "Assente: per i visitatori non risulti disponibile. Continui a vedere le richieste e a rispondere.",
 "You are away.": "Ora risulti assente.",
 "You are available.": "Ora risulti disponibile.",
