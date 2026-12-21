@@ -3,25 +3,15 @@
  * at (each with the tab of the customer page that shows it), today's budget as a bar, and the status badge.
  */
 import type { CSSProperties } from "react";
-import type { PlatformTenant, TenantHealth } from "@m-ai-a/protocol";
+import type { PlatformTenant, SuspensionCategory, TenantHealth } from "@m-ai-a/protocol";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
 import type { CustomerTab } from "./search";
 
-/** The suspension's reason (lifecycle, 1.0.55); absent from servers before it. */
-export interface SuspensionReason {
-  category: string;
-  text: string;
-}
+/** A customer: the tenant with its lifecycle, and its health when asked for. */
+export type Customer = PlatformTenant;
 
-/** A customer: the tenant, its health when asked for, and the lifecycle fields where the server has them. */
-export type Customer = PlatformTenant & {
-  suspensionReason?: SuspensionReason | null;
-  deletion?: { scheduledFor: string; requestedAt: string; requestedBy: string; reason: string } | null;
-  dailyTokenCeiling?: number | null;
-};
-
-export const SUSPENSION_REASON: Record<string, string> = {
+export const SUSPENSION_REASON: Record<SuspensionCategory, string> = {
   non_payment: msg("Payment missing"),
   contract_ended: msg("Contract ended"),
   customer_request: msg("Asked by the customer"),
@@ -65,7 +55,7 @@ export function StatusBadge({ customer }: { customer: Customer }) {
     return (
       <Badge variant="neutral">
         <BadgeDot />
-        {customer.suspensionReason ? `${t("Suspended")}: ${t(SUSPENSION_REASON[customer.suspensionReason.category] ?? SUSPENSION_REASON.other!)}` : t("Suspended")}
+        {customer.suspensionReason ? `${t("Suspended")}: ${t(SUSPENSION_REASON[customer.suspensionReason.category])}` : t("Suspended")}
       </Badge>
     );
   return (

@@ -22,7 +22,8 @@ import { LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
 import { GrantsList } from "./GrantsPage";
-import { type Customer, SUSPENSION_REASON, ShareBar, StatusBadge, signals } from "./health";
+import { type Customer, ShareBar, StatusBadge, signals } from "./health";
+import { CeilingValue, LifecycleNotice, LifecycleSection, Recoveries } from "./lifecycle";
 import { LogList } from "./LogPage";
 import { ManagementBadge, ManagementCard } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
@@ -97,6 +98,7 @@ export function CustomerPage() {
           </>
         }
       />
+      <LifecycleNotice customer={c} />
       <Tabs value={current} onValueChange={(v) => void navigate({ to: "/platform/customers/$tenantId/$tab", params: { tenantId, tab: v }, replace: true })}>
         <TabsList aria-label={t("Parts of the customer's page")}>
           {tabs.map((x) => (
@@ -207,6 +209,7 @@ function When({ iso }: { iso: string }) {
 
 function PeopleTab({ customer: c }: { customer: Customer }) {
   const { t, lang } = useI18n();
+  const can = usePlatformCan();
   const f = formats(lang);
   const h = c.health;
   if (!h) return <NoHealth />;
@@ -228,6 +231,7 @@ function PeopleTab({ customer: c }: { customer: Customer }) {
         <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         {t("Names and addresses are the customer's: you see them only inside a support access an owner approved. An owner signing in through single sign-on gets two-step verification from the organisation's identity provider and is not counted here.")}
       </p>
+      {can("platform:recovery") ? <Recoveries customer={c} /> : null}
     </div>
   );
 }
@@ -300,32 +304,28 @@ function UsageTab({ customer: c }: { customer: Customer }) {
   const { t, lang } = useI18n();
   const f = formats(lang);
   const h: TenantHealth | undefined = c.health;
-  const ceiling = c.dailyTokenCeiling ?? null;
+  const ceiling = c.dailyTokenCeiling;
   const facts: Fact[] = [
     { name: t("Conversations, last 30 days"), value: f.num(c.usage.conversations) },
     { name: t("Tokens in, last 30 days"), value: f.num(c.usage.inputTokens) },
     { name: t("Tokens out, last 30 days"), value: f.num(c.usage.outputTokens) },
     ...(h ? [{ name: t("Tokens today"), value: f.num(h.tokensToday) }] : []),
-    ...("dailyTokenCeiling" in c
-      ? [
-          {
-            name: t("Daily ceiling for the whole organisation"),
-            value: ceiling ? (
-              <span className="flex flex-col gap-1">
-                <span>{t("{0} tokens a day", f.num(ceiling))}</span>
-                {h ? (
-                  <span className="flex max-w-72 items-center gap-2 text-sm text-muted-foreground">
-                    <ShareBar share={h.tokensToday / ceiling} />
-                    <span className="shrink-0">{t("{0} used today", f.share(h.tokensToday, ceiling))}</span>
-                  </span>
-                ) : null}
+    {
+      name: t("Daily ceiling for the whole organisation"),
+      value: (
+        <CeilingValue
+          customer={c}
+          used={
+            ceiling && h ? (
+              <span className="flex max-w-72 items-center gap-2 text-sm text-muted-foreground">
+                <ShareBar share={h.tokensToday / ceiling} />
+                <span className="shrink-0">{t("{0} used today", f.share(h.tokensToday, ceiling))}</span>
               </span>
-            ) : (
-              t("None: each site's own daily budget applies")
-            ),
-          },
-        ]
-      : []),
+            ) : null
+          }
+        />
+      ),
+    },
     ...(h ? [{ name: t("Sites over their daily budget today"), value: h.sitesOverBudget ? <Badge variant="attention">{f.num(h.sitesOverBudget)}</Badge> : t("None") }] : []),
   ];
   return (
@@ -358,40 +358,13 @@ function SettingsTab({ customer: c }: { customer: Customer }) {
         t("None")
       ),
     },
-    {
-      name: t("State"),
-      value: (
-        <span className="flex flex-col gap-1">
-          <StatusBadge customer={c} />
-          {c.suspendedAt ? <span className="text-sm text-muted-foreground">{t("Suspended {0}", fullTime(lang, c.suspendedAt))}</span> : null}
-          {c.suspensionReason ? (
-            <span className="text-sm">
-              {t(SUSPENSION_REASON[c.suspensionReason.category] ?? SUSPENSION_REASON.other!)}
-              {c.suspensionReason.text ? `: ${c.suspensionReason.text}` : ""}
-            </span>
-          ) : null}
-        </span>
-      ),
-    },
-    ...(c.deletion
-      ? [
-          {
-            name: t("Deletion"),
-            value: (
-              <span className="flex flex-col gap-1">
-                <Badge variant="attention">{t("Deleted on {0}", fullTime(lang, c.deletion.scheduledFor))}</Badge>
-                <span className="text-sm text-muted-foreground">{t("Asked by {0} on {1}: {2}", c.deletion.requestedBy, day(lang, c.deletion.requestedAt), c.deletion.reason)}</span>
-              </span>
-            ),
-          },
-        ]
-      : []),
     { name: t("Created"), value: fullTime(lang, c.createdAt) },
     { name: t("Last changed"), value: fullTime(lang, c.updatedAt) },
   ];
   return (
     <div className="flex flex-col gap-8">
       <FactList label={t("Settings")} facts={facts} />
+      <LifecycleSection customer={c} />
       <Section title={t("Console sign-in")} description={t("The customer's sign-in rule, within the floor this installation sets for everyone.")}>
         <SignInPolicyFacts tenantId={c.id} />
       </Section>
