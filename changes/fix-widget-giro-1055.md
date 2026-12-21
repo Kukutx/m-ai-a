@@ -10,11 +10,15 @@
 
 - **A question sent before the privacy acknowledgement goes once the visitor acknowledges.** It used to wait in the box until sent again; now, once the notice is acknowledged, what the box holds is sent (nothing if the visitor emptied it), with its files. The Italian button reads «Confermo», so it no longer repeats «Ho letto l'informativa privacy» above it.
 
-- **An answer that failed shows the error alone.** It no longer carries the assistant's name and AI tag, which made it look like an answer once more messages followed.
+- **An answer that failed shows the error alone.** It no longer carries the assistant's name and AI tag, which made it look like an answer once more messages followed. In every language the general error says what happened in one sentence («Something went wrong.»), without the «please try again» that the Retry button beside it already says.
+
+- **The keyboard focus stays in a table while the answer is still being written.** A link in an answer, a source number or a table's scrolling box keeps the focus as more of the answer arrives, and a table scrolled sideways keeps its place; before, each new piece of the answer dropped them.
 
 - **The AI notice and source numbers are easier to read.** In the default look the AI notice is at least 12 px (10.2 px on a computer before) and grows with the visitor's text size; the source numbers in answers are a little larger.
 
 - **The demo gallery's public services site uses the institutional look.** A gallery widget takes the design preset its template suggests, and the Italian municipality site uses a public-administration blue. A gallery already installed keeps its widgets as they are.
+
+- **The public services template addresses visitors formally.** A new assistant made from it uses «Lei» in Italian and the polite form in other languages: its instructions say so, and its form of address (`style.address`) is formal, so the product's own texts (a person's greeting when they take over, for example) use it too. The other templates, and assistants made without one, keep each language's usual form. Assistants made from it before keep their instructions and settings.
 
 - **The demo page of one widget speaks its language.** The page the console's Try link opens (`/demo?widget=…`) is in the widget's language (Italian or English, others in English) and offers the questions that widget suggests in it, none when it has none; it no longer shows fixed English questions about embedding.
 
@@ -32,10 +36,14 @@
 
 - **La domanda inviata prima della conferma dell'informativa privacy parte appena il visitatore conferma.** Prima restava nel campo finché non veniva inviata di nuovo; ora, alla conferma, parte ciò che il campo contiene (nulla, se il visitatore l'ha svuotato), con i suoi file. Il pulsante in italiano dice «Confermo» e non ripete più «Ho letto l'informativa privacy» scritto sopra.
 
-- **Una risposta non riuscita mostra solo l'errore.** Non porta più il nome dell'assistente e l'indicazione IA, che la facevano sembrare una risposta quando seguivano altri messaggi.
+- **Una risposta non riuscita mostra solo l'errore.** Non porta più il nome dell'assistente e l'indicazione IA, che la facevano sembrare una risposta quando seguivano altri messaggi. In ogni lingua il messaggio di errore generico dice in una frase che cosa è successo («Si è verificato un errore.»), senza ripetere «riprova» accanto al pulsante Riprova.
+
+- **Lo stato attivo da tastiera resta nella tabella mentre la risposta è ancora in scrittura.** Un link nella risposta, il numero di una fonte o il riquadro scorrevole di una tabella restano attivi mentre arriva il resto della risposta, e una tabella fatta scorrere di lato resta dov'era; prima ogni nuovo pezzo della risposta li faceva perdere.
 
 - **L'avviso sull'intelligenza artificiale e i numeri delle fonti si leggono meglio.** Nell'aspetto predefinito l'avviso è di almeno 12 px (prima 10,2 px sul computer) e cresce con la dimensione del testo scelta dal visitatore; i numeri delle fonti nelle risposte sono un po' più grandi.
 
 - **Nella galleria dimostrativa il sito dei servizi pubblici usa l'aspetto istituzionale.** Un widget della galleria prende lo stile suggerito dal suo modello, e il sito del comune usa il blu della pubblica amministrazione. Una galleria già installata mantiene i suoi widget come sono.
+
+- **Il modello Servizi pubblici si rivolge ai visitatori dando del Lei.** Un nuovo assistente creato da questo modello dà del Lei in italiano e usa la forma di cortesia nelle altre lingue: lo dicono le sue istruzioni e la sua forma di rivolgersi al visitatore (`style.address`) è quella formale, così anche i testi del prodotto (ad esempio il saluto di un operatore che prende in carico la conversazione) la usano. Gli altri modelli e gli assistenti creati senza modello mantengono la forma abituale di ogni lingua. Gli assistenti già creati da questo modello mantengono istruzioni e impostazioni.
 
 - **La pagina di prova di un widget parla la sua lingua.** La pagina che si apre con il collegamento Prova della console (`/demo?widget=…`) è nella lingua del widget (italiano o inglese, le altre in inglese) e propone le domande suggerite da quel widget in quella lingua, nessuna se non ne ha; non mostra più domande fisse in inglese su come inserire l'assistente.

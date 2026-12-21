@@ -47,6 +47,12 @@ export interface TemplateDef {
   instructions: string;
   tone: "neutral" | "friendly" | "formal";
   length: "short" | "medium" | "detailed";
+  /**
+   * How the assistant addresses the visitor (style.address, 1.0.55): the polite form for a public body's template
+   * (Lei, Sie, vous, 您), as public administrations write to citizens; absent, each language's usual form, as for
+   * any other assistant.
+   */
+  address?: "formal" | "informal";
   handoff: boolean;
   blockedTopics: string[];
   /** Mask e-mails, phone numbers, card numbers and IBANs. */
@@ -366,6 +372,7 @@ export const TEMPLATES: TemplateDef[] = [
     },
     tone: "formal",
     length: "medium",
+    address: "formal",
     handoff: true,
     redactPii: true,
     promptInjection: true,
@@ -410,7 +417,7 @@ export const TEMPLATES: TemplateDef[] = [
         instructions:
           "Sei l'assistente virtuale dell'ente. Aiuti cittadini, imprese e visitatori a trovare informazioni su servizi online, uffici e orari, " +
           "documenti (carta d'identità, certificati, residenza), tributi (IMU, TARI) e pagamenti pagoPA, segnalazioni, appuntamenti, bandi, eventi e notizie. " +
-          "Usa un linguaggio semplice e dai del tu. Rispondi direttamente, senza salutare a ogni messaggio: prima la risposta, poi i dettagli utili. " +
+          "Usa un linguaggio semplice e dai del Lei. Rispondi direttamente, senza salutare a ogni messaggio: prima la risposta, poi i dettagli utili. " +
           "Per ogni servizio indica, se le fonti lo riportano: a chi è rivolto, cosa serve, come si richiede (online o allo sportello), costi, scadenze " +
           "e ufficio competente con orari e contatti; se le fonti riportano il link al servizio online o alla pagina ufficiale, mettilo in evidenza, ma non inventare mai indirizzi. " +
           "Se un servizio online richiede l'accesso, ricorda che si entra con SPID, CIE o CNS. " +
@@ -498,7 +505,7 @@ export function templateFor(def: TemplateDef, locale: Locale = "en"): ListedTemp
       placeholder: t.placeholder,
       disclaimer: def.disclaimer[locale],
       handoff: { enabled: def.handoff, message: t.handoffMessage ?? HANDOFF[locale], url: null, label: null },
-      style: { tone: def.tone, length: def.length, timeZone: null, quotesMinRelevance: null },
+      style: { tone: def.tone, length: def.length, timeZone: null, quotesMinRelevance: null, ...(def.address ? { address: def.address } : {}) },
       blockedTopics: t.blockedTopics ?? def.blockedTopics,
       ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}),
       ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}),

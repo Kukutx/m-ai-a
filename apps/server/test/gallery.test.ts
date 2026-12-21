@@ -56,8 +56,23 @@ describe("assistant templates", () => {
     expect(pa.assistant.handoff.enabled).toBe(true);
     // AI Act art. 50: the disclaimer says the assistant uses AI.
     expect(pa.assistant.disclaimer).toMatch(/intelligenza artificiale/);
-    expect(pa.assistant.instructions).toMatch(/dai del tu/);
     expect(listTemplates("en").find((t) => t.id === "public-services")!.widget.defaultLocale).toBeUndefined();
+  });
+
+  it("a public body's template addresses visitors formally (Lei) in its setting and its instructions; the others keep each language's usual form (1.0.55)", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.assistant.style.address, t.id).toBeUndefined();
+          continue;
+        }
+        expect(t.assistant.style.address, locale).toBe("formal");
+        // A value the assistant API takes as it is.
+        expect(AssistantInput.parse({ name: t.name, ...t.assistant }).style.address).toBe("formal");
+      }
+    const words = listTemplates("it").find((t) => t.id === "public-services")!.assistant.instructions;
+    expect(words).toMatch(/dai del Lei\./);
+    expect(words).not.toMatch(/dai del tu/);
   });
 
   it("the public services template keeps conversations in the open tab only, for public computers; the other templates keep the general defaults", () => {
