@@ -101,14 +101,14 @@ fi
 
 say "Preparing $DIR"
 mkdir -p "$DIR" && cd "$DIR"
-# docker-compose.yml, backup.sh, status.sh and upgrade.sh are replaced on every run (settings live in .env);
-# Caddyfile only when missing, since you may edit it (other sites go in sites/*.caddy).
-for f in docker-compose.yml backup.sh status.sh upgrade.sh Caddyfile; do
+# docker-compose.yml, backup.sh, status.sh, upgrade.sh and night-upgrade.sh are replaced on every run (settings live
+# in .env); Caddyfile only when missing, since you may edit it (other sites go in sites/*.caddy).
+for f in docker-compose.yml backup.sh status.sh upgrade.sh night-upgrade.sh Caddyfile; do
   [ "$f" = Caddyfile ] && [ -f "$f" ] && continue
   if [ -n "$HERE" ] && [ -f "$HERE/$f" ] && [ "$HERE" != "$DIR" ]; then cp "$HERE/$f" "$f.new"; else curl -fsSL "$RAW/$f" -o "$f.new"; fi
   mv "$f.new" "$f"
 done
-chmod +x backup.sh status.sh upgrade.sh
+chmod +x backup.sh status.sh upgrade.sh night-upgrade.sh
 mkdir -p sites
 
 rand() { head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-"$1"; }
@@ -190,6 +190,10 @@ echo "30 3 * * * root $DIR/backup.sh >> /var/log/m-ai-a-backup.log 2>&1" > /etc/
 chmod 644 /etc/cron.d/m-ai-a-backup
 # The cron file of installs before 1.0.45 would back up a second time.
 rm -f /etc/cron.d/embed-assistant-backup  # alias until 1.0.48
+# The nightly update (1.0.55): asks the server every quarter of an hour and does nothing unless «Aggiorna
+# automaticamente di notte» is on in the console and the time is within its window.
+echo "*/15 * * * * root $DIR/night-upgrade.sh >> /var/log/m-ai-a-night-upgrade.log 2>&1" > /etc/cron.d/m-ai-a-night-upgrade
+chmod 644 /etc/cron.d/m-ai-a-night-upgrade
 
 # Deploy-gate actions (../ssh-deploy), where they were set up: m-ai-a, -status and -backup run this
 # install's scripts; the names of installs before 1.0.45 stay as aliases of them (until 1.0.48),

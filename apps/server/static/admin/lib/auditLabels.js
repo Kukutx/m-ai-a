@@ -10,6 +10,7 @@ export const RESOURCES = {
   playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
   tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
+  updates: tx("Updates"),
 };
 const VERBS = {
   create: tx("create"), update: tx("update"), delete: tx("delete"), upsert: tx("save"), test: tx("test"), sync: tx("sync"),

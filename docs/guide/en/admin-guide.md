@@ -720,6 +720,8 @@ Use it to find who changed an assistant and when, to check exports and erasures 
 
 **A newer version is available.** When a version newer than the one installed is out, the **Overview** of owners and admins says so at the top: "Version … is available". **What changes** opens the notes for customers of the versions out meanwhile, including the part **Prima di aggiornare** to read first. Below is the command with which whoever manages the server updates it, with **Copy**; when the installation names none, it is updated as that installation's guide says. The server asks the product's public site at most once a day and sends only its version number; `UPDATE_CHECK=false` turns it off (for example on a server without internet). On an installation with several organizations the notice does not show: whoever runs the server updates it.
 
+**Updating at night, by itself.** In **Settings**, **Updates**, owners and admins can turn on **Update automatically at night** (off until someone turns it on) and choose the hours and the time zone (at first the browser's). When a new version is out, the server backs up the database and updates itself within those hours with the same command; if the new version does not start, it puts the previous one back and does not try it again by itself. Owners and admins receive the outcome by e-mail, and the same page shows the last nightly update. It needs the server's update script: on servers installed with `install.sh` before 1.0.55, whoever manages the server runs `install.sh` again once; until the script asks, the page says so.
+
 ## A weekly routine
 
 About half an hour a week keeps the assistant improving:

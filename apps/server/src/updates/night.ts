@@ -1,0 +1,309 @@
+/**
+ * «Aggiorna automaticamente di notte» (1.0.55), off unless an owner or admin turns it on. The server only records the
+ * choice and its window (instance_settings 'night-update') and the last run ('night-update-run'). The host's update
+ * script (deploy/single-server/night-upgrade.sh, run by cron) asks it whether to update now (`due`, cli/updates.ts),
+ * runs the installation's one-command update (backup, readiness, rollback) and tells it the outcome (`report`), which
+ * the organisation's owners and admins receive by e-mail. A version is tried once: after a failure, the next try is for
+ * a newer version, and a person updates to this one with the command the Overview shows.
+ */
+import type { NightUpdatePatch, NightUpdateRun } from "@m-ai-a/protocol";
+import { parseArgs } from "node:util";
+import type { Logger } from "pino";
+import { mailLanguage, type MailLanguage } from "../auth/mailTexts.js";
+import type { Sql } from "../db/pool.js";
+import { badRequest } from "../lib/errors.js";
+import { readInstanceSetting, tenantMayChangeInstance, writeInstanceSetting } from "../lib/instanceSettings.js";
+import { trySend, type Mailer } from "../lib/mail.js";
+import { availableUpdate, readUpdateCheck, type UpdateCheck } from "./releases.js";
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+export const NIGHT_KEY = "night-update";
+export const NIGHT_RUN_KEY = "night-update-run";
+/** When the host's update script last asked (any answer): the console says when no script asks. */
+export const NIGHT_HOST_KEY = "night-update-host";
+/** The window until someone chooses another: the quietest hours for a public office's assistant. */
+export const NIGHT_DEFAULTS = { from: "02:00", to: "05:00" } as const;
+
+export interface NightSetting {
+  enabled: boolean;
+  from: string;
+  to: string;
+  timeZone: string | null;
+}
+
+const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+/** Whether this runtime knows the IANA time zone. */
+export function validTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const clock = (raw: unknown, fallback: string): string => (typeof raw === "string" && CLOCK.test(raw) ? raw : fallback);
+
+/** A stored value as a setting: anything unreadable is the default, so off. */
+export function nightSetting(raw: unknown): NightSetting {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    enabled: o.enabled === true,
+    from: clock(o.from, NIGHT_DEFAULTS.from),
+    to: clock(o.to, NIGHT_DEFAULTS.to),
+    timeZone: typeof o.timeZone === "string" && validTimeZone(o.timeZone) ? o.timeZone : null,
+  };
+}
+
+export async function readNightSetting(sql: Tx): Promise<NightSetting> {
+  return nightSetting((await readInstanceSetting(sql, NIGHT_KEY)).value);
+}
+
+const invalid = (path: string, message: string, reason: string) => badRequest("invalid body", [{ path, message, code: "custom", reason }]);
+
+/**
+ * Saves a change (fields left out stay); null when a tenant may not change it (several tenants). 400 for a time zone
+ * this server does not know, an empty window, or turning it on with no time zone to read the window in.
+ */
+export async function writeNightSetting(sql: Tx, patch: NightUpdatePatch, by: { name: string | null; tenantId: string | null }): Promise<NightSetting | null> {
+  if (patch.timeZone !== undefined && !validTimeZone(patch.timeZone)) throw invalid("timeZone", "must be a time zone such as Europe/Rome", "time_zone_unknown");
+  const next = { ...(await readNightSetting(sql)), ...patch };
+  if (next.from === next.to) throw invalid("to", "must differ from the start of the window", "window_empty");
+  if (next.enabled && !next.timeZone) throw invalid("timeZone", "is needed to read the window", "time_zone_missing");
+  const saved = await writeInstanceSetting(sql, NIGHT_KEY, { ...patch }, by);
+  return saved && nightSetting(saved.value);
+}
+
+/** Minutes since midnight on the clock of `timeZone`. */
+export function clockMinutes(now: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return n("hour") * 60 + n("minute");
+}
+
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Whether `now` falls in the window (start included, end not); a window whose start is later than its end crosses midnight. */
+export function inWindow(now: Date, s: Pick<NightSetting, "from" | "to" | "timeZone">): boolean {
+  const m = clockMinutes(now, s.timeZone ?? "UTC");
+  const from = minutes(s.from);
+  const to = minutes(s.to);
+  return from < to ? m >= from && m < to : m >= from || m < to;
+}
+
+export type NightReason = "off" | "shared" | "outside_window" | "check_off" | "no_update" | "already_tried";
+export type NightDecision = { due: true; version: string } | { due: false; reason: NightReason };
+
+/** Whether the host should update now, and to which version. */
+export function nightDue(x: {
+  setting: NightSetting;
+  shared: boolean;
+  checking: boolean;
+  check: UpdateCheck | null;
+  version: string;
+  lastRun: NightUpdateRun | null;
+  now: Date;
+}): NightDecision {
+  if (!x.setting.enabled) return { due: false, reason: "off" };
+  // On a server of several organisations, or with a platform operator, the operator updates it.
+  if (x.shared) return { due: false, reason: "shared" };
+  if (!inWindow(x.now, x.setting)) return { due: false, reason: "outside_window" };
+  if (!x.checking) return { due: false, reason: "check_off" };
+  const next = availableUpdate(x.check, x.version);
+  if (!next) return { due: false, reason: "no_update" };
+  if (x.lastRun?.version === next.version) return { due: false, reason: "already_tried" };
+  return { due: true, version: next.version };
+}
+
+const OUTCOMES = ["running", "ok", "failed"] as const;
+const STEPS = ["backup", "update"] as const;
+
+/** The last run, or null before the first (or when unreadable). */
+export async function readNightRun(sql: Tx): Promise<NightUpdateRun | null> {
+  const v = (await readInstanceSetting(sql, NIGHT_RUN_KEY)).value as Record<string, unknown>;
+  if (typeof v?.version !== "string" || typeof v.startedAt !== "string") return null;
+  return {
+    version: v.version,
+    from: typeof v.from === "string" ? v.from : "",
+    startedAt: v.startedAt,
+    finishedAt: typeof v.finishedAt === "string" ? v.finishedAt : null,
+    outcome: (OUTCOMES as readonly unknown[]).includes(v.outcome) ? (v.outcome as NightUpdateRun["outcome"]) : "running",
+    step: (STEPS as readonly unknown[]).includes(v.step) ? (v.step as NightUpdateRun["step"]) : null,
+  };
+}
+
+/**
+ * Records that the host starts updating to `version`, in one statement that holds only when no run for that version was
+ * recorded yet: of two hosts (or two runs) asking at once, one starts. False when one was already recorded.
+ */
+export async function claimNightRun(sql: Tx, version: string, from: string, now: Date): Promise<boolean> {
+  const run: NightUpdateRun = { version, from, startedAt: now.toISOString(), finishedAt: null, outcome: "running", step: null };
+  const rows = await sql`
+    INSERT INTO instance_settings (key, value, updated_at, updated_by, updated_by_tenant)
+    VALUES (${NIGHT_RUN_KEY}, ${sql.json(run as never)}, now(), NULL, NULL)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = NULL, updated_by_tenant = NULL
+    WHERE instance_settings.value->>'version' IS DISTINCT FROM EXCLUDED.value->>'version'
+    RETURNING key`;
+  return rows.length > 0;
+}
+
+/** Notes that the host's update script asked now. */
+export async function noteHostAsked(sql: Tx, now: Date): Promise<void> {
+  await sql`
+    INSERT INTO instance_settings (key, value, updated_at, updated_by, updated_by_tenant)
+    VALUES (${NIGHT_HOST_KEY}, ${sql.json({ askedAt: now.toISOString() } as never)}, now(), NULL, NULL)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+}
+
+/** When the host's update script last asked; null when none ever did. */
+export async function hostAskedAt(sql: Tx): Promise<string | null> {
+  const v = (await readInstanceSetting(sql, NIGHT_HOST_KEY)).value as { askedAt?: unknown };
+  return typeof v?.askedAt === "string" ? v.askedAt : null;
+}
+
+/**
+ * Records how the run ended, as the host tells it. «ok» from a server that does not run the new version is a failure of
+ * the update. Null when no run is waiting for its outcome.
+ */
+export async function finishNightRun(sql: Tx, x: { outcome: "ok" | "failed"; step: NightUpdateRun["step"]; running: string; now: Date }): Promise<NightUpdateRun | null> {
+  const run = await readNightRun(sql);
+  if (!run || run.outcome !== "running") return null;
+  const ok = x.outcome === "ok" && x.running === run.version;
+  const done: NightUpdateRun = { ...run, finishedAt: x.now.toISOString(), outcome: ok ? "ok" : "failed", step: ok ? null : (x.step ?? "update") };
+  await sql`UPDATE instance_settings SET value = ${sql.json(done as never)}, updated_at = now() WHERE key = ${NIGHT_RUN_KEY}`;
+  return done;
+}
+
+type Outcome = { organisation: string; run: NightUpdateRun; running: string };
+
+/** The e-mail about a run's outcome: versions and the failed step only, never a log line. */
+export function nightMail(o: Outcome, lang: MailLanguage = mailLanguage()): { subject: string; text: string } {
+  const { organisation: org, run, running } = o;
+  const T = {
+    it: {
+      ok: [
+        `${org}: assistente aggiornato alla versione ${run.version}`,
+        `Stanotte il server dell'assistente di ${org} si è aggiornato da solo dalla versione ${run.from} alla ${run.version}, come scelto in Impostazioni, Aggiornamenti. Prima è stata fatta una copia di sicurezza del database.\n\nChe cosa cambia: Novità, nell'aiuto della console.`,
+      ],
+      failed: [
+        `${org}: aggiornamento notturno non riuscito`,
+        `Stanotte l'aggiornamento automatico del server dell'assistente di ${org} alla versione ${run.version} non è riuscito: ${run.step === "backup" ? "la copia di sicurezza del database non è riuscita, quindi l'aggiornamento non è partito" : "la nuova versione non era pronta, quindi il server ha rimesso la precedente"}. Ora il server ha la versione ${running}.\n\nChi gestisce il server trova il motivo nei messaggi di ${run.step === "backup" ? "backup.sh" : "upgrade.sh"}. Il server non riprova questa versione da solo: si aggiorna con il comando che la Panoramica della console mostra.`,
+      ],
+    },
+    en: {
+      ok: [
+        `${org}: assistant updated to version ${run.version}`,
+        `Tonight the server of ${org}'s assistant updated itself from version ${run.from} to ${run.version}, as chosen in Settings, Updates. A backup of the database was made first.\n\nWhat changes: What's new, in the console's help.`,
+      ],
+      failed: [
+        `${org}: the nightly update did not succeed`,
+        `Tonight the automatic update of ${org}'s assistant server to version ${run.version} did not succeed: ${run.step === "backup" ? "the database backup failed, so the update did not start" : "the new version did not become ready, so the server went back to the previous one"}. The server now runs version ${running}.\n\nWhoever manages the server finds the reason in the messages of ${run.step === "backup" ? "backup.sh" : "upgrade.sh"}. The server does not try this version again by itself: update it with the command the console's Overview shows.`,
+      ],
+    },
+    zh: {
+      ok: [
+        `${org}：助手已更新到 ${run.version} 版`,
+        `今晚 ${org} 的助手服务器已按“设置 > 更新”中的选择自动从 ${run.from} 版更新到 ${run.version} 版。更新前已备份数据库。\n\n更新内容：见控制台帮助中的“新功能”。`,
+      ],
+      failed: [
+        `${org}：夜间自动更新未成功`,
+        `今晚 ${org} 的助手服务器自动更新到 ${run.version} 版未成功：${run.step === "backup" ? "数据库备份失败，因此没有开始更新" : "新版本未能就绪，因此服务器已恢复到之前的版本"}。服务器现在运行 ${running} 版。\n\n服务器管理员可在 ${run.step === "backup" ? "backup.sh" : "upgrade.sh"} 的输出中找到原因。服务器不会自动重试此版本：请用控制台“概览”中显示的命令更新。`,
+      ],
+    },
+  }[lang][run.outcome === "ok" ? "ok" : "failed"];
+  return { subject: T[0]!, text: T[1]! };
+}
+
+/** E-mails the outcome to every owner and admin of the installation's organisation; how many were sent. */
+export async function mailNightOutcome(sql: Tx, mailer: Mailer, log: Pick<Logger, "warn">, run: NightUpdateRun, running: string): Promise<number> {
+  if (!mailer.configured) return 0;
+  const people = await sql<{ email: string; name: string }[]>`
+    SELECT u.email, t.name FROM console_users u JOIN tenants t ON t.id = u.tenant_id
+    WHERE u.role IN ('owner', 'admin') AND NOT u.disabled ORDER BY u.email`;
+  let sent = 0;
+  for (const p of people) if (await trySend(mailer, log, "night-update", { to: p.email, ...nightMail({ organisation: p.name, run, running }) })) sent++;
+  return sent;
+}
+
+export interface NightCommandDeps {
+  sql: Sql;
+  /** The version this server runs. */
+  version: string;
+  checking: boolean;
+  platformApi: boolean;
+  mailer: Mailer;
+  log: Pick<Logger, "warn">;
+  print: (line: string) => void;
+  now?: Date;
+}
+
+export const NIGHT_USAGE = [
+  "due [--claim] [--now <ISO time>]   whether to update now: \"version=x.y.z\" and exit 0, or \"not due: <reason>\" and exit 3",
+  "report --outcome ok|failed [--step backup|update]   records how the update ended and e-mails the owners and admins",
+].join("\n");
+
+/** The nightly update's commands (cli/updates.ts); the exit code. 2: a wrong command, nothing changed. */
+export async function nightCommand(argv: string[], d: NightCommandDeps): Promise<number> {
+  let cmd: string | undefined;
+  let o: { claim?: boolean; now?: string; outcome?: string; step?: string };
+  try {
+    const parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: { claim: { type: "boolean" }, now: { type: "string" }, outcome: { type: "string" }, step: { type: "string" } },
+    });
+    if (parsed.positionals.length > 1) throw new Error(`unexpected ${parsed.positionals[1]}`);
+    cmd = parsed.positionals[0];
+    o = parsed.values;
+  } catch (err) {
+    d.print(`${(err as Error).message}\n${NIGHT_USAGE}`);
+    return 2;
+  }
+  if (cmd === "due") {
+    const now = o.now ? new Date(o.now) : (d.now ?? new Date());
+    if (Number.isNaN(now.getTime())) {
+      d.print(`--now: not a time\n${NIGHT_USAGE}`);
+      return 2;
+    }
+    // The real clock, not --now: the console tells whether a script asks at all.
+    await noteHostAsked(d.sql, d.now ?? new Date());
+    const decision = nightDue({
+      setting: await readNightSetting(d.sql),
+      shared: !(await tenantMayChangeInstance(d.sql, d.platformApi)),
+      checking: d.checking,
+      check: d.checking ? await readUpdateCheck(d.sql) : null,
+      version: d.version,
+      lastRun: await readNightRun(d.sql),
+      now,
+    });
+    if (!decision.due) {
+      d.print(`not due: ${decision.reason}`);
+      return 3;
+    }
+    if (o.claim && !(await claimNightRun(d.sql, decision.version, d.version, now))) {
+      d.print("not due: already_tried");
+      return 3;
+    }
+    d.print(`version=${decision.version}`);
+    return 0;
+  }
+  if (cmd === "report") {
+    const { outcome, step } = o;
+    if ((outcome !== "ok" && outcome !== "failed") || (step !== undefined && step !== "backup" && step !== "update")) {
+      d.print(NIGHT_USAGE);
+      return 2;
+    }
+    const run = await finishNightRun(d.sql, { outcome, step: (step as NightUpdateRun["step"]) ?? null, running: d.version, now: d.now ?? new Date() });
+    if (!run) {
+      d.print("no nightly update is waiting for its outcome");
+      return 1;
+    }
+    const sent = await mailNightOutcome(d.sql, d.mailer, d.log, run, d.version);
+    d.print(`recorded: ${run.outcome} (${run.from} to ${run.version}); e-mails sent: ${sent}`);
+    return 0;
+  }
+  d.print(NIGHT_USAGE);
+  return 2;
+}

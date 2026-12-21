@@ -3150,5 +3150,19 @@
 "What changes": "有哪些变化",
 "Before updating, read the part «Prima di aggiornare» of the notes.": "更新前，请先阅读说明中的「Prima di aggiornare」部分。",
 "Whoever manages the server updates it with this command:": "服务器管理员使用以下命令更新：",
-"Whoever manages the server updates it as the guide of this installation says.": "服务器管理员按本安装的指南进行更新。"
+"Whoever manages the server updates it as the guide of this installation says.": "服务器管理员按本安装的指南进行更新。",
+"Updates": "更新",
+"Newer versions are looked for once a day.": "每天检查一次是否有新版本。",
+"This server does not look for newer versions.": "此服务器不检查新版本。",
+"The operator of this server updates it.": "此服务器由其运营方更新。",
+"Update automatically at night": "夜间自动更新",
+"When a newer version is out, the server updates itself within the hours below, after a backup of the database.": "有新版本时，服务器会在下面的时间段内先备份数据库，再自动更新。",
+"If the new version does not start, the server goes back to the previous one and tries it no more. Owners and admins receive the outcome by e-mail.": "如果新版本无法启动，服务器会恢复到之前的版本，并且不再重试该版本。所有者和管理员会通过电子邮件收到结果。",
+"Window start": "开始时间",
+"Window end": "结束时间",
+"The server's update script has not asked yet, so nothing is updated: whoever manages the server sets it up (run install.sh again once, or as the guide of this installation says).": "服务器的更新脚本尚未发出询问，因此不会进行任何更新：请服务器管理员进行设置（重新运行一次 install.sh，或按本安装的指南操作）。",
+"Nightly update to version {0} started on {1}.": "夜间更新到版本 {0} 已于 {1} 开始。",
+"Last nightly update: from version {0} to {1}, on {2}.": "上次夜间更新：{2} 从版本 {0} 更新到 {1}。",
+"The nightly update to version {0} on {1} did not start: the database backup failed.": "{1} 到版本 {0} 的夜间更新未开始：数据库备份失败。",
+"The nightly update to version {0} on {1} did not succeed: the server went back to the previous version.": "{1} 到版本 {0} 的夜间更新未成功：服务器已恢复到之前的版本。"
 }

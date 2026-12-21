@@ -11,6 +11,57 @@ export const AvailableUpdate = z.object({
 });
 export type AvailableUpdate = z.infer<typeof AvailableUpdate>;
 
+/** A clock time, HH:MM on 24 hours. */
+const ClockTime = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "a time such as 02:00");
+
+/** The last nightly update the installation started, as its server recorded it. */
+export const NightUpdateRun = z.object({
+  /** The version it updated to. */
+  version: z.string(),
+  /** The version it ran before. */
+  from: z.string(),
+  startedAt: z.string(),
+  /** Null while it runs (or when the host stopped before it told the server). */
+  finishedAt: z.string().nullable(),
+  outcome: z.enum(["running", "ok", "failed"]),
+  /** The step that failed: the backup, or the update itself (which put the previous version back). */
+  step: z.enum(["backup", "update"]).nullable(),
+});
+export type NightUpdateRun = z.infer<typeof NightUpdateRun>;
+
+/**
+ * «Aggiorna automaticamente di notte» (1.0.55): the server records the choice and the window; the host's update script
+ * (deploy/single-server/night-upgrade.sh, run by cron) reads it and runs the one-command update in the window.
+ */
+export const NightUpdateView = z.object({
+  enabled: z.boolean(),
+  /** The window, on the clock of `timeZone`; `from` later than `to` crosses midnight. */
+  from: z.string(),
+  to: z.string(),
+  /** An IANA time zone (Europe/Rome); null until saved, then the console proposes the browser's. */
+  timeZone: z.string().nullable(),
+  /** Whether this person's organisation may change it (not on a shared installation). */
+  editable: z.boolean(),
+  lastRun: NightUpdateRun.nullable(),
+  /**
+   * When the host's update script last asked whether to update (every quarter of an hour where it is set up); null
+   * when none ever did, so turning it on changes nothing until whoever manages the server sets the script up.
+   */
+  hostAskedAt: z.string().nullable(),
+});
+export type NightUpdateView = z.infer<typeof NightUpdateView>;
+
+/** A change of the nightly update: fields left out stay as they are. */
+export const NightUpdatePatch = z
+  .object({
+    enabled: z.boolean().optional(),
+    from: ClockTime.optional(),
+    to: ClockTime.optional(),
+    timeZone: z.string().min(1).max(64).optional(),
+  })
+  .strict();
+export type NightUpdatePatch = z.infer<typeof NightUpdatePatch>;
+
 export const UpdatesView = z.object({
   /** The version the server runs. */
   version: z.string(),
@@ -25,5 +76,7 @@ export const UpdatesView = z.object({
    * organisations are not told.
    */
   shared: z.boolean(),
+  /** The nightly update: off unless an owner or admin turns it on. */
+  night: NightUpdateView,
 });
 export type UpdatesView = z.infer<typeof UpdatesView>;

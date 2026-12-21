@@ -1,0 +1,86 @@
+// ------------------------------------------------------------------ settings: updates of the installation
+import { tx } from "../lib/i18n.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, viewerZone } from "../lib/ui.js";
+import { check, field, narrow, row } from "../lib/form.js";
+import { timeSelect, zoneSelect } from "./hours.js";
+
+/** A host script that asks every quarter of an hour counts as set up while it asked within the last hour. */
+const HOST_QUIET_MS = 3_600_000;
+
+/** The last nightly update in one sentence; null before the first. */
+function lastRunText(run) {
+  if (!run) return null;
+  if (run.outcome === "running") return tx("Nightly update to version {0} started on {1}.", run.version, fmtDate(run.startedAt));
+  if (run.outcome === "ok") return tx("Last nightly update: from version {0} to {1}, on {2}.", run.from, run.version, fmtDate(run.finishedAt ?? run.startedAt));
+  return run.step === "backup"
+    ? tx("The nightly update to version {0} on {1} did not start: the database backup failed.", run.version, fmtDate(run.finishedAt ?? run.startedAt))
+    : tx("The nightly update to version {0} on {1} did not succeed: the server went back to the previous version.", run.version, fmtDate(run.finishedAt ?? run.startedAt));
+}
+
+/** Whether the host's update script asks (it does every quarter of an hour where it is set up). */
+const hostAsks = (night, now = Date.now()) => !!night.hostAskedAt && now - Date.parse(night.hostAskedAt) < HOST_QUIET_MS;
+
+/**
+ * Updates of the installation (GET/PATCH /settings/updates): the version it runs and «Update automatically at night»,
+ * off until someone turns it on. The server records the choice; the host's update script does the update.
+ */
+export function updatesCard(view) {
+  const night = view.night;
+  const ro = !night.editable;
+  // Until one is saved: the browser's, which is most often the office's.
+  const zone = zoneSelect(night.timeZone ?? viewerZone(), { name: "nightTimeZone", required: true });
+  const enabled = h("input", { type: "checkbox", name: "nightEnabled", checked: night.enabled, disabled: ro });
+  // On the 24-hour clock in quarter hours, as the operators' hours (a time field would show AM/PM in some browsers).
+  const from = timeSelect(night.from, false, { name: "nightFrom", required: true });
+  const to = timeSelect(night.to, true, { name: "nightTo", required: true });
+  const hostWarning = h("p", {
+    class: "notice warn small",
+    text: tx("The server's update script has not asked yet, so nothing is updated: whoever manages the server sets it up (run install.sh again once, or as the guide of this installation says)."),
+  });
+  const last = h("p", { class: "muted small" });
+  const show = (n) => {
+    hostWarning.hidden = !(n.enabled && !hostAsks(n));
+    const text = lastRunText(n.lastRun);
+    last.hidden = !text;
+    last.textContent = text ?? "";
+  };
+  show(night);
+  const msg = h("div");
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          try {
+            const next = await api("PATCH", "/settings/updates", { enabled: enabled.checked, from: from.value, to: to.value, timeZone: zone.value });
+            done();
+            show(next.night);
+            msg.replaceChildren(notice(tx("Saved.")));
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    check(
+      enabled,
+      tx("Update automatically at night"),
+      tx("When a newer version is out, the server updates itself within the hours below, after a backup of the database."),
+      tx("If the new version does not start, the server goes back to the previous one and tries it no more. Owners and admins receive the outcome by e-mail."),
+    ),
+    row(field(tx("Window start"), from), field(tx("Window end"), to)),
+    narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
+    hostWarning,
+    last,
+    msg,
+    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+  );
+  const done = guardUnsaved(form);
+  return h(
+    "section",
+    { class: "card set-updates", "aria-labelledby": "updates-title" },
+    h("h2", { id: "updates-title", text: tx("Updates") }),
+    h("p", { class: "muted", text: `${tx("This installation runs version {0}.", view.version)} ${view.checking ? tx("Newer versions are looked for once a day.") : tx("This server does not look for newer versions.")}` }),
+    ro ? h("p", { class: "notice small", text: tx("The operator of this server updates it.") }) : null,
+    ro ? null : form,
+  );
+}
