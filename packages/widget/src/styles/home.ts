@@ -82,10 +82,11 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-start .ga-greet h2{margin:0;font:inherit;letter-spacing:normal;color:inherit;text-wrap:pretty}
 .ga-start .ga-intro{margin:0;color:inherit}
 /* The suggested questions as pills in the theme colour (1.0.54): the assistant's offer, so a group flowing from the
-   greeting bubble's edge (after the picture's column), not on the visitor's side. */
+   greeting bubble's edge (after the picture's column), not on the visitor's side. Like the quick replies under an answer,
+   at most as wide as the visitor's own message (85%), up to the whole width on a narrow panel with large text (18em). */
 :host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:0}
 .ga-greet.ga-with-icon~:is(.ga-suggestions,.ga-previous){margin-inline-start:38px}
-:host .ga-start .ga-suggestion,.ga-followup{display:block;max-width:100%;min-height:40px;font:inherit;font-size:var(--ga-fs-sm);font-weight:500;line-height:1.35;text-align:start;
+:host .ga-start .ga-suggestion,.ga-followup{display:block;max-width:max(85%,min(100%,18em));min-height:40px;font:inherit;font-size:var(--ga-fs-sm);font-weight:500;line-height:1.35;text-align:start;
   color:var(--ga-accent-link);background:var(--ga-card-bg);border:1px solid color-mix(in srgb,var(--ga-accent-ui) 45%,var(--ga-border));
   border-radius:min(22px,var(--ga-radius-input));padding:9px 16px;text-decoration:none;box-shadow:0 1px 2px rgba(16,24,40,.06);cursor:pointer}
 @media (hover:hover){.ga-followup:hover,:host .ga-start .ga-suggestion:hover{background:var(--ga-tint);border-color:var(--ga-accent-ui);text-decoration:none}}

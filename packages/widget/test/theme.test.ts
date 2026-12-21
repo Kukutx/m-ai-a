@@ -184,7 +184,7 @@ describe("styles", () => {
     expect(STYLES).toContain(`--ga-font:${SYSTEM_FONT};`); // the default font
   });
 
-  it("the AI tag on answers looks like the text around it: no box, same size and colour, a dot before it", () => {
+  it("the AI tag on answers looks like the text around it: no box, same size and colour, a dot between it and the name", () => {
     const rules = [...STYLES.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
     // No box.
     expect(rules.filter((r) => r.sel.includes(".ga-ai") && /border|background|padding/.test(r.body)).map((r) => r.sel)).toEqual([]);
@@ -194,20 +194,22 @@ describe("styles", () => {
     expect(line).toContain("color:var(--ga-muted)");
     // On a header in the brand colour, the header's text colour.
     expect(rules.find((r) => r.sel === ":host([data-ga-header=solid]) .ga-title-sub")?.body).toBe("color:inherit");
-    // A long subtitle or name in a meta line is cut on one line, never wrapped.
-    const cut = rules.find((r) => r.sel.split(",").includes(".ga-meta b") && r.body.includes("text-overflow:ellipsis"));
-    expect(cut?.sel.split(",")).toContain(".ga-subtitle");
+    // A long subtitle is cut on one line, never wrapped; the name in a meta line is never cut: whole or left out (e2e).
+    const cut = rules.find((r) => r.sel.split(",").includes(".ga-subtitle") && r.body.includes("text-overflow:ellipsis"));
     expect(cut?.body).toContain("white-space:nowrap");
     expect(cut?.body).toContain("overflow:hidden");
+    expect(rules.filter((r) => r.sel.includes(".ga-meta b") && r.body.includes("text-overflow"))).toEqual([]);
     expect(rules.find((r) => r.sel === ".ga-meta")?.body).toContain("white-space:nowrap");
     // Names in meta lines in the line's own weight; a person's dot never squeezed by a long name.
     expect(rules.find((r) => r.sel === ".ga-meta b")?.body).toBe("font-weight:400");
     expect(rules.find((r) => r.sel === ".ga-author-dot")?.body).toContain("flex:none");
     const own = rules.filter((r) => /\.ga-(subtitle|ai)\b/.test(r.sel) && /(^|;)\s*(color|font-size|font-weight):/.test(r.body));
     expect(own.map((r) => r.sel)).toEqual([]);
-    // "Assistente · IA · 11:39": the dot is an item of its own, so a right-to-left panel keeps it between the two.
-    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai::before")?.body).toContain('content:"·"');
-    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai")?.body).toContain("display:flex");
+    // "Assistente · IA · 11:39": the name and its dot laid out in the line's direction, so a right-to-left panel keeps the dot
+    // between the name and the tag (the dot itself: app.test.ts).
+    expect(rules.find((r) => r.sel === ".ga-who")?.body).toContain("display:flex");
+    // The line's second row, where what does not fit goes, is clipped: not a scroll box a find-in-page could move.
+    expect(rules.find((r) => r.sel === ".ga-meta")?.body).toContain("overflow:clip");
   });
 });
 
