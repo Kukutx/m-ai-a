@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { check, field, row } from "../lib/form.js";
 import { saveFile } from "./evals.js";
@@ -57,6 +57,8 @@ export async function answersDialog(s) {
     session += 1;
     f.question.value = a?.question ?? "";
     f.answer.value = a?.answer ?? "";
+    // Marks of a refused save belong to the draft just replaced.
+    for (const el of [f.question, f.answer]) unmarkField(el);
     showMark();
     formTitle.textContent = a ? tx("Edit answer") : tx("Add an answer");
     cancel.hidden = !a;
@@ -235,9 +237,13 @@ export async function answersDialog(s) {
     class: "btn primary",
     type: "button",
     text: tx("Add an answer"),
-    onclick: () => {
-      // An answer open unchanged makes way for a new one; one with changes stays, so nothing typed is lost.
-      if (editing && f.question.value === editing.question && f.answer.value === editing.answer) edit(null);
+    onclick: async () => {
+      // An answer open in the editor makes way for a new one, never saved over: with changes, only once they may go.
+      if (editing) {
+        const changed = f.question.value !== editing.question || f.answer.value !== editing.answer;
+        if (changed && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return;
+        edit(null);
+      }
       formTitle.scrollIntoView({ block: "start", behavior: "smooth" });
       f.question.focus({ preventScroll: true });
     },

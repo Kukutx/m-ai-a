@@ -133,18 +133,21 @@ test("a code name taken by someone else while the form was open is shown on the 
 
 test("the verified answers dialog: one title with the source under it, plain words, and its form one press away", async ({ page }) => {
   const t = tag();
-  // A source name long enough to need more than two lines in the dialog's header.
-  const longName = `Answers checked by the registry office ${t} ${"and the tax office, the technical office and the library ".repeat(5)}`.trim();
+  // A source name (at most 200 characters) that needs more than two lines in the dialog's header on a phone.
+  const longName = `Answers checked by the registry office ${t} ${"and the tax office, the technical office and the library ".repeat(5)}`.slice(0, 200).trim();
   const source = await post(page, "/sources", { name: longName, type: "answers" });
   try {
     for (let i = 1; i <= 12; i++) {
       const res = await page.request.put(`/v1/admin/sources/${source.id}/answers`, { headers: auth(), data: { question: `How do I book appointment number ${i}?`, answer: `Book it online or call the office (${i}).` } });
       expect(res.ok(), await res.text()).toBe(true);
     }
+    await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
     await openPage(page, "knowledge");
     const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers checked by the registry office ${t}` });
-    await row.getByRole("button", { name: "Answers", exact: true }).locator("visible=true").first().click();
+    // On a phone the row's «⋯» holds Answers.
+    await row.locator("button.row-more").locator("visible=true").first().click();
+    await page.getByRole("menuitem", { name: "Answers", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: `Verified answers: ${longName}` });
     await expect(dlg).toBeVisible();
     await expect(dlg.locator(".top h2")).toHaveText("Verified answers");
@@ -161,6 +164,53 @@ test("the verified answers dialog: one title with the source under it, plain wor
     const question = dlg.getByLabel("Question", { exact: true });
     await expect(question).toBeFocused();
     await expect(question).toBeInViewport();
+  } finally {
+    await page.request.delete(`/v1/admin/sources/${source.id}`, { headers: auth() });
+  }
+});
+
+test("«Add an answer» never saves over the answer open in the editor, and marks of a refused save go with its draft", async ({ page }) => {
+  const t = tag();
+  const source = await post(page, "/sources", { name: `Answers kept apart ${t}`, type: "answers" });
+  const answers = () => page.request.get(`/v1/admin/sources/${source.id}/answers`, { headers: auth() }).then((r) => r.json());
+  try {
+    const put = await page.request.put(`/v1/admin/sources/${source.id}/answers`, { headers: auth(), data: { question: "How do I renew an identity card?", answer: "Book it at the registry office." } });
+    expect(put.ok(), await put.text()).toBe(true);
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers kept apart ${t}` });
+    await row.getByRole("button", { name: "Answers", exact: true }).locator("visible=true").first().click();
+    const dlg = page.getByRole("dialog", { name: `Verified answers: Answers kept apart ${t}` });
+    const question = dlg.getByLabel("Question", { exact: true });
+    const answer = dlg.getByLabel("Answer", { exact: true });
+
+    // An empty save is refused on its fields; opening an answer replaces the draft, and its marks go with it.
+    await dlg.getByRole("button", { name: "Save answer" }).click();
+    await expect(dlg.locator("[data-field-error]").first()).toHaveText("Fill in this field.");
+    await dlg.locator("tr", { hasText: "How do I renew an identity card?" }).getByRole("button", { name: "Edit" }).click();
+    await expect(question).toHaveValue("How do I renew an identity card?");
+    await expect(dlg.locator("[data-field-error]")).toHaveCount(0);
+    await expect(question).not.toHaveAttribute("aria-invalid", "true");
+
+    // Changed, then «Add an answer»: asked first; Cancel keeps the change in the editor.
+    await question.fill("How do I renew an identity card quickly?");
+    await dlg.getByRole("button", { name: "Add an answer" }).click();
+    const leave = page.getByRole("dialog", { name: "Leave without saving your changes?" });
+    await leave.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toHaveValue("How do I renew an identity card quickly?");
+    await expect(dlg.getByRole("heading", { name: "Edit answer" })).toBeVisible();
+    // Asked again and left: an empty form for a new answer, which is saved as one.
+    await dlg.getByRole("button", { name: "Add an answer" }).click();
+    await leave.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(dlg.getByRole("heading", { name: "Add an answer" })).toBeVisible();
+    await expect(question).toHaveValue("");
+    await expect(question).toBeFocused();
+    await question.fill("Where do I pay the waste tax?");
+    await answer.fill("At the tax office, or online.");
+    await dlg.getByRole("button", { name: "Save answer" }).click();
+    await expect(dlg.locator("tbody tr")).toHaveCount(2);
+    const saved = (await answers()).map((a) => `${a.question} | ${a.answer}`).sort();
+    expect(saved).toEqual(["How do I renew an identity card? | Book it at the registry office.", "Where do I pay the waste tax? | At the tax office, or online."]);
   } finally {
     await page.request.delete(`/v1/admin/sources/${source.id}`, { headers: auth() });
   }
