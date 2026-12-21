@@ -165,7 +165,7 @@ export function ChannelsPage() {
             {rows.length >= SEARCH_FROM ? (
               <div className="flex flex-col gap-1.5">
                 <InputGroup icon={<Search />} className="w-full sm:w-80">
-                  <Input type="search" aria-label={t("Search channels")} placeholder={t("Name, assistant or service")} maxLength={200} value={filter} onChange={(e) => setFilter(e.target.value)} />
+                  <Input type="search" aria-label={t("Search channels")} placeholder={t("Name, assistant or channel")} maxLength={200} value={filter} onChange={(e) => setFilter(e.target.value)} />
                 </InputGroup>
                 <p className="sr-only" aria-live="polite">
                   {q ? t("Channels shown: {0} of {1}", String(shown.length), String(rows.length)) : ""}
@@ -239,7 +239,7 @@ function ChannelList({ rows, adapterOf, assistantName, show }: { rows: Row[]; ad
       ),
     },
     {
-      head: t("Service"),
+      head: t("Channel"),
       cell: ({ connection: c }) =>
         c ? (
           <div className="flex flex-col gap-0.5">

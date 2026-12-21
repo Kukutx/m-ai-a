@@ -9,10 +9,11 @@ import * as React from "react";
 import type { ChannelAdapterInfo, ChannelConnection, ChannelField } from "@m-ai-a/protocol";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { api } from "../../session/api";
+import { Advanced, CheckField } from "../../shell/form";
 import { fieldId, SelectField, TextField, type Refused } from "../../shell/formFields";
-import { choiceText, fieldText, originOf } from "./channelWords";
+import { choiceText, fieldText, optionalLabel, originOf } from "./channelWords";
 import { clearedBy, editable, shownNow, type ChannelForm } from "./channelForm";
-import { CheckRow, GeneratedValue, NOT_SIGN_IN, Readout, SECRET_INPUT } from "./parts";
+import { GeneratedValue, NOT_SIGN_IN, Readout, SECRET_INPUT } from "./parts";
 
 export const FORM = "channel";
 
@@ -52,17 +53,9 @@ export function ChannelFields({ adapter, saved, form, setSetting, setSecret, wri
     const [label, help] = fieldText(t, f);
     const hint = <Hint help={help} url={f.helpUrl} />;
     const needed = f.required || missing.has(f.name);
-    // A required field says so after its name; the sentences about it use the name alone (its label element).
-    const name = needed ? (
-      <>
-        {label}
-        <span aria-hidden="true" className="text-destructive">
-          {" *"}
-        </span>
-      </>
-    ) : (
-      label
-    );
+    // As everywhere in the console (GOV.UK), only a field that may be left empty says so; a required one says it on
+    // its control (aria-required). Error texts name the field alone.
+    const name = needed ? label : optionalLabel(t, f);
     if (f.kind === "secret") {
       const isSaved = Boolean(saved?.secrets?.[f.name]);
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
@@ -81,6 +74,8 @@ export function ChannelFields({ adapter, saved, form, setSetting, setSecret, wri
           label={name}
           {...SECRET_INPUT}
           aria-required={needed || undefined}
+          // A required secret not saved yet is asked for by the browser on saving, on the field; a saved one's empty box keeps it.
+          required={f.required && !f.onlyWith && !isSaved}
           placeholder={isSaved ? "••••••••" : ""}
           value={form.secrets[f.name] ?? ""}
           onChange={(v) => setSecret(f.name, v)}
@@ -117,7 +112,7 @@ export function ChannelFields({ adapter, saved, form, setSetting, setSecret, wri
     if (!editable(f)) return null;
     if (f.kind === "boolean")
       return (
-        <CheckRow
+        <CheckField
           key={f.name}
           id={fieldId(FORM, `settings.${f.name}`)}
           label={label}
@@ -167,17 +162,12 @@ export function ChannelFields({ adapter, saved, form, setSetting, setSecret, wri
   };
   const plain = adapter.fields.filter((f) => !f.advanced).map(row);
   const advanced = adapter.fields.filter((f) => f.advanced).map(row).filter(Boolean);
-  // A field still to fill in among the advanced ones opens the fold.
-  const advancedMissing = adapter.fields.some((f) => f.advanced && missing.has(f.name));
+  // A field still to fill in, or refused, among the advanced ones opens the fold.
+  const advancedOpen = adapter.fields.some((f) => f.advanced && (missing.has(f.name) || refused.has(`settings.${f.name}`) || refused.has(`secrets.${f.name}`)));
   return (
     <>
       {plain}
-      {advanced.length ? (
-        <details className="group rounded-lg border p-4" open={advancedMissing || undefined}>
-          <summary className="cursor-pointer text-sm font-medium">{t("Advanced settings")}</summary>
-          <div className="mt-4 flex flex-col gap-5">{advanced}</div>
-        </details>
-      ) : null}
+      {advanced.length ? <Advanced refused={advancedOpen}>{advanced}</Advanced> : null}
     </>
   );
 }

@@ -17,7 +17,7 @@ export function providerName(t: T, provider: string): string {
   return name ? t(name) : provider;
 }
 
-/** The adapter's title (its service and the format it speaks), worded for the known ones. */
+/** The adapter's title (its service and the format it speaks), for the connection's «Format» line. */
 const ADAPTER_TITLES: Record<string, string> = {
   telegram: msg("Telegram (Bot API)"),
   whatsapp: msg("WhatsApp (Meta Cloud API format)"),
@@ -28,13 +28,37 @@ export function adapterTitle(t: T, a: Pick<ChannelAdapterInfo, "id" | "title">):
   return title ? t(title) : a.title;
 }
 
+/**
+ * The adapter's name, short enough for a phone (GOV.UK's select guidance: short options, the explanation in the
+ * hint), and what it is, said under the list (views/channels.js adapterName, adapterNote).
+ */
+export function adapterName(t: T, a: Pick<ChannelAdapterInfo, "id" | "title">): string {
+  const name = PROVIDERS[a.id];
+  return name ? t(name) : a.title;
+}
+const ADAPTER_NOTES: Record<string, string> = {
+  telegram: msg("A Telegram bot, through the Bot API."),
+  whatsapp: msg("The Meta Cloud API format: Meta's own, or a partner's that uses it."),
+  simulator: msg("Try the channel here, with no outside account."),
+};
+export function adapterNote(t: T, a: Pick<ChannelAdapterInfo, "id"> | null | undefined): string | null {
+  const note = a ? ADAPTER_NOTES[a.id] : undefined;
+  return note ? t(note) : null;
+}
+
+/** The example under a new channel's name, after the service chosen; none for the simulator or an unknown service. */
+export function nameExample(t: T, provider: string): string {
+  const brand = provider === "simulator" ? undefined : PROVIDERS[provider];
+  return brand ? t("e.g. {0} help desk", brand) : "";
+}
+
 /** Labels and help of the known adapters' fields, by field name. */
 const FIELD_TEXT: Record<string, readonly [string, string]> = {
   phoneNumberId: [msg("Phone number ID"), msg("The number's ID in WhatsApp Manager (not the phone number itself).")],
   accessToken: [msg("Access token"), msg("A system user's permanent token with whatsapp_business_messaging, or the partner's API key.")],
   appSecret: [msg("App secret"), msg("The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.")],
   verifyToken: [msg("Verify token"), msg("Paste it with the callback address in the app's WhatsApp webhook settings.")],
-  verification: [msg("How calls are checked"), msg("Meta signs its calls with the app secret; a gateway may send the verify token in a header instead.")],
+  verification: [msg("How calls are checked"), msg("Meta signs its calls with the app secret (X-Hub-Signature-256); a gateway may send the verify token in a header instead.")],
   verifyHeader: [msg("Header with the verify token"), msg("Only with the header check.")],
   apiBaseUrl: [msg("Provider address"), msg("The provider's API address; change it only for a partner gateway or your own API server.")],
   apiVersion: [msg("API version"), msg("Meta retires versions: use one listed as current in the Graph API changelog.")],
@@ -46,7 +70,7 @@ const FIELD_TEXT: Record<string, readonly [string, string]> = {
   botUsername: [msg("Bot user name"), msg("Read from Telegram when the channel is switched on.")],
   botId: [msg("Bot id"), msg("Read from Telegram when the channel is switched on.")],
   secret: [msg("Signing secret"), msg("Signs the calls that play incoming messages (X-Simulator-Signature).")],
-  markup: [msg("Markup"), msg("How bold, italic and links are written.")],
+  markup: [msg("Markup"), msg("How bold, italic and links are written: *bold* and _italic_ for WhatsApp, HTML for Telegram.")],
   maxText: [msg("Longest text"), msg("Characters in one message; longer texts are split between paragraphs.")],
   replyWindowHours: [msg("Reply window (hours)"), msg("Replies after this many hours of the person's silence wait for them to write again; 0 = no window.")],
   buttons: [msg("Buttons"), msg("Buttons one message can carry; 0 = options as a numbered list.")],
@@ -66,10 +90,29 @@ export function fieldLabel(t: T, adapter: ChannelAdapterInfo | null | undefined,
   return known ? t(known[0]) : name;
 }
 
-/** The options of the known adapters' choices in words; another adapter's show as they are. */
+/**
+ * The name of a field that may be left empty, as its label shows it: as everywhere in the console (GOV.UK), only a
+ * field that may be left empty says so, a required one has no mark (views/channels.js optionalText).
+ */
+const OPTIONAL_TEXT: Record<string, string> = {
+  appSecret: msg("App secret (optional)"),
+  verifyHeader: msg("Header with the verify token (optional)"),
+  apiVersion: msg("API version (optional)"),
+  replyWindowHours: msg("Reply window in hours (optional)"),
+  buttons: msg("Buttons (optional)"),
+};
+export function optionalLabel(t: T, f: Pick<ChannelField, "name" | "label" | "help">): string {
+  const known = OPTIONAL_TEXT[f.name];
+  return known ? t(known) : t("{0} (optional)", fieldText(t, f)[0]);
+}
+
+/**
+ * The options of the known adapters' choices in words, short enough not to be cut on a phone: the field's hint says
+ * the rest (the signature's header, who uses which). Another adapter's show as they are.
+ */
 const CHOICE_TEXT: Record<string, Record<string, string>> = {
-  verification: { signature: msg("Meta's signature (X-Hub-Signature-256)"), header: msg("Verify token in a header (gateway)") },
-  markup: { plain: msg("Plain text"), stars: msg("*Bold* and _italic_ (WhatsApp)"), html: msg("HTML (Telegram)") },
+  verification: { signature: msg("Meta's signature"), header: msg("Verify token in a header") },
+  markup: { plain: msg("Plain text"), stars: msg("*Bold* and _italic_"), html: msg("HTML") },
 };
 export function choiceText(t: T, field: string, option: string): string {
   const text = CHOICE_TEXT[field]?.[option];
@@ -149,7 +192,7 @@ export function channelState(w: Words, widget: Pick<Widget, "paused">, c: Channe
   if (need) {
     const line =
       need.kind === "connect"
-        ? t("Not connected: choose the service and enter its details.")
+        ? t("Not connected: choose the channel and enter its details.")
         : need.kind === "secrets"
           ? t("Its saved secrets cannot be read (they were saved with another server key): enter them again.")
           : need.kind === "fields"

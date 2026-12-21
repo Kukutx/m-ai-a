@@ -52,8 +52,7 @@ export default defineConfig({
     {
       ...server,
       url: `http://localhost:${preview.port}/healthz`,
-      // Webhook tests deliver to a sink on this machine (console-next-webhooks.spec.js); the main server keeps the block.
-      env: { E2E_PORT: String(preview.port), E2E_DATABASE_URL: preview.database, E2E_STATE: preview.state, CONSOLE_PREVIEW: "true", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" },
+      env: { E2E_PORT: String(preview.port), E2E_DATABASE_URL: preview.database, E2E_STATE: preview.state, CONSOLE_PREVIEW: "true" },
     },
   ],
 });

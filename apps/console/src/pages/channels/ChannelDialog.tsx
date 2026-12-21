@@ -23,6 +23,7 @@ import { useQueryKey, useSession } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime } from "../../words";
+import { CheckField, FORM_STACK } from "../../shell/form";
 import { fieldId, focusRefused, refusedOf, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { ChannelFields, FORM } from "./ChannelFields";
 import {
@@ -38,8 +39,8 @@ import {
   widgetPatch,
   type ChannelForm,
 } from "./channelForm";
-import { actionWhy, adapterTitle, channelState, fieldText, lastErrorText, providerName } from "./channelWords";
-import { CheckRow, NOT_SIGN_IN, Readout } from "./parts";
+import { actionWhy, adapterName, adapterNote, adapterTitle, channelState, fieldText, lastErrorText, providerName } from "./channelWords";
+import { NOT_SIGN_IN, Readout } from "./parts";
 import { SwitchOffDialog, switchOn } from "./switching";
 
 /** Where the dialog opens: at the first field still to fill in, at its readiness check, or at its top. */
@@ -111,6 +112,8 @@ export function ChannelDialog({
   const [toFill, setToFill] = React.useState<string[]>([]);
   const [askOff, setAskOff] = React.useState(false);
   const [testTo, setTestTo] = React.useState("");
+  /** The test message's recipient, shown when asked (Stripe's «Send test webhook» is a button, not a second fold). */
+  const [testOpen, setTestOpen] = React.useState(false);
   const content = React.useRef<HTMLDivElement>(null);
 
   const adapterOf = (id: string | undefined) => adapters.find((a) => a.id === id) ?? null;
@@ -191,7 +194,7 @@ export function ChannelDialog({
       assistantId: t("Assistant"),
       "theme.privacyUrl": t("Privacy notice"),
       dailyTokenBudget: t("Daily token budget"),
-      provider: t("Service"),
+      provider: t("Channel"),
     };
     for (const f of adapter?.fields ?? []) {
       const [label] = fieldText(t, f);
@@ -398,34 +401,47 @@ export function ChannelDialog({
                         <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void tryAction("check")}>
                           {t("Test connection")}
                         </Button>
-                      </div>
-                      <details className="rounded-lg border p-3">
-                        <summary className="cursor-pointer text-sm font-medium">{t("Send a test message")}</summary>
-                        <form
-                          className="mt-3 flex flex-wrap items-end gap-3"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void tryAction("test");
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-expanded={testOpen}
+                          aria-controls={`${FORM}-test`}
+                          onClick={() => {
+                            setTestOpen(!testOpen);
+                            if (!testOpen) requestAnimationFrame(() => document.getElementById(fieldId(FORM, "testTo"))?.focus());
                           }}
                         >
-                          <TextField
-                            form={FORM}
-                            path="testTo"
-                            className="min-w-56 grow basis-64"
-                            label={t("Recipient")}
-                            {...NOT_SIGN_IN}
-                            maxLength={64}
-                            dir="ltr"
-                            placeholder={view.adapter.id === "whatsapp" ? "+39…" : ""}
-                            value={testTo}
-                            onChange={setTestTo}
-                            hint={t("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")}
-                          />
-                          <Button type="submit" variant="outline" disabled={busy !== null}>
-                            {t("Send")}
-                          </Button>
-                        </form>
-                      </details>
+                          {t("Send a test message")}
+                        </Button>
+                      </div>
+                      <form
+                        id={`${FORM}-test`}
+                        hidden={!testOpen}
+                        className="flex flex-wrap items-end gap-3"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void tryAction("test");
+                        }}
+                      >
+                        <TextField
+                          form={FORM}
+                          path="testTo"
+                          className="min-w-56 grow basis-64"
+                          label={t("Recipient")}
+                          {...NOT_SIGN_IN}
+                          maxLength={64}
+                          dir="ltr"
+                          aria-required
+                          placeholder={view.adapter.id === "whatsapp" ? "+39…" : ""}
+                          value={testTo}
+                          onChange={setTestTo}
+                          hint={t("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")}
+                        />
+                        <Button type="submit" variant="outline" disabled={busy !== null}>
+                          {t("Send")}
+                        </Button>
+                      </form>
                     </div>
                   ) : null}
                   <div aria-live="polite" className="empty:hidden">
@@ -434,8 +450,8 @@ export function ChannelDialog({
                 </section>
               ) : null}
 
-              <form id="channel-form" className="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
-                <section aria-labelledby={`${FORM}-connection`} className="flex flex-col gap-5">
+              <form id="channel-form" className={FORM_STACK} onSubmit={(e) => void submit(e)}>
+                <section aria-labelledby={`${FORM}-connection`} className={FORM_STACK}>
                   <div className="flex flex-col gap-1">
                     <h3 id={`${FORM}-connection`} className="font-heading text-base font-semibold text-heading">
                       {t("Connection")}
@@ -447,16 +463,16 @@ export function ChannelDialog({
                         <span className="sr-only"> {t("(opens in a new tab)")}</span>
                       </a>
                     </p>
-                    {write ? <p className="text-sm text-muted-foreground">{t("Fields marked * are needed to switch the channel on.")}</p> : null}
                   </div>
                   {connection ? null : (
                     <SelectField
                       form={FORM}
                       path="provider"
-                      label={t("Service")}
+                      label={t("Channel")}
+                      hint={adapterNote(t, view.adapter)}
                       value={view.form.provider}
                       onChange={chooseProvider}
-                      options={adapters.map((a) => [a.id, adapterTitle(t, a)] as const)}
+                      options={adapters.map((a) => [a.id, adapterName(t, a)] as const)}
                       disabled={!write}
                       refused={refused}
                     />
@@ -472,7 +488,7 @@ export function ChannelDialog({
                   <ChannelFields adapter={view.adapter} saved={connection} form={view.form} setSetting={setSetting} setSecret={setSecret} write={write} refused={refused} savedAt={savedAt} />
                 </section>
 
-                <section aria-labelledby={`${FORM}-answers`} className="flex flex-col gap-5">
+                <section aria-labelledby={`${FORM}-answers`} className={FORM_STACK}>
                   <h3 id={`${FORM}-answers`} className="font-heading text-base font-semibold text-heading">
                     {t("Answers")}
                   </h3>
@@ -489,7 +505,7 @@ export function ChannelDialog({
                   <TextField
                     form={FORM}
                     path="theme.privacyUrl"
-                    label={t("Privacy notice")}
+                    label={t("Privacy notice (optional)")}
                     type="url"
                     inputMode="url"
                     dir="ltr"
@@ -501,7 +517,7 @@ export function ChannelDialog({
                     hint={t("Linked under the AI notice that opens every conversation.")}
                     refused={refused}
                   />
-                  <CheckRow
+                  <CheckField
                     id={fieldId(FORM, "theme.privacyAck")}
                     label={t("Ask to confirm the privacy notice before the first question")}
                     hint={t("As on the website: questions wait until the person picks the confirmation.")}
@@ -509,8 +525,8 @@ export function ChannelDialog({
                     onChange={(privacyAck) => set({ privacyAck })}
                     disabled={!write}
                   />
-                  <CheckRow id={fieldId(FORM, "features.sources")} label={t("Show sources")} checked={view.form.sources} onChange={(sources) => set({ sources })} disabled={!write} />
-                  <CheckRow
+                  <CheckField id={fieldId(FORM, "features.sources")} label={t("Show sources")} checked={view.form.sources} onChange={(sources) => set({ sources })} disabled={!write} />
+                  <CheckField
                     id={fieldId(FORM, "features.contactForm")}
                     label={t("Let people leave their request to the team")}
                     hint={t("Outside operator hours, or when nobody joined in time: the team replies in this chat.")}
@@ -521,8 +537,8 @@ export function ChannelDialog({
                   <TextField
                     form={FORM}
                     path="dailyTokenBudget"
-                    className="max-w-xs"
-                    label={t("Daily token budget")}
+                    narrow
+                    label={t("Daily token budget (optional)")}
                     type="number"
                     inputMode="numeric"
                     min={1}
