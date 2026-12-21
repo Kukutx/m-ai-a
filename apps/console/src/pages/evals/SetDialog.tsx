@@ -106,7 +106,7 @@ export function SetDialog({
               }}
               refused={refused}
             />
-            <AreaField form={FORM} path="description" label={t("Description")} rows={2} maxLength={1000} value={form.description} onChange={(description) => setForm((f) => ({ ...f, description }))} refused={refused} />
+            <AreaField form={FORM} path="description" label={t("Description (optional)")} rows={2} maxLength={1000} value={form.description} onChange={(description) => setForm((f) => ({ ...f, description }))} refused={refused} />
             <SelectField
               form={FORM}
               path="assistantId"

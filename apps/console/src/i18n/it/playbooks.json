@@ -1,5 +1,5 @@
 {
-  "1. Ask for the order number if you don't have it.\n2. Look it up with get_order_status.\n3. If it was delivered more than 30 days ago, explain the policy and offer store credit.\n4. Otherwise, call create_refund and confirm the amount.\n5. If the customer is upset or the amount is over 500 EUR, hand off to a person.": "1. Chiedi il numero d'ordine, se non lo hai già.\n2. Verifica lo stato dell'ordine con get_order_status.\n3. Se è stato consegnato più di 30 giorni fa, spiega le condizioni di reso e offri un buono d'acquisto.\n4. Altrimenti chiama create_refund e conferma l'importo.\n5. Se il cliente è insoddisfatto o l'importo supera 500 euro, passa la conversazione a un operatore.",
+  "1. Ask for the order number if you don't have it\n2. Look it up with get_order_status\n3. If it was delivered more than 30 days ago, explain the policy and offer store credit\n4. Otherwise, call create_refund and confirm the amount\n5. If the customer is upset or the amount is over 500 EUR, hand off to a person": "1. Chiedi il numero d'ordine, se non lo hai già\n2. Verifica lo stato dell'ordine con get_order_status\n3. Se è stato consegnato più di 30 giorni fa, spiega le condizioni di reso e offri un buono d'acquisto\n4. Altrimenti chiama create_refund e conferma l'importo\n5. Se il cliente è insoddisfatto o l'importo supera 500 euro, passa la conversazione a un operatore",
   "A playbook says, step by step, how to handle one kind of request: what to ask, which actions to use, when to hand over to a person.": "Una procedura dice, passo per passo, come gestire un tipo di richiesta: cosa chiedere, quali azioni usare, quando passare a un operatore.",
   "Conditions, what to ask, which actions to use, when to hand over to a person.": "Condizioni, cosa chiedere, quali azioni usare, quando passare a un operatore.",
   "Delete the playbook “{0}”? It is removed from every assistant.": "Eliminare la procedura «{0}»? Viene tolta da ogni assistente.",
@@ -18,7 +18,7 @@
   "The playbook “{0}” was deleted meanwhile.": "La procedura «{0}» è stata eliminata nel frattempo.",
   "The playbooks could not be loaded": "Non è stato possibile caricare le procedure",
   "Title, name or steps": "Titolo, nome o passaggi",
-  "When a customer asks for their money back for an order.": "Quando un cliente chiede il rimborso di un ordine.",
+  "When a customer asks for their money back for an order": "Quando un cliente chiede il rimborso di un ordine",
   "When to use": "Quando usarla",
   "Your role can look at playbooks, not change them.": "Il tuo ruolo può vedere le procedure, ma non modificarle.",
   "{0} line": "{0} riga",

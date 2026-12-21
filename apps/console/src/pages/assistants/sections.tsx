@@ -59,18 +59,12 @@ export function Group({ legend, intro, children }: { legend: string; intro?: Rea
 }
 
 /**
- * A list typed one per line, with the API's limits checked as it is typed: the browser stops the save on it and says
- * what to change (views/assistants.js listRule).
+ * A list typed one per line in the field at `path`, with the API's limits checked as it is typed: the browser stops
+ * the save on it and says what to change (views/assistants.js listRule).
  */
-function ListField({
-  path,
-  rule,
-  problem,
-  ...rest
-}: Omit<React.ComponentProps<typeof AreaField>, "form" | "path"> & { path: string; rule?: string; problem?: (text: string) => string }) {
+function useListRule(path: string, value: string, rule?: string, problem?: (text: string) => string) {
   const { t, lang } = useI18n();
   const id = fieldId(FORM, path);
-  const value = rest.value;
   React.useEffect(() => {
     const el = document.getElementById(id) as HTMLTextAreaElement | null;
     if (!el) return;
@@ -86,7 +80,6 @@ function ListField({
           : t("Line {0} is too short: at least {1} characters.", n(p.line), n(r.minLength ?? 1));
     el.setCustomValidity(text);
   }, [id, value, rule, problem, t, lang]);
-  return <AreaField form={FORM} path={path} {...rest} />;
 }
 
 const labelOf = (t: (k: string) => string, choices: readonly (readonly [string, string])[]) => choices.map(([v, l]) => [v, t(l)] as const);
@@ -145,6 +138,7 @@ export function GeneralSection({ form, set, data, refused, readOnly, templates }
 function VersionFields({ code, form, set, refused, readOnly, ctx, installation }: { code: string; installation: AdminDefaults | null | undefined } & Pick<SectionProps, "form" | "set" | "refused" | "readOnly" | "ctx">) {
   const { t } = useI18n();
   const v = form.versions[code] ?? EMPTY_VERSION;
+  useListRule(`texts.${code}.suggestions`, v.suggestions, "suggestions");
   const name = languageName(code, installation);
   const setV = (patch: Partial<VersionForm>) => set({ versions: { ...form.versions, [code]: { ...v, ...patch } } });
   const main = (text: string, builtIn?: string) => (text.trim() ? <MainText text={text} lang={form.mainLanguage} /> : (builtIn ?? t("Main text: none.")));
@@ -170,9 +164,9 @@ function VersionFields({ code, form, set, refused, readOnly, ctx, installation }
     <div className="flex flex-col gap-5">
       {line("name", t("Name"), 100, main(form.name))}
       {line("greeting", t("Greeting"), 500, main(form.greeting))}
-      <ListField
+      <AreaField
+        form={FORM}
         path={`texts.${code}.suggestions`}
-        rule="suggestions"
         label={t("Suggested questions")}
         rows={3}
         lang={code}
@@ -236,6 +230,7 @@ function MainText({ text, lang }: { text: string; lang: string }) {
 export function TextsSection(props: SectionProps) {
   const { form, set, setForm, data, refused, readOnly, assistant, ctx, languageTab } = props;
   const { t } = useI18n();
+  useListRule("suggestions", form.suggestions, "suggestions");
   const installation = data.installation;
   const languages = installation?.languages ?? [];
   const mainChoices: (readonly [string, string])[] = [["", t("Not set: each widget's language")], ...languages.map((l) => [l.code, l.name] as const)];
@@ -289,9 +284,9 @@ export function TextsSection(props: SectionProps) {
               refused={refused}
               disabled={readOnly}
             />
-            <ListField
+            <AreaField
+              form={FORM}
               path="suggestions"
-              rule="suggestions"
               label={t("Suggested questions")}
               rows={4}
               dir="auto"
@@ -435,6 +430,7 @@ export function OfficialSection({ form, set, refused, readOnly, assistant }: Sec
     [t],
   );
   const domains = lines(form.officialDomains);
+  useListRule("officialSources.domains", form.officialDomains, "officialSources.domains", domainProblem);
   const missingFromList = PUBLIC_ADMINISTRATION_DOMAINS.filter((d) => !domains.includes(d)).length;
   return (
     <div className="flex flex-col gap-5">
@@ -449,10 +445,9 @@ export function OfficialSection({ form, set, refused, readOnly, assistant }: Sec
         disabled={readOnly}
       />
       <div className="flex flex-col gap-3">
-        <ListField
+        <AreaField
+          form={FORM}
           path="officialSources.domains"
-          rule="officialSources.domains"
-          problem={domainProblem}
           label={t("Official websites")}
           rows={6}
           dir="ltr"
@@ -795,12 +790,14 @@ export function HandoffSection({ form, set, refused, readOnly }: SectionProps) {
 
 export function SafetySection({ form, set, refused, readOnly }: SectionProps) {
   const { t } = useI18n();
+  useListRule("guardrails.blockedTerms", form.blockedTerms, "guardrails.blockedTerms");
+  useListRule("guardrails.blockedTopics", form.blockedTopics, "guardrails.blockedTopics");
   return (
     <div className="flex flex-col gap-5">
       <div className="grid gap-5 md:grid-cols-2">
-        <ListField
+        <AreaField
+          form={FORM}
           path="guardrails.blockedTerms"
-          rule="guardrails.blockedTerms"
           label={t("Blocked terms")}
           rows={4}
           placeholder={t("One word or phrase per line")}
@@ -810,9 +807,9 @@ export function SafetySection({ form, set, refused, readOnly }: SectionProps) {
           refused={refused}
           disabled={readOnly}
         />
-        <ListField
+        <AreaField
+          form={FORM}
           path="guardrails.blockedTopics"
-          rule="guardrails.blockedTopics"
           label={t("Blocked topics")}
           rows={4}
           placeholder={t("e.g. medical diagnosis\ncompetitor products")}

@@ -140,7 +140,7 @@ export function PlaybookDialog({ playbook, write, onClose, onCloseAutoFocus }: {
                   minLength={10}
                   maxLength={1000}
                   dir="auto"
-                  placeholder={t("When a customer asks for their money back for an order.")}
+                  placeholder={t("When a customer asks for their money back for an order")}
                   hint={t("The assistant decides from this when to use it: be specific.")}
                   value={form.description}
                   onChange={(description) => set({ description })}
@@ -155,7 +155,7 @@ export function PlaybookDialog({ playbook, write, onClose, onCloseAutoFocus }: {
                   maxLength={STEPS_MAX}
                   dir="auto"
                   placeholder={t(
-                    "1. Ask for the order number if you don't have it.\n2. Look it up with get_order_status.\n3. If it was delivered more than 30 days ago, explain the policy and offer store credit.\n4. Otherwise, call create_refund and confirm the amount.\n5. If the customer is upset or the amount is over 500 EUR, hand off to a person.",
+                    "1. Ask for the order number if you don't have it\n2. Look it up with get_order_status\n3. If it was delivered more than 30 days ago, explain the policy and offer store credit\n4. Otherwise, call create_refund and confirm the amount\n5. If the customer is upset or the amount is over 500 EUR, hand off to a person",
                   )}
                   hint={sentences(lang, t("Conditions, what to ask, which actions to use, when to hand over to a person."), t("{0} of {1} characters.", num(form.instructions.length), num(STEPS_MAX)))}
                   value={form.instructions}

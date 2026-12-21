@@ -668,9 +668,9 @@ function ReviewDialog({
         <TextField
           form={FORM}
           path="changeNote"
-          label={t("Change note")}
+          label={t("Change note (optional)")}
           maxLength={300}
-          placeholder={t("What changed and why (optional)")}
+          placeholder={t("e.g. New opening hours for the summer")}
           value={note}
           onChange={setNote}
           hint={t("Kept in the version history.")}
@@ -738,7 +738,7 @@ function TemplatePicker({
     }
     // The texts fill the form in the main texts' language (English when templates have none in it).
     const locale = templateLocale(form.mainLanguage || installation?.language || lang);
-    const inLocale = await queryClient.fetchQuery(listed(locale)).catch(() => null);
+    const inLocale = await queryClient.fetchQuery({ ...listed(locale) }).catch(() => null);
     if (picking.current !== id) return;
     for (const x of inLocale ?? []) names.current.add(x.name);
     const own = inLocale?.find((x) => x.id === id) ?? all.find((x) => x.id === id);

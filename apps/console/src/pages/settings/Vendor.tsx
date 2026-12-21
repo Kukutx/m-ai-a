@@ -13,7 +13,7 @@ import { useEditor } from "./useEditor";
 const FORM = "vendor";
 const formOf = (v: VendorSettingsView) => vendorFormOf(v.vendor);
 
-export function Vendor({ view, queryKey, onDirty }: { view: VendorSettingsView; queryKey: readonly unknown[]; onDirty: (dirty: boolean) => void }) {
+export function Vendor({ view, onDirty }: { view: VendorSettingsView; onDirty: (dirty: boolean) => void }) {
   const { t, lang } = useI18n();
   const editor = useEditor(view, formOf);
   const container = React.useRef<HTMLFormElement>(null);
@@ -22,7 +22,7 @@ export function Vendor({ view, queryKey, onDirty }: { view: VendorSettingsView; 
     form: FORM,
     path: "/v1/admin/settings/vendor",
     body: vendorBody,
-    queryKey,
+    cache: ["settings", "vendor"],
     read: readFrom<VendorSettingsView>("/v1/admin/settings/vendor"),
     container,
   });

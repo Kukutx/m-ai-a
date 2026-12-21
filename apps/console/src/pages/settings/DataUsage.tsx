@@ -22,7 +22,7 @@ const FORM = "data";
 /** The largest budget the server keeps (a 32-bit integer). */
 const MAX_TOKEN_BUDGET = 2_147_483_647;
 
-export function DataUsage({ settings, owner, queryKey, onDirty }: { settings: TenantSettings; owner: boolean; queryKey: readonly unknown[]; onDirty: (dirty: boolean) => void }) {
+export function DataUsage({ settings, owner, onDirty }: { settings: TenantSettings; owner: boolean; onDirty: (dirty: boolean) => void }) {
   const { t, plural, lang } = useI18n();
   const f = formats(lang);
   const editor = useEditor(settings, dataFormOf);
@@ -32,7 +32,7 @@ export function DataUsage({ settings, owner, queryKey, onDirty }: { settings: Te
     form: FORM,
     path: "/v1/admin/settings",
     body: (opened, typed, revision) => dataBody(opened, typed, owner, revision),
-    queryKey,
+    cache: ["settings"],
     read: readFrom<TenantSettings>("/v1/admin/settings"),
     container,
   });

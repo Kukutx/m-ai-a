@@ -180,16 +180,16 @@ export function McpServerDialog({ server, write, onClose, onCloseAutoFocus }: { 
                 <AreaField
                   form={FORM}
                   path="headers"
-                  label={t("Headers (JSON)")}
+                  label={t("Headers (optional)")}
                   rows={3}
                   spellCheck={false}
                   autoComplete="off"
-                  placeholder={saved?.headerNames.length ? t("Saved: {0}. Leave empty to keep them.", saved.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }'}
+                  placeholder='{ "Authorization": "Bearer …" }'
                   hint={
                     saved?.headersUnreadable
                       ? t("Headers not readable: enter them again.")
                       : saved?.headerNames.length
-                        ? t("Stored encrypted and never shown again. Write {} to remove them.")
+                        ? `${t("Saved: {0}. Leave empty to keep them.", saved.headerNames.join(", "))} ${t("Stored encrypted and never shown again. Write {} to remove them.")}`
                         : t("Stored encrypted and never shown again, for example a key of the service.")
                   }
                   value={form.headers}
@@ -343,7 +343,7 @@ function ToolsOffered({ form, set, server, refused }: { form: McpForm; set: (p: 
           <TextField
             form={FORM}
             path="allowedTools"
-            label={choices.length ? t("Other tool names") : t("Tool names")}
+            label={choices.length ? t("Other tool names (optional)") : t("Tool names (optional)")}
             spellCheck={false}
             autoCapitalize="none"
             placeholder="create_ticket, get_ticket"

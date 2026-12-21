@@ -119,8 +119,8 @@ export function CaseDialog({
             <AreaField
               form={FORM}
               path="expectedAnswer"
-              label={t("Expected answer")}
-              hint={t("Optional. An AI model compares the answer with it and gives a score from 1 to 5.")}
+              label={t("Expected answer (optional)")}
+              hint={t("An AI model compares the answer with it and gives a score from 1 to 5.")}
               rows={3}
               maxLength={8000}
               dir="auto"
@@ -129,7 +129,7 @@ export function CaseDialog({
               refused={refused}
             />
             <div className="grid gap-5 sm:grid-cols-2">
-              <AreaField form={FORM} path="mustInclude" label={t("Must include")} hint={t("One phrase per line.")} rows={2} dir="auto" value={form.mustInclude} onChange={(mustInclude) => set({ mustInclude })} refused={refused} />
+              <AreaField form={FORM} path="mustInclude" label={t("Must include (optional)")} hint={t("One phrase per line.")} rows={2} dir="auto" value={form.mustInclude} onChange={(mustInclude) => set({ mustInclude })} refused={refused} />
               <SelectField
                 form={FORM}
                 path="expectedOutcome"
@@ -148,11 +148,11 @@ export function CaseDialog({
               </Button>
               <div id={moreId} hidden={!more} className="flex flex-col gap-5">
                 <div className="grid gap-5 sm:grid-cols-2">
-                  <AreaField form={FORM} path="mustNotInclude" label={t("Must not include")} hint={t("One phrase per line.")} rows={2} dir="auto" value={form.mustNotInclude} onChange={(mustNotInclude) => set({ mustNotInclude })} refused={refused} />
+                  <AreaField form={FORM} path="mustNotInclude" label={t("Must not include (optional)")} hint={t("One phrase per line.")} rows={2} dir="auto" value={form.mustNotInclude} onChange={(mustNotInclude) => set({ mustNotInclude })} refused={refused} />
                   <AreaField
                     form={FORM}
                     path="expectedSources"
-                    label={t("Must cite")}
+                    label={t("Must cite (optional)")}
                     hint={t("An address, a document ID or part of a title, one per line.")}
                     rows={2}
                     value={form.expectedSources}
@@ -163,18 +163,18 @@ export function CaseDialog({
                 <AreaField
                   form={FORM}
                   path="history"
-                  label={t("Earlier conversation")}
+                  label={t("Earlier conversation (optional)")}
                   hint={t("For a follow-up question: lines starting with User: or Assistant:.")}
                   rows={3}
                   dir="auto"
-                  placeholder={t("User: Is the registry office open on Saturday?\nAssistant: Yes, from 9 to 12.")}
+                  placeholder={t("User: Is the registry office open on Saturday?\nAssistant: Yes, from 9 to 12")}
                   value={form.history}
                   onChange={(history) => set({ history })}
                   refused={refused}
                 />
                 <div className="grid gap-5 sm:grid-cols-2">
-                  <TextField form={FORM} path="access" label={t("Access groups")} hint={t("Besides everyone: for knowledge only some groups may read. Separated by commas.")} value={form.access} onChange={(access) => set({ access })} refused={refused} />
-                  <TextField form={FORM} path="tags" label={t("Tags")} hint={t("Separated by commas.")} value={form.tags} onChange={(tags) => set({ tags })} refused={refused} />
+                  <TextField form={FORM} path="access" label={t("Access groups (optional)")} hint={t("Besides everyone: for knowledge only some groups may read. Separated by commas.")} value={form.access} onChange={(access) => set({ access })} refused={refused} />
+                  <TextField form={FORM} path="tags" label={t("Tags (optional)")} hint={t("Separated by commas.")} value={form.tags} onChange={(tags) => set({ tags })} refused={refused} />
                 </div>
               </div>
             </div>

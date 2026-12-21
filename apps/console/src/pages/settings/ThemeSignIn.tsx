@@ -53,14 +53,10 @@ function ownName(code: string): string {
 export function ThemeSignIn({
   theme,
   page,
-  themeKey,
-  pageKey,
   onDirty,
 }: {
   theme: ConsoleThemeView;
   page: SignInPageView;
-  themeKey: readonly unknown[];
-  pageKey: readonly unknown[];
   onDirty: (dirty: boolean) => void;
 }) {
   const [themeDirty, setThemeDirty] = React.useState(false);
@@ -69,13 +65,13 @@ export function ThemeSignIn({
   return (
     <div className="flex flex-col gap-10">
       {!theme.editable || !page.editable ? <OperatorSets /> : null}
-      <ThemeForm view={theme} queryKey={themeKey} onDirty={setThemeDirty} />
-      <SignInPageForm view={page} queryKey={pageKey} onDirty={setPageDirty} />
+      <ThemeForm view={theme} onDirty={setThemeDirty} />
+      <SignInPageForm view={page} onDirty={setPageDirty} />
     </div>
   );
 }
 
-function ThemeForm({ view, queryKey, onDirty }: { view: ConsoleThemeView; queryKey: readonly unknown[]; onDirty: (d: boolean) => void }) {
+function ThemeForm({ view, onDirty }: { view: ConsoleThemeView; onDirty: (d: boolean) => void }) {
   const { t } = useI18n();
   const editor = useEditor(view, themeFormOf);
   const container = React.useRef<HTMLFormElement>(null);
@@ -84,7 +80,7 @@ function ThemeForm({ view, queryKey, onDirty }: { view: ConsoleThemeView; queryK
     form: "theme",
     path: "/v1/admin/settings/console-theme",
     body: (_opened, typed, revision) => themeBody(typed, revision),
-    queryKey,
+    cache: ["settings", "console-theme"],
     read: readFrom<ConsoleThemeView>("/v1/admin/settings/console-theme"),
     container,
     // Both consoles take it from the next page they open; this one at once.
@@ -136,7 +132,7 @@ function ThemeForm({ view, queryKey, onDirty }: { view: ConsoleThemeView; queryK
   );
 }
 
-function SignInPageForm({ view, queryKey, onDirty }: { view: SignInPageView; queryKey: readonly unknown[]; onDirty: (d: boolean) => void }) {
+function SignInPageForm({ view, onDirty }: { view: SignInPageView; onDirty: (d: boolean) => void }) {
   const { t, plural } = useI18n();
   const installation = useInstallation();
   const editor = useEditor(view, (v: SignInPageView) => signInFormOf(v.page));
@@ -146,7 +142,7 @@ function SignInPageForm({ view, queryKey, onDirty }: { view: SignInPageView; que
     form: "page",
     path: "/v1/admin/settings/sign-in-page",
     body: signInBody,
-    queryKey,
+    cache: ["settings", "sign-in-page"],
     read: readFrom<SignInPageView>("/v1/admin/settings/sign-in-page"),
     container,
   });

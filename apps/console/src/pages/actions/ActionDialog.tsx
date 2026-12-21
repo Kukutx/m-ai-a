@@ -166,7 +166,6 @@ export function ActionDialog({ action, write, onClose, onCloseAutoFocus }: { act
                   rows={3}
                   maxLength={2000}
                   dir="auto"
-                  placeholder={t("When the model should use it, and what it returns.")}
                   hint={t("The AI model reads this to decide when to call the action: be specific.")}
                   value={form.description}
                   onChange={(description) => set({ description })}
@@ -220,7 +219,7 @@ export function ActionDialog({ action, write, onClose, onCloseAutoFocus }: { act
                 <AreaField
                   form={FORM}
                   path="parameters"
-                  label={t("Parameters (JSON Schema)")}
+                  label={t("Parameters as JSON Schema (optional)")}
                   rows={8}
                   spellCheck={false}
                   hint={t("The values the assistant collects before calling: their names, types and what each one is.")}
@@ -234,16 +233,16 @@ export function ActionDialog({ action, write, onClose, onCloseAutoFocus }: { act
                 <AreaField
                   form={FORM}
                   path="headers"
-                  label={t("Headers (JSON)")}
+                  label={t("Headers (optional)")}
                   rows={3}
                   spellCheck={false}
                   autoComplete="off"
-                  placeholder={action?.headerNames.length ? t("Saved: {0}. Leave empty to keep them.", action.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }'}
+                  placeholder='{ "Authorization": "Bearer …" }'
                   hint={
                     action?.headersUnreadable
                       ? t("Headers not readable: enter them again.")
                       : action?.headerNames.length
-                        ? t("Stored encrypted and never shown again. Write {} to remove them.")
+                        ? `${t("Saved: {0}. Leave empty to keep them.", action.headerNames.join(", "))} ${t("Stored encrypted and never shown again. Write {} to remove them.")}`
                         : t("Stored encrypted and never shown again, for example a key of the service.")
                   }
                   value={form.headers}

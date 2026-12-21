@@ -78,19 +78,19 @@ export function SettingsPage() {
   const content = (id: string): React.ReactNode => {
     switch (id) {
       case "data":
-        return settings.data ? <DataUsage settings={settings.data} owner={owner} queryKey={key("settings")} onDirty={marks.data!} /> : null;
+        return settings.data ? <DataUsage settings={settings.data} owner={owner} onDirty={marks.data!} /> : null;
       case "erase":
         return <EraseData />;
       case "look":
-        return settings.data ? <ConsoleLook settings={settings.data} page={page.data?.page} queryKey={key("settings")} onDirty={marks.look!} /> : null;
+        return settings.data ? <ConsoleLook settings={settings.data} page={page.data?.page} onDirty={marks.look!} /> : null;
       case "keys":
-        return keys.data ? <ApiKeys keys={keys.data} queryKey={key("keys")} /> : null;
+        return keys.data ? <ApiKeys keys={keys.data} /> : null;
       case "sign-in":
         return theme.data && page.data ? (
-          <ThemeSignIn theme={theme.data} page={page.data} themeKey={key("settings", "console-theme")} pageKey={key("settings", "sign-in-page")} onDirty={marks["sign-in"]!} />
+          <ThemeSignIn theme={theme.data} page={page.data} onDirty={marks["sign-in"]!} />
         ) : null;
       case "vendor":
-        return vendor.data ? <Vendor view={vendor.data} queryKey={key("settings", "vendor")} onDirty={marks.vendor!} /> : null;
+        return vendor.data ? <Vendor view={vendor.data} onDirty={marks.vendor!} /> : null;
     }
     return null;
   };

@@ -20,6 +20,7 @@ import { brandName } from "../../brand";
 import { formats } from "../../format";
 import { useThemeChoice } from "../../prefs";
 import { api } from "../../session/api";
+import { useQueryKey } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { SupportLine } from "../../shell/SupportLine";
 import { BrandMark } from "../../signin/AuthLayout";
@@ -35,13 +36,11 @@ const brandForm = (s: TenantSettings) => lookFormOf(s.brand);
 export function ConsoleLook({
   settings,
   page,
-  queryKey,
   onDirty,
 }: {
   settings: TenantSettings;
   /** The installation's sign-in page: its logo and name are the defaults. */
   page: Partial<SignInPage> | undefined;
-  queryKey: readonly unknown[];
   onDirty: (dirty: boolean) => void;
 }) {
   const { t, lang } = useI18n();
@@ -55,7 +54,7 @@ export function ConsoleLook({
     form: FORM,
     path: "/v1/admin/settings",
     body: lookBody,
-    queryKey,
+    cache: ["settings"],
     read: readFrom<TenantSettings>("/v1/admin/settings"),
     container,
     // The console takes the new colour at once.
@@ -89,11 +88,11 @@ export function ConsoleLook({
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,--spacing(88))]">
         <div className="flex min-w-0 flex-col gap-6">
           <div className="grid gap-6 lg:grid-cols-2">
-            <TextField form={FORM} path="brand.name" label={t("Name")} maxLength={60} placeholder={mark} value={form.name} onChange={(name) => set({ name })} hint={t("Empty: {0}.", mark)} refused={s.refused} />
+            <TextField form={FORM} path="brand.name" label={t("Name (optional)")} maxLength={60} placeholder={mark} value={form.name} onChange={(name) => set({ name })} hint={t("Empty: {0}.", mark)} refused={s.refused} />
             <TextField
               form={FORM}
               path="brand.subtitle"
-              label={t("Subtitle")}
+              label={t("Subtitle (optional)")}
               maxLength={60}
               placeholder={t("Admin console")}
               value={form.subtitle}
@@ -161,7 +160,7 @@ export function ConsoleLook({
           <TextField
             form={FORM}
             path="brand.supportContact"
-            label={t("Support contact")}
+            label={t("Support contact (optional)")}
             maxLength={120}
             placeholder={t("e.g. IT help desk, ext. 1234")}
             value={form.supportContact}
@@ -176,7 +175,6 @@ export function ConsoleLook({
       <RestoreDefault
         settings={settings}
         revision={editor.revision}
-        queryKey={queryKey}
         onRestored={(saved) => {
           editor.saved(editor.form, saved);
           paint(saved);
@@ -289,9 +287,10 @@ function LookPreview({ form, page, dark, theme }: { form: LookForm; page: Partia
 }
 
 /** Removes everything the organisation set for its look, after asking. */
-function RestoreDefault({ settings, revision, queryKey, onRestored }: { settings: TenantSettings; revision: number | undefined; queryKey: readonly unknown[]; onRestored: (saved: TenantSettings) => void }) {
+function RestoreDefault({ settings, revision, onRestored }: { settings: TenantSettings; revision: number | undefined; onRestored: (saved: TenantSettings) => void }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const key = useQueryKey();
   const [asking, setAsking] = React.useState(false);
   const restore = useMutation({
     mutationFn: () =>
@@ -300,7 +299,7 @@ function RestoreDefault({ settings, revision, queryKey, onRestored }: { settings
         body: { brand: { name: null, subtitle: null, logo: null, accentColor: null, supportContact: null }, ...(revision !== undefined ? { revision } : {}) },
       }),
     onSuccess: (saved) => {
-      queryClient.setQueryData(queryKey, saved);
+      queryClient.setQueryData(key("settings"), saved);
       onRestored(saved);
       setAsking(false);
     },

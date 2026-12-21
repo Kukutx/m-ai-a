@@ -73,7 +73,7 @@ export function useRun(suiteId: string, runId: string | null) {
 export function useRefresh() {
   const key = useQueryKey();
   const queryClient = useQueryClient();
-  return (suiteId?: string) => queryClient.invalidateQueries({ queryKey: suiteId ? key("evals", suiteId) : key("evals") }).then(() => queryClient.invalidateQueries({ queryKey: key("evals"), exact: true }));
+  return (suiteId?: string) => queryClient.invalidateQueries({ queryKey: key("evals", ...(suiteId ? [suiteId] : [])) }).then(() => queryClient.invalidateQueries({ queryKey: key("evals"), exact: true }));
 }
 
 /** A deleted test set leaves the list at once (it is read again when the list shows). */

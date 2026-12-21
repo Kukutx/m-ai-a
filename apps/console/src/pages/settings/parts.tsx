@@ -11,6 +11,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Info } from "lucide-react";
 import { api } from "../../session/api";
+import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { dateTime } from "../../words";
 import { focusRefused, labelsIn, refusedOf, type Refused } from "../../shell/formFields";
@@ -42,7 +43,7 @@ export interface FormSave<F> {
 
 /**
  * The save of one form: the body (only the fields changed, and the revision read), the call, the server's answer put
- * where every form of the page reads it (`queryKey`), and the refusal shown on the fields it names.
+ * where every form of the page reads it (`cache`), and the refusal shown on the fields it names.
  */
 export function useFormSave<F extends object, D>({
   editor,
@@ -50,7 +51,7 @@ export function useFormSave<F extends object, D>({
   path,
   method = "PATCH",
   body,
-  queryKey,
+  cache,
   read,
   container,
   done,
@@ -61,7 +62,8 @@ export function useFormSave<F extends object, D>({
   path: string;
   method?: "PATCH" | "PUT";
   body: (opened: F, typed: F, revision: number | undefined) => Record<string, unknown>;
-  queryKey: readonly unknown[];
+  /** Where the page keeps the answer: the key's parts after the person's (`useQueryKey` puts those first). */
+  cache: readonly unknown[];
   /** Reads the settings again (for «Reload and keep my changes»). */
   read: () => Promise<D>;
   container: React.RefObject<HTMLElement | null>;
@@ -70,6 +72,7 @@ export function useFormSave<F extends object, D>({
 }): FormSave<F> {
   const { t, lang } = useI18n();
   const queryClient = useQueryClient();
+  const key = useQueryKey();
   const [labels, setLabels] = React.useState<Record<string, string>>({});
   const [status, setStatus] = React.useState<string | null>(null);
   const mutation = useMutation({
@@ -83,7 +86,7 @@ export function useFormSave<F extends object, D>({
     onSuccess: (r) => {
       if (!r) return editor.reset();
       editor.saved(r.sent, r.saved);
-      queryClient.setQueryData(queryKey, r.saved);
+      queryClient.setQueryData(key(...cache), r.saved);
       setStatus(t("Saved."));
       done?.(r.saved);
     },
@@ -93,7 +96,7 @@ export function useFormSave<F extends object, D>({
     mutationFn: read,
     onSuccess: (fresh) => {
       editor.rebase(fresh);
-      queryClient.setQueryData(queryKey, fresh);
+      queryClient.setQueryData(key(...cache), fresh);
       mutation.reset();
       setStatus(t("Reloaded as saved by the other person, with your changes kept. Check them, then save."));
     },

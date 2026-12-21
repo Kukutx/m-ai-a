@@ -69,7 +69,7 @@ export function ActionTestDialog({ action: a, onClose, onCloseAutoFocus }: { act
           <AreaField
             form="action-test"
             path="arguments"
-            label={t("Arguments (JSON)")}
+            label={t("Arguments as JSON (optional)")}
             rows={5}
             spellCheck={false}
             value={args}

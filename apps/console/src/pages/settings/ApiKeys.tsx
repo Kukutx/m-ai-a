@@ -19,7 +19,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Check, Copy, Ellipsis, KeyRound, Plus, TriangleAlert } from "lucide-react";
 import { api } from "../../session/api";
-import { useSession } from "../../session/session";
+import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useCopy } from "../../signin/TotpEnrolment";
@@ -32,7 +32,7 @@ const ACCESS: Record<string, string> = { public: msg("Everyone"), users: msg("An
 
 type Open = { kind: "new" } | { kind: "rename"; key: ApiKey } | { kind: "revoke"; key: ApiKey };
 
-export function ApiKeys({ keys, queryKey }: { keys: ApiKey[]; queryKey: readonly unknown[] }) {
+export function ApiKeys({ keys }: { keys: ApiKey[] }) {
   const { t, lang } = useI18n();
   const { state } = useSession();
   const me = state.status === "signed-in" ? state.me : null;
@@ -118,12 +118,11 @@ export function ApiKeys({ keys, queryKey }: { keys: ApiKey[]; queryKey: readonly
           {t("No API keys yet.")}
         </div>
       )}
-      {open?.kind === "new" ? <NewKeyDialog owner={owner} queryKey={queryKey} onClose={close} onCloseAutoFocus={returnFocus} /> : null}
-      {open?.kind === "rename" ? <RenameDialog apiKey={open.key} queryKey={queryKey} onClose={close} onCloseAutoFocus={returnFocus} /> : null}
+      {open?.kind === "new" ? <NewKeyDialog owner={owner} onClose={close} onCloseAutoFocus={returnFocus} /> : null}
+      {open?.kind === "rename" ? <RenameDialog apiKey={open.key} onClose={close} onCloseAutoFocus={returnFocus} /> : null}
       {open?.kind === "revoke" ? (
         <RevokeDialog
           apiKey={open.key}
-          queryKey={queryKey}
           onClose={close}
           onRevoked={() => setSaid(t("Key revoked."))}
           onCloseAutoFocus={(e) => {
@@ -166,9 +165,10 @@ function KeyMenu({ name, canRevoke, onRename, onRevoke }: { name: string; canRev
 }
 
 /** A new key: its form, then its secret, shown once, until the dialog is closed. */
-function NewKeyDialog({ owner, queryKey, onClose, onCloseAutoFocus }: { owner: boolean; queryKey: readonly unknown[]; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
+function NewKeyDialog({ owner, onClose, onCloseAutoFocus }: { owner: boolean; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const key = useQueryKey();
   const [name, setName] = React.useState("");
   const scopes = Object.keys(SCOPES).filter((s) => s !== "admin" || owner);
   const [scope, setScope] = React.useState(scopes[0]!);
@@ -184,7 +184,7 @@ function NewKeyDialog({ owner, queryKey, onClose, onCloseAutoFocus }: { owner: b
         method: "POST",
         body: { name: name.trim(), scopes: [scope], access: scope === "mcp" ? keyAccessTags(access, groupList(groups)) : ["public"] },
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key("keys") }),
   });
   const secret = create.data?.key ?? null;
   const dirty = !secret && (name.trim() !== "" || groups.trim() !== "");
@@ -345,14 +345,15 @@ function NewKeyDialog({ owner, queryKey, onClose, onCloseAutoFocus }: { owner: b
   );
 }
 
-function RenameDialog({ apiKey: k, queryKey, onClose, onCloseAutoFocus }: { apiKey: ApiKey; queryKey: readonly unknown[]; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
+function RenameDialog({ apiKey: k, onClose, onCloseAutoFocus }: { apiKey: ApiKey; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const key = useQueryKey();
   const [name, setName] = React.useState(k.name);
   const rename = useMutation({
     mutationFn: () => api<ApiKey>(`/v1/admin/keys/${k.id}`, { method: "PATCH", body: { name: name.trim() } }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey: key("keys") });
       onClose();
     },
   });
@@ -389,23 +390,22 @@ function RenameDialog({ apiKey: k, queryKey, onClose, onCloseAutoFocus }: { apiK
 
 function RevokeDialog({
   apiKey: k,
-  queryKey,
   onClose,
   onRevoked,
   onCloseAutoFocus,
 }: {
   apiKey: ApiKey;
-  queryKey: readonly unknown[];
   onClose: () => void;
   onRevoked: () => void;
   onCloseAutoFocus: (e: Event) => void;
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const key = useQueryKey();
   const revoke = useMutation({
     mutationFn: () => api(`/v1/admin/keys/${k.id}`, { method: "DELETE" }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey: key("keys") });
       onRevoked();
       onClose();
     },

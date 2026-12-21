@@ -61,7 +61,7 @@ async function consoleLook(page: Partial<typeof PAGE>) {
       </ThemeProvider>
     </I18nProvider>,
   );
-  const name = await screen.findByRole("textbox", { name: "Name" });
+  const name = await screen.findByRole("textbox", { name: "Name (optional)" });
   return { name, logo: within(screen.getByRole("group", { name: "Logo or icon" })) };
 }
 
