@@ -94,10 +94,11 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "patch", path: "/v1/platform/tenants/{id}", tag: T, summary: "Rename, relabel, suspend or reactivate a tenant",
+      method: "patch", path: "/v1/platform/tenants/{id}", confirm: { action: "platform.tenant-suspend", when: "on-change" }, tag: T,
+      summary: "Rename, relabel, suspend or reactivate a tenant",
       description:
         "A suspended tenant keeps its data, but its widgets, admin API, console sign-in and MCP endpoint stop working until it is reactivated; its " +
-        "answers in progress end and its queued jobs wait. `suspensionReason` (a category and a text) goes with `status: suspended` (400 " +
+        "answers and quality-test runs in progress end and its queued jobs wait. Suspending an active tenant is confirmed again. `suspensionReason` (a category and a text) goes with `status: suspended` (400 " +
         "`not_suspended` otherwise), is kept while it is suspended and cleared on reactivation. Reactivating is refused while its deletion is " +
         "scheduled (409 `deletion_scheduled`: cancel it first).",
       auth: "platform", permission: "platform:tenants.write", body: TenantPatch, response: { status: 200, schema: PlatformTenant },
@@ -109,7 +110,8 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       }
       const before = customer(await getTenant(sql, param(c, "id")));
       if (!before) throw notFound("tenant");
-      const t = (await updateTenant(sql, before.id, body))!;
+      // Suspending shuts a customer's people and visitors out at once: confirmed (an operator's code); the rest never.
+      const t = (await updateTenant(sql, before.id, body, (tx) => c.get("confirm")?.("platform.tenant-suspend", tx)))!;
       const action = body.status && body.status !== before.status ? (body.status === "suspended" ? "tenant.suspend" : "tenant.reactivate") : "tenant.update";
       await audit(c, t.id, action, 200, body);
       if (action !== "tenant.update") s.log.warn({ tenant: t.id, status: t.status }, `platform: ${action}`);

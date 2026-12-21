@@ -50,7 +50,6 @@ const EXEMPT: Record<string, string> = {
   "POST /v1/admin/webhooks/{id}/rotate-secret": "a webhook's signing secret signs what we send out and opens nothing of ours",
   "POST /v1/platform/support-grants/{id}/cancel": "withdraws a support request still waiting: takes a way in away",
   "POST /v1/platform/support-grants/{id}/end": "ends a support grant and its sessions: takes a way in away",
-  "PATCH /v1/platform/tenants/{id}": "an organisation's name, reference or status: no credential",
   "DELETE /v1/platform/tenants/{id}/deletion": "cancels an organisation's scheduled deletion: no credential",
   "POST /v1/platform/recoveries/{id}/cancel": "cancels a recovery of access: takes a way in away",
   "PUT /v1/platform/tenants/{id}/token-ceiling": "a limit on an organisation's use: no credential",

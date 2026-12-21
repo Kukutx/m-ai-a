@@ -121,11 +121,12 @@ export interface TenantChange {
 }
 
 /**
- * Rename, relabel, suspend (with a reason, ending its answers in progress), reactivate, or set the daily token
- * ceiling. Under the row's lock: a reactivation is refused while a deletion is scheduled (409 `deletion_scheduled`:
- * cancel it first), and a suspension reason is refused for an organization that stays active (400 `not_suspended`).
+ * Rename, relabel, suspend (with a reason, ending its answers and quality-test runs in progress), reactivate, or set
+ * the daily token ceiling. Under the row's lock: a reactivation is refused while a deletion is scheduled (409
+ * `deletion_scheduled`: cancel it first), a suspension reason is refused for an organization that stays active (400
+ * `not_suspended`), and `beforeSuspend` runs when an active organization is suspended (a confirmation it needs).
  */
-export async function updateTenant(sql: Sql, id: string, p: TenantChange): Promise<TenantRow | null> {
+export async function updateTenant(sql: Sql, id: string, p: TenantChange, beforeSuspend?: (tx: InTx) => Promise<unknown>): Promise<TenantRow | null> {
   const found = await sql.begin(async (tx) => {
     const [t] = await tx<{ status: string; deletion_scheduled_for: Date | null }[]>`
       SELECT status, deletion_scheduled_for FROM tenants WHERE id = ${id} FOR UPDATE`;
@@ -139,6 +140,7 @@ export async function updateTenant(sql: Sql, id: string, p: TenantChange): Promi
     if (p.suspensionReason && status !== "suspended") {
       throw badRequest("a suspension reason goes with the suspension (status: suspended)", { reason: "not_suspended" });
     }
+    if (status === "suspended" && t.status !== "suspended") await beforeSuspend?.(tx);
     const reason = p.suspensionReason ? tx.json({ category: p.suspensionReason.category, text: p.suspensionReason.text } as never) : null;
     await tx`
       UPDATE tenants SET
@@ -153,8 +155,12 @@ export async function updateTenant(sql: Sql, id: string, p: TenantChange): Promi
         updated_at = now()
       WHERE id = ${id}`;
     // Suspended, it stops answering: its answers in progress end at their executor's next heartbeat, on any instance,
-    // and those queued never start. Its queued jobs wait (JobWorker) until it is reactivated.
-    if (p.status === "suspended") await tx`UPDATE runs SET status = 'cancelled' WHERE tenant_id = ${id} AND status IN ('queued', 'running')`;
+    // and those queued never start; so do its quality-test runs, as an owner's Cancel ends them. Its queued jobs wait
+    // (JobWorker) until it is reactivated.
+    if (p.status === "suspended") {
+      await tx`UPDATE runs SET status = 'cancelled' WHERE tenant_id = ${id} AND status IN ('queued', 'running')`;
+      await tx`UPDATE eval_runs SET status = 'cancelled', finished_at = now() WHERE tenant_id = ${id} AND status IN ('queued', 'running')`;
+    }
     return true;
   });
   return found ? getTenant(sql, id) : null;

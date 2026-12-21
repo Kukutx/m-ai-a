@@ -286,7 +286,11 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
   const { t } = useI18n();
   const [category, setCategory] = React.useState<SuspensionCategory>("non_payment");
   const [text, setText] = React.useState("");
-  const save = useStep(() => api<Customer>(path(c), { method: "PATCH", body: { status: "suspended", suspensionReason: { category, text: text.trim() } } }), onClose);
+  const [code, setCode] = React.useState("");
+  const save = useStep(
+    () => api<Customer>(path(c), { method: "PATCH", body: { status: "suspended", suspensionReason: { category, text: text.trim() } }, headers: { [CODE_HEADER]: code } }),
+    onClose,
+  );
   return (
     <StepFrame
       id="suspend-form"
@@ -294,7 +298,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
       description={t("Its sites stop answering at once, answers in progress end, its people cannot sign in and its keys stop working. Its data is kept, and you can reactivate it at any time.")}
       onClose={onClose}
       submit={t("Suspend")}
-      ready
+      ready={code.length === 6}
       pending={save.isPending}
       onSubmit={() => save.mutate()}
     >
@@ -311,6 +315,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
         <Textarea id="suspend-text" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} aria-describedby="suspend-text-hint" />
         <FieldDescription id="suspend-text-hint">{t("Optional: the ticket, the contract, what was agreed. The customer reads it in its audit log.")}</FieldDescription>
       </Field>
+      <CodeInput id="suspend-code" value={code} onChange={setCode} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );

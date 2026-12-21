@@ -4167,6 +4167,7 @@ export const ConfirmAction = z.enum([
   "platform.key",
   "platform.operator",
   "platform.tenant-delete",
+  "platform.tenant-suspend",
   "platform.recovery",
   "platform.support",
   "support.approve",

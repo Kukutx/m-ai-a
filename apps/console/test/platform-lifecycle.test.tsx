@@ -109,17 +109,20 @@ describe("the steps a customer's state offers", () => {
 });
 
 describe("what each step sends", () => {
-  it("suspends with the reason picked and the note", async () => {
+  it("suspends with the reason picked, the note and the code", async () => {
     api.mockResolvedValue(suspended());
     const closed = vi.fn();
     show(<SuspendDialog customer={customer()} onClose={closed} />);
     fireEvent.click(await screen.findByRole("radio", { name: "Contract ended" }));
     type("Note", "  Ticket 12  ");
+    expect(button("Suspend").disabled).toBe(true);
+    type("Code from your authenticator app", "654321");
     fireEvent.click(button("Suspend"));
     await waitFor(() => expect(closed).toHaveBeenCalled());
     expect(api).toHaveBeenCalledWith("/v1/platform/tenants/ten_1", {
       method: "PATCH",
       body: { status: "suspended", suspensionReason: { category: "contract_ended", text: "Ticket 12" } },
+      headers: { "x-m-ai-a-code": "654321" },
     });
   });
 

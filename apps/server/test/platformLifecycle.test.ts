@@ -4,11 +4,16 @@
  * carried out by the job; the recovery of access by e-mail after a wait; the daily token ceiling; and the platform
  * organization, which none of these reaches.
  */
+import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
+import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
 import { JobWorker, enqueueJob, type JobRow } from "../src/knowledge/jobs.js";
+import { encrypt } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { runDueDeletions, sendDueRecoveries } from "../src/platform/lifecycleJobs.js";
+import { createOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { approveRecovery } from "../src/platform/recovery.js";
 import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
@@ -51,6 +56,34 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
     ON CONFLICT (tenant_id, widget_id, day) DO UPDATE
       SET input_tokens = usage_ledger.input_tokens + EXCLUDED.input_tokens, output_tokens = usage_ledger.output_tokens + EXCLUDED.output_tokens`;
 
+  /** A platform owner signed in with an authenticator app, as the provider console calls the API. */
+  const operator = async () => {
+    const platformId = (await ensurePlatformOrganization(t.sql)).id;
+    const email = `lifecycle-op-${Date.now()}@provider.example.org`;
+    const op = await t.sql.begin((tx) => createOperator(tx, platformId, { email, name: "Operator", role: "platform_owner" }));
+    const secret = newTotpSecret();
+    await t.sql`UPDATE console_users SET totp_secret_enc = ${encrypt(t.s.secretsKey, secret)}, totp_confirmed_at = now() WHERE id = ${op.id}`;
+    const token = (await redeemLoginCode(t.sql, await createLoginCode(t.sql, op.id), 8, { ip: null, userAgent: null }))!.token;
+    const code = async () => {
+      await t.sql`UPDATE console_users SET totp_last_step = NULL WHERE id = ${op.id}`;
+      return new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate();
+    };
+    const call = async (method: string, path: string, body?: unknown, withCode?: string) => {
+      const r = await t.app.request(`/v1/platform${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(withCode ? { "x-m-ai-a-code": withCode } : {}),
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const text = await r.text();
+      return { status: r.status, body: text ? JSON.parse(text) : null };
+    };
+    return { call, code };
+  };
+
   beforeAll(async () => {
     t = await consoleApp(DB!, { PLATFORM_ADMIN_TOKEN: PLATFORM });
   });
@@ -74,7 +107,7 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect(row!.changes.suspensionReason).toEqual({ category: "contract_ended", text: "Contract 12/2026 ended" });
     });
 
-    it("stops the organization's answers in progress and holds its queued jobs until it is reactivated", async () => {
+    it("stops the organization's answers and quality-test runs in progress and holds its queued jobs until it is reactivated", async () => {
       const { id, owner } = await organisation("Comune di esempio B");
       const other = await organisation("Comune di esempio C");
       /** A conversation with a run in this state, on the organization's own widget. */
@@ -94,6 +127,17 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       };
       const [running, queued, done] = await runsOf({ id, owner }, ["running", "queued", "completed"]);
       const [elsewhere] = await runsOf(other, ["running"]);
+      /** A quality-test run in progress, on an assistant of the organization. */
+      const testRun = async (who: { id: string; owner: { token: string } }) => {
+        const a = (await t.call(who.owner.token, "POST", "/assistants", { name: "Tests" })).body;
+        await t.sql`INSERT INTO eval_suites (id, tenant_id, assistant_id, name) VALUES (${`evs_${who.id}`}, ${who.id}, ${a.id}, 'Questions')`;
+        await t.sql`
+          INSERT INTO eval_runs (id, tenant_id, suite_id, assistant_id, assistant_version, status)
+          VALUES (${`evr_${who.id}`}, ${who.id}, ${`evs_${who.id}`}, ${a.id}, 1, 'running')`;
+        return `evr_${who.id}`;
+      };
+      const testing = await testRun({ id, owner });
+      const testingElsewhere = await testRun(other);
 
       const seen: string[] = [];
       const worker = new JobWorker(t.sql, createLogger("silent"), { check_suggestions: async (job: JobRow) => void seen.push(job.id) });
@@ -107,6 +151,9 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const status = async (runId: string) => (await t.sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${runId}`)[0]!.status;
       // Each executor sees the status at its next heartbeat and ends the answer, as a visitor's Stop does.
       expect([await status(running!), await status(queued!), await status(done!), await status(elsewhere!)]).toEqual(["cancelled", "cancelled", "completed", "running"]);
+      // Its quality-test runs stop at their next case, as an owner's Cancel stops them.
+      const testStatus = async (runId: string) => (await t.sql<{ status: string }[]>`SELECT status FROM eval_runs WHERE id = ${runId}`)[0]!.status;
+      expect([await testStatus(testing), await testStatus(testingElsewhere)]).toEqual(["cancelled", "running"]);
       // Its queued job waits while it is suspended; another organization's job is not held back by it.
       const passes = await enqueueJob(t.sql, other.id, "check_suggestions", {});
       await drain();
@@ -117,6 +164,31 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       await platform("PATCH", `/tenants/${id}`, { status: "active" });
       await drain();
       expect(seen).toContain(held);
+    });
+  });
+
+  describe("an operator's session", () => {
+    it("is asked for its code to suspend and to schedule a deletion, never to rename, reactivate or cancel a deletion", async () => {
+      const { id } = await organisation("Example org K");
+      const op = await operator();
+      const reasonOf = (r: { body: any }) => r.body?.error?.details?.reason ?? null;
+      const state = async () => (await t.sql<{ status: string }[]>`SELECT status FROM tenants WHERE id = ${id}`)[0]!.status;
+
+      expect((await op.call("PATCH", `/tenants/${id}`, { name: "Example org L" })).status).toBe(200);
+      const suspendAsked = await op.call("PATCH", `/tenants/${id}`, { status: "suspended" });
+      expect([suspendAsked.status, reasonOf(suspendAsked), suspendAsked.body.error.details.action]).toEqual([403, "confirm_required", "platform.tenant-suspend"]);
+      expect(await state()).toBe("active");
+      expect((await op.call("PATCH", `/tenants/${id}`, { status: "suspended" }, await op.code())).status).toBe(200);
+      expect(await state()).toBe("suspended");
+
+      const deletion = { confirmName: "Example org L", reason: "Contract ended" };
+      const deleteAsked = await op.call("DELETE", `/tenants/${id}`, deletion);
+      expect([deleteAsked.status, reasonOf(deleteAsked), deleteAsked.body.error.details.action]).toEqual([403, "confirm_required", "platform.tenant-delete"]);
+      expect((await t.sql`SELECT 1 FROM tenants WHERE id = ${id} AND deletion_scheduled_for IS NOT NULL`).length).toBe(0);
+      expect((await op.call("DELETE", `/tenants/${id}`, deletion, await op.code())).status).toBe(202);
+      expect((await op.call("DELETE", `/tenants/${id}/deletion`)).status).toBe(200);
+      expect((await op.call("PATCH", `/tenants/${id}`, { status: "active" })).status).toBe(200);
+      expect(await state()).toBe("active");
     });
   });
 
