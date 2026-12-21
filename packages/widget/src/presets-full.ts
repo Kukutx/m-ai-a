@@ -83,7 +83,6 @@ export const PRESETS: Record<PresetName, Preset> = {
     ...PRESET_BASE.mascot,
     header: "solid",
     tokens: {
-      ...PRESET_BASE.mascot.tokens,
       "--ga-radius": "14px",
       "--ga-shadow": "0 10px 40px rgba(0,0,0,.25)",
       "--ga-header-shadow": "none",

@@ -205,7 +205,6 @@ export const widgetProfiles: Readonly<Record<ProfileName, Profile>> = {
   /** A character as the button's picture (1.0.55). */
   mascot: {
     light: {
-      "--ga-launcher-shadow": "0 4px 14px rgba(0,0,0,.22)",
       "--ga-radius": "14px",
       "--ga-shadow": "0 10px 40px rgba(0,0,0,.25)",
       "--ga-header-shadow": "none",
