@@ -567,6 +567,72 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("a request keeps its group: answered as it while open, its contacts with a timed wait, a contact after its limit goes to it", async () => {
+    const own = { url: "https://www.example.org/tributi", phone: "+39 06 1111 2222", email: "tributi@example.org" };
+    const tributi = await team("Tributi", { contacts: own, memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    await online(people.tributi.id, true);
+    try {
+      // Someone of the group can answer: a wait with a limit, and the group's page and contacts for when it ends there.
+      const { token, conv, result } = await waiting("main", tributi.id);
+      expect(result).toMatchObject({ available: true, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      expect(result.expiresAt).not.toBeNull();
+      // Nobody of the group online, someone of another: a reminder, or another choice sent with the open request, answers
+      // as the request's group, which stays.
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, true);
+      expect(await handoff(token, conv, {})).toMatchObject({ available: false, url: own.url, contacts: { phone: own.phone } });
+      expect(await handoff(token, conv, { teamId: anagrafe.id })).toMatchObject({ available: false, url: own.url });
+      expect((await row(conv)).team_id).toBe(tributi.id);
+      // The wait ends at its limit; the form under that end sends no group: the contact goes to that request's group.
+      await sql`UPDATE conversations SET handoff_resolved_at = now(), handoff_expired_at = now(), handoff_wait_ended_at = now() WHERE id = ${conv}`;
+      expect(await contact(token, conv, { email: "visitatore@example.org" })).toMatchObject({ url: own.url, contacts: { email: own.email } });
+      expect((await row(conv)).team_id).toBe(tributi.id);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.tributi.id]);
+
+      // An open request whose group was deleted: a contact sent under its notice with that group is still attached.
+      const gone = await team("Temporaneo", { memberIds: [people.tributi.id] });
+      const w = await waiting("main", gone.id);
+      await admin("DELETE", `/teams/${gone.id}`, undefined, 204);
+      await contact(w.token, w.conv, { email: "visitatore@example.org", teamId: gone.id });
+      const [kept] = await sql<{ handoff_contact: unknown; team_id: string | null }[]>`SELECT handoff_contact, team_id FROM conversations WHERE id = ${w.conv}`;
+      expect(kept).toMatchObject({ team_id: null, handoff_contact: { email: "visitatore@example.org" } });
+    } finally {
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, false);
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a group deleted while it is chosen is 409 team_not_offered, never a server error", async () => {
+    const doomed = await team("Temporaneo", { memberIds: [people.tributi.id] });
+    const token = await session("main");
+    const conv = await conversation(token);
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+    // The group's deletion is under way (not committed) when the visitor's choice arrives, and commits while it is read.
+    const deleting = await sql.reserve();
+    try {
+      await deleting`BEGIN`;
+      await deleting`DELETE FROM teams WHERE tenant_id = ${tenantId} AND id = ${doomed.id}`;
+      const chosen = req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { teamId: doomed.id } });
+      await new Promise((r) => setTimeout(r, 300));
+      await deleting`COMMIT`;
+      const res = await chosen;
+      expect(res.status, await res.clone().text()).toBe(409);
+      expect(await res.text()).toContain("team_not_offered");
+      expect((await row(conv)).team_id).toBeNull();
+      expect(await sql`SELECT 1 FROM team_events WHERE conversation_id = ${conv}`).toHaveLength(0);
+    } finally {
+      deleting.release();
+      await removeTeams();
+    }
+  });
+
   it("counts only people who may answer on the request's site: presence, alerts and the office e-mail share the rule", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     await openAllWeek();
