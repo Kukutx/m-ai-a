@@ -111,16 +111,16 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(3)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E")}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(4)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6M12 17h.01'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6M12 17h.01'/%3E%3C/svg%3E")}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(5)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 3 1.8L13 9h5.6a2 2 0 0 1 2 2.4l-1.5 7A2 2 0 0 1 17.2 20H7'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 3 1.8L13 9h5.6a2 2 0 0 1 2 2.4l-1.5 7A2 2 0 0 1 17.2 20H7'/%3E%3C/svg%3E")}
-/* Getting started as a checklist: a circle for each step, ticked when done; the step's state a small pill at the end. */
+/* Getting started as a checklist: a circle for each step, ticked when done; the step's state a small pill right after its title. */
 .page[data-route^="#/overview"] .steps{list-style:none;padding:0;gap:var(--space-2)}
-.page[data-route^="#/overview"] .steps>li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);background:color-mix(in srgb,var(--bg) 55%,var(--panel))}
+.page[data-route^="#/overview"] .steps>li{display:grid;grid-template-columns:22px minmax(0,max-content) auto minmax(0,1fr);column-gap:var(--space-3);row-gap:2px;align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);background:color-mix(in srgb,var(--bg) 55%,var(--panel))}
 .page[data-route^="#/overview"] .steps>li::before{content:"";grid-column:1;grid-row:1;width:20px;height:20px;border-radius:50%;border:var(--control-border) solid var(--border-strong);box-sizing:border-box}
 .page[data-route^="#/overview"] .steps>li.done::before{border:0;background:var(--ok);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat}
-.page[data-route^="#/overview"] .steps>li>.badge{grid-column:3;grid-row:1;font-size:var(--text-2xs)}
+.page[data-route^="#/overview"] .steps>li>.badge{grid-column:3;grid-row:1;justify-self:start;font-size:var(--text-2xs)}
 .page[data-route^="#/overview"] .steps>li>:is(a,strong){grid-column:2;grid-row:1;font-weight:600}
 .page[data-route^="#/overview"] .steps>li>a{color:var(--accent);text-decoration:none}
 .page[data-route^="#/overview"] .steps>li>a:is(:hover,:focus-visible){text-decoration:underline}
-.page[data-route^="#/overview"] .steps>li>div{grid-column:2/4;grid-row:2}
+.page[data-route^="#/overview"] .steps>li>div{grid-column:2/-1;grid-row:2}
 .page[data-route^="#/overview"] .steps>li.done{color:var(--muted)}
 .page[data-route^="#/overview"] .steps>li.done>strong{font-weight:500}
 @container (max-width:420px){.page[data-route^="#/overview"] .steps>li{grid-template-columns:22px minmax(0,1fr)}.page[data-route^="#/overview"] .steps>li>.badge{grid-column:2;grid-row:2;justify-self:start}.page[data-route^="#/overview"] .steps>li>div{grid-column:2;grid-row:3}}
@@ -217,3 +217,33 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 fieldset.box{min-width:0}
 /* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
 @media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
+
+/* ---------------------------------------------------------------- wide screens (1.0.54)
+   Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
+   the page's (Data, Console look, Theme, Vendor, API keys, Erase). Two columns from 1600 px, the keys and the erase form
+   side by side at the end; three from 2200 px, read column by column. A taller Theme card (more sign-in languages) grows
+   into the last row, which is flexible, instead of pushing the others apart. */
+@media (min-width:1600px){
+  .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto;
+    grid-template-areas:"data brand" "theme brand" "theme vendor" "theme ." "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
+  .page[data-route^="#/settings"]>.content>.card{margin-bottom:0}
+  .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-vendor,.set-keys,.set-erase){grid-column:1/-1}
+  .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
+  /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
+  td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
+  /* A card that holds only a form keeps the form's width instead of running across the page; Operator hours a little
+     wider, for the week beside the special days. Tables, lists and the overview keep the whole width. */
+  .page:not([data-route^="#/settings"],[data-route^="#/account"])>.content>.card:has(>form):not(:has(table,.sf,canvas,iframe,.hours-schedule)){max-width:calc(64rem + 2 * var(--space-6) + 2px)}
+  .page[data-route^="#/hours"]>.content>.card:has(.hours-schedule){max-width:80rem}
+}
+@media (min-width:2200px){
+  .page[data-route^="#/settings"]>.content{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto auto 1fr;
+    grid-template-areas:"data theme vendor" "brand theme vendor" "brand theme keys" "brand theme erase" "brand theme ."}
+}
+/* A help line's «?» right after its last word, not at the end of its longest line. */
+.help-block>.hint-line{display:block}
+.help-block>.hint-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-inline-start:6px}
+/* The logo's box without a logo: the console's own mark, as in the menu, on the card's colour in either theme. */
+.logo-box:has(>.mark){background:var(--panel)}
+.logo-box>.mark{width:40px;height:40px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center}
+.logo-box>.mark svg{width:22px;height:22px;stroke-width:2}

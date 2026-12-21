@@ -46,6 +46,10 @@ export class MessageView {
   private readonly els = new Map<ViewMessage, HTMLElement>();
   private readonly queued = new Set<ViewMessage>();
   private raf = 0;
+  /** Whether the visitor was at the end at the last scroll: content that grows since leaves no scroll event (1.0.54). */
+  private atEnd = true;
+  /** Messages that grow after they are drawn (a card's buttons, pictures, fonts): an offer at the end stays in view. */
+  private readonly grown = typeof ResizeObserver === "function" ? new ResizeObserver(() => this.atEnd && this.showCard()) : null;
 
   constructor(
     private readonly body: HTMLElement,
@@ -56,6 +60,20 @@ export class MessageView {
     body.addEventListener("wheel", (e) => e.deltaY < 0 && stopFollowing(), { passive: true });
     body.addEventListener("touchmove", stopFollowing, { passive: true });
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
+    // Scrolled up by the visitor: nothing pulls them down; at the end, a card that grows comes into view. Only a scroll up
+    // leaves the end: the event of our own scroll to the end can arrive after the content grew (a slow device), and
+    // growth alone is not the visitor leaving.
+    let top = body.scrollTop;
+    body.addEventListener(
+      "scroll",
+      () => {
+        const up = body.scrollTop < top - 1;
+        top = body.scrollTop;
+        if (up || this.nearBottom()) this.atEnd = this.nearBottom();
+      },
+      { passive: true },
+    );
+    for (const type of ["animationend", "transitionend"]) body.addEventListener(type, () => this.atEnd && this.showCard());
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does.
     let touch = false;
@@ -79,6 +97,7 @@ export class MessageView {
     const { body } = this;
     body.replaceChildren();
     this.els.clear();
+    this.grown?.disconnect();
     const passive = this.passiveOnly();
     for (const vm of this.d.chat.messages) body.appendChild(this.messageEl(vm));
     if (passive) {
@@ -121,7 +140,9 @@ export class MessageView {
   }
 
   remove(vm: ViewMessage) {
-    this.els.get(vm)?.remove();
+    const el = this.els.get(vm);
+    if (el) this.grown?.unobserve(el);
+    el?.remove();
     this.els.delete(vm);
     // Nothing left (or only passive notices after declining handoff): show the start screen again.
     if (this.passiveOnly() && this.d.nav.view === "chat") this.render();
@@ -134,7 +155,7 @@ export class MessageView {
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
-      const atEnd = this.nearBottom();
+      const atEnd = this.atEnd || this.nearBottom();
       const stick = this.d.chat.running ? this.following : atEnd;
       for (const m of this.queued) {
         const el = this.els.get(m);
@@ -150,6 +171,7 @@ export class MessageView {
     const wrap = h("div", { class: `ga-msg ga-msg-${vm.role}` });
     fillMessage(this.d, wrap, vm);
     this.els.set(vm, wrap);
+    this.grown?.observe(wrap);
     return wrap;
   }
 
@@ -193,6 +215,7 @@ export class MessageView {
 
   private scrollToEnd() {
     this.body.scrollTop = this.body.scrollHeight;
+    this.atEnd = true;
   }
 }
 

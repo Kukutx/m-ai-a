@@ -2,7 +2,7 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
-## 1.0.54 (Unreleased)
+## 1.0.54
 
 ### Before you upgrade
 
@@ -39,6 +39,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **A list on an official website keeps the line that says who it is for.** A long page of an official website is given in passages, and a cut could fall between a list and the line that introduces it («For those working abroad, the application must be:»): the model then read the list without it and gave a rule that holds for some people as if it held for everyone (that an application must be renewed every year, say). When a passage starts with a list and the passage before it, in the same section of the same page, ends with such a line, that line now goes at the top of the passage; it is one line of at most 200 characters, and a passage that grows past its length is cut from its end, never that line. Nothing is indexed again: official pages are read when they are searched. The passages of the assistant's own sources are cut as before.
 - **No AI notice while a person answers.** While a person of the team has the conversation, the footer no longer says the answers come from AI; the notice comes back when the conversation returns to the assistant. While a request for a person still waits, the assistant answers, and the notice and the line under the request say so, as before.
 - **The AI notice in the visitor's language.** An assistant that kept the notice the product wrote in another language (the English seed's under an Italian widget) showed it in that language; the widget now shows its own notice in the visitor's language. A notice the team wrote is shown as written.
+- **The offer of a person shows its answers.** After a sourced answer, "I'd like to talk to a person" drew the offer with its **Yes** and **No** about 140 px below the end of the conversation on a laptop, with nothing to show they were there. While the visitor is at the end, an offer or an approval card at the end now stays in view with its buttons, also while it grows; a visitor who scrolled up is not pulled down.
 - **The input while a person answers says "Write a message…".** It said "Message [name]…" (in Italian "Scrivi a [nome]…", wrong before a name starting with a vowel); the name stays in the header ("You're talking to [name]"), in every language.
 - **The `institutional` preset's colour on a page without one.** Where the page has no brand colour (no colour variable, no `.btn-primary`), the preset now takes Bootstrap Italia's blue `#0066CC` instead of the generic blue; a colour set in the settings or found on the page still wins.
 - **The source numbers in answers are readable in every preset.** In the `institutional` preset they were grey on grey at 3.98:1; they are now the muted text on the panel's colour with a hairline, at least 4.5:1 in every preset, light and dark.

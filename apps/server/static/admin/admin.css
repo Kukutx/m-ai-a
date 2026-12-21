@@ -942,16 +942,17 @@ tbody tr td{transition:background-color .1s}
 .card>h3.card-part{margin:1.75rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--border)}
 
 /* ---------------------------------------------------------------- wide screens
-   From 1600 px (1.0.54): the page grows from 1200 to at most 1920 px and starts right after the menu with the usual
-   gutter, so a large monitor gives lists, tables and the overview's tiles more room instead of an empty band. A page of separate forms shows
-   them side by side, each a form's width: the cards of Settings and My account in two columns (a card with a list goes
-   across both), the operator hours' week beside the special days and what happens outside the hours. A form alone in a
+   From 1600 px (1.0.54): the page grows from 1200 to at most 2400 px and starts right after the menu with the usual
+   gutter, the same on both sides (centred only on a screen wider still), so a large monitor gives lists, tables and the
+   overview's tiles more room instead of an empty band. A page of separate forms shows them side by side, each a form's
+   width: the cards of Settings in two columns, three from 2200 px (look.css), those of My account in two (a card with a
+   list goes across both), the operator hours' week beside the special days and what happens outside the hours. A form alone in a
    wide card stays a form's width, texts keep a readable line (about 85 characters), and the editors in categories give
    their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
-  .page{max-width:1920px}
-  .page:is([data-route^="#/settings"],[data-route^="#/account"])>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
-  .page:is([data-route^="#/settings"],[data-route^="#/account"])>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
+  .page{max-width:2400px;margin-inline:auto}
+  .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
+  .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
   /* The week on the left, the special days and the outside hours on the right: the extra height of a longer column goes
      under the last part, not between two. */
   .hours-schedule{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto 1fr;grid-template-areas:"zone zone" "week special" "week outside";column-gap:var(--space-4);align-items:start}
