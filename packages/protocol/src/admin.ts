@@ -2346,7 +2346,8 @@ export const ModelConnection = z.object({
   /**
    * An outside service trusted with the data of `private` assistants: a contracted provider your
    * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
-   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55).
+   * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
+   * the key saved then: a change that sends `apiKey` (a new key or `null`) drops it too, unless it sets it again (1.0.56).
    */
   trustedPrivate: z.boolean(),
   /**

@@ -751,23 +751,39 @@ function modelForm(x, names, markings, first, taken = []) {
   /** Said in the key's hint after its rules (keyRules), with what becomes of a saved key. */
   const keyDropped = () =>
     setHint(keyField, h("span", {}, tx("The key typed was removed: the provider or the server changed. Enter it again."), ...(x?.hasApiKey ? [" ", keyHint()] : [])));
-  // A saved connection's approval and Private are for its own provider and server.
-  let approvedFor = destination();
+  /**
+   * The key a saved connection's calls use, for its approval: the saved one, one typed for this server, or none (to be
+   * removed). Another key can be another account, with other terms. A new connection's approval is given with it.
+   */
+  const keyNow = () => (!x ? "" : removing() ? "removed" : typedKey() ? `typed:${typedKey()}` : "saved");
+  // A saved connection's approval and Private are for its own provider and server, and its approval for its key.
+  let approvedFor = { ...destination(), key: keyNow() };
   // Said under the provider while they are unticked that way (they are under Advanced settings, closed).
   const approvalNote = note(tx("The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.", typeName("private")));
+  // Said under the key while the approval is unticked for another key.
+  const keyApprovalNote = note(tx("The key changed: \"Approved for confidential data\" is no longer ticked, nor {0} with it. Tick them again under Advanced settings if they apply with this key too.", typeName("private")));
+  // Taken back for another key as its field was left by pressing Save (whose click comes after the field's change) or
+  // by Enter, so not read yet: that Save waits for a second one.
+  let keyApprovalUnread = false;
+  /** Unticks what was given for other details; says whether anything ticked was taken back. */
   const approvalsFollow = () => {
     bindTo(approvedFor);
-    if (!movedFrom(approvedFor)) return;
-    const had = f.trusted.checked || !!privateBox?.checked;
+    const moved = movedFrom(approvedFor);
+    if (!moved && approvedFor.key === keyNow()) return false;
+    // Another server: the approval and Private. Another key: the approval, and Private where it needs it (syncPrivate).
+    const had = moved ? f.trusted.checked || !!privateBox?.checked : outside() && f.trusted.checked;
     f.trusted.checked = false;
-    if (privateBox) privateBox.checked = false;
-    approvedFor = destination();
+    if (moved && privateBox) privateBox.checked = false;
+    approvedFor = { ...destination(), key: keyNow() };
     syncPrivate();
-    if (had) regionNote.after(approvalNote);
+    if (had) (moved ? regionNote : removeBox).after(moved ? approvalNote : keyApprovalNote);
+    return had;
   };
   const approved = () => {
-    approvedFor = destination();
+    approvedFor = { ...destination(), key: keyNow() };
     approvalNote.remove();
+    keyApprovalNote.remove();
+    keyApprovalUnread = false;
   };
   /**
    * After the server's address was changed and left: what was given or found for another server goes, a key typed
@@ -794,7 +810,7 @@ function modelForm(x, names, markings, first, taken = []) {
   const ruled = () => (ruledFor = JSON.stringify(destination()));
   /** What the dialog says about the key and the approval, to tell whether their rules changed it. */
   const saying = () =>
-    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected]);
+    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected, keyApprovalNote.isConnected]);
   /**
    * Saving reads the details as they are now: an address changed without its change event (a form filler, Enter in its
    * field) gets its rules first. Whether that changed what the dialog says, which the person then reads before saving again.
@@ -953,13 +969,25 @@ function modelForm(x, names, markings, first, taken = []) {
   });
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
   f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
-  f.apiKey.addEventListener("change", loadSoon);
+  // The approval follows the key once its field is left. Left for another field (Tab), the line under the key is read
+  // before saving; left by pressing Save, or where the focus cannot be told (a browser that does not focus a button it
+  // clicks), or by Enter (no focus moves at all), it is not yet.
+  let takenOnLeaving = false;
+  f.apiKey.addEventListener("change", () => {
+    takenOnLeaving = approvalsFollow();
+    loadSoon();
+  });
+  f.apiKey.addEventListener("focusout", (e) => {
+    if (takenOnLeaving && (!e.relatedTarget || e.relatedTarget.type === "submit")) keyApprovalUnread = true;
+    takenOnLeaving = false;
+  });
   // The saved key to go, or kept after all: what was tried or listed with it, or without it, is for other details.
   f.removeKey.addEventListener("change", () => {
     if (f.removeKey.checked) dropKey();
     forgetTest();
     found.replaceChildren();
     keyRules();
+    approvalsFollow();
     loadSoon();
   });
   f.trusted.addEventListener("change", syncPrivate);
@@ -978,6 +1006,11 @@ function modelForm(x, names, markings, first, taken = []) {
           // A key in the field not tied to the server shown is asked again: it is neither sent elsewhere nor dropped
           // with the saved one.
           if (keyUnbound()) return keyAgain();
+          // Another key: the approval given for the saved one, taken back, is read before saving.
+          if (approvalsFollow() || keyApprovalUnread || takenOnLeaving) {
+            keyApprovalUnread = takenOnLeaving = false;
+            return msg.replaceChildren(notice(tx("The key changed: read what that changes above, then save again."), true));
+          }
           if (!addressInView()) return msg.replaceChildren(addressHidden());
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];

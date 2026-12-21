@@ -896,6 +896,70 @@ test.describe("the form pattern", () => {
     }
   });
 
+  test("the approval for confidential data is for the key it was given with: another key, or none, asks for it again", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms approved key", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m1", apiKey: "sk-e2e-not-a-real-key-0123456789", aliases: ["standard", "private"], trustedPrivate: true },
+      })
+    ).json();
+    try {
+      await recordProbes(page);
+      const saves = [];
+      page.on("request", (r) => r.method() === "PATCH" && r.url().includes(`/v1/admin/model-connections/${saved.id}`) && saves.push(r.postDataJSON()));
+      await signIn(page);
+      await openPage(page, "models");
+      const row = page.locator("main tr", { hasText: "Forms approved key" });
+      const dialog = page.locator("dialog[open]");
+      const approval = dialog.getByRole("checkbox", { name: "Approved for confidential data" });
+      const privateBox = dialog.getByRole("checkbox", { name: "Private", exact: true });
+      const said = dialog.locator(".fm-note", { hasText: "The key changed: \"Approved for confidential data\" is no longer ticked" });
+
+      // A new key typed and saved at once: the first Save takes the approval back and says so; nothing is sent.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await expect(approval).toBeChecked();
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-another-account-0001");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toContainText("The key changed: read what that changes above, then save again.");
+      await expect(said).toBeVisible();
+      await expect(approval).not.toBeChecked();
+      await expect(privateBox).not.toBeChecked();
+      expect(saves).toEqual([]);
+      // Given again for this key: saved with it.
+      await approval.check();
+      await privateBox.check();
+      await expect(said).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: "sk-e2e-another-account-0001", trustedPrivate: true, aliases: ["standard", "private"] });
+
+      // Another key, its field left for the next one: taken back at once, read there, and saved with one Save.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await dialog.getByLabel(/^API key/).fill("sk-e2e-third-account-0002");
+      await dialog.getByLabel(/^API key/).press("Tab");
+      await expect(said).toBeVisible();
+      await expect(approval).not.toBeChecked();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: "sk-e2e-third-account-0002", trustedPrivate: false, aliases: ["standard"] });
+
+      // The key removed: the same.
+      await row.getByRole("button", { name: "Edit" }).click();
+      await unfold(dialog);
+      await approval.check();
+      await dialog.getByRole("checkbox", { name: "Remove the saved key" }).check();
+      await expect(approval).not.toBeChecked();
+      await expect(said).toBeVisible();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(saves.at(-1)).toMatchObject({ apiKey: null, trustedPrivate: false, aliases: ["standard"] });
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
+  });
+
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
     // The list answers late, and with an error; the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);

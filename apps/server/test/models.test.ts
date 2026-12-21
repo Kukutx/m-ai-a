@@ -124,6 +124,10 @@ describe("model registry per tenant", () => {
     expect(trustAfter(saved, { baseUrl: "https://other.example.com/v1", trustedPrivate: true })).toBe(true);
     expect(trustAfter(saved, { trustedPrivate: false })).toBe(false);
     expect(trustAfter({ ...saved, trusted_private: false }, { baseUrl: "https://llm.example.com/v2" })).toBe(false);
+    // Another key (a new one, or none) can be another account with other terms: dropped, unless approved again.
+    expect(trustAfter(saved, { apiKey: "sk-another-account-0001" })).toBe(false);
+    expect(trustAfter(saved, { apiKey: null })).toBe(false);
+    expect(trustAfter(saved, { apiKey: "sk-another-account-0001", trustedPrivate: true })).toBe(true);
     // Claude without an address of its own calls the provider's API: Claude through a relay is another service.
     const claude = { provider: "anthropic" as const, base_url: null, trusted_private: true };
     expect(trustAfter(claude, { baseUrl: null })).toBe(true);
@@ -404,6 +408,30 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
     // Another provider at the same address is another service too.
     expect(await patch({ provider: "anthropic", baseUrl: "https://third.example.com/v1", apiKey: KEY, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false });
     expect(await stored()).toEqual({ trusted_private: false, aliases: ["standard"] });
+  });
+
+  it("keeps the approval for confidential data only with the key it was given with, unless a change approves again", async () => {
+    const c = await admin(
+      keyB,
+      "POST",
+      "/model-connections",
+      { name: "Approved key", provider: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "big", apiKey: KEY, aliases: ["standard", "private"], trustedPrivate: true },
+      201,
+    );
+    const stored = async () => (await sql<{ trusted_private: boolean; api_key_hint: string | null }[]>`SELECT trusted_private, api_key_hint FROM model_connections WHERE id = ${c.id}`)[0];
+    const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+
+    // A new key while it serves private: refused, and nothing changes.
+    const refused = await patch({ apiKey: "sk-another-account-0001" }, 400);
+    expect(refused.error.details[0]).toMatchObject({ path: "aliases", reason: "private_external" });
+    expect(await stored()).toEqual({ trusted_private: true, api_key_hint: "abcd" });
+    // Approved again with it: kept.
+    expect(await patch({ apiKey: "sk-another-account-0002", trustedPrivate: true }, 200)).toMatchObject({ trustedPrivate: true, apiKeyHint: "0002" });
+    // The key removed, leaving private: saved without the approval.
+    expect(await patch({ apiKey: null, aliases: ["standard"] }, 200)).toMatchObject({ trustedPrivate: false, hasApiKey: false });
+    // Other changes keep it.
+    await patch({ trustedPrivate: true }, 200);
+    expect(await patch({ name: "Approved key (renamed)", model: "bigger" }, 200)).toMatchObject({ trustedPrivate: true });
   });
 
   it("checks a change against the row it writes, under its lock", async () => {

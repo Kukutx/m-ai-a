@@ -153,11 +153,17 @@ function assertKeyStays(saved: Pick<ModelConnectionRow, "provider" | "base_url">
 }
 
 /**
- * The approval for confidential data a change leaves: it was given for one provider and origin, so a change that moves
- * the connection to another drops it, unless the same change approves again (`trustedPrivate: true`).
+ * The approval for confidential data a change leaves: it was given for one provider and origin, and for the key saved
+ * then (another key can be another account, with other terms). A change that moves the connection to another provider
+ * or origin, or that sends a key (a new one, or `null` to remove it), drops it, unless the same change approves again
+ * (`trustedPrivate: true`).
  */
-export function trustAfter(saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">, patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "trustedPrivate">): boolean {
+export function trustAfter(
+  saved: Pick<ModelConnectionRow, "provider" | "base_url" | "trusted_private">,
+  patch: Pick<ModelConnectionPatch, "provider" | "baseUrl" | "apiKey" | "trustedPrivate">,
+): boolean {
   if (patch.trustedPrivate !== undefined) return patch.trustedPrivate;
+  if (patch.apiKey !== undefined) return false;
   return saved.trusted_private && !destinationMoves(saved, { provider: patch.provider ?? saved.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : saved.base_url });
 }
 
@@ -213,7 +219,7 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     const next = { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url };
     const problem = targetProblem({ ...next, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
     if (problem) throw badRequest(problem);
-    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
+    const placement = patch.provider !== undefined || patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
     if (placement && privateProblem({ ...next, aliases: patch.aliases ?? c.aliases, trustedPrivate: trusted }, d.allowPrivate)) throw outsidePrivate();
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).

@@ -118,7 +118,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "patch", path: "/v1/admin/model-connections/{id}", tag: A, summary: "Update a connected AI model",
       description:
         "Leave out `apiKey` to keep the stored key; `null` removes it. The stored key is kept only with its provider and origin: a change of `provider`, or of `baseUrl` to another origin, " +
-        "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). Such a change also drops `trustedPrivate`, approved for the provider and origin it was given for, unless it sets `trustedPrivate: true` again (1.0.55). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `aliases` or `trustedPrivate`. " +
+        "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). Such a change also drops `trustedPrivate`, approved for the provider and origin it was given for, unless it sets `trustedPrivate: true` again (1.0.55); so does a change that sends `apiKey` (a new key or `null`), as the approval was given for the key saved then (1.0.56). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `apiKey`, `aliases` or `trustedPrivate`. " +
         "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default. " +
         "`expectedProvider` and `expectedBaseUrl`, as read, make the change hold only while the connection still calls them, checked under the lock the save takes: " +
         "otherwise a 409 with `details.reason: \"destination_changed\"` and the current `provider` and `baseUrl`, and nothing is saved (1.0.56). Send them with a new `apiKey`: it then goes only where it was given for.",
@@ -143,7 +143,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       };
       // Checked when the change is about where it runs or what it serves; a row saved before this rule
       // can still be renamed or turned off (it never gets private data meanwhile: the registry drops it).
-      const placement = body.provider !== undefined || body.baseUrl !== undefined || body.aliases !== undefined || body.trustedPrivate !== undefined;
+      const placement = body.provider !== undefined || body.baseUrl !== undefined || body.apiKey !== undefined || body.aliases !== undefined || body.trustedPrivate !== undefined;
       if (placement && privateProblem(next, deps.allowPrivate)) throw outsidePrivate();
       try {
         const row = await updateConnection(deps, tid(c), current.id, body);
