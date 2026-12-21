@@ -1718,7 +1718,7 @@
 "Websites allowed: {0}.": "允许的网站：{0} 个。",
 "No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.": "没有 AI 模型响应别名“{0}”：访客只会收到知识库中的原文摘录。请连接一个模型，或确认只用摘录是有意为之。",
 "A language model writes the answers.": "由语言模型撰写回答。",
-"The chat links no privacy notice. Enter its address in the widget, under Start screen and header.": "聊天窗口没有链接隐私声明。请在聊天组件的“开始界面和标题栏”中填写其地址。",
+"The chat links no privacy notice. Enter its address in the widget, under “{0}”.": "聊天窗口没有链接隐私声明。请在聊天组件的“{0}”中填写其地址。",
 "Linked at the bottom of the chat: {0}": "已链接在聊天窗口底部：{0}",
 "The chat shows the built-in notice, in each visitor's language.": "聊天窗口显示内置说明，使用每位访客的语言。",
 "The chat shows your notice, which says the answers come from AI.": "聊天窗口显示你的说明，其中写明回答由 AI 生成。",

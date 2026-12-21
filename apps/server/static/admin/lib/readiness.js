@@ -280,7 +280,8 @@ function describe(item) {
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     case "model:quotes_only": return tx("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", p.alias);
     case "model:ok": return tx("A language model writes the answers.");
-    case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under Start screen and header.");
+    // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
+    case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
     case "privacy_notice:ok": return tx("Linked at the bottom of the chat: {0}", p.url);
     case "privacy_notice:channel_missing": return tx("The channel links no privacy notice. Enter its address in the channel's settings, under Answers.");
     case "privacy_notice:channel": return tx("Linked in the notice that opens each conversation: {0}", p.url);
@@ -382,11 +383,15 @@ const STATE = () => ({
   advice: ["warn", tx("Advice")],
 });
 
-/** Where the item is fixed: its page, and the item opened there. */
-function fixHref(fix) {
+/** The category of the widget editor where an item is fixed (its key in views/widgets.js): the link opens it there. */
+export const WIDGET_SECTIONS = { allowed_websites: "general", privacy_notice: "texts" };
+
+/** Where the item is fixed: its page, the item opened there and, in the widget editor, the category with the field. */
+export function fixHref(fix, itemId = null) {
   if (!fix?.page) return null;
   if (fix.page === "evals" && fix.id) return `#/evals/${encodeURIComponent(fix.id)}`;
-  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}`;
+  const section = fix.page === "widgets" ? WIDGET_SECTIONS[itemId] : null;
+  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}${section ? `&section=${section}` : ""}`;
   return `#/${fix.page}`;
 }
 
@@ -446,7 +451,7 @@ export function readinessPanel(r, refresh) {
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
   const rows = r.items.map((item) => {
     const [cls, label] = item.state === "todo" ? states[item.severity] : states[item.state];
-    const href = fixHref(item.fix);
+    const href = fixHref(item.fix, item.id);
     const c = item.confirmation;
     const actions = [];
     if (item.state === "todo" && href) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));

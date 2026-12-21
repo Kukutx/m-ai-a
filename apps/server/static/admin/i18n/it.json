@@ -1718,7 +1718,7 @@
 "Websites allowed: {0}.": "Siti autorizzati: {0}.",
 "No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.": "Nessun modello di IA risponde per l'alias «{0}»: i visitatori ricevono solo citazioni dalla base di conoscenza. Collega un modello, oppure conferma che la modalità solo citazioni è voluta.",
 "A language model writes the answers.": "Le risposte sono scritte da un modello linguistico.",
-"The chat links no privacy notice. Enter its address in the widget, under Start screen and header.": "La chat non rimanda a nessuna informativa privacy. Inserisci l'indirizzo nel widget, in «Schermata iniziale e intestazione».",
+"The chat links no privacy notice. Enter its address in the widget, under “{0}”.": "La chat non rimanda a nessuna informativa privacy. Inserisci l'indirizzo nel widget, in «{0}».",
 "Linked at the bottom of the chat: {0}": "Collegata in fondo alla chat: {0}",
 "The chat shows the built-in notice, in each visitor's language.": "La chat mostra l'avviso predefinito, nella lingua di ciascun visitatore.",
 "The chat shows your notice, which says the answers come from AI.": "La chat mostra il tuo avviso, che indica che le risposte sono generate dall'IA.",
