@@ -5,7 +5,7 @@
  * English (the model answers in the visitor's language), unless a text has its own for
  * operators who will edit them in that language.
  */
-import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type WidgetInput } from "@m-ai-a/protocol";
+import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type TeamLabel, type WidgetInput } from "@m-ai-a/protocol";
 
 type Locale = "en" | "it" | "zh";
 type WidgetPreset = WidgetInput["theme"]["preset"];
@@ -58,6 +58,8 @@ export interface TemplateDef {
    * turns them on when they decide to, never a template.
    */
   widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset };
+  /** The word for groups of people who answer requests (1.0.55), set by Quick setup while there are no groups. */
+  teams?: { label: TeamLabel };
   disclaimer: Record<Locale, string>;
   text: Record<Locale, LocalText>;
 }
@@ -347,6 +349,7 @@ export const TEMPLATES: TemplateDef[] = [
       "Use plain language and give the exact documents, steps and dates from the knowledge. " +
       "You cannot see personal applications or records: point to the right office or online service.",
     widget: { helpCenter: true, attachments: false, preset: "institutional" },
+    teams: { label: "offices" },
     tone: "formal",
     length: "medium",
     handoff: true,
@@ -489,6 +492,7 @@ export function templateFor(def: TemplateDef, locale: Locale = "en"): ListedTemp
       ...(t.refusalMessage ? { refusalMessage: t.refusalMessage } : {}),
     },
     widget: { teaser: t.teaser, ...def.widget, ...(t.widgetLocale ? { defaultLocale: t.widgetLocale } : {}) },
+    ...(def.teams ? { teams: def.teams } : {}),
   };
 }
 

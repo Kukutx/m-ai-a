@@ -64,6 +64,14 @@ Write in the box, pick one of the [quick replies](#quick-replies), or press **Dr
 
 **Hand back to assistant** also lets the assistant answer again (the visitor reads "The assistant is answering again. Your request is still in the queue: a person can still reply here."), but the request goes back to **Waiting**, so that a colleague can pick it up later; the visitor no longer waits and can ask for a person again. Use it only when someone else must follow up. The Inbox reminds you of the difference under the buttons.
 
+## Groups: where a request goes and how to pass it on
+
+If your organization has set up **Groups** (or **Offices**), the visitor chooses which one to write to, and each request shows its name, in the list and in its details. Everyone sees every request; you get the alerts of your groups' requests.
+
+- **My groups**, in the left column, shows only your groups' requests and those in the general queue; **All groups** shows them all.
+- **Transfer to…** passes a waiting request, or one you took over, to another group (or to the general queue). Write a **Note** for the people who get it, for example what you already checked: your colleagues in the other group read it at the top of the request, the visitor never does. A request you had taken over is no longer yours and waits in the other group's queue, with no time limit; the visitor reads that their request was passed to that group. The other group's members get the alert.
+- **Group history**, under the details, lists the assistant's suggestion, the visitor's choice and every transfer, with who made it and the note.
+
 ## The AI draft
 
 **Draft with AI** writes a reply for you to check, edit and send.
@@ -89,7 +97,7 @@ Answers your team gives often, ready to insert. Press **Quick replies** under th
 | --- | --- |
 | They press **Talk to a person**, or ask for one | "Do you want to talk to a person?" with **Yes, talk to a person** and **No, continue with the assistant** (unless your administrator turned this question off); once answered, the question gives way to "You asked to talk to a person." or "You chose to continue with the assistant." After Yes: the message set by your administrator, with a contact link if there is one. The button becomes "Request sent", and "Waiting for an operator" shows above the input box, with the minutes waited, "Meanwhile you can keep asking the assistant: a person's reply will appear here." and **Cancel the request**. The assistant still answers if they write. |
 | Nobody takes the request within the **Maximum wait** | "All operators are busy right now. You can keep writing to the assistant here.", then buttons for the office's contact page, phone and e-mail (those your administrator set); if their chat is closed, a red badge shows on the chat button. The request moves to **Resolved**, marked "Nobody joined in time"; if you take it over or reply while their chat is open, they see it as usual. |
-| They ask for a person outside the **Operator hours** your administrator set | Before asking, the start screen says whether someone from the team is available, and when the team is back. With **Show the contacts**: "Nobody from the team is available right now. The team is back [when]." and the office's contacts; nothing reaches the Inbox. With **Record the request**: "I've passed your request to the team. Nobody is available right now: someone will reply here [when]."; the request waits under **Waiting** without a limit, marked "Left outside hours". |
+| They ask for a person outside the **Operator hours** your administrator set | Before asking, the start screen says whether someone from the team is available, and when the team is back. With **Show the contacts**: "Nobody from the team is available right now. The team is back [when]." and the office's contacts; nothing reaches the Inbox. With **Record the request**: "I've passed your request to the team. Nobody is available right now: the team is back [when] and will answer you here."; the request waits under **Waiting** without a limit, marked "Left outside hours". |
 | They leave an e-mail or a phone with the form (only when your administrator turned on the **Leave-a-contact form**) | The request waits under **Waiting** without a limit, marked "Contact left"; the conversation shows the e-mail and the phone as links and the visitor's message. Get back to them by that channel, or answer in the chat if they are still there. |
 | They press **Cancel the request** | "You cancelled your request." The request moves to **Resolved**, marked "Cancelled by the person". |
 | You take over | "[name] joined the conversation". Then "You're talking to [name]", and the box says "Write a message…". |

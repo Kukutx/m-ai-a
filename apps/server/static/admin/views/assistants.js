@@ -129,6 +129,8 @@ export async function assistants(main) {
   }
 }
 
+/** Visitor texts that are sentences: on two lines in the editor, the main one and each language's. */
+const SENTENCES = new Set(["disclaimer", "refusalMessage"]);
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 /** The lists of items an assistant uses, by their names in the API's body. */
@@ -153,7 +155,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     suggestions: h("textarea", { value: (a?.suggestions ?? []).join("\n"), rows: 3, dir: "auto" }),
     placeholder: h("input", { value: a?.placeholder ?? "", maxlength: 120, dir: "auto" }),
     // New assistants say that visitors talk to an AI assistant (AI Act art. 50), in words the readiness check knows; editable.
-    disclaimer: h("input", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, dir: "auto" }),
+    // Sentences a visitor reads get two lines, so the person reads them whole (the refusal too).
+    disclaimer: h("textarea", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, rows: 2, class: "sentence", dir: "auto" }),
     // The language of the main texts; a new assistant's are in the installation's.
     mainLanguage: choice([["", tx("Each widget's language")], ...interfaceLanguages()], a ? (a.mainLanguage ?? "") : (installationLanguage() ?? "")),
     groundedOnly: h("input", { type: "checkbox", checked: a ? a.groundedOnly : true }),
@@ -166,25 +169,27 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffEnabled: h("input", { type: "checkbox", checked: a?.handoff?.enabled ?? false }),
     // Built-in texts show in the console's language; left as they are, each visitor reads them in their own.
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
-    handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: "https://example.com/contact" }),
-    handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), dir: "auto" }),
+    handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: tx("e.g. {0}", "https://www.example.com/contacts") }),
+    // The link's own name (1.0.54), e.g. the name of the office's form; empty: "Contact page" in the visitor's language.
+    handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), "data-placeholder": "default", dir: "auto" }),
+    handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
-    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), dir: "auto" }),
+    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
-    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: "+39 06 1234 5678", dir: "ltr" }),
-    handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: "info@example.com", dir: "ltr" }),
+    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", "+39 06 1234 5678"), dir: "ltr" }),
+    handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: tx("e.g. {0}", "info@example.com"), dir: "ltr" }),
     blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3 }),
     blockedTopics: h("textarea", { value: (a?.guardrails?.blockedTopics ?? []).join("\n"), rows: 3, placeholder: tx("e.g. medical diagnosis\ncompetitor products") }),
     moderation: h("input", { type: "checkbox", checked: a?.guardrails?.moderation ?? false }),
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
-    refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
+    refusalMessage: h("textarea", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, rows: 2, class: "sentence", dir: "auto" }),
     changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
-    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: "Europe/Rome", list: "ga-timezones" }),
+    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("e.g. {0}", "Europe/Rome"), list: "ga-timezones" }),
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
@@ -198,7 +203,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // Named by their place in the API's body, so a refused save marks the field at fault.
   const PATHS = {
     name: "name", instructions: "instructions", modelAlias: "modelAlias", greeting: "greeting", suggestions: "suggestions", placeholder: "placeholder", disclaimer: "disclaimer", mainLanguage: "mainLanguage",
-    handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
+    handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffUrlLabel: "handoff.urlLabel", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
     handoffWaitMinutes: "handoff.waitMinutes", handoffPhone: "handoff.phone", handoffEmail: "handoff.email",
     blockedTerms: "guardrails.blockedTerms", blockedTopics: "guardrails.blockedTopics", refusalMessage: "guardrails.refusalMessage",
     tone: "style.tone", length: "style.length", timeZone: "style.timeZone", quotesMinRelevance: "style.quotesMinRelevance", changeNote: "changeNote",
@@ -344,7 +349,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   const version = (code) => {
     const s = a?.texts?.[code] ?? {};
     const line = (key, label, max, main, opts = {}) => {
-      const control = h("input", { value: s[key] ?? "", maxlength: max });
+      // The sentences of the main texts on two lines (the disclaimer, the refusal), as there.
+      const control = SENTENCES.has(key) ? h("textarea", { value: s[key] ?? "", maxlength: max, rows: 2, class: "sentence" }) : h("input", { value: s[key] ?? "", maxlength: max });
       return versionField(code, { label, control, path: `texts.${code}.${key}`, value: () => control.value.trim() || undefined, main, ...opts });
     };
     const typed = (input) => () => input.value.trim();
@@ -364,7 +370,11 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       }),
       placeholder: line("placeholder", tx("Input placeholder"), 120, typed(f.placeholder), { builtIn: BUILT_IN() }),
       disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer)),
-      handoffLabel: line("handoffLabel", tx("Button label"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
+      handoffLabel: line("handoffLabel", tx("“Talk to a person” button text"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
+      handoffUrlLabel: line("handoffUrlLabel", tx("Contact link text"), 60, typed(f.handoffUrlLabel), {
+        builtIn: BUILT_IN(),
+        counts: () => handoffOn() && !!f.handoffUrl.value.trim() && !!f.handoffUrlLabel.value.trim(),
+      }),
       teamName: line("teamName", tx("Team name people see"), 80, typed(f.handoffAgentName), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffAgentName.value.trim() }),
       refusalMessage: line("refusalMessage", tx("Refusal message"), 1000, () => ownText("refusal", f.refusalMessage), { builtIn: BUILT_IN() }),
     };
@@ -394,7 +404,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         fields.greeting.el,
         fields.suggestions.el,
         row(fields.placeholder.el, fields.disclaimer.el),
-        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el)),
+        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el), row(fields.handoffUrlLabel.el)),
         fields.refusalMessage.el,
       ],
       missing: () => all.filter((x) => x.missing()).length,
@@ -477,6 +487,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       enabled: f.handoffEnabled.checked,
       message: visitorText("handoff", f.handoffMessage, a?.handoff?.message),
       url: f.handoffUrl.value.trim() || null,
+      urlLabel: f.handoffUrlLabel.value.trim() || null,
       label: f.handoffLabel.value.trim() || null,
       agentName: f.handoffAgentName.value.trim() || null,
       messages: versionMessages(),
@@ -613,18 +624,21 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
           field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
           // Empty: «Support team» in the person's language, as the placeholder shows.
-          row(field(tx("Button label (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
+          row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
         ),
         group(
           tx("When nobody answers"),
           null,
           row(
-            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person reads that the team is busy.")),
+            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person gets the office's contacts.")),
             field(tx("After the wait"), h("span", { class: "static-value", text: tx("Show the office's contacts") }), tx("The contact link, phone and e-mail below, as buttons.")),
           ),
-          // The office's contacts together: the link also goes with the message after a request.
-          field(tx("Contact link (optional)"), f.handoffUrl),
+          // The office's contacts together: the link also goes with the message after a request, named by its text.
+          row(
+            field(tx("Contact link address (optional)"), f.handoffUrl),
+            field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: the text shown here, in the person's language.")),
+          ),
           row(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
         ),
       ],
@@ -949,7 +963,7 @@ const visitorValue = (kind) => (v) => (isStandardText(kind, v) ? builtIn(standar
 function versionShown(v) {
   const labels = {
     name: tx("Name"), greeting: tx("Greeting"), suggestions: tx("Suggested questions"), placeholder: tx("Input placeholder"), disclaimer: tx("Disclaimer"),
-    handoffLabel: tx("Button label"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
+    handoffLabel: tx("“Talk to a person” button text"), handoffUrlLabel: tx("Contact link text"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
   };
   const order = Object.keys(labels);
   const at = (k) => (order.includes(k) ? order.indexOf(k) : order.length);
@@ -964,8 +978,9 @@ const CONFIG_PARTS = () => ({
   handoff: {
     enabled: [tx("Offer “Talk to a person”"), yesNo],
     message: [tx("Message shown to the person"), visitorValue("handoff")],
-    url: [tx("Contact link"), shownValue],
-    label: [tx("Button label"), shownValue],
+    url: [tx("Contact link address"), shownValue],
+    urlLabel: [tx("Contact link text"), (v) => (v ? String(v) : builtIn(tx("Contact page")))],
+    label: [tx("“Talk to a person” button text"), shownValue],
     agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
     confirm: [tx("Ask for confirmation before handing over to a person"), yesNo],
     waitMinutes: [tx("Maximum wait (minutes)"), shownValue],

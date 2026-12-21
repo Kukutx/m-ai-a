@@ -11,10 +11,12 @@ import {
   Session,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
-import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
+import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { availabilityText } from "../../runs/hours.js";
+import { teamNow } from "../../runs/handoff.js";
+import { listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
-import { publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
@@ -117,17 +119,25 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
       // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.
-      const hours = handoff.enabled ? await tenantOperatorHours(s.sql, widget.tenant_id) : null;
-      const now = new Date();
       // Within the hours, someone must also have the Inbox open (signed in to the console and active within minutes):
       // a team that is out shows as not available, while a request is still taken and waits as usual. Only whether.
-      const scheduled = hours ? hoursStatus(hours, now) : null;
-      const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(s.sql, widget.tenant_id)) : scheduled;
+      const now = new Date();
+      const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now) : null;
+      const hours = team?.hours ?? null;
+      const status = team?.status ?? null;
+      // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
+      const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
+      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now) : null;
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
               l,
-              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+              {
+                ...v,
+                // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
+                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l).teamCard } : {}) },
+                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
+              },
             ]),
           )
         : local.languages;
@@ -173,10 +183,15 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           enabled: handoff.enabled,
           url: handoff.url,
           label: local.assistant.handoffLabel,
+          // The contact link's own name (1.0.54): only when set, so the other configs are as before.
+          ...(local.assistant.handoffUrlLabel ? { urlLabel: local.assistant.handoffUrlLabel } : {}),
           ...(handoff.enabled
             ? { confirm: handoff.confirm!, waitMinutes: handoff.waitMinutes!, afterWait: handoff.afterWait!, phone: handoff.phone ?? null, email: handoff.email ?? null }
             : {}),
-          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null } } : {}),
+          // `recorded` (1.0.54): whether a request made now reaches the team (not outside the hours in contact mode).
+          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded: team!.recorded } } : {}),
+          // Only with groups (1.0.55), so the other configs are as before.
+          ...(groups.length ? { teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })) } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
         // What visitors see while paused; never when or by whom.

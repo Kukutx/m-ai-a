@@ -11,16 +11,19 @@
  * Visitors never see an API key's label (see operatorName).
  */
 import type { Context, Hono } from "hono";
-import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
+import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput } from "@m-ai-a/protocol";
+import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
+import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
 import { greetingFor } from "../../inbox/greeting.js";
+import { getTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
+import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
-import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -220,11 +223,16 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/release", tag: A, summary: "Hand the conversation back to the assistant",
       description:
         "With `resolve: true` (default) the handoff leaves the inbox; with false it goes back to the waiting queue. " +
-        "Either way the widget stops waiting and tells the visitor (`handoffEnded` on the conversation).",
+        "Either way the widget stops waiting and tells the visitor (`handoffEnded` on the conversation). " +
+        "1.0.55: with `ifHandledBy` (a console user's id, or null for nobody) it changes only a conversation still handled as the caller saw it; " +
+        "otherwise 409 `already_handled` with who handles it now.",
       auth: "admin", body: ReleaseRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const { conv, row } = await locked(c, async (tx, conv) => {
+        // Checked under the row's lock: someone other than the one the caller saw handles it now (a colleague took it,
+        // or an API key): theirs to close. One handed back meanwhile is closed as asked.
+        if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
         const [row] = await tx<ConversationRow[]>`
           UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
             handoff_resolved_at = ${body.resolve ? tx`now()` : null}, handoff_released_at = ${body.resolve ? null : tx`now()`},
@@ -237,5 +245,69 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       // Also when nobody had joined: the visitor is no longer waiting.
       if (conv.mode === "human" || handoffEnded(conv) !== handoffEnded(row!)) await announce(row!);
       return c.json(toAdminConversation(row!, true));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/conversations/{id}/transfer", tag: A, summary: "Move a request to another group",
+      description:
+        "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
+        "history (`/teams`) for the next group to read. Handled by a person, it leaves them and waits in that group's queue without a limit: the visitor " +
+        "reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
+        "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now.",
+      auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
+    },
+    async (c, { body }) => {
+      const actor = c.get("actor");
+      const { conv, row } = await locked(c, async (tx, conv) => {
+        // Checked under the row's lock, as release does: a colleague took it since the caller looked.
+        if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
+        const taken = conv.mode === "human";
+        const waiting = (await tx`SELECT 1 FROM conversations WHERE id = ${conv.id} AND ${tx.unsafe(VISITOR_WAITING)}`).length > 0;
+        if (!taken && !waiting) throw conflictBecause("this conversation has no open request to move", "not_open");
+        if ((conv.team_id ?? null) === body.teamId) throw badRequest("the request is already in this group", { reason: "same_team" });
+        const team = body.teamId ? await getTeam(tx, conv.tenant_id, body.teamId) : null;
+        if (body.teamId && !team) throw notFound("team");
+        const [from] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
+        // Handled by a person: it leaves them and waits again, from now, in the new group's queue (its place by the request's time).
+        const [row] = taken
+          ? await tx<ConversationRow[]>`
+              UPDATE conversations SET team_id = ${team?.id ?? null}, mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL,
+                assignee_name = NULL, assigned_at = NULL, handoff_transferred_at = now(), handoff_asked_at = now(), handoff_notified_at = now(),
+                handoff_wait_ended_at = NULL, updated_at = now()
+              WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`
+          : await tx<ConversationRow[]>`
+              UPDATE conversations SET team_id = ${team?.id ?? null}, handoff_notified_at = now(), updated_at = now()
+              WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`;
+        // No limit on the new wait: the request stays in that group's queue until someone answers or closes it.
+        if (taken) await endWait(tx, conv.id);
+        await logTeamEvent(tx, {
+          tenantId: conv.tenant_id,
+          conversationId: conv.id,
+          kind: "transferred",
+          team: team ? { id: team.id, name: team.name } : null,
+          from: from ?? null,
+          actor: { id: actor.type === "user" ? actor.id : null, name: actor.name ?? actor.email ?? actor.id },
+          note: body.note?.trim() || null,
+        });
+        return { conv, row: row! };
+      });
+      if (conv.mode === "human") {
+        await stopRuns(row.id);
+        await announce(row);
+      }
+      // The new group's members are alerted, as for a new request.
+      await queueOperatorAlert(sql, row, "request", s.log);
+      return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
+    });
+
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/{id}/teams", tag: A, summary: "What happened to a request's group",
+      description: "1.0.55. Oldest first: the group the assistant proposed, the one the visitor chose, and each move by a person with its note.",
+      auth: "admin", response: { status: 200, schema: z.array(TeamEvent) },
+    },
+    async (c) => {
+      const conv = await adminGetConversation(sql, c.get("tenantId"), param(c, "id"));
+      if (!conv) throw notFound("conversation");
+      return c.json(await teamEvents(sql, conv.tenant_id, conv.id));
     });
 }

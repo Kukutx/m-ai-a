@@ -354,6 +354,11 @@ export interface ConversationRow {
   handoff_wait_ended_at?: Date | null;
   /** When the wait ends if nobody joins (handoff_waits, read with waitExpiry); null: no limit. Absent where not read. */
   handoff_expires_at?: Date | null;
+  /** 091: the request's group (null: the general queue), and when it last moved to another while a person had it. */
+  team_id?: string | null;
+  handoff_transferred_at?: Date | null;
+  /** The group's id and name, where read with teamColumn (channelProvider reads it); absent where not read. */
+  team?: { id: string; name: string } | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -525,6 +530,7 @@ export function handoffOf(h: HandoffConfig): Assistant["handoff"] {
     afterWait: h.afterWait ?? "contacts",
     phone: h.phone ?? null,
     email: h.email ?? null,
+    urlLabel: h.urlLabel ?? null,
   };
 }
 
@@ -621,6 +627,10 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffAskedAt: isoOrNull(askedAt(r)),
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
+  // Whether the open request has a contact (1.0.54): only that, never the contact.
+  ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
+  // Moved to another group while a person had it (1.0.55): the visitor waits for that group; only where its name was read.
+  ...(visitorWaitingSince(r) && r.handoff_transferred_at && r.team !== undefined ? { handoffTransfer: { at: iso(r.handoff_transferred_at), team: r.team?.name ?? null } } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
@@ -698,7 +708,7 @@ export async function tenantOperatorHours(sql: Tx, tenantId: string): Promise<Op
 export const ONLINE_WITHIN = "3 minutes";
 
 /** The roles that answer in the Inbox (`conversations:reply`). */
-const REPLY_ROLES = Object.entries(ROLE_PERMISSIONS)
+export const REPLY_ROLES = Object.entries(ROLE_PERMISSIONS)
   .filter(([, p]) => p.includes("conversations:reply"))
   .map(([role]) => role);
 
@@ -874,7 +884,7 @@ export async function updateAssistant(
           ...patch.handoff,
           agentName: patch.handoff.agentName !== undefined ? patch.handoff.agentName : (current.handoff.agentName ?? null),
           messages: patch.handoff.messages ?? current.handoff.messages ?? {},
-          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email"]),
+          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel"]),
         })
       : current.handoff,
     followUps: patch.followUps ?? current.follow_ups,
@@ -1149,7 +1159,7 @@ export async function createConversation(
 /** Only the owning subject (same tenant + widget + subject) can see a conversation. */
 export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<ConversationRow | null> {
   const rows = await sql<ConversationRow[]>`
-    SELECT *, ${waitExpiry(sql)} FROM conversations
+    SELECT *, ${waitExpiry(sql)}, ${sql.unsafe(teamColumn("conversations"))} FROM conversations
     WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
       AND subject_id = ${owner.subjectId} AND deleted_at IS NULL`;
   return rows[0] ?? null;
@@ -1298,16 +1308,24 @@ export const threadOfSubject = (subjectId: string) => (subjectId.startsWith("cha
  * SQL: the provider of the channel a conversation `table` names came from (null for a website widget), as
  * channel_provider, and the person there: channel_name, channel_address.
  */
+/** The request's group as `team` ({ id, name }, null: the general queue), 1.0.55. Read with the channel columns. */
+export const teamColumn = (table: string) =>
+  `(SELECT json_build_object('id', tm.id, 'name', tm.name) FROM teams tm WHERE tm.tenant_id = ${table}.tenant_id AND tm.id = ${table}.team_id) AS team`;
+
 export const channelProvider = (sql: Tx, table = "c") =>
   sql.unsafe(
     `(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = ${table}.widget_id) AS channel_provider, ` +
       `(SELECT json_build_object('name', t.display_name, 'address', t.address) FROM channel_threads t ` +
-      `WHERE ${table}.subject_id LIKE 'channel:%' AND t.id = substr(${table}.subject_id, 9) AND t.widget_id = ${table}.widget_id) AS channel_person`,
+      `WHERE ${table}.subject_id LIKE 'channel:%' AND t.id = substr(${table}.subject_id, 9) AND t.widget_id = ${table}.widget_id) AS channel_person, ` +
+      teamColumn(table),
   );
 
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
 
-/** `contact`: with the person's name and address on a channel (for those who may reply to visitors). */
+/**
+ * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
+ * reply to visitors; the others see neither.
+ */
 export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({
   id: r.id,
   assistantId: r.assistant_id,
@@ -1322,7 +1340,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffReleasedAt: isoOrNull(r.handoff_released_at ?? null),
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
-  ...(r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
+  ...(contact && r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
   handoffEnded: handoffEnded(r),
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),
@@ -1334,6 +1352,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
     r.channel_provider && threadOfSubject(r.subject_id)
       ? { provider: r.channel_provider, threadId: threadOfSubject(r.subject_id)!, ...(contact ? { name: r.channel_person?.name ?? null, address: r.channel_person?.address ?? null } : {}) }
       : null,
+  ...(r.team !== undefined ? { team: r.team } : {}),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -1352,8 +1371,10 @@ export interface ConversationFilter {
   staleHours?: number | undefined;
   /** The sites the caller works on; null or absent: every site. */
   scope?: string[] | null | undefined;
-  /** With the person's name and address on a channel (toAdminConversation). */
+  /** With the person's name and address on a channel and the contact a visitor left (toAdminConversation). */
   contact?: boolean | undefined;
+  /** Only requests of these groups (1.0.55), and with `none` those of the general queue too. */
+  teams?: { ids: string[]; none: boolean } | undefined;
 }
 
 /** The organization's hours after which a request nobody took is unanswered (1.0.51). */
@@ -1380,6 +1401,7 @@ export function conversationWhere(sql: Tx, f: Omit<ConversationFilter, "handoff"
     ${siteScope(sql, f.scope)}
     ${f.widgetId ? sql`AND c.widget_id = ${f.widgetId}` : sql``}
     ${f.assistantId ? sql`AND c.assistant_id = ${f.assistantId}` : sql``}
+    ${f.teams ? sql`AND (c.team_id IN ${f.teams.ids.length ? sql(f.teams.ids) : sql`(NULL)`} ${f.teams.none ? sql`OR c.team_id IS NULL` : sql``})` : sql``}
     ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
 }
 

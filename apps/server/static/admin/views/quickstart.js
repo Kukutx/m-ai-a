@@ -4,9 +4,10 @@
 // widget with the same API calls as the separate pages, then shows the embed code.
 import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, installationLanguage, newAssistantTexts } from "../lib/languages.js";
-import { api, busySubmit, copyButton, errorNotice, guardUnsaved, h, modal, notice } from "../lib/ui.js";
+import { api, busySubmit, copyButton, errorNotice, formActions, guardUnsaved, h, modal, notice } from "../lib/ui.js";
 import { field } from "../lib/form.js";
 import { route } from "../lib/nav.js";
+import { me } from "../lib/auth.js";
 import { readinessBox } from "../lib/readiness.js";
 
 /** The language a template's texts are read in: templates have them in the console's languages, else English. */
@@ -69,16 +70,20 @@ export async function quickStart(signal) {
   // Listed in the console's language; what is created speaks the installation's (English when a template has none in it).
   await installation();
   const locale = templateLocale(installationLanguage() ?? LANG);
-  const [templates, own] = await Promise.all([
+  const [templates, own, existing] = await Promise.all([
     api("GET", `/assistant-templates?locale=${LANG}`).catch(() => []),
     locale === LANG ? null : api("GET", `/assistant-templates?locale=${locale}`).catch(() => null),
+    // null: not read now; a suggested name is checked again before Create.
+    api("GET", "/assistants").catch(() => null),
   ]);
   const ownOf = (t) => (t.id && own?.find((o) => o.id === t.id)) || t;
   // The language the template texts used are in (the console's when the other list could not be read).
   const textsLanguage = own ? locale : LANG;
   const choices = [...templates, { id: "", name: tx("Something else"), description: tx("Start with plain instructions and write your own."), assistant: null, widget: null }];
-  let picked = choices[0];
-  const radios = choices.map((t, i) =>
+  // Nothing chosen to start with: a template is the organization's own choice, and a radio chosen for the person is
+  // easily left as it is (GOV.UK: do not pre-select). The list has no generic template; «Something else» is the blank one.
+  let picked = null;
+  const radios = choices.map((t) =>
     h(
       "label",
       { class: "choice" },
@@ -86,7 +91,7 @@ export async function quickStart(signal) {
         type: "radio",
         name: "qs-template",
         value: t.id,
-        checked: i === 0,
+        required: true,
         onchange: () => {
           const before = picked;
           picked = t;
@@ -96,9 +101,17 @@ export async function quickStart(signal) {
       h("span", {}, h("strong", { text: t.name }), h("span", { class: "small muted", text: t.description })),
     ),
   );
-  const defaultName = (t) => (t.id ? ownOf(t).name : tx("Assistant"));
+  // A name another assistant has gets a number, so two quick setups of one template can be told apart in the list.
+  const taken = new Set((existing ?? []).map((a) => a.name));
+  const unique = (name) => {
+    if (!taken.has(name)) return name;
+    let n = 2;
+    while (taken.has(`${name} (${n})`)) n++;
+    return `${name} (${n})`;
+  };
+  const defaultName = (t) => unique(t?.id ? ownOf(t).name : tx("Assistant"));
   const f = {
-    website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: "https://www.example.com" }),
+    website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: tx("e.g. {0}", "https://www.example.com") }),
     name: h("input", { required: true, maxlength: 100, value: defaultName(picked) }),
   };
   const msg = h("div", { "aria-live": "polite" });
@@ -111,16 +124,35 @@ export async function quickStart(signal) {
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
+          // The browser asks for a choice first (required); this covers a form sent without its checks.
+          if (!picked) {
+            msg.replaceChildren(notice(tx("Choose what the assistant will help with."), true));
+            return radios[0].querySelector("input").focus();
+          }
           const s = site(f.website.value);
           if (f.website.value.trim() && !s) {
             msg.replaceChildren(notice(tx("That does not look like a web address. Try something like https://www.example.com."), true));
             return f.website.focus();
           }
+          // A suggested name is checked again: another setup may have taken it meanwhile, or the list was not read when
+          // the dialog opened. A new suggestion is shown, and Create used again, before anything is created.
+          if (!made.assistant && f.name.value === defaultName(picked)) {
+            for (const a of (await api("GET", "/assistants").catch(() => null)) ?? []) taken.add(a.name);
+            const fresh = defaultName(picked);
+            if (fresh !== f.name.value) {
+              f.name.value = fresh;
+              msg.replaceChildren(notice(tx("Another assistant has this name now. Suggested instead: {0}. Press Create to use it.", fresh)));
+              return f.name.focus();
+            }
+          }
           msg.replaceChildren(notice(tx("Creating…")));
           try {
             const result = await create(ownOf(picked), s, f.name.value.trim(), made, textsLanguage);
             clean();
-            form.replaceWith(done(result, s));
+            const shown = done(result, s);
+            form.replaceWith(shown);
+            // The focus on what the dialog says now, not left on the page behind it.
+            shown.querySelector(".notice")?.focus();
           } catch (err) {
             msg.replaceChildren(errorNotice(err));
             // The answers that went into what was created can no longer change.
@@ -136,7 +168,7 @@ export async function quickStart(signal) {
     step(2, field(tx("Address of your website (optional)"), f.website, tx("The assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later."))),
     step(3, field(tx("Name of the assistant"), f.name, tx("The chat's title."))),
     msg,
-    h("div", { class: "row end" }, submit),
+    formActions(submit),
   );
   if (signal?.aborted) return;
   const clean = guardUnsaved(form);
@@ -208,6 +240,10 @@ async function create(t, s, name, made, templateLanguage) {
         }
       : {}),
   });
+  // The template's word for groups (1.0.55: «Offices» for public services), while the organization has none: a word
+  // someone already uses stays. Not saved is no reason to stop: it is a setting on the groups page.
+  if (t.teams?.label && !me?.teams?.count && me?.teams?.label !== t.teams.label)
+    await api("PUT", "/team-settings", { label: t.teams.label }).then(() => me?.teams && (me.teams.label = t.teams.label), () => {});
   return { assistant, widget: widget.widget, snippet: widget.embedSnippet, sourceIds };
 }
 
@@ -216,7 +252,7 @@ function done(r, s) {
   return h(
     "div",
     { class: "qs-done" },
-    notice(tx("Your assistant is ready.")),
+    h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Your assistant is ready.") }),
     h(
       "ul",
       { class: "steps" },
@@ -232,7 +268,8 @@ function done(r, s) {
       { class: "row" },
       copyButton(r.snippet),
       h("a", { class: "btn", href: demo, target: "_blank", rel: "noopener", text: tx("Try it on a sample page") }),
-      h("a", { class: "btn", href: "#/assistants", onclick: () => document.querySelector("dialog[open]")?.close(), text: tx("Fine-tune the assistant") }),
+      // Opens the assistant just made; leaving the page closes this dialog (lib/ui.js, modal).
+      h("a", { class: "btn", href: `#/assistants?open=${encodeURIComponent(r.assistant.id)}`, text: tx("Fine-tune the assistant") }),
     ),
     h("h3", { text: tx("Readiness check") }),
     readinessBox(r.widget.id),

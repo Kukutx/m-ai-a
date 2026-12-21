@@ -795,7 +795,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "While the widget is paused a request is still taken (a person can help), and the webhook's `summary` is null (no model is called). " +
         "1.0.47: `proposalId` accepts the assistant's offer of a person (a message with `handoffProposed`; 400 for any other message): " +
         "the request takes its reason. A new wait (a new request, or back in the queue) ends at `expiresAt` unless a person joins, and " +
-        "every open tab gets `conversation.updated`.",
+        "every open tab gets `conversation.updated`. 1.0.55: `teamId`, the group chosen on the card (null: the general queue): its hours and its " +
+        "members decide whether someone can answer, and when nobody can, the result carries its `contacts`.",
       auth: "session",
       body: HandoffRequest,
       response: { status: 200, schema: HandoffResult },
@@ -827,6 +828,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           trigger: proposal ? "assistant" : "visitor",
           subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
           locales: [sess.locale, widget.default_locale],
+          // The group chosen on the card (1.0.55); absent: no card with groups was shown.
+          teamId: body.teamId,
+          proposalId: body.proposalId ?? null,
         },
       );
       return c.json(result);

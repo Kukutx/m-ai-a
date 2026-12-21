@@ -191,8 +191,9 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* The team's message keeps its own lines; a line in the visitor's language before it is small and grey, as notices are. */
 .ga-handoff>span{white-space:pre-line}
 .ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin-bottom:-4px}
-.ga-handoff a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
-.ga-handoff a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:3px;vertical-align:-.1em}
+/* The office's contacts look the same wherever they show (a notice, the card while nobody can answer; 1.0.54): compact, the name in the link colour, small icons. */
+:is(.ga-handoff,.ga-contacts) a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
+:is(.ga-handoff,.ga-contacts) a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:3px;vertical-align:-.1em}
 .ga-system{text-align:center;color:var(--ga-muted);font-size:var(--ga-fs-xs);margin:4px 0}
 .ga-msg-notice+.ga-welcome{padding-top:4px}
 /* The visitor's answer to an offer under the assistant's words: a row of its own, spaced as a notice between messages. */
@@ -209,9 +210,22 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-propose .ga-propose-line{margin-top:2px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}
 /* the answers one under the other, as wide as the card: easy to tap, and long labels in any language fit */
 .ga-propose .ga-confirm-row{flex-direction:column;margin-top:10px}
+.ga-propose .ga-propose-note{margin-top:8px}
+/* the office's contacts, the answers and the note under them as wide as the card, under its icon too: one left edge, a
+   value stays on one line as in a notice, and long labels fit (1.0.54) */
+.ga-propose :is(.ga-contacts,.ga-confirm-row,.ga-propose-note,.ga-team-pick){margin-inline-start:-38px}
+/* the groups to write to (1.0.55): their line, then one button each, name first and its marks under it, all starting at one
+   edge; a long name without spaces breaks over lines inside the card */
+.ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
+.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ga-teams .ga-btn>*{min-width:0;max-width:100%}
+.ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
+/* a list of rows to tap: 44 px and more on touch screens and phones, as the suggestions (1.0.55) */
+@media (pointer:coarse),(max-width:640px){.ga-propose .ga-teams .ga-btn{min-height:44px}}
+.ga-propose .ga-contacts{margin-top:8px}
 .ga-propose .ga-btn{min-height:40px}
 
-.ga-busy .ga-links{align-self:stretch;margin-top:2px}
+.ga-contacts{align-self:stretch;margin-top:2px;font-size:var(--ga-fs-sm)}
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 /* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset; on the visitor's side and
    at most as wide as the visitor's own message (the bubble's 85%), so a long one wraps there and every one ends at one edge;
