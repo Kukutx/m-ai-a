@@ -1,8 +1,9 @@
 /**
  * What the conversation event streams send as ids (1.0.55, lib/streamIds.ts): the visitor's stream, a request's stream
  * in the console and the inbox's stream send positions and event ids of the organization, never the installation's
- * event numbers; they resume from a position they wrote, refuse one of another organization, and the visitor's stream
- * still resumes from the number a widget before 1.0.55 kept, but only as one of the conversation's own events.
+ * event numbers; they resume from a position they wrote (also before SECRET_KEY changed), refuse one of another
+ * organization, and the visitor's stream still resumes from the number a widget before 1.0.55 kept, but only as one of
+ * the conversation's own events written before this version first started.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -27,7 +28,7 @@ describe("stream ids", () => {
 
   it("a position reads back only for its organization, and two of the same place look unrelated", () => {
     const a = ids.position("ten_a", 123456);
-    expect(a).toMatch(/^[\w-]{48}$/);
+    expect(a).toMatch(/^p1[\w-]{48}$/);
     expect(ids.read("ten_a", a)).toBe(123456);
     expect(ids.read("ten_a", ids.position("ten_a", 0))).toBe(0);
     // Written anew each time: nothing tells whether the stream moved between two.
@@ -39,7 +40,28 @@ describe("stream ids", () => {
       const changed = a.slice(0, i) + (a[i] === "A" ? "B" : "A") + a.slice(i + 1);
       expect(ids.read("ten_a", changed), changed).toBeNull();
     }
-    for (const no of [undefined, null, "", "123456", "-1", a.slice(1), `${a}A`, "x".repeat(48)]) expect(ids.read("ten_a", no)).toBeNull();
+    for (const no of [undefined, null, "", "123456", "-1", a.slice(1), a.slice(2), `${a}A`, `p1${"x".repeat(48)}`, `p2${a.slice(2)}`]) expect(ids.read("ten_a", no)).toBeNull();
+  });
+
+  it("no position reads as a number on a server before 1.0.55, which takes Last-Event-ID as one", () => {
+    for (let i = 0; i < 2000; i++) {
+      const p = ids.position("ten_a", i);
+      expect(Number.parseInt(p, 10), p).toBeNaN();
+    }
+  });
+
+  it("reads positions written with a previous SECRET_KEY, and writes with the current one", () => {
+    const before = streamIds("the-key-before-the-rotation-0123456789ab");
+    const old = before.position("ten_a", 77);
+    const rotated = streamIds(SECRET_KEY, ["the-key-before-the-rotation-0123456789ab"]);
+    expect(rotated.read("ten_a", old)).toBe(77);
+    expect(rotated.read("ten_b", old)).toBeNull();
+    expect(ids.read("ten_a", old)).toBeNull();
+    const fresh = rotated.position("ten_a", 78);
+    expect(ids.read("ten_a", fresh)).toBe(78);
+    expect(before.read("ten_a", fresh)).toBeNull();
+    // Event ids stay on the current key: the same as without previous keys.
+    expect(rotated.event("ten_a", 5)).toBe(ids.event("ten_a", 5));
   });
 
   it("an event's id is the same each time, of its organization only, and no number", () => {
@@ -192,7 +214,7 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
       // The ready line and both events.
       expect(f.length, name).toBeGreaterThanOrEqual(3);
       for (const x of f) {
-        expect(x.id, name).toMatch(/^[\w-]{48}$/);
+        expect(x.id, name).toMatch(/^p1[\w-]{48}$/);
         if (!x.event) continue;
         expect(typeof x.data!.id, name).toBe("string");
         expect(x.data!.id, name).not.toMatch(/^\d+$/);
@@ -227,19 +249,29 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     expect(eventIds(await frames(after, (f) => f.filter((x) => x.event).length >= 2, 5000))).toEqual([ids.event(here.tenant, first), ids.event(here.tenant, second)]);
   });
 
-  it("goes on from the number a widget before 1.0.55 kept, only as one of the conversation's own events", async () => {
+  it("goes on from the number a widget before 1.0.55 kept, only as one of the conversation's own events from before the upgrade", async () => {
     const c = await visitor(here);
     const elsewhere = await visitor(there);
+    const sibling = await visitor(here);
     const first = await event(c.id);
     const theirs = await event(elsewhere.id);
+    const neighbour = await event(sibling.id);
     const second = await event(c.id);
+    // This version first started here: the numbers so far are the only ones an older server could have given.
+    await sql`INSERT INTO instance_settings (key, value) VALUES ('stream-numbers-until', jsonb_build_object('id', ${second}::bigint))
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    const third = await event(c.id);
+    const fourth = await event(c.id);
+    const E = (n: number) => ids.event(here.tenant, n);
     const visitorFrom = async (from: string, ms: number, events = 1) =>
       eventIds(await frames(await req("GET", `/v1/conversations/${c.id}/events`, { token: c.token, headers: { "last-event-id": from } }), (f) => f.filter((x) => x.event).length >= events, ms));
-    expect(await visitorFrom(String(first), 5000)).toEqual([ids.event(here.tenant, second)]);
+    expect(await visitorFrom(String(first), 5000, 3)).toEqual([E(second), E(third), E(fourth)]);
+    expect(await visitorFrom(String(second), 5000, 2)).toEqual([E(third), E(fourth)]);
     // Its start, as a widget kept it for a conversation without events.
-    expect(await visitorFrom("0", 5000, 2)).toEqual([ids.event(here.tenant, first), ids.event(here.tenant, second)]);
-    // Any other number is no position: new events only.
-    for (const n of [theirs, first - 1, first + 1, second + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
+    expect(await visitorFrom("0", 5000, 4)).toEqual([E(first), E(second), E(third), E(fourth)]);
+    // Any other number is no position, new events only: another organization's event, one of another conversation of
+    // the same organization, none, and the conversation's own written after the upgrade (no older server gave it).
+    for (const n of [theirs, neighbour, first - 1, first + 1, third, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
     // The console's streams came with 1.0.55: no number at all.
     const got = await sent(
       {
@@ -267,5 +299,33 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     // The same place written for this organization is taken (the test would pass on a stream that never resumes).
     const own = await sent(open(c, ids.position(here.tenant, 0)), (f) => f.some((x) => x.event), 5000);
     for (const [name, f] of Object.entries(own)) expect(eventIds(f).length, name).toBeGreaterThan(0);
+  });
+
+  it("goes on from a position written before SECRET_KEY changed, as SECRET_KEY_PREVIOUS lists it", async () => {
+    const c = await visitor(here);
+    const res = await req("GET", `/v1/conversations/${c.id}/events`, { token: c.token });
+    expect(res.status).toBe(200);
+    const first = await event(c.id);
+    const before = (await frames(res, (f) => f.some((x) => x.event), 5000)).find((x) => x.event)!.id!;
+    const second = await event(c.id);
+    // The same database, served after the rotation: a new key, the old one listed as previous.
+    const rotated = (previous: string) =>
+      createServices(
+        loadConfig({ SECRET_KEY: "the-new-secret-key-of-the-rotation-0123", SECRET_KEY_PREVIOUS: previous, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" }),
+        { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) },
+      );
+    const resumed = async (services: Services) => {
+      try {
+        const r = await createApp(services).request(`/v1/conversations/${c.id}/events`, { headers: { origin: ORIGIN, authorization: `Bearer ${c.token}`, "last-event-id": before } });
+        expect(r.status).toBe(200);
+        return eventIds(await frames(r, (f) => f.some((x) => x.event), 2500));
+      } finally {
+        await services.executor.shutdown(1000);
+      }
+    };
+    // Only what came after it (the visitor's session also comes through the rotation); without the previous key the
+    // position reads as none (the unit test above).
+    expect(await resumed(rotated(SECRET_KEY))).toEqual([streamIds("the-new-secret-key-of-the-rotation-0123").event(here.tenant, second)]);
+    expect(first).toBeLessThan(second);
   });
 });

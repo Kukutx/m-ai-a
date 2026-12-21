@@ -118,7 +118,7 @@ test("after a drop the request open goes on from the last event read", async ({ 
     },
     { id: v.id, key: seed().adminKey },
   );
-  expect(last).toMatch(/^[\w-]{48}$/);
+  expect(last).toMatch(/^p1[\w-]{48}$/);
   // The first stream says where it starts and ends at once (a drop); the next ones reach the server.
   const asked = [];
   await page.route(`**/v1/admin/conversations/${v.id}/events`, async (route) => {

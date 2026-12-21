@@ -33,7 +33,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
   const ME = "Admin: my account";
   const deps: AlertDeps = { sql, log: s.log, cfg, key: s.secretsKey };
-  const ids = streamIds(cfg.SECRET_KEY);
+  const ids = streamIds(cfg.SECRET_KEY, cfg.SECRET_KEY_PREVIOUS);
 
   /** The signed-in person who may answer, and their sign-in; alerts are not for API keys or other roles. */
   const person = (c: Context<AppEnv>) => {

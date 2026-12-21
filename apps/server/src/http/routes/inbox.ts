@@ -144,7 +144,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   const follows = new Map<string, number>();
-  const ids = streamIds(s.cfg.SECRET_KEY);
+  const ids = streamIds(s.cfg.SECRET_KEY, s.cfg.SECRET_KEY_PREVIOUS);
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/events", tag: A, summary: "Follow a conversation (Server-Sent Events)",
       description:

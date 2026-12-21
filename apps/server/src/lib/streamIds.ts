@@ -5,15 +5,21 @@
  * - a position (the SSE `id:`, sent back as Last-Event-ID): where the stream goes on from. It is written anew each time,
  *   so two positions never tell whether anything happened between them, and it reads back only for the organization it
  *   was written for: one of another organization, changed or made up reads as none.
- * Both come from SECRET_KEY: a new key makes the positions written before read as none (a stream then starts with new
- * events only, as without Last-Event-ID).
+ * Both come from SECRET_KEY. Positions are written with it and read with it or a key of SECRET_KEY_PREVIOUS, so a
+ * rotation keeps the streams that resume across it.
  */
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import type { Sql } from "../db/pool.js";
 import { deriveKey } from "./crypto.js";
 
 const IV = 12;
 const TAG = 16;
-const POSITION = /^[A-Za-z0-9_-]{48}$/;
+/**
+ * Every position starts with it (format 1). Never a digit: a server before 1.0.55, which reads Last-Event-ID as a number,
+ * reads a position as none (new events only) during a rolling update or after a rollback, not as an event number.
+ */
+const PREFIX = "p1";
+const POSITION = /^p1([A-Za-z0-9_-]{48})$/;
 
 export interface StreamIds {
   /** The id of an event in the data the streams send. */
@@ -24,9 +30,20 @@ export interface StreamIds {
   read(tenantId: string, position: string | null | undefined): number | null;
 }
 
-export function streamIds(secret: string): StreamIds {
+export function streamIds(secret: string, previous: readonly string[] = []): StreamIds {
   const sealing = deriveKey(secret, "stream-positions");
+  const readable = [sealing, ...previous.map((k) => deriveKey(k, "stream-positions"))];
   const naming = deriveKey(secret, "stream-event-ids");
+  const open = (key: Buffer, raw: Buffer, tenantId: string): bigint | null => {
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV), { authTagLength: TAG });
+      decipher.setAAD(Buffer.from(tenantId, "utf8"));
+      decipher.setAuthTag(raw.subarray(IV + 8));
+      return Buffer.concat([decipher.update(raw.subarray(IV, IV + 8)), decipher.final()]).readBigUInt64BE();
+    } catch {
+      return null;
+    }
+  };
   return {
     event: (tenantId, id) => createHmac("sha256", naming).update(`${tenantId}\n${id}`).digest().subarray(0, 16).toString("base64url"),
     position(tenantId, at) {
@@ -35,20 +52,38 @@ export function streamIds(secret: string): StreamIds {
       cipher.setAAD(Buffer.from(tenantId, "utf8"));
       const n = Buffer.alloc(8);
       n.writeBigUInt64BE(BigInt(Math.max(0, Math.trunc(at))));
-      return Buffer.concat([iv, cipher.update(n), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+      return PREFIX + Buffer.concat([iv, cipher.update(n), cipher.final(), cipher.getAuthTag()]).toString("base64url");
     },
     read(tenantId, position) {
-      if (!position || !POSITION.test(position)) return null;
-      const raw = Buffer.from(position, "base64url");
-      try {
-        const decipher = createDecipheriv("aes-256-gcm", sealing, raw.subarray(0, IV), { authTagLength: TAG });
-        decipher.setAAD(Buffer.from(tenantId, "utf8"));
-        decipher.setAuthTag(raw.subarray(IV + 8));
-        const n = Buffer.concat([decipher.update(raw.subarray(IV, IV + 8)), decipher.final()]).readBigUInt64BE();
-        return n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
-      } catch {
-        return null;
+      const body = position ? POSITION.exec(position)?.[1] : undefined;
+      if (!body) return null;
+      const raw = Buffer.from(body, "base64url");
+      for (const key of readable) {
+        const n = open(key, raw, tenantId);
+        if (n !== null) return n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
       }
+      return null;
     },
+  };
+}
+
+/** Where the newest event number is kept when this version first starts (instance_settings). */
+const NUMBERS_UNTIL = "stream-numbers-until";
+
+/**
+ * The visitor's stream takes the event number a widget before 1.0.55 kept, until 1.0.58 (by then every such number has
+ * aged out: events are kept 7 days), and only up to the newest event when this version first started: the only numbers
+ * an older server could have given. Recorded once, at the first start; the function answers that number.
+ */
+export function numbersBefore(sql: Sql): () => Promise<number> {
+  const recorded = Promise.resolve(
+    sql`INSERT INTO instance_settings (key, value)
+      SELECT ${NUMBERS_UNTIL}, jsonb_build_object('id', coalesce(max(id), 0)) FROM conversation_events
+      ON CONFLICT (key) DO NOTHING`,
+  ).catch(() => {});
+  return async () => {
+    await recorded;
+    const [row] = await sql<{ id: string | null }[]>`SELECT value->>'id' AS id FROM instance_settings WHERE key = ${NUMBERS_UNTIL}`;
+    return Number(row?.id ?? 0) || 0;
   };
 }

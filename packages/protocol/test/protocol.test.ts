@@ -221,8 +221,9 @@ describe("protocol", () => {
   it("says how a request for a person ended, absent from older servers", () => {
     const updated = (conversation: object, id: unknown = "0sBq2nXbVf3kLm9tRw1yZA") =>
       ConversationEvent.safeParse({ id, conversationId: "conv_1", ts: "2026-01-01T00:00:00Z", type: "conversation.updated", data: { conversation: { id: "conv_1", title: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", ...conversation } } });
-    // The event's own id is an opaque string since 1.0.55.
-    expect(updated({}, 1).success).toBe(false);
+    // The event's own id: an opaque string since 1.0.55, a number from older servers.
+    expect(updated({}, 1).success).toBe(true);
+    for (const no of ["", 0, -1, 1.5, "x".repeat(65)]) expect(updated({}, no).success).toBe(false);
     expect(updated({ mode: "assistant", handoffEnded: "resolved" }).success).toBe(true);
     expect(updated({ mode: "assistant", handoffEnded: "released" }).success).toBe(true);
     expect(updated({ handoffEnded: null }).success).toBe(true);
