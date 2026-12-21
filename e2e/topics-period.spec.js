@@ -1,5 +1,5 @@
 // Insights' topics follow the period chosen: the analysis of that period, or the latest one with a line saying which period it covers.
-import { expect, seed, signIn, test } from "./helpers.js";
+import { expect, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -34,6 +34,16 @@ async function unusedPeriods(request) {
 
 test("the topics show the analysis of the period chosen, or say which period they cover", async ({ page }) => {
   const [first, second] = await unusedPeriods(page.request);
+  try {
+    await periods(page, first, second);
+  } finally {
+    // Its analyses quote visitors' questions on every period's Insights page: other specs on this database find them
+    // there (a row with a question they asked), so they go, whatever happened.
+    await withTestDatabase((sql) => sql`DELETE FROM topic_reports WHERE days IN ${sql([first, second])}`);
+  }
+});
+
+async function periods(page, first, second) {
   await analysis(page.request, first);
   await signIn(page);
   const card = page.locator("section.page:not(.pending) .card", { has: page.getByRole("heading", { name: "Topics", exact: true }) });
@@ -76,4 +86,4 @@ test("the topics show the analysis of the period chosen, or say which period the
   await choose(first);
   await expect(other).toHaveCount(0);
   await expect(range).toHaveText(firstRange);
-});
+}
