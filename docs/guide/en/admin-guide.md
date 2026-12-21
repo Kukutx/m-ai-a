@@ -511,7 +511,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 1. the assistant offers the handoff (**Assistants → Edit → Human handoff**), with a message that sets expectations (for example when someone will answer), a **Maximum wait** your team can keep, and a **Contact link**, **Office phone** or **Office e-mail** for times when nobody is available (visitors get them when nobody joins in time);
 2. the people who answer have the **Agent** role (or **Owner** / **Admin**): **Editor** and **Analyst** can read the Inbox but not answer;
-3. someone keeps the Inbox open during opening hours: requests appear there only, with no e-mail (unless technical support connects a help desk through webhooks). Above the list you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: they work only in that browser, while the console is open in a tab;
+3. someone keeps the Inbox open during opening hours, or the office gets an e-mail when someone waits and nobody has the console open ([E-mail to the office](#e-mail-to-the-office)); technical support can also connect a help desk through webhooks. Above the list you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: they work only in that browser, while the console is open in a tab;
 4. the **Team name people see** is set if your organization prefers a team name to personal names.
 
 A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the person waited. On a website's chat a reply still reaches the person while their chat is open, and the reply box says so; on a messaging channel the reply goes out on that channel, as the line above the reply box says.
@@ -524,6 +524,19 @@ A request that ends without a person leaves **Waiting** and is listed under **Re
 - choose **When a visitor asks for a person outside these hours**: **Show the contacts** (nothing reaches the team; the visitor reads that nobody is available now, when the team is back, and the contacts of the assistant's handoff settings; **Message outside hours** replaces the built-in text) or **Record the request** (it waits in the Inbox without a **Maximum wait**, marked **Left outside hours**, and the visitor reads when the team is back and that it will answer there).
 
 The page says whether the team is available now. The widget's start screen shows it to visitors ("Someone from the team is available until 17:00.", "The team is back tomorrow at 9:00."), with a green or grey dot, also on the person button; widgets show a change within about a minute. Within the hours, the widget says someone is available only while someone who answers in the Inbox (an owner, admin or agent) has the console open (used in the last 3 minutes; signing out counts at once); otherwise it shows "Nobody from the team is available right now.". Then neither the assistant nor the widget offers a person: the card says that nobody is available, shows the office's contacts and offers **Leave my request for the team**, which records the request and tells the visitor that the team will answer there when someone is available, with no time; a note under the card's buttons says so before it is pressed. Such a request has no **Maximum wait (minutes)**: it waits in the Inbox until someone answers or closes it. **Continue with the assistant** records nothing. Outside the hours with **Show the contacts**, the visitor gets the contacts at once, with no card to confirm. While a person answers, the chat's footer says so in place of the widget's AI notice (the assistant's own **Disclaimer** stays, after it). Visitors are never told who is online. Outside hours the Inbox shows a line above the list with the next opening.
+
+### E-mail to the office
+
+At the bottom of **Operator hours**, **E-mail to the office** tells your office's mailbox when someone waits for a person and nobody sees it. It stays off until you enter an address.
+
+- **Addresses**: one per line, up to ten (the office's mailbox, for example). Empty: no e-mail.
+- An e-mail goes when someone has waited 30 seconds and nobody who answers in the Inbox has the console open (the same rule as the widget's green dot), and when someone leaves a contact, even with someone online.
+- **Reminder if nobody takes the request**: one more e-mail, once, if the request still waits (by default 15 minutes after the wait started; from 5 minutes to 4 hours, or **No reminder**). Not for requests left outside hours.
+- Requests close together come in one e-mail, at most one every 2 minutes. A request taken, closed, handed back or cancelled before its e-mail sends none. Requests already waiting when you enter the first address are not mailed about.
+- The e-mail names the channel, the time and a link to the request in the Inbox. It **never** holds what the person wrote or their details, not even the contact they left: those are read in the console only. It is in the language of the console's other e-mails.
+- **Send a test e-mail** sends one to the saved addresses.
+
+When the page says this server does not send e-mail, the addresses are saved but nothing goes out until whoever runs the server sets up e-mail. Only owners and admins can change it; each change and each test is in the **Audit log**.
 
 ## Quality tests
 

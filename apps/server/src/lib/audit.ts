@@ -45,6 +45,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /model-connections/models": "model-connections.list-models",
   "POST /sources/test-api": "sources.test",
   "POST /sources/test-feed": "sources.test",
+  // A test e-mail to the office's saved addresses (1.0.55).
+  "POST /handoff-mail/test": "handoff-mail.test",
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
