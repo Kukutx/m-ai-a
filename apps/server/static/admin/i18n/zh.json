@@ -641,6 +641,7 @@
 "key not readable": "密钥无法读取",
 "Not used until its key is entered again": "重新输入密钥之前不会使用",
 "Headers not readable: enter them again.": "请求头无法读取：请重新输入。",
+"Not called: the arguments do not match the action's parameters.": "未调用：参数与该操作的参数定义不符。",
 "Client secret not readable: enter it again.": "客户端密钥无法读取：请重新输入。",
 "Signing secret not readable: rotate it.": "签名密钥无法读取：请轮换密钥。",
 "Identity secret not readable: rotate it and give the new one to your site.": "身份密钥无法读取：请轮换密钥，并把新密钥交给你的网站。",

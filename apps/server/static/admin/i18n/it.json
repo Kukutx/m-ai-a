@@ -641,6 +641,7 @@
 "key not readable": "chiave non leggibile",
 "Not used until its key is entered again": "Non usato finché la chiave non viene inserita di nuovo",
 "Headers not readable: enter them again.": "Intestazioni non leggibili: inseriscile di nuovo.",
+"Not called: the arguments do not match the action's parameters.": "Non chiamata: gli argomenti non corrispondono ai parametri dell'azione.",
 "Client secret not readable: enter it again.": "Segreto client non leggibile: inseriscilo di nuovo.",
 "Signing secret not readable: rotate it.": "Segreto di firma non leggibile: rigeneralo.",
 "Identity secret not readable: rotate it and give the new one to your site.": "Segreto di identità non leggibile: rigeneralo e comunica quello nuovo al tuo sito.",

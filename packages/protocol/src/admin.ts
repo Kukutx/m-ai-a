@@ -2759,9 +2759,10 @@ export const ActionTestResult = z.object({
   /**
    * Why it was not called: `secret_unreadable` (1.0.43), its saved headers cannot be read; `placeholder_in_host`
    * (1.0.45), its address takes its scheme, host or port from the arguments (saved before that was refused);
-   * `secret_origin_changed` (1.0.45), the arguments would take its saved headers to another site.
+   * `secret_origin_changed` (1.0.45), the arguments would take its saved headers to another site; `invalid_arguments`
+   * (1.0.55), the arguments do not match its parameters, as an assistant's run checks them.
    */
-  code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed"]).optional(),
+  code: z.enum(["secret_unreadable", "placeholder_in_host", "secret_origin_changed", "invalid_arguments"]).optional(),
 });
 
 // ---------------------------------------------------------------------------
