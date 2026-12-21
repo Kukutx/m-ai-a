@@ -298,6 +298,11 @@ const EnvSchema = z.object({
   /** Directory holding the built widget files. */
   WIDGET_DIST_DIR: z.string().optional(),
   /**
+   * Directory holding the user guides (docs/guide: `it/`, `en/`), which the console's help assistant answers from and
+   * whose `it/novita.md` gives the update notice. Default: the repository's docs/guide; the image has them in /app/guide.
+   */
+  GUIDE_DIR: z.string().optional(),
+  /**
    * Enables the platform API (`/v1/platform/*`: create, suspend and delete
    * tenants) for this bearer token. Unset = the platform API does not exist.
    */

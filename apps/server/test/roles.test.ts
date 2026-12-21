@@ -74,6 +74,11 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/mcp-servers/{id}/tools",
   "GET /v1/admin/me",
   "GET /v1/admin/me/security",
+  // The console's help (1.0.55): the shipped user guide and an answer from it, and the notes of the version installed.
+  "GET /v1/admin/help/search",
+  "POST /v1/admin/help/ask",
+  "GET /v1/admin/me/whats-new",
+  "POST /v1/admin/me/whats-new/seen",
   // Each person's own sign-in (password, second factor, sessions): every role, viewers included.
   "PUT /v1/admin/me/password",
   // The name visitors see when the person answers (1.0.51).
@@ -201,6 +206,7 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     if (rel === "/widgets/{id}/channel") out = `/widgets/${id("channel")}/channel`;
     const query: Record<string, string> = {
       "/assistants/{id}/search": "?q=carta",
+      "/help/search": "?q=carta",
       "/model-connections/location": "?provider=openai-compatible&baseUrl=https%3A%2F%2Fapi.example.com%2Fv1",
       "/overview": "?days=7&tz=Europe%2FRome",
       "/capacity": "?days=7&tz=Europe%2FRome",

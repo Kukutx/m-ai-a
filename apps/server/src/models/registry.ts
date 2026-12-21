@@ -515,6 +515,8 @@ export class ModelRegistry {
   private readonly tenantId: string | null = null;
   /** Set on the view returned by extractiveOnly(). */
   private readonly builtinOnly: boolean = false;
+  /** Set on the view returned by ownConnections(). */
+  private readonly ownOnly: boolean = false;
   /** Set on the view returned by callsWithin(). */
   private readonly callLimit: PrivacyClass = "external";
   /** The registry itself (views share its state). */
@@ -589,6 +591,15 @@ export class ModelRegistry {
    */
   extractiveOnly(): ModelRegistry {
     return Object.create(this, { builtinOnly: { value: true } }) as ModelRegistry;
+  }
+
+  /**
+   * This tenant view with only the models its admins connected in the console, for every alias, in their order: never
+   * the server's own deployments, nor the quotes-only mode. For calls that must go to the organisation's own connection
+   * (the console's help assistant). Without connections (or on the registry itself) no alias has a model.
+   */
+  ownConnections(): ModelRegistry {
+    return Object.create(this, { ownOnly: { value: true } }) as ModelRegistry;
   }
 
   /**
@@ -677,6 +688,10 @@ export class ModelRegistry {
 
   /** Deployment ids for the alias without a saved order: the tenant's own first, then the server's. */
   private usualIds(alias: string): string[] | undefined {
+    if (this.ownOnly) {
+      const ids = this.tenantId ? this.tenantDeploymentIds.get(this.tenantId) : undefined;
+      return ids?.length ? [...ids] : undefined;
+    }
     const mine = this.tenantId ? this.tenantAliases.get(this.tenantId) : undefined;
     const own = mine ? ownEntry(mine, alias) : undefined;
     const base = ownEntry(this.file.aliases, alias);
