@@ -381,6 +381,7 @@ export function toCitation(s: SourcePassage): Citation {
     ...(s.modified || s.published ? { date: s.modified ?? s.published ?? null } : {}),
     ...(s.verified ? { verified: true } : {}),
     ...(s.official ? { official: s.official } : {}),
+    ...(s.law?.asked?.length ? { commi: s.law.asked } : {}),
   };
 }
 

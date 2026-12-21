@@ -886,7 +886,7 @@ describe("a follow-up keeps the law the last answer relied on", () => {
     expect(linkedRequest("https://example.com/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art3")).toBeNull();
   });
 
-  it("takes the articles the latest of the last two answers cited, with the commi it named or its passage began with", () => {
+  it("takes the articles the previous answer cited for a follow-up; a citation stored without its commi, with those it named or its passage began with", () => {
     const turns: EarlierTurn[] = [
       { role: "user", content: "Cos'è il preavviso di rigetto?" },
       { role: "assistant", content: "Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [1].", citations: [{ url: LINK_10BIS, snippet: "1. Nei procedimenti", official: "normattiva.it" }] },
@@ -901,23 +901,27 @@ describe("a follow-up keeps the law the last answer relied on", () => {
       },
       { role: "user", content: "E le pertinenze?" },
     ];
-    expect(earlierLawRequests(p, turns, { links: false })).toEqual([{ act: { kind: "legge", number: "160", year: 2019 }, article: "1", annex: null, commi: ["741", "740"] }]);
-    // The last answer relied on none: the one before it still counts; two answers back, no more.
+    const question = "E per i box?";
+    expect(earlierLawRequests(p, turns, { links: false, question })).toEqual([{ act: { kind: "legge", number: "160", year: 2019 }, article: "1", annex: null, commi: ["741", "740"] }]);
+    // The previous answer relied on none: nothing is carried from the one before it.
     const plain: EarlierTurn = { role: "assistant", content: "L'ufficio è aperto dalle 9 [1].", citations: [{ url: "https://comune.example/orari", snippet: "Orari", official: undefined }] };
-    expect(earlierLawRequests(p, [...turns, plain], { links: false })).toHaveLength(1);
-    expect(earlierLawRequests(p, [...turns, plain, plain], { links: false })).toEqual([]);
+    expect(earlierLawRequests(p, [...turns, plain, { role: "user", content: "E il sabato?" }], { links: false, question })).toEqual([]);
   });
 
   it("reads links in an answer's text only for a conversation given as text", () => {
-    const turns: EarlierTurn[] = [{ role: "assistant", content: `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([art. 10-bis](${LINK_10BIS})).` }];
-    expect(earlierLawRequests(p, turns, { links: false })).toEqual([]);
-    expect(earlierLawRequests(p, turns, { links: true })).toEqual([{ act: { kind: "legge", number: "241", year: 1990 }, article: "10-bis", annex: null, commi: [] }]);
+    const turns: EarlierTurn[] = [
+      { role: "user", content: "Cos'è il preavviso di rigetto?" },
+      { role: "assistant", content: `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([art. 10-bis](${LINK_10BIS})).` },
+    ];
+    const question = "E quanto tempo ho?";
+    expect(earlierLawRequests(p, turns, { links: false, question })).toEqual([]);
+    expect(earlierLawRequests(p, turns, { links: true, question })).toEqual([{ act: { kind: "legge", number: "241", year: 1990 }, article: "10-bis", annex: null, commi: [] }]);
   });
 
-  it("reads them again among the answer's sources, with the law note; none when the database does not answer in time", async () => {
+  it("reads them again among the answer's sources, with the law note; one the database does not give in time is said, not added", async () => {
     const f = fakeNormattiva({ texts: { [L241_3]: fx("api-l241-1990-art3.json") } });
     const sources: SourcePassage[] = [OWN_OFFICE];
-    const note = await carryEarlierLaw({ provider: provider(f), log: createLogger("silent") }, { sources, signal: new AbortController().signal, language: "it" }, [ask(L241_3)]);
+    const { note } = await carryEarlierLaw({ provider: provider(f), log: createLogger("silent") }, { sources, signal: new AbortController().signal, language: "it" }, [ask(L241_3)]);
     expect(sources).toHaveLength(2);
     expect(sources[1]).toMatchObject({ index: 2, official: "normattiva.it", law: { actKey: "legge:241:1990", article: "3" } });
     expect(note).toContain("[2]");
@@ -929,7 +933,9 @@ describe("a follow-up keeps the law the last answer relied on", () => {
     const hanging: NormattivaFetch = (req) => new Promise((_, reject) => req.signal?.addEventListener("abort", () => reject(req.signal!.reason)));
     const none: SourcePassage[] = [OWN_OFFICE];
     const slow = normattivaProvider({ fetch: hanging, spacing: new Spacing(0) });
-    expect(await carryEarlierLaw({ provider: slow, log: createLogger("silent") }, { sources: none, signal: new AbortController().signal, language: "it", waitMs: 50 }, [ask(L241_3)])).toBe("");
+    const late = await carryEarlierLaw({ provider: slow, log: createLogger("silent") }, { sources: none, signal: new AbortController().signal, language: "it", waitMs: 50 }, [ask(L241_3)]);
+    expect(late.passages).toEqual([]);
+    expect(late.note).toContain("legge 241/1990, art. 3: not read again now (the database of laws did not answer in time)");
     expect(none).toEqual([OWN_OFFICE]);
   });
 });
