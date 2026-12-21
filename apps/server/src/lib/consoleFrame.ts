@@ -18,9 +18,9 @@ import {
   type FrameImageSlot,
 } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { imageProblem, type LogoImage } from "./brand.js";
+import { imageProblem, pictureWithoutMetadata, type LogoImage } from "./brand.js";
 import { badRequest } from "./errors.js";
-import { readInstanceSetting, visibleSaver, writeInstanceSetting, type StoredSetting } from "./instanceSettings.js";
+import { readInstanceSetting, savedByOperator, visibleSaver, writeInstanceSetting, type StoredSetting } from "./instanceSettings.js";
 import { iso } from "./time.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -123,6 +123,21 @@ export function checkFramePatch(current: StoredFrame, patch: ConsoleFramePatch):
   if (details.length) throw badRequest("invalid body", details);
 }
 
+/** A change's pictures as they are kept and served, without their metadata (pictureWithoutMetadata); 400 for one with nothing left to draw. */
+function picturesWithoutMetadata(patch: ConsoleFramePatch): ConsoleFramePatch {
+  const out: ConsoleFramePatch = { ...patch };
+  const details: { path: string; message: string; code: "custom"; reason: string }[] = [];
+  for (const slot of FRAME_IMAGE_SLOTS) {
+    const value = patch[slot];
+    if (!value) continue;
+    const kept = pictureWithoutMetadata(value);
+    if (kept) out[slot] = kept;
+    else details.push({ path: slot, message: "is damaged or has too many pixels to show", code: "custom", reason: "image_invalid" });
+  }
+  if (details.length) throw badRequest("invalid body", details);
+  return out;
+}
+
 export interface StoredConsoleFrame extends Omit<StoredSetting, "value"> {
   frame: StoredFrame;
 }
@@ -147,8 +162,9 @@ export async function writeConsoleFrame(
   const write = async (tx: Tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`instance-settings:${KEY}`}, 0))`;
     checkFramePatch((await readConsoleFrame(tx)).frame, patch);
+    const kept = picturesWithoutMetadata(patch);
     // Off is the default, stored as nothing, like every field left empty.
-    const change = Object.fromEntries(FIELDS.filter((k) => patch[k] !== undefined).map((k) => [k, k === "enabled" ? patch.enabled || null : patch[k]]));
+    const change = Object.fromEntries(FIELDS.filter((k) => kept[k] !== undefined).map((k) => [k, k === "enabled" ? kept.enabled || null : kept[k]]));
     return writeInstanceSetting(tx, KEY, change, by);
   };
   if ("savepoint" in sql) {
@@ -198,6 +214,18 @@ export function readyFrame(s: StoredConsoleFrame): ReadyFrame {
       footerLogo: url("footerLogo"),
     },
   };
+}
+
+/**
+ * Whether a signed-in console of `tenantId` shows the frame: only the installation's own or this organization's (saved by
+ * the platform operator, by this organization, or on an installation with one organization), as the sign-in page's mark
+ * (signInPageFor). Another organization's frame, saved while it was the only one (also one since deleted, whose save
+ * keeps no author), never shows in this console: its logos, their names and its footer are that organization's.
+ */
+export async function frameShownTo(sql: Tx, s: Pick<StoredSetting, "updatedAt" | "updatedBy" | "updatedByTenant">, tenantId: string): Promise<boolean> {
+  if (!s.updatedAt || savedByOperator(s) || s.updatedByTenant === tenantId) return true;
+  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
+  return r!.n <= 1;
 }
 
 export const consoleFrameView = (r: ReadyFrame, editable: boolean, viewer: string | null): ConsoleFrameView => ({

@@ -49,7 +49,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
-import { cachedConsoleFrame, consoleFrameFor, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
+import { cachedConsoleFrame, consoleFrameFor, frameShownTo, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
 import { readVendor } from "../../lib/vendor.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
@@ -132,10 +132,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   };
 
-  /** The frame as the consoles show it: null while it is off; with the vendor's legal name for the footer. */
-  const shownFrame = async () => {
+  /**
+   * The frame as an organization's consoles show it: null while it is off, or when it is another organization's
+   * (frameShownTo); with the vendor's legal name for the footer.
+   */
+  const shownFrame = async (tenantId: string) => {
     const ready: ReadyFrame = await cachedConsoleFrame(sql);
-    if (!ready.frame.enabled) return null;
+    if (!ready.frame.enabled || !(await frameShownTo(sql, ready.stored, tenantId))) return null;
     return { ...ready.frame, legalName: (await readVendor(sql)).vendor.legalName };
   };
 
@@ -195,15 +198,19 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/auth/frame/{slot}", tag: "Console sign-in", summary: "A picture of the consoles' frame",
       description:
         "The pictures of the frame (1.0.55) that GET /v1/admin/me points to (`brand.frame`): `background`, `background-dark`, `band-logo`, " +
-        "`band-logo-2`, `footer-logo`; 404 without one. Served while the frame is off too, for the settings' preview. Cacheable for 5 minutes; answers If-None-Match with 304. " +
+        "`band-logo-2`, `footer-logo`; 404 without one. While the frame is off, served only at the address that names the picture's version " +
+        "(`?v=`, which GET /v1/admin/settings/console-frame gives, for the settings' preview), so a frame being prepared is not published. " +
+        "Cacheable for 5 minutes; answers If-None-Match with 304. " +
         "`v`, the picture's version in those addresses: a picture of another version is served with `cache-control: no-store`.",
       auth: "none", response: { status: 200, description: "The picture (PNG, JPEG or WebP)", contentType: "image/*" },
     },
     async (c) => {
       const slot = slotFromPath(param(c, "slot"));
       const version = c.req.query("v") || undefined;
-      const img = slot ? (await consoleFrameFor(sql, slot, version)).images[slot] : null;
-      if (!img) throw notFound("picture");
+      const ready = slot ? await consoleFrameFor(sql, slot, version) : null;
+      const img = slot && ready ? ready.images[slot] : null;
+      // Off: only the address of the current version, which only those who may change the frame are given.
+      if (!img || (!ready!.frame.enabled && version !== img.hash)) throw notFound("picture");
       const headers = logoHeaders(img, false);
       // Not the version its address names: never kept under that address.
       if (version && version !== img.hash) headers["cache-control"] = "no-store";
@@ -303,7 +310,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         readBrand(sql, a.tenantId),
         readConsoleTheme(sql),
         readSignInPage(sql),
-        shownFrame(),
+        shownFrame(a.tenantId),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
       ]);

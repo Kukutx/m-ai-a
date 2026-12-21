@@ -4072,7 +4072,8 @@ export const Me = z.object({
    * How the console looks for the caller's organization (every role sees it), the installation's theme (1.0.51) and its
    * sign-in page (`page`, 1.0.52, as GET /auth/brand gives it): the consoles show its logo and name (`page.logo`,
    * `page.logoName`) where the organization set none. `frame` (1.0.55): the installation's console frame while it is
-   * on, else null; absent from older servers.
+   * on and it is this organization's or the installation's (saved by the platform operator, by this organization, or on
+   * an installation with one organization), else null; absent from older servers.
    */
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
 });
