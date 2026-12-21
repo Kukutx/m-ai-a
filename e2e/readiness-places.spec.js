@@ -9,7 +9,8 @@ async function widgetWithoutPrivacy(request, name) {
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const res = await request.post("/v1/admin/widgets", { headers: auth(), data: { name, assistantId: assistant.id, defaultLocale: "en", allowedOrigins: ["https://www.example.com"] } });
   expect(res.ok(), await res.text()).toBe(true);
-  const widget = await res.json();
+  // The API answers with the widget and its embed code.
+  const { widget } = await res.json();
   return { widget, assistant, done: () => request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() }) };
 }
 
@@ -37,7 +38,7 @@ test("after an assistant's save, the readiness dialog says which widget is not r
   const assistant = await (await page.request.post("/v1/admin/assistants", { headers: auth(), data: { name } })).json();
   const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name: `${name} widget`, assistantId: assistant.id, defaultLocale: "en", allowedOrigins: ["https://www.example.com"] } });
   expect(res.ok(), await res.text()).toBe(true);
-  const widget = await res.json();
+  const { widget } = await res.json();
   try {
     await signIn(page);
     await openPage(page, "assistants");
