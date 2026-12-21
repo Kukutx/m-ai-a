@@ -37,7 +37,7 @@ export function whenText(iso, timeZone, now = new Date()) {
 export function statusText(status, timeZone, now = new Date(), visitors = status) {
   // No schedule: the choice «At any time» above says it already.
   if (!status) return null;
-  if (status.open && visitors && !visitors.open) return tx("Now: within the hours, but nobody who answers requests is online and available: visitors read that nobody is available.");
+  if (status.open && visitors && !visitors.open) return tx("Now: within the hours, but no operator is online and available: visitors read that nobody is available right now.");
   if (status.open) {
     if (!status.closesAt) return tx("Now: someone from the team is available.");
     const closes = new Date(status.closesAt);

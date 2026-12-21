@@ -151,7 +151,7 @@ describe("console: operator hours in words", () => {
   it("within the hours, says what visitors are told when nobody who answers is online and available (1.0.55)", () => {
     const open = { open: true, opensAt: null, closesAt: "2026-12-14T16:30:00Z" };
     const nobody = { open: false, opensAt: null, closesAt: null };
-    expect(statusText(open, ROME, NOW, nobody)).toBe("Now: within the hours, but nobody who answers requests is online and available: visitors read that nobody is available.");
+    expect(statusText(open, ROME, NOW, nobody)).toBe("Now: within the hours, but no operator is online and available: visitors read that nobody is available right now.");
     expect(statusText(open, ROME, NOW, open)).toBe("Now: someone from the team is available until 17:30.");
     // Outside the hours, the hours say it.
     expect(statusText({ open: false, opensAt: "2026-12-14T13:00:00Z", closesAt: null }, ROME, NOW, nobody)).toBe("Now: outside hours. Next opening: today at 14:00.");

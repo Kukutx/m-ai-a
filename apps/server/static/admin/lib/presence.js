@@ -34,7 +34,7 @@ export function presenceBox() {
       input.disabled = false;
     }
   });
-  box.append(h("label", { class: "ib-foot-link ib-presence-switch" }, input, h("span", { class: "ib-presence-dot", "aria-hidden": "true" }), h("span", { text: tx("Available") })), hint, error);
+  box.append(h("label", { class: "ib-foot-link ib-presence-switch" }, input, h("span", { text: tx("Available") })), hint, error);
   api("GET", "/me/presence")
     .then(draw)
     .catch(() => {});
