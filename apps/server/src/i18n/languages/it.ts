@@ -89,13 +89,13 @@ export default {
     },
   },
   newAssistant: {
-    greeting: "Come posso aiutarti?",
-    disclaimer: "Stai parlando con un assistente basato sull'intelligenza artificiale, che può commettere errori: verifica le informazioni importanti.",
+    greeting: "Come posso essere d'aiuto?",
+    disclaimer: "Questo è un assistente basato sull'intelligenza artificiale, che può commettere errori: verificare le informazioni importanti.",
   },
   seed: {
     assistantName: "Assistente",
-    greeting: "Ciao! Chiedimi qualsiasi cosa su questo prodotto.",
+    greeting: "Salve! Sono qui per rispondere a domande su questo prodotto.",
     suggestions: ["Come si inserisce l'assistente in un sito?", "Come funzionano gli utenti autenticati?", "Quali modelli di IA sono supportati?"],
-    disclaimer: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verifica le informazioni importanti.",
+    disclaimer: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verificare le informazioni importanti.",
   },
 } satisfies ServerLanguage;

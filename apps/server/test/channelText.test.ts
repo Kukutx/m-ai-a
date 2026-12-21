@@ -11,7 +11,8 @@ import { ADAPTERS, adapterInfo } from "../src/channels/adapters/index.js";
 import { simulator } from "../src/channels/adapters/simulator.js";
 import { htmlToPlain, telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
 import { whatsapp } from "../src/channels/adapters/whatsapp.js";
-import { isStopWord } from "../src/channels/core.js";
+import { isStopWord, optionByWords } from "../src/channels/core.js";
+import { messages } from "../src/i18n/messages.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText } from "../src/channels/text.js";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/channels/${name}`, import.meta.url));
@@ -132,6 +133,20 @@ describe("channel text", () => {
   it("reads a whole message asking for nothing more as a stop, in any language, and nothing else", () => {
     for (const w of ["STOP", "stop.", " Stop! ", "退订", "Stopp"]) expect(isStopWord(w), w).toBe(true);
     for (const w of ["stop the noise", "please stop", "", null, "bus stop times?"]) expect(isStopWord(w), String(w)).toBe(false);
+  });
+
+  it("picks the option whose words a person types, in the label's earlier wording too (1.0.55)", () => {
+    const card = messages("it").handoffCard;
+    const options = [{ label: card.yes }, { label: card.no }];
+    expect(optionByWords(options, "sì, PARLARE con un operatore!")).toBe(options[0]);
+    expect(optionByWords(options, "Sì, parla con un operatore")).toBe(options[0]);
+    expect(optionByWords(options, "no continua con l'assistente")).toBe(options[1]);
+    // An option stored before the change answers to the current words as well.
+    const stored = [{ label: "Sì, parla con un operatore" }];
+    expect(optionByWords(stored, card.yes)).toBe(stored[0]);
+    // Other words pick nothing; other labels only by their own words.
+    for (const t of ["Sì", "parla con un operatore", "", "!!"]) expect(optionByWords(options, t), t).toBeNull();
+    expect(optionByWords([{ label: "Orari dell'anagrafe" }], "orari dell anagrafe")).toEqual({ label: "Orari dell'anagrafe" });
   });
 
   it("escapes a plain line for HTML only", () => {

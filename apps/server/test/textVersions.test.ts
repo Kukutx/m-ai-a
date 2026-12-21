@@ -23,6 +23,7 @@ import type { Services } from "../src/http/env.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { answerLanguage, defaultLanguage, LANGUAGES, messages, ownVersion, setDefaultLanguage, visitorLanguage } from "../src/i18n/messages.js";
 import { publicTexts, shownNotice, type MainAssistantTexts } from "../src/i18n/versions.js";
+import { templateById } from "../src/templates/assistants.js";
 import { createLogger } from "../src/lib/log.js";
 import { ackNotice, ackText, languagePrivacyUrls, privacyAckOf } from "../src/lib/privacyAck.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -109,6 +110,42 @@ describe("the public config's texts per language", () => {
     expect(shownNotice("Answers by AI: check them on the official site.", "it")).toBe("Answers by AI: check them on the official site.");
     expect(shownNotice(null, "it")).toBeNull();
   });
+
+  it("gives the product's earlier Italian texts, saved unchanged, in their current wording, and keeps the team's own (1.0.55)", () => {
+    const publicIt = templateById("public-services")!;
+    const earlier = {
+      ...main,
+      greeting: " Come posso aiutarti? ",
+      disclaimer: "Stai parlando con un assistente basato sull'intelligenza artificiale, che può commettere errori: verifica le informazioni importanti.",
+    };
+    const shown = publicTexts({
+      assistant: {
+        main: earlier,
+        texts: { en: { greeting: "Hi" } },
+        mainLanguage: null,
+      },
+      widget: { defaultLocale: "it", texts: { en: { teaser: "Cerchi un servizio? Chiedi pure." } } },
+      defaultLanguage: "it",
+    });
+    expect(shown.assistant).toMatchObject({
+      greeting: LANGUAGE_FILES.it.newAssistant.greeting,
+      disclaimer: LANGUAGE_FILES.it.newAssistant.disclaimer,
+    });
+    expect(shown.texts.en).toMatchObject({ greeting: "Hi", teaser: publicIt.text.it.teaser });
+    // A version in the main language over the main texts: also in its current wording.
+    const versioned = publicTexts({
+      assistant: { main, texts: { it: { disclaimer: "Risposte generate dall'intelligenza artificiale: verificale sul sito ufficiale. Non inserire dati personali." } }, mainLanguage: "en" },
+      widget: { defaultLocale: "it", texts: {} },
+      defaultLanguage: "it",
+    });
+    expect(versioned.assistant.disclaimer).toBe(publicIt.disclaimer.it);
+    // Each current Italian text addresses nobody as «tu».
+    const current = [LANGUAGE_FILES.it.newAssistant.greeting, LANGUAGE_FILES.it.newAssistant.disclaimer, LANGUAGE_FILES.it.seed.greeting, LANGUAGE_FILES.it.seed.disclaimer];
+    for (const t of [...current, publicIt.text.it.greeting, publicIt.text.it.teaser, publicIt.disclaimer.it, publicIt.text.it.handoffMessage!, publicIt.text.it.refusalMessage!])
+      expect(t, t).not.toMatch(/\b(ti|tu|tuo|tua|aiutarti|darti|chiedi|chiedimi|cerchi|verifica|verificale|puoi)\b/i);
+    // The team's own words stay as written.
+    expect(publicTexts({ assistant: { main, texts: {}, mainLanguage: null }, widget: { defaultLocale: "it", texts: {} }, defaultLanguage: "it" }).assistant).toEqual(main);
+  });
 });
 
 describe("texts the server picks for the visitor", () => {
@@ -117,6 +154,30 @@ describe("texts the server picks for the visitor", () => {
     texts: { pt: { refusalMessage: " Desculpe, não posso ajudar. ", supportMessage: "Procure ajuda.", teamName: "Equipe da prefeitura" }, en: { refusalMessage: "  " } },
     main_language: null as string | null,
   };
+
+  it("gives a version that is a product text in an earlier wording in its current one, and keeps the team's own (1.0.55)", () => {
+    const it = { found: "it" };
+    const earlier = {
+      handoff: { message: "I've passed this conversation to our team.", messages: { it: "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile." } },
+      texts: {
+        it: {
+          refusalMessage: "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
+          supportMessage: "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
+        },
+      },
+      main_language: "en" as string | null,
+    };
+    expect(ownVersion(earlier, "handoff", it)).toBe(messages("it").handoff);
+    expect(ownVersion(earlier, "refusalMessage", it)).toBe(messages("it").guardrailRefusal);
+    expect(ownVersion(earlier, "supportMessage", it)).toBe(messages("it").guardrailSupport);
+    // A template's earlier text: the template's current one.
+    const template = { ...earlier, texts: { it: { refusalMessage: "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività dell'ente." } } };
+    expect(ownVersion(template, "refusalMessage", it)).toBe(templateById("public-services")!.text.it.refusalMessage);
+    // The team's own words stay as written.
+    const own = { ...earlier, handoff: { ...earlier.handoff, messages: { it: "Un operatore ti risponderà entro domani." } }, texts: { it: { refusalMessage: "Su questo non posso aiutarti, scrivi all'URP." } } };
+    expect(ownVersion(own, "handoff", it)).toBe("Un operatore ti risponderà entro domani.");
+    expect(ownVersion(own, "refusalMessage", it)).toBe("Su questo non posso aiutarti, scrivi all'URP.");
+  });
 
   it("takes the version in the language the visitor writes in, else none", () => {
     const pt = visitorLanguage(["Quero falar com uma pessoa, por favor"], "it");

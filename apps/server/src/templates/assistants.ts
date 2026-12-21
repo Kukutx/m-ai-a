@@ -102,7 +102,7 @@ export function minorsLine(lang: Locale, helpLines?: string): string {
 
 const DISCLAIMER: Record<Locale, string> = {
   en: "AI answers can be wrong. Check important information.",
-  it: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verifica le informazioni importanti.",
+  it: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verificare le informazioni importanti.",
   zh: "AI 的回答可能有误，重要信息请核实。",
 };
 
@@ -358,7 +358,7 @@ export const TEMPLATES: TemplateDef[] = [
     disclaimer: {
       ...DISCLAIMER,
       // AI Act art. 50: say that the assistant uses AI.
-      it: "Risposte generate dall'intelligenza artificiale: verificale sul sito ufficiale. Non inserire dati personali.",
+      it: "Risposte generate dall'intelligenza artificiale: verificarle sul sito ufficiale. Non inserire dati personali.",
     },
     text: {
       en: {
@@ -374,7 +374,7 @@ export const TEMPLATES: TemplateDef[] = [
         name: "Servizi pubblici",
         description: "Aiuta le persone a trovare servizi, requisiti, scadenze e orari, con un linguaggio semplice.",
         fitsFor: "Pubbliche amministrazioni, enti, aziende di servizi pubblici, organizzazioni non profit",
-        greeting: "Ciao! Posso aiutarti a trovare servizi online, uffici, orari, scadenze ed eventi.",
+        greeting: "Salve! Sono l'assistente virtuale: posso dare informazioni su servizi online, uffici, orari, scadenze ed eventi.",
         suggestions: [
           "Come rinnovo la carta d'identità elettronica?",
           "Come pago la TARI?",
@@ -384,9 +384,9 @@ export const TEMPLATES: TemplateDef[] = [
           "Come accedo ai servizi online con SPID o CIE?",
         ],
         placeholder: "Chiedi informazioni su un servizio o una pratica",
-        teaser: "Cerchi un servizio? Chiedi pure.",
-        handoffMessage: "Ho inoltrato la tua richiesta all'ufficio competente. Ti risponderemo il prima possibile negli orari di apertura.",
-        refusalMessage: "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività dell'ente.",
+        teaser: "Informazioni su un servizio? Basta chiedere.",
+        handoffMessage: "Ho inoltrato la richiesta all'ufficio competente: la risposta arriverà il prima possibile, negli orari di apertura.",
+        refusalMessage: "Mi dispiace, su questo argomento non posso essere d'aiuto. Posso dare informazioni sui servizi, gli uffici e le attività dell'ente.",
         blockedTopics: ["opinioni politiche o elettorali", "consulenza legale o fiscale personalizzata", "diagnosi o consigli medici"],
         widgetLocale: "it",
         // In Italian: the staff who run it edit them.
@@ -503,8 +503,16 @@ const EARLIER_TEXTS: Partial<Record<string, Partial<Record<TemplateTextKey, stri
   "it-helpdesk": { handoff: ["Ho passato la richiesta al team IT. Ti risponderanno il prima possibile."] },
   "hr-policies": { handoff: ["Ho passato la richiesta all'ufficio del personale. Ti risponderanno il prima possibile."] },
   "public-services": {
-    handoff: ["Ho inoltrato la tua richiesta all'Ufficio Relazioni con il Pubblico (URP). Ti risponderemo il prima possibile negli orari di apertura."],
-    guardrailRefusal: ["Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività del Comune."],
+    handoff: [
+      "Ho inoltrato la tua richiesta all'Ufficio Relazioni con il Pubblico (URP). Ti risponderemo il prima possibile negli orari di apertura.",
+      // 1.0.42–1.0.54
+      "Ho inoltrato la tua richiesta all'ufficio competente. Ti risponderemo il prima possibile negli orari di apertura.",
+    ],
+    guardrailRefusal: [
+      "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività del Comune.",
+      // 1.0.42–1.0.54
+      "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività dell'ente.",
+    ],
   },
 };
 

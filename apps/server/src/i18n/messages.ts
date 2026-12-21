@@ -797,17 +797,32 @@ export interface AssistantTexts {
 /** The assistant texts the server chooses for a visitor itself, by the language they write in. */
 export type ServerChosenText = "handoff" | "refusalMessage" | "supportMessage" | "teamName";
 
+/** Option labels whose wording changed (1.0.55), each with its earlier wording: a person may type either. */
+const LABEL_WORDINGS: string[][] = [
+  [MESSAGES.it.handoffCard.yes, "Sì, parla con un operatore"],
+  [MESSAGES.it.handoffCard.no, "No, continua con l'assistente"],
+];
+
+/** An option label's wordings: itself and, when its wording changed, the other one (an option stored before the change too). */
+export const labelWordings = (label: string): string[] => LABEL_WORDINGS.find((g) => g.includes(label)) ?? [label];
+
+/** The built-in text each of these is a version of, if any. */
+const BUILT_IN_OF: Partial<Record<ServerChosenText, DefaultTextKey>> = { handoff: "handoff", refusalMessage: "guardrailRefusal", supportMessage: "guardrailSupport" };
+
 /**
  * The version an admin wrote of one of these texts in the language the visitor writes in (`visitor.found`), or
  * null: none in that language, or that language is the one the main texts are written in (the main text is used).
- * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`.
+ * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`. A version that is a
+ * product text (a built-in default or a template's, in an earlier wording too, copied as shown in the console)
+ * comes in its current wording in a language the server has texts for (1.0.55); any other as written.
  */
 export function ownVersion(a: AssistantTexts, key: ServerChosenText, visitor: Pick<VisitorLanguage, "found">): string | null {
   const language = baseLanguage(visitor.found);
   if (!language || language === a.main_language) return null;
-  if (key === "handoff") return textInLanguage(a.handoff.messages, language);
-  const text = inLanguage(a.texts, language)?.[key];
-  return typeof text === "string" ? text.trim() || null : null;
+  const saved = key === "handoff" ? textInLanguage(a.handoff.messages, language) : inLanguage(a.texts, language)?.[key];
+  const text = typeof saved === "string" ? saved.trim() || null : null;
+  const builtIn = BUILT_IN_OF[key];
+  return text && builtIn && isLanguage(language) && translatesItself(text, builtIn) ? localizedDefault(text, language, builtIn) : text;
 }
 
 /**
