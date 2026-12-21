@@ -56,6 +56,7 @@ export default {
     answersOnlyIn: "Răspund doar în {languages}.",
     languageInList: "{language}",
     officialIn: "Textul oficial în limba {language}: {refs}",
+    pdfPage: "Pagina {n}",
     channel: {
       privacy: "Informare privind confidențialitatea: {url}",
       failed: "Ne pare rău, răspunsul nu a putut fi finalizat. Trimiteți din nou întrebarea.",

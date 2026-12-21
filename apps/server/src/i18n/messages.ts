@@ -67,8 +67,17 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
 const { groups: TEMPLATE_TEXTS, defaults: TEMPLATE_DEFAULTS } = templateTexts();
 
 /** A built-in default in any language or wording (the templates' fallback texts included). */
+/** A built-in text in a language's other form of address (1.0.55: the Italian «Lei» texts), in any language. */
+const addressedTexts = (key: DefaultTextKey): string[] =>
+  LANGUAGES.flatMap((l) => {
+    const forms: LanguageAddress = LANGUAGE_FILES[l].address;
+    return [forms.formal?.[key], forms.informal?.[key]];
+  }).filter((t): t is string => typeof t === "string");
 const isBuiltIn = (text: string, key: DefaultTextKey) =>
-  LANGUAGES.some((l) => MESSAGES[l][key] === text) || (EARLIER[key]?.includes(text) ?? false) || (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
+  LANGUAGES.some((l) => MESSAGES[l][key] === text) ||
+  addressedTexts(key).includes(text) ||
+  (EARLIER[key]?.includes(text) ?? false) ||
+  (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
 
 /** The template text group whose own text `text` is (in any language, or an earlier wording), if any. */
 function templateGroup(text: string, key: DefaultTextKey): Partial<Record<string, string>> | null {
@@ -79,15 +88,17 @@ function templateGroup(text: string, key: DefaultTextKey): Partial<Record<string
 /**
  * A stored assistant text for a visitor: the version in their language when it is a template's text
  * or a built-in default (in any language: older releases stored them as shown in the console),
- * otherwise the text as written. `address`: the assistant's form of address (1.0.47; not used yet).
+ * otherwise the text as written. A built-in default is given in the assistant's form of address (`address`, 1.0.47)
+ * where the language has it; a template's text as the template wrote it.
  */
 export function localizedDefault(stored: string, language: string | null | undefined, key: DefaultTextKey, address?: AddressForm): string {
   const text = stored.trim();
   const l = languageOf(language) ?? fallback;
   // Templates first: one may use a wording that is also a built-in text. Without this language: the built-in default in it.
   const group = templateGroup(text, key);
-  if (group) return group[l] ?? MESSAGES[l][key];
-  return isBuiltIn(text, key) ? MESSAGES[l][key] : stored;
+  const m = messages(l, address);
+  if (group) return group[l] ?? m[key];
+  return isBuiltIn(text, key) ? m[key] : stored;
 }
 
 /**
@@ -96,7 +107,7 @@ export function localizedDefault(stored: string, language: string | null | undef
  * of them; the console reads the same list (GET /v1/admin/defaults `selfTranslating`).
  */
 export function selfTranslatingTexts(key: DefaultTextKey): string[] {
-  const builtIn = [...LANGUAGES.map((l) => MESSAGES[l][key]), ...(EARLIER[key] ?? []), ...(key !== "guardrailSupport" ? TEMPLATE_DEFAULTS[key] : [])];
+  const builtIn = [...LANGUAGES.map((l) => MESSAGES[l][key]), ...addressedTexts(key), ...(EARLIER[key] ?? []), ...(key !== "guardrailSupport" ? TEMPLATE_DEFAULTS[key] : [])];
   const templates = TEMPLATE_TEXTS.filter((g) => g.key === key).flatMap((g) => [...Object.values(g.own), ...g.earlier]);
   return [...new Set([...builtIn, ...templates].filter((t): t is string => !!t))].sort();
 }

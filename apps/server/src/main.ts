@@ -113,7 +113,10 @@ const timers = [
   maintenance("sync-scheduler", 5 * 60_000, () => scheduleDueSyncs(sql)),
   setInterval(backfill, 5 * 60_000),
   maintenance("retention", 3600_000, async () => {
-    const n = await purgeExpired(sql, cfg.DEFAULT_RETENTION_DAYS);
+    const n = await purgeExpired(sql, cfg.DEFAULT_RETENTION_DAYS, {
+      // Conversations kept past their period: an operator should know, until the next passes catch up.
+      onBacklog: (deleted) => log.warn({ deleted }, "retention: more conversations past their period than one pass deletes; the rest go in the next passes"),
+    });
     if (n) log.info({ deleted: n }, "retention: conversations deleted");
   }),
   // Streamed text pieces of answers that ended over an hour ago (the messages keep the text).

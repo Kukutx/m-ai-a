@@ -4,6 +4,7 @@ import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
+import { answerInLine, type AnswerIn } from "./answerIn.js";
 
 export interface PromptInput {
   assistantName: string;
@@ -36,6 +37,11 @@ export function buildSystemPrompt(
     playbooks?: { name: string; description: string }[] | undefined;
     /** What the model is given (messages, page context, files, memory, page tool results) is masked, now or earlier: it may hold placeholders. */
     masked?: boolean | undefined;
+    /**
+     * The only languages the widget answers in (AnswerLanguages `list`, 1.0.47), by English name, the main one first;
+     * absent or empty: the visitor's language, and the prompt is as before.
+     */
+    languages?: readonly string[] | undefined;
   },
 ): string {
   const t = p.tools;
@@ -83,7 +89,9 @@ export function buildSystemPrompt(
       ].filter(Boolean)
     : [];
   const rules = [
-    "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
+    p.languages?.length
+      ? `${listedLanguagesRule(p.languages)} Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.`
+      : "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
     LENGTH_RULES[p.style?.length ?? "medium"],
     ...(p.style && p.style.tone !== "neutral" ? [TONE_RULES[p.style.tone]] : []),
     ...(p.style?.address && p.style.address !== "default" ? [ADDRESS_RULES[p.style.address]] : []),
@@ -123,6 +131,17 @@ export function buildSystemPrompt(
       ? `\nPlaybooks (procedures from the site owner). When a request matches one, call open_playbook with its name before answering, then follow it:\n${p.playbooks.map((x) => `- ${x.name}: ${x.description.replace(/\s+/g, " ")}`).join("\n")}`
       : "",
   ].join("\n");
+}
+
+/** The language rule of a widget that answers only in its listed languages (English names, the main one first). */
+function listedLanguagesRule(languages: readonly string[]): string {
+  if (languages.length === 1)
+    return `Answer only in ${languages[0]}, whatever language the user writes in. Do not apologise for it or explain it: the site tells the user itself.`;
+  const names = `${languages.slice(0, -1).join(", ")} or ${languages.at(-1)}`;
+  return (
+    `Answer only in ${names}, never in another language: the note after the user's latest message names the one to use. ` +
+    "Do not apologise for it or explain it: the site tells the user itself."
+  );
 }
 
 const escapeAttr = (s: string) => s.replace(/[<>"&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", '"': "&quot;", "&": "&amp;" })[c]!);
@@ -265,8 +284,8 @@ export function buildUserTurn(
     filesBudget?: number | undefined;
     /** When set, the turn starts with the current date (models do not know it otherwise). */
     now?: PromptClock | undefined;
-    /** The question's language, when it is clear from the question itself (e.g. "English"). */
-    answerIn?: string | undefined;
+    /** The question's language, when it is clear from the question itself (e.g. "English"), or the one chosen for it (see AnswerIn). */
+    answerIn?: AnswerIn | undefined;
   },
 ): string {
   const parts: string[] = [];
@@ -296,13 +315,11 @@ export function buildUserTurn(
   return parts.join("\n\n");
 }
 
-const answerInLine = (language: string) => `(Answer in ${language}, the language of the question.)`;
-
 /**
  * The same reminder after a knowledge tool's result (search, playbook): that text is often in the
  * site's language, and the answer comes right after it.
  */
-export function withAnswerLanguage(content: string, answerIn: string | undefined): string {
+export function withAnswerLanguage(content: string, answerIn: AnswerIn | undefined): string {
   return answerIn ? `${content}\n\n${answerInLine(answerIn)}` : content;
 }
 

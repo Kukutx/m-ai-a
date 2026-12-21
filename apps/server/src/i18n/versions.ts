@@ -4,7 +4,7 @@
  * so the rules are tested on their own; publicTextsOf reads them from the rows.
  */
 import { type AssistantTextVersion, baseLanguage, inLanguage, type PublicTextVersion, type WidgetTextVersion } from "@m-ai-a/protocol";
-import { assistantTextsOf, mainLanguageOf, widgetTextsOf, type AssistantRow, type WidgetRow } from "../db/store.js";
+import { answerLanguagesOf, assistantTextsOf, mainLanguageOf, widgetTextsOf, type AssistantRow, type WidgetRow } from "../db/store.js";
 import { isLanguage, LANGUAGE_FILES, type Language } from "./languages/index.js";
 import { defaultLanguage } from "./messages.js";
 
@@ -21,7 +21,8 @@ export interface MainAssistantTexts {
 
 export interface TextsInput {
   assistant: { main: MainAssistantTexts; texts: Readonly<Record<string, AssistantTextVersion>>; mainLanguage: string | null };
-  widget: { defaultLocale: string | null; texts: Readonly<Record<string, WidgetTextVersion>> };
+  /** `answerLanguages`: the only languages it answers in (AnswerLanguages `list`, 1.0.47); absent or null: any. */
+  widget: { defaultLocale: string | null; texts: Readonly<Record<string, WidgetTextVersion>>; answerLanguages?: readonly string[] | null | undefined };
   /** DEFAULT_LANGUAGE. */
   defaultLanguage: Language;
 }
@@ -100,8 +101,9 @@ export function publicTexts(p: TextsInput): PublicTexts {
   const candidates = new Set([...Object.keys(p.assistant.texts), ...Object.keys(p.widget.texts), ...(A !== W ? [A] : [])]);
   const texts: Record<string, PublicTextVersion> = {};
   for (const L of [...candidates].sort()) {
-    // Only languages the widget has an interface for: it could not offer the others.
-    if (!offersLanguage(L, W)) continue;
+    // Only languages the widget has an interface for (it could not offer the others) and, when it lists the languages
+    // it answers in, one of them: offering another would only switch the interface.
+    if (!offersLanguage(L, W) || (p.widget.answerLanguages && !p.widget.answerLanguages.includes(L))) continue;
     const own = L === A ? main : pick(p.assistant.texts[L], ASSISTANT_FIELDS);
     const merged = present({ ...own, ...(p.widget.texts[L] ?? {}) });
     if (Object.keys(merged).length) texts[L] = merged;
@@ -126,14 +128,15 @@ export function shownNotice(text: string | null, lang: string): string | null {
 }
 
 /** The texts of the public config of a widget and its assistant, as saved (the public config, the readiness check). */
-export function publicTextsOf(a: AssistantRow, w: Pick<WidgetRow, "id" | "default_locale" | "texts">): PublicTexts {
+export function publicTextsOf(a: AssistantRow, w: Pick<WidgetRow, "id" | "default_locale" | "texts"> & Partial<Pick<WidgetRow, "answer_languages">>): PublicTexts {
+  const answerLanguages = answerLanguagesOf({ id: w.id, answer_languages: w.answer_languages ?? null, source_language_note: false });
   return publicTexts({
     assistant: {
       main: { name: a.name, greeting: a.greeting, suggestions: a.suggestions, placeholder: a.placeholder, disclaimer: a.disclaimer, handoffLabel: a.handoff.label },
       texts: assistantTextsOf(a),
       mainLanguage: mainLanguageOf(a),
     },
-    widget: { defaultLocale: w.default_locale, texts: widgetTextsOf(w) },
+    widget: { defaultLocale: w.default_locale, texts: widgetTextsOf(w), answerLanguages: answerLanguages.mode === "list" ? answerLanguages.list : null },
     defaultLanguage: defaultLanguage(),
   });
 }

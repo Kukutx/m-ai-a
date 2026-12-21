@@ -4,7 +4,38 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Italiano",
   englishName: "Italian",
-  address: { default: "informal", formal: { takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?" } },
+  address: {
+    default: "informal",
+    // What visitors read in the polite form (Lei); the texts for the team and the console stay as they are.
+    formal: {
+      extractiveNothing:
+        "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Provi a riformulare la domanda oppure si rivolga all'ufficio competente.",
+      refusal: "Mi dispiace, non posso aiutarla con questa richiesta.",
+      failed: {
+        model_error: "Il servizio di intelligenza artificiale non è al momento disponibile. Riprovi tra poco.",
+        timeout: "La risposta ha richiesto troppo tempo. Riprovi.",
+        internal_error: "Si è verificato un errore durante la risposta. Riprovi.",
+        executor_lost: "La risposta si è interrotta. Riprovi.",
+      },
+      paused: "L'assistente è sospeso per il momento. Riprovi più tardi.",
+      handoff: "Ho inoltrato la sua richiesta a un operatore. Le risponderemo il prima possibile.",
+      handoffOriginal: "La sua richiesta è stata inoltrata al personale. Ecco il suo messaggio, nella lingua originale:",
+      guardrailRefusal: "Mi dispiace, non posso aiutarla con questa richiesta. Posso esserle utile in altro modo?",
+      guardrailSupport:
+        "Sembra che stia attraversando un momento difficile. Non deve affrontarlo senza aiuto: ne parli con una persona di cui si fida oppure, se è in pericolo, chiami il 112 o un servizio di ascolto.",
+      takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?",
+      lawNotReadLink: "Può leggere l'articolo qui: {link}",
+      handoffCard: {
+        question: "Vuole parlare con un operatore?",
+        line: "La richiesta arriva al personale dell'ufficio.",
+        yes: "Sì, parlo con un operatore",
+        no: "No, continuo con l'assistente",
+        cancel: "Annulla la richiesta",
+        busy: "In questo momento gli operatori sono tutti occupati. Può continuare a scrivere qui all'assistente.",
+      },
+      handoffRecorded: "Ho inoltrato la sua richiesta al team. Al momento non c'è nessuno disponibile: le risponderanno qui {when}.",
+    },
+  },
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:
@@ -59,6 +90,7 @@ export default {
     answersOnlyIn: "Rispondo solo in {languages}.",
     languageInList: "{language}",
     officialIn: "Testo ufficiale in {language}: {refs}",
+    pdfPage: "Pagina {n}",
     channel: {
       privacy: "Informativa privacy: {url}",
       failed: "Non è stato possibile completare la risposta. Invia di nuovo la tua domanda.",

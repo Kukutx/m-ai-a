@@ -56,6 +56,7 @@ export default {
     answersOnlyIn: "Я відповідаю лише мовами зі списку: {languages}.",
     languageInList: "{language}",
     officialIn: "Офіційний текст ({language}): {refs}",
+    pdfPage: "Сторінка {n}",
     channel: {
       privacy: "Повідомлення про конфіденційність: {url}",
       failed: "На жаль, не вдалося завершити відповідь. Надішліть, будь ласка, своє запитання ще раз.",

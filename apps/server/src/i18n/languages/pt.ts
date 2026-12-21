@@ -60,6 +60,7 @@ export default {
     answersOnlyIn: "Respondo apenas em {languages}.",
     languageInList: "{language}",
     officialIn: "Texto oficial em {language}: {refs}",
+    pdfPage: "Página {n}",
     channel: {
       privacy: "Aviso de privacidade: {url}",
       failed: "Não foi possível concluir a resposta. Envie sua pergunta novamente.",

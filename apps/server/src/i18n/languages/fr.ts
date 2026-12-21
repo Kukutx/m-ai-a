@@ -57,6 +57,7 @@ export default {
     answersOnlyIn: "Je réponds uniquement {languages}.",
     languageInList: "en {language}",
     officialIn: "Texte officiel en {language} : {refs}",
+    pdfPage: "Page {n}",
     channel: {
       privacy: "Politique de confidentialité : {url}",
       failed: "La réponse n'a pas pu être terminée. Renvoyez votre question.",

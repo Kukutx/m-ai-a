@@ -86,3 +86,15 @@ export function officialInText(language: string | null | undefined, code: string
   const l = languageFor(language);
   return fill(messages(l).officialIn, { language: languageNameIn(l, code), refs });
 }
+
+/** A PDF's page as knowledge/chunk.ts pdfPageHeading writes it, as a part of a heading path or a citation's title. */
+const PDF_PAGE_PART = /(^| › )Page (\d+)(?= › | · |$)/gu;
+
+/**
+ * A heading path or a citation's title with each page of a PDF named in the language (pdfPage: «Pagina 4»), as
+ * visitors read it; the stored passages keep pdfPageHeading's «Page 4».
+ */
+export function withPageNames(text: string, language: string | null | undefined): string {
+  const page = messages(languageFor(language)).pdfPage;
+  return text.replace(PDF_PAGE_PART, (_all, lead: string, n: string) => lead + fill(page, { n }));
+}

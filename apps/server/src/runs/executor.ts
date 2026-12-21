@@ -47,7 +47,11 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
+import { addressOf, answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, type FailureCode } from "../i18n/messages.js";
+import { withPageNames } from "../i18n/phrases.js";
+import { chooseLanguage } from "../i18n/answerLanguages.js";
+import { answerLanguagesOf } from "../db/store.js";
+import { languageNoteGiven, noteLead, officialTextLines, runLanguage } from "./runLanguage.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
@@ -173,14 +177,31 @@ const INPUT_POLL_MS = 400;
 const CHANGED_MEANWHILE =
   "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
 
+/** What the texts of a run that ended without its executor read of it (see endedRunTexts). */
+export interface EndedRun {
+  question: string | null;
+  /** The page's locale (the run's context). */
+  locale: string | null | undefined;
+  /** The widget's default locale, its answer languages and its assistant's form of address. */
+  default_locale: string | null | undefined;
+  answer_languages?: string[] | null | undefined;
+  address?: string | null | undefined;
+}
+
+/** The server's texts for such a run: in the run's language (within the widget's answer languages) and its assistant's form of address. */
+function endedRunTexts(r: EndedRun) {
+  const policy = answerLanguagesOf({ id: "run", answer_languages: r.answer_languages ?? null, source_language_note: false });
+  return messages(chooseLanguage(policy, [r.question ?? ""], { page: r.locale, session: r.default_locale }).language, addressOf({ style: { address: r.address as never } }));
+}
+
 /** The run.failed text for a run whose executor was lost, in the run's language. */
-export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
-  return messages(answerLanguage(question ?? "", locale, defaultLocale)).failed.executor_lost;
+export function lostRunMessage(r: EndedRun): string {
+  return endedRunTexts(r).failed.executor_lost;
 }
 
 /** The run.cancelled text for a question cut off by a pause of the widget, in the run's language. */
-export function pausedRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
-  return messages(answerLanguage(question ?? "", locale, defaultLocale)).paused;
+export function pausedRunMessage(r: EndedRun): string {
+  return endedRunTexts(r).paused;
 }
 
 /** What a past question carried, for the history: images are not sent again; files are in <user_files>. */
@@ -346,7 +367,7 @@ export class RunExecutor {
    * closed as cancelled. Safe on every instance: each run is updated by one of them only.
    */
   async reapStale(staleMs = LOST_AFTER_MS): Promise<number> {
-    const rows = await this.sql<{ id: string; status: string; assistant_message_id: string | null; question: string | null; locale: string | null; default_locale: string | null }[]>`
+    const rows = await this.sql<({ id: string; status: string; assistant_message_id: string | null } & EndedRun)[]>`
       UPDATE runs SET
         status = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'failed' END,
         error_code = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'executor_lost' END,
@@ -356,14 +377,16 @@ export class RunExecutor {
         AND coalesce(heartbeat_at, created_at) < now() - make_interval(secs => ${staleMs / 1000})
       RETURNING id, status, assistant_message_id, context->>'locale' AS locale,
         (SELECT content FROM messages WHERE id = user_message_id) AS question,
-        (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale`;
+        (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale,
+        (SELECT w.answer_languages FROM widgets w WHERE w.id = runs.widget_id) AS answer_languages,
+        (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = runs.widget_id) AS address`;
     // One run at a time, each on its own: a failure leaves the others unaffected. A run left without
     // its final event is still ended for the visitor by its stream (status already set above).
     for (const r of rows) {
       try {
         if (r.assistant_message_id) await this.sql`UPDATE messages SET status = ${r.status === "cancelled" ? "cancelled" : "failed"} WHERE id = ${r.assistant_message_id} AND status = 'streaming'`;
         if (r.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", {});
-        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(r.question, r.locale, r.default_locale) });
+        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(r) });
       } catch (err) {
         this.log.error({ err, run: r.id }, "failed to record a lost run's end");
       }
@@ -521,8 +544,15 @@ export class RunExecutor {
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
     const tenantModels = this.models.forTenant(job.tenantId);
     const models = job.extractiveOnly ? tenantModels.extractiveOnly() : tenantModels;
-    const language = answerLanguage(job.userMessage.content, job.context?.locale, job.locale);
-    const t = messages(language);
+    // The question's language until the widget's answer languages and the conversation are read (runLanguage, below).
+    let language = answerLanguage(job.userMessage.content, job.context?.locale, job.locale);
+    const address = addressOf(a);
+    let t = messages(language, address);
+    /** A passage as the visitor's citation, with a PDF's pages named in the answer's language. */
+    const shownCitation = (s: SourcePassage) => {
+      const c = toCitation(s);
+      return { ...c, title: withPageNames(c.title, language) };
+    };
     let slot = false;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     /** Sends the text held back for its source numbers, while it may still go (not after a blocked term). */
@@ -557,7 +587,6 @@ export class RunExecutor {
         ORDER BY created_at DESC, id DESC LIMIT 40`;
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
       const latest = [job.userMessage.content, ...historyRows.filter((r) => r.role === "user").slice(0, 2).map((r) => r.content)];
-      const spoken = { language, found: visitorLanguage(latest, job.context?.locale, job.locale).found };
       // What the models see of what people wrote (the visitor, the team): masked when the assistant masks personal data.
       const visitor = visitorText(
         a,
@@ -571,8 +600,20 @@ export class RunExecutor {
       );
       // Masked turn by turn, before an answer and a team reply that follow each other are merged.
       const history = trimHistory(visitor.history.map(({ role, content }) => ({ role, content })));
-      // The question's language for the model, when the question shows one (also repeated after tool results).
-      const answerIn = statedLanguage(visitor.question, job.context?.locale, job.locale);
+      // The answer's language, within the widget's answer languages (1.0.47); told to the model after the question and
+      // after tool results: in visitor mode when the question shows one, in list mode always.
+      const spokenIn = await runLanguage(sql, {
+        tenantId: job.tenantId,
+        widgetId: job.widgetId,
+        conversationId: job.conversationId,
+        newestFirst: latest,
+        question: visitor.question,
+        where: { page: job.context?.locale, session: job.locale },
+      });
+      language = spokenIn.choice.language;
+      t = messages(language, address);
+      const spoken = { language, found: spokenIn.choice.found };
+      const answerIn = spokenIn.answerIn;
       const aux = auxAlias(models, a.model_alias);
       const helpers = helperModels(models, a.model_alias, aux);
       // Paused meanwhile: no model call goes on to another deployment after one failed (the run ends instead).
@@ -599,7 +640,7 @@ export class RunExecutor {
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
         // The card's texts in the visitor's language (a language the server has texts for).
-        const card = messages(spoken.language).handoffCard;
+        const card = messages(spoken.language, address).handoffCard;
         await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
       };
       const onHandoff = async (reason: string): Promise<string> => {
@@ -730,7 +771,7 @@ export class RunExecutor {
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${sources.length} WHERE id = ${job.runId}`;
-        await send("retrieval.completed", { sources: sources.map(toCitation) });
+        await send("retrieval.completed", { sources: sources.map(shownCitation) });
       }
 
       const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
@@ -740,7 +781,7 @@ export class RunExecutor {
       const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await send("retrieval.completed", { sources: sources.map(shownCitation) });
           await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
@@ -751,7 +792,7 @@ export class RunExecutor {
       const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
         const { text: page, fresh } = await open(input);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await send("retrieval.completed", { sources: sources.map(shownCitation) });
           await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(page, answerIn);
@@ -790,7 +831,7 @@ export class RunExecutor {
             now,
             visitor: job.subject,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await send("retrieval.completed", { sources: sources.map(shownCitation) });
               await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
             },
           },
@@ -822,7 +863,7 @@ export class RunExecutor {
             language,
             now,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await send("retrieval.completed", { sources: sources.map(shownCitation) });
               await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
             },
           },
@@ -874,6 +915,7 @@ export class RunExecutor {
         style: styleOf(a),
         playbooks,
         masked: placeholders,
+        languages: spokenIn.languages,
       });
       const transcript: ChatTurn[] = [
         ...history,
@@ -895,6 +937,8 @@ export class RunExecutor {
       ];
 
       let pending = "";
+      /** The «I answer only in …» note went out before the model's first words (see runLanguage). */
+      let noteSent = false;
       let lastFlush = 0;
       /** When the first piece of text was sent. */
       let firstFlush = 0;
@@ -935,7 +979,7 @@ export class RunExecutor {
       let cited: SourcePassage[] | null = null;
       if (lawProvider) {
         lawHold = new LawHold((unit) => lawUnitVerdict(unit, { sources: cited ?? sources, provider: lawProvider }));
-        lawGate = (answer) => lawChecked(answer, { sources: cited ?? sources, provider: lawProvider, language }).text;
+        lawGate = (answer) => lawChecked(answer, { sources: cited ?? sources, provider: lawProvider, language, address }).text;
       }
       const watch = new AnswerWatch(terms);
       let answerTerm: string | null = null;
@@ -959,6 +1003,7 @@ export class RunExecutor {
           maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
           signal,
           language,
+          ...(address !== "default" ? { address } : {}),
           // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
           ...(tools.size ? { tools: [...tools.values()].map((t) => t.def), ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
           beforeFailover,
@@ -984,6 +1029,11 @@ export class RunExecutor {
             }
             sepSent = true;
             stepText += chunk.text;
+            // A model's answer to a question in a language the widget does not answer in opens with the note (once).
+            if (spokenIn.note && !noteSent && !quotes) {
+              noteSent = true;
+              await send("message.delta", { messageId, text: noteLead(spokenIn.note) });
+            }
             await push(piece);
           } else if (chunk.type === "usage") {
             usage.inputTokens += chunk.inputTokens;
@@ -1023,7 +1073,7 @@ export class RunExecutor {
       else if (answerTerm) {
         // Text already streamed is replaced: message.completed carries the final content.
         pending = "";
-        text = ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal");
+        text = ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal", address);
         sources.length = 0;
         await sql`UPDATE runs SET guardrail = 'answer_term', guardrail_detail = ${answerTerm} WHERE id = ${job.runId}`;
         metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
@@ -1036,7 +1086,7 @@ export class RunExecutor {
       // An act or article the run did not read, or a number its law passages do not state, does not stay in the answer.
       // A refusal written after part of an answer is checked too: what was held back goes only as the check leaves it.
       if (lawProvider && !guardrail && !builtin && text.trim()) {
-        const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
+        const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language, address });
         if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
         text = checked.text;
       }
@@ -1045,7 +1095,17 @@ export class RunExecutor {
       // as markers and without markers that name no citation (message.completed replaces the streamed text).
       const cleaned = citedAnswer(text, cited ?? sources, !(refused || guardrail));
       text = cleaned.text;
-      const citations = cleaned.citations;
+      // A PDF's pages named in the answer's language («Pagina 4»).
+      const citations = cleaned.citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
+      // A model's answer (not a refusal, quotes or an offer alone): the note it opened with, and under it the language
+      // of cited passages in another one (sourceNote).
+      if (!refused && !guardrail && !builtin && text.trim()) {
+        if (noteSent && spokenIn.note) {
+          text = noteLead(spokenIn.note) + text;
+          await languageNoteGiven(sql, job.tenantId, job.conversationId);
+        }
+        text += officialTextLines(spokenIn.policy, { citations, passages: cited ?? sources, answerCode: spokenIn.choice.code, language });
+      }
       if (toolLog.length) await sql`UPDATE messages SET tool_calls = ${sql.json(toolLog)} WHERE id = ${assistantMsg.id}`;
       // Stored with the answer: it only quotes the sources, and why.
       const why = quotedHandoff ? "none" : extractiveReason(job, builtin);
@@ -1081,7 +1141,7 @@ export class RunExecutor {
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources, signal, beforeFailover }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources, signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });

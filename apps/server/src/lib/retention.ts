@@ -6,19 +6,29 @@ import { DEDUPE_DAYS } from "../channels/timing.js";
  * (or the server default), legacy soft-deleted conversations, and finished
  * job rows older than 30 days. Bounded batches keep each pass cheap.
  */
-export async function purgeExpired(sql: Sql, defaultDays: number): Promise<number> {
+/** Conversations one pass deletes: batches of PURGE_BATCH, at most PURGE_BATCHES of them; the rest go in the next pass. */
+const PURGE_BATCH = 500;
+const PURGE_BATCHES = 20;
+
+export interface RetentionOptions {
+  /** The pass stopped at its limit with conversations perhaps still past their period: `deleted` went in this pass. */
+  onBacklog?: ((deleted: number) => void) | undefined;
+}
+
+export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < PURGE_BATCHES; i++) {
     const rows = await sql`
       DELETE FROM conversations WHERE id IN (
         SELECT c.id FROM conversations c JOIN tenants t ON t.id = c.tenant_id
         WHERE c.deleted_at IS NOT NULL
            OR (coalesce(t.retention_days, ${defaultDays}) > 0
                AND c.updated_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays})))
-        LIMIT 500)
+        LIMIT ${PURGE_BATCH})
       RETURNING id`;
     total += rows.length;
-    if (rows.length < 500) break;
+    if (rows.length < PURGE_BATCH) break;
+    if (i === PURGE_BATCHES - 1) opts.onBacklog?.(total);
   }
   // Memories not used within the retention period go too.
   await sql`

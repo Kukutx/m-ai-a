@@ -233,15 +233,25 @@ function lone(s: string): string {
 /** Up to three short follow-up questions, in the user's language; none for an answer without passages. */
 export async function suggestFollowUps(
   models: ModelRegistry,
-  p: { alias: string; question: string; answer: string; sources: SourcePassage[]; signal?: AbortSignal; beforeFailover?: () => Promise<void> },
+  p: {
+    alias: string;
+    question: string;
+    answer: string;
+    sources: SourcePassage[];
+    signal?: AbortSignal;
+    beforeFailover?: () => Promise<void>;
+    /** The answer's language by English name, when the widget chose it (answer languages in list mode); else the question's. */
+    language?: string | undefined;
+  },
 ): Promise<string[]> {
   // Without passages nothing grounds a follow-up (the model can only say so), so the model is not asked.
   if (!p.answer.trim() || !p.sources.length) return [];
   const titles = [...new Set(p.sources.map((s) => s.title))].slice(0, 8).join("; ");
   const out = await models.complete(p.alias, {
     system:
-      "You suggest follow-up questions a website visitor might ask next. Write each in the same language as the visitor's " +
-      "question, from the visitor's point of view, at most 12 words, answerable from the listed documentation topics. " +
+      "You suggest follow-up questions a website visitor might ask next. " +
+      (p.language ? `Write each in ${p.language}, the language of the answer, ` : "Write each in the same language as the visitor's question, ") +
+      "from the visitor's point of view, at most 12 words, answerable from the listed documentation topics. " +
       "Output 2 or 3 questions, one per line, with no numbering or extra text. Output nothing if no useful follow-up exists.",
     prompt: `Visitor question: ${clip(p.question, 600)}\n\nAnswer given: ${clip(p.answer, 2000)}\n\nDocumentation topics: ${titles || "(none)"}`,
     maxOutputTokens: 200,

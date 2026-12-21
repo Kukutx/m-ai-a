@@ -112,16 +112,19 @@ describe("nothing changes while nothing new is set", () => {
     }
   });
 
-  it("gives every form of address the same server texts, but for those a language has in that form (1.0.51: the take-over greeting)", () => {
+  it("gives every form of address the same server texts, but for those a language has in that form (1.0.51: the take-over greeting; 1.0.55: what visitors read in Italian «Lei»)", () => {
+    const leiKeys = ["extractiveNothing", "refusal", "failed", "paused", "handoff", "handoffOriginal", "guardrailRefusal", "guardrailSupport", "takeoverGreeting", "lawNotReadLink", "handoffCard", "handoffRecorded"];
     for (const l of LANGUAGES)
       for (const address of ["default", "formal", "informal"] as const) {
         const forms = LANGUAGE_FILES[l].address as LanguageAddress;
         const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
-        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
+        const lei = l === "it" && address === "formal";
+        expect(Object.keys(own)).toEqual(lei ? leiKeys : Object.keys(own).length ? ["takeoverGreeting"] : []);
         expect(messages(l, address)).toEqual({ ...messages(l), ...own });
-        expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
+        const handoff = localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address);
+        expect(handoff).toBe(lei ? own.handoff : localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
-        expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
+        expect(handoffMessage(assistant, { language: l, found: l })).toBe(lei ? own.handoff : handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
       }
     expect(addressLanguages()).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });

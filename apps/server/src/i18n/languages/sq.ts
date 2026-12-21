@@ -61,6 +61,7 @@ export default {
     answersOnlyIn: "Përgjigjem vetëm në {languages}.",
     languageInList: "{language}",
     officialIn: "Teksti zyrtar në {language}: {refs}",
+    pdfPage: "Faqja {n}",
     channel: {
       privacy: "Njoftimi i privatësisë: {url}",
       failed: "Na vjen keq, përgjigjja nuk mund të përfundohej. Ju lutemi dërgoni përsëri pyetjen tuaj.",

@@ -7,7 +7,8 @@ import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
 import { forModel, visitorTurns } from "./visitorText.js";
-import { handoffShown, messages as texts, ownVersion, visitorLanguage, type VisitorLanguage } from "../i18n/messages.js";
+import { handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
@@ -212,12 +213,15 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   return result(open.handoff_at);
 }
 
-/** The language of the visitor's latest messages (the newest that shows one), else of these locales (page, session, widget). */
+/**
+ * The language of the visitor's latest messages (the newest that shows one), else of these locales (page, session,
+ * widget); within the widget's answer languages when it lists them (spokenLanguage).
+ */
 async function conversationLanguage(sql: Tx, tenantId: string, conversationId: string, locales: (string | null | undefined)[]): Promise<VisitorLanguage> {
   const rows = await sql<{ content: string }[]>`
     SELECT content FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND role = 'user'
     ORDER BY created_at DESC, id DESC LIMIT 3`;
-  return visitorLanguage(rows.map((r) => r.content), ...locales);
+  return spokenLanguage(await conversationAnswerLanguages(sql, tenantId, conversationId), rows.map((r) => r.content), locales);
 }
 
 /** A stored conversation's language: the visitor's latest messages, else the page of its latest answer, else the widget's default. */

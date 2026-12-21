@@ -127,7 +127,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
               l,
-              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+              { ...v, handoff: messages(l, address).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
             ]),
           )
         : local.languages;

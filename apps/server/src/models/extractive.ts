@@ -1,4 +1,5 @@
 import { messages } from "../i18n/messages.js";
+import { withPageNames } from "../i18n/phrases.js";
 import { answerPart } from "../knowledge/answerText.js";
 import { quotablePassages } from "../knowledge/relevance.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "./types.js";
@@ -36,7 +37,7 @@ export class ExtractiveChat implements ChatModel {
     const best = fitting[0];
     // A verified answer ranked first is the team's own answer to this question: quote only that.
     const top = best?.verified ? [best] : fitting.slice(0, 3);
-    const t = messages(req.language);
+    const t = messages(req.language, req.address);
     let text: string;
     if (best?.verified) {
       text = `${answerPart(best)} [${best.index}]`;
@@ -45,7 +46,7 @@ export class ExtractiveChat implements ChatModel {
     } else {
       const parts = top.map((s) => {
         const excerpt = summarize(s.content, 420);
-        return `**${s.heading ?? s.title}** [${s.index}]\n\n${excerpt}`;
+        return `**${withPageNames(s.heading ?? s.title, req.language)}** [${s.index}]\n\n${excerpt}`;
       });
       text = `${t.extractiveIntro}\n\n${parts.join("\n\n")}`;
     }

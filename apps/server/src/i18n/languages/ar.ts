@@ -61,6 +61,7 @@ export default {
     answersOnlyIn: "أجيب باللغات التالية فقط: {languages}.",
     languageInList: "{language}",
     officialIn: "النص الرسمي باللغة {language}: {refs}",
+    pdfPage: "الصفحة {n}",
     channel: {
       privacy: "إشعار الخصوصية: {url}",
       failed: "عذرًا، تعذّر إكمال الإجابة. يُرجى إرسال سؤالك مرة أخرى.",

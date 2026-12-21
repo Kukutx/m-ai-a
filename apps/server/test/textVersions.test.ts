@@ -198,7 +198,7 @@ describe("the installation's default language", () => {
     expect(answerLanguage("password reset")).toBe("it");
     expect(answerLanguage("password reset", "ru-RU")).toBe("it");
     expect(visitorLanguage([]).language).toBe("it");
-    expect(lostRunMessage(null, null, null)).toBe(LANGUAGE_FILES.it.messages.failed.executor_lost);
+    expect(lostRunMessage({ question: null, locale: null, default_locale: null })).toBe(LANGUAGE_FILES.it.messages.failed.executor_lost);
     // A locale the server has texts for still comes first, and so does the question's own language.
     expect(answerLanguage("password reset", "de-DE")).toBe("de");
     expect(answerLanguage("How do I change my password?")).toBe("en");

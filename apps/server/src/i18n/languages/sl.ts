@@ -56,6 +56,7 @@ export default {
     answersOnlyIn: "Odgovarjam samo v teh jezikih: {languages}.",
     languageInList: "{language}",
     officialIn: "Uradno besedilo ({language}): {refs}",
+    pdfPage: "Stran {n}",
     channel: {
       privacy: "Obvestilo o zasebnosti: {url}",
       failed: "Žal odgovora ni bilo mogoče dokončati. Prosimo, ponovno pošljite svoje vprašanje.",
