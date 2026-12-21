@@ -720,11 +720,16 @@ export type PostMessageRequest = z.infer<typeof PostMessageRequest>;
  * Conversation events (Server-Sent Events on GET /v1/conversations/{id}/events):
  * messages written outside a run (by the visitor in another tab, or by a person
  * on the team) and changes to the conversation such as a person joining.
- * Each frame has `id: <event id>`; reconnect with Last-Event-ID to resume.
+ * Each frame has `id: <position>`, an opaque string; reconnect with Last-Event-ID to resume after it.
  */
+/**
+ * The event's own id (1.0.55: an opaque string, before a number): the same each time the event is sent, to keep each
+ * event once. It says nothing of order or count; resume with the frame's `id:`.
+ */
+const ConversationEventId = z.string().min(1).max(64);
 export const ConversationEvent = z.discriminatedUnion("type", [
-  z.object({ id: z.number().int().positive(), conversationId: Id, ts: Timestamp, type: z.literal("message.created"), data: z.object({ message: Message }) }),
-  z.object({ id: z.number().int().positive(), conversationId: Id, ts: Timestamp, type: z.literal("conversation.updated"), data: z.object({ conversation: Conversation }) }),
+  z.object({ id: ConversationEventId, conversationId: Id, ts: Timestamp, type: z.literal("message.created"), data: z.object({ message: Message }) }),
+  z.object({ id: ConversationEventId, conversationId: Id, ts: Timestamp, type: z.literal("conversation.updated"), data: z.object({ conversation: Conversation }) }),
 ]);
 export type ConversationEvent = z.infer<typeof ConversationEvent>;
 export type ConversationEventType = ConversationEvent["type"];

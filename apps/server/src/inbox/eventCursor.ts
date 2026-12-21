@@ -4,7 +4,8 @@
  * that moved past the earlier one would never send it. The cursor stops below the first id missing, for `waitMs` at
  * most (the id of a transaction rolled back never shows), and tells the stream to look again soon (`held`). The ids it
  * then goes past (`skipped`) are looked for again by the stream for LATE_MS (lateEvents): one that shows is sent then,
- * out of order (the console keeps each id once).
+ * out of order (the console keeps each event once, by its id). These numbers stay on the server: the streams send
+ * positions and event ids of the organization instead (lib/streamIds.ts).
  */
 import type { Sql } from "../db/pool.js";
 
@@ -21,12 +22,12 @@ export const newestEventId = async (sql: Sql): Promise<number> =>
   Number((await sql<{ id: string | null }[]>`SELECT max(id) AS id FROM conversation_events`)[0]?.id ?? 0);
 
 /**
- * Where a stream resumed with Last-Event-ID starts: after `header`, but never before the events of the last RESUME_MS
- * (a stale or made-up id), nor past the newest (a database restored from before it). Without a header: the newest.
+ * Where a stream resumed with Last-Event-ID starts: after `after` (the position it read back, lib/streamIds.ts), but
+ * never before the events of the last RESUME_MS (an old position), nor past the newest (a database restored from before
+ * it). Without a position: the newest.
  */
-export async function resumeAfter(sql: Sql, header: string | undefined, newest: number): Promise<number> {
-  const after = Number.parseInt(header ?? "", 10);
-  if (!Number.isFinite(after) || after < 0) return newest;
+export async function resumeAfter(sql: Sql, after: number | null, newest: number): Promise<number> {
+  if (after === null || !Number.isSafeInteger(after) || after < 0) return newest;
   const [first] = await sql<{ id: string }[]>`
     SELECT id FROM conversation_events WHERE created_at >= now() - make_interval(secs => ${RESUME_MS / 1000}) ORDER BY created_at, id LIMIT 1`;
   const floor = first ? Number(first.id) - 1 : newest;

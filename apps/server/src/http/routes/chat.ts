@@ -24,6 +24,7 @@ import {
   Run,
   ToolResultRequest,
   isTerminalEvent,
+  type ConversationEvent,
   type PageContext,
   type RunEvent,
 } from "@m-ai-a/protocol";
@@ -68,6 +69,7 @@ import {
 import { ImageRefused, MAX_IMAGE_PIXELS, withoutMetadata } from "../../attachments/metadata.js";
 import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
+import { streamIds } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { isOriginAllowed } from "../../auth/origin.js";
@@ -81,6 +83,11 @@ const Page = z.object({
 const EventsQuery = z.object({
   /** Resume after this sequence number (alternative to the Last-Event-ID header). */
   after: z.coerce.number().int().min(0).optional(),
+});
+
+const ConversationEventsQuery = z.object({
+  /** Resume from this position, a frame's `id:` (alternative to the Last-Event-ID header). */
+  after: z.string().max(64).optional(),
 });
 
 const UploadQuery = z.object({ name: z.string().max(500).optional() });
@@ -115,6 +122,21 @@ const toRun = (r: Pick<RunRow, "id" | "conversation_id" | "status" | "created_at
 
 export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   const { sql } = s;
+  const ids = streamIds(s.cfg.SECRET_KEY);
+
+  /**
+   * Where a conversation's stream goes on from: a position it sent (streamIds.ts), or the number a widget before 1.0.55
+   * kept, taken only as the id of one of this conversation's own events (or 0, its start); any other number is none.
+   * Null: none.
+   */
+  async function resumeFrom(tenantId: string, conversationId: string, given: string | undefined): Promise<number | null> {
+    if (!given) return null;
+    if (!/^\d{1,15}$/.test(given)) return ids.read(tenantId, given);
+    const n = Number(given);
+    if (n === 0) return 0;
+    const [own] = await sql`SELECT 1 FROM conversation_events WHERE id = ${n} AND conversation_id = ${conversationId}`;
+    return own ? n : null;
+  }
 
   /**
    * For an open event stream: whether the visitor may still use the widget, checked as sessionAuth does
@@ -950,17 +972,21 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       summary: "Stream conversation events (Server-Sent Events)",
       description:
         "Messages written outside a run (a person on the team, or the visitor in another tab) and conversation changes " +
-        "(`conversation.updated`, e.g. when a person joins or hands back to the assistant). Each frame has `id: <event id>`; " +
-        "reconnect with Last-Event-ID (or ?after=) to resume. Without either, the stream starts with new events only. " +
+        "(`conversation.updated`, e.g. when a person joins or hands back to the assistant). Each frame has `id: <position>`, an opaque " +
+        "string, also the first line (`: ready`); reconnect with Last-Event-ID (or ?after=) set to the last one read to resume. Without " +
+        "either, the stream starts with new events only. `data.id` is the event's own id, the same each time it is sent. " +
         "The server closes the stream after a few minutes; reconnect to continue.",
       auth: "session",
-      query: EventsQuery,
+      query: ConversationEventsQuery,
       response: { status: 200, description: "text/event-stream of ConversationEvent", contentType: "text/event-stream" },
     },
     async (c, { query }) => {
       const conv = await ownedConversationOr404(c, param(c, "id"));
-      const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
-      let last = Number.isFinite(header) && header >= 0 ? header : (query.after ?? (await s.bus.lastConversationEventId(conv.id)));
+      const tenantId = owner(c).tenantId;
+      let last =
+        (await resumeFrom(tenantId, conv.id, c.req.header("last-event-id"))) ??
+        (await resumeFrom(tenantId, conv.id, query.after)) ??
+        (await s.bus.lastConversationEventId(conv.id));
       const close = openStream(c, "follow");
       c.header("Cache-Control", "no-store");
       c.header("X-Accel-Buffering", "no");
@@ -980,14 +1006,15 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         let lastWrite = Date.now();
         try {
           // Tell the client where it starts, so a reconnect can resume from here.
-          await stream.write(`: ready\nid: ${last}\n\n`);
+          await stream.write(`: ready\nid: ${ids.position(tenantId, last)}\n\n`);
           const allowed = accessCheck(c);
           while (!closed && Date.now() - started < SSE_MAX_MS) {
             dirty = false;
             const events = await s.bus.conversationSince(conv.id, last);
             if (!(await allowed(events.length > 0))) return;
             for (const e of events) {
-              await stream.writeSSE({ id: String(e.id), event: e.type, data: JSON.stringify(e) });
+              const sent: ConversationEvent = { ...e, id: ids.event(tenantId, e.id) };
+              await stream.writeSSE({ id: ids.position(tenantId, e.id), event: e.type, data: JSON.stringify(sent) });
               last = e.id;
               lastWrite = Date.now();
             }

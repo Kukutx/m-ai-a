@@ -22,6 +22,7 @@ import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forget
 import { generateVAPIDKeys } from "web-push";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
+import { streamIds } from "../src/lib/streamIds.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
@@ -162,6 +163,9 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   /** What the push service of the test received, and the status it answers next. */
   const received: { path: string; headers: IncomingHttpHeaders; body: Buffer }[] = [];
   let answer = 201;
+  /** The ids the streams send for an event, and a position (lib/streamIds.ts). */
+  const ids = streamIds(SECRET_KEY);
+  const tok = (n: number) => ids.event(tenantId, n);
 
   const req = (method: string, path: string, opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}) =>
     app.request(path, {
@@ -580,8 +584,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(second).toBeGreaterThan(first);
     // The later one is held while the earlier one is not visible, then both come in order.
     setTimeout(() => commit(), 1200);
-    const events = await readEvents<{ id: number }>(res, (e) => e.filter((x) => x.event === "changed").length >= 2, 6000);
-    expect(events.filter((x) => x.event === "changed").map((x) => x.data!.id)).toEqual([first, second]);
+    const events = await readEvents<{ id: string }>(res, (e) => e.filter((x) => x.event === "changed").length >= 2, 6000);
+    expect(events.filter((x) => x.event === "changed").map((x) => x.data!.id)).toEqual([tok(first), tok(second)]);
   });
 
   it("a request's own stream waits the same way, and keeps up behind many other conversations' events", async () => {
@@ -594,8 +598,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(quick.status).toBe(200);
     const at = Date.now();
     const next = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
-    const got = await readEvents<{ id: number }>(quick, (e) => e.some((x) => x.data?.id === next), 6000);
-    expect(got.some((x) => x.data?.id === next)).toBe(true);
+    const got = await readEvents<{ id: string }>(quick, (e) => e.some((x) => x.data?.id === tok(next)), 6000);
+    expect(got.some((x) => x.data?.id === tok(next))).toBe(true);
     expect(Date.now() - at).toBeLessThan(2500);
 
     // One written before another but seen after it: held, then both in order.
@@ -614,8 +618,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
     expect(second).toBeGreaterThan(first);
     setTimeout(() => commit(), 1200);
-    const events = await readEvents<{ id: number }>(res, (e) => e.some((x) => x.data?.id === second), 6000);
-    expect(events.filter((x) => x.data && x.data.id >= first).map((x) => x.data!.id)).toEqual([first, second]);
+    const events = await readEvents<{ id: string }>(res, (e) => e.some((x) => x.data?.id === tok(second)), 6000);
+    expect(events.map((x) => x.data?.id).filter((id) => id === tok(first) || id === tok(second))).toEqual([tok(first), tok(second)]);
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
     await json(req("POST", `/v1/admin/conversations/${other.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
@@ -641,22 +645,23 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
     // Seen after the streams stopped waiting for it (3 s): sent then, after the newer one.
     setTimeout(() => commit(), 4500);
-    const ids = async (res: Response) =>
-      (await readEvents<{ id: number }>(res, (e) => e.filter((x) => x.data?.id === first || x.data?.id === second).length >= 2, 9000))
-        .filter((x) => x.data?.id === first || x.data?.id === second)
+    const both = [tok(first), tok(second)];
+    const sent = async (res: Response) =>
+      (await readEvents<{ id: string }>(res, (e) => e.filter((x) => both.includes(x.data?.id ?? "")).length >= 2, 9000))
+        .filter((x) => both.includes(x.data?.id ?? ""))
         .map((x) => x.data!.id);
-    const [a, b] = await Promise.all([ids(inbox), ids(one)]);
-    expect(a).toEqual([second, first]);
-    expect(b).toEqual([second, first]);
+    const [a, b] = await Promise.all([sent(inbox), sent(one)]);
+    expect(a).toEqual([tok(second), tok(first)]);
+    expect(b).toEqual([tok(second), tok(first)]);
 
     // Many events elsewhere since the last one read (another site's conversation): resumed after it all the same.
     const there = await request(otherWidget);
-    const before = String(await s.bus.lastConversationEventId(r.id));
+    const before = ids.position(tenantId, await s.bus.lastConversationEventId(r.id));
     const mine = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
     await sql`INSERT INTO conversation_events (conversation_id, type, data) SELECT ${there.id}, 'conversation.updated', '{}' FROM generate_series(1, 700)`;
     const again = await req("GET", "/v1/admin/conversations/events", { token: anna.token, headers: { "last-event-id": before } });
-    const got = await readEvents<{ id: number }>(again, (e) => e.some((x) => x.data?.id === mine), 6000);
-    expect(got.some((x) => x.data?.id === mine)).toBe(true);
+    const got = await readEvents<{ id: string }>(again, (e) => e.some((x) => x.data?.id === tok(mine)), 6000);
+    expect(got.some((x) => x.data?.id === tok(mine))).toBe(true);
     for (const id of [r.id, there.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
@@ -753,7 +758,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const bruno = await person("bruno19@shop.example", "agent", [otherWidget]);
     const r = await request(otherWidget);
     await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: bruno.token, body: {} }), 200);
-    const before = String(await s.bus.lastConversationEventId(r.id));
+    const before = ids.position(tenantId, await s.bus.lastConversationEventId(r.id));
     const words = ["primo", "secondo", "terzo", "quarto", "quinto", "sesto"];
     for (const w of words) await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: `Messaggio ${w}` } }), 201);
     // Both streams resume after the messages were written; nothing reads them yet, so their writes wait.

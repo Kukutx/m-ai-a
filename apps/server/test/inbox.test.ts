@@ -156,7 +156,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     expect((typed[0]!.data as { data: { conversation: unknown } }).data.conversation).toMatchObject({ id: conv, mode: "human", agentName: "Maria" });
     expect((typed[1]!.data as { data: { message: unknown } }).data.message).toMatchObject({ id: reply.id, author: { name: "Maria" } });
 
-    // Resume from an event id: only later events.
+    // Resume from the position of an event: only later events.
     const later = req("GET", `/v1/conversations/${conv}/events`, { token, headers: { "last-event-id": typed[0]!.id! } });
     const resumed = await readEvents(await later, (e) => e.some((x) => x.event === "message.created"));
     expect(resumed.filter((x) => x.event).map((e) => e.event)).toEqual(["message.created"]);
@@ -413,11 +413,13 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     expect(typed.map((e) => e.event)).toEqual(["conversation.updated", "message.created"]);
     expect((typed[0]!.data as { data: { conversation: unknown } }).data.conversation).toMatchObject({ id: c, mode: "human", agentName: "Maria" });
     expect((typed[1]!.data as { data: { message: unknown } }).data.message).toMatchObject({ id: sent.id, role: "user", content: "Il pacco è arrivato?" });
-    expect(Number(typed[1]!.id)).toBeGreaterThan(Number(typed[0]!.id));
+    // Each event its own id; the frames' ids are positions, no numbers (streamIds.test.ts).
+    const own = (e: { data: unknown }) => (e.data as { id: string }).id;
+    expect(own(typed[1]!)).not.toBe(own(typed[0]!));
 
     // Opened again from the first: only what came after it.
     const resumed = await readEvents(await follow(adminKey, { "last-event-id": typed[0]!.id! }), (e) => e.some((x) => x.event === "message.created"));
-    expect(resumed.filter((x) => x.event).map((e) => e.id)).toEqual([typed[1]!.id]);
+    expect(resumed.filter((x) => x.event).map(own)).toEqual([own(typed[1]!)]);
 
     // Another organization's key: no such conversation.
     const other = await createTenant(sql, "Inbox elsewhere");

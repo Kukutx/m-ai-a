@@ -17,6 +17,7 @@ import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
+import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
 import { eventCursor, lateEvents, newestEventId } from "../../inbox/eventCursor.js";
@@ -24,6 +25,7 @@ import { greetingFor } from "../../inbox/greeting.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
+import { streamIds } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { streamAccess, writeGate } from "../streamAccess.js";
@@ -142,14 +144,15 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   const follows = new Map<string, number>();
+  const ids = streamIds(s.cfg.SECRET_KEY);
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/events", tag: A, summary: "Follow a conversation (Server-Sent Events)",
       description:
         "What the widget's own stream carries, for the inbox: messages written outside an answer of the assistant (the visitor's, the team's) and " +
-        "changes of the conversation (`conversation.updated`: taken over, handed back, resolved, the wait ended). Each frame has `id: <event id>`, " +
-        "`event: <type>` and `data: <ConversationEvent JSON>`; the first line, `: ready`, carries the id it starts after. Reconnect with Last-Event-ID " +
-        "to resume after the last event read; without it the stream starts with new events only. An event written earlier but seen later comes " +
-        "after newer ones: keep each id once. The assistant's answers are not on it " +
+        "changes of the conversation (`conversation.updated`: taken over, handed back, resolved, the wait ended). Each frame has `id: <position>` " +
+        "(opaque), `event: <type>` and `data: <ConversationEvent JSON>`; the first line, `: ready`, carries the position it starts from. Reconnect " +
+        "with Last-Event-ID set to the last position read to go on from there; without it the stream starts with new events only. An event " +
+        "written earlier but seen later comes after newer ones: keep each event once, by `data.id`. The assistant's answers are not on it " +
         "(read the messages). The server closes the stream after a minute; reconnect to continue. 429 with more than 24 open at once for one person or key.",
       auth: "admin", response: { status: 200, description: "text/event-stream of ConversationEvent", contentType: "text/event-stream" },
     },
@@ -170,10 +173,11 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         else follows.delete(who);
       };
       try {
-        const header = Number.parseInt(c.req.header("last-event-id") ?? "", 10);
-        // Never past the conversation's newest event (a database restored from before it would leave the stream silent).
+        // A position this stream wrote for the organization (streamIds.ts); never past the conversation's newest event (a
+        // database restored from before it would leave the stream silent).
+        const after = ids.read(conv.tenant_id, c.req.header("last-event-id"));
         const newest = await s.bus.lastConversationEventId(conv.id);
-        let last = Number.isFinite(header) && header >= 0 ? Math.min(header, newest) : newest;
+        let last = after !== null ? Math.min(after, newest) : newest;
         // How far all events are visible (eventCursor.ts), of every conversation: from a little before the newest at the
         // start. This conversation's events up to there are read at once; one written earlier and seen later is waited for.
         let seen = Math.max(last, (await newestEventId(sql)) - FOLLOW_LOOKBACK);
@@ -198,7 +202,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           let lastWrite = Date.now();
           let held = false;
           try {
-            await stream.write(`: ready\nid: ${last}\n\n`);
+            await stream.write(`: ready\nid: ${ids.position(conv.tenant_id, last)}\n\n`);
             while (!closed && Date.now() - started < FOLLOW_MAX_MS) {
               dirty = false;
               const { upTo, held: wait, more, skipped } = await settled(seen, await newestEventId(sql));
@@ -213,7 +217,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
               shown.forEach((r) => late.found(Number(r.id)));
               const lateOnes = shown
                 .filter((r) => r.conversation_id === conv.id)
-                .map((r) => ({ id: Number(r.id), conversationId: conv.id, type: r.type, data: r.data, ts: r.created_at.toISOString() }) as ConversationEvent);
+                .map((r) => ({ id: Number(r.id), conversationId: conv.id, type: r.type, data: r.data, ts: r.created_at.toISOString() }) as StoredConversationEvent);
               const events = [...lateOnes, ...(upTo > last ? (await s.bus.conversationSince(conv.id, last)).filter((e) => e.id <= upTo) : [])];
               // Signed out, or the role or the sites changed meanwhile: nothing more, and the stream ends (streamAccess.ts),
               // also between two events of a batch when a write waited for a slow connection.
@@ -224,8 +228,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
                   ended = true;
                   break;
                 }
-                await stream.writeSSE({ id: String(e.id), event: e.type, data: JSON.stringify(e) });
+                // Seen late, the position stays where the stream is.
                 last = Math.max(last, e.id);
+                const sent: ConversationEvent = { ...e, id: ids.event(conv.tenant_id, e.id) };
+                await stream.writeSSE({ id: ids.position(conv.tenant_id, last), event: e.type, data: JSON.stringify(sent) });
                 lastWrite = Date.now();
               }
               if (ended) break;

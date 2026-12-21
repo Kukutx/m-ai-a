@@ -5,9 +5,12 @@ import { identitySignal } from "./session.js";
 /** Waits after a failed or refused opening: 1 s, 2 s, 4 s … up to 30 s, a little apart for each tab. */
 const backoff = (failures) => Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)) * (0.8 + Math.random() * 0.4);
 
+/** A position the server sent (an opaque string), only in a shape that is safe to send back as a header. */
+const POSITION = /^[\w-]{1,64}$/;
+
 /**
- * One frame of the stream: its `id`, `event` and `data` (JSON, joined lines); comments (": ready") give nothing but
- * an id on the same frame.
+ * One frame of the stream: its `id` (the position the stream is at), `event` and `data` (JSON, joined lines); comments
+ * (": ready") give nothing but a position on the same frame.
  */
 function parseFrame(text) {
   const frame = { id: null, event: null, data: null };
@@ -17,7 +20,7 @@ function parseFrame(text) {
     const at = line.indexOf(":");
     const field = at < 0 ? line : line.slice(0, at);
     const value = at < 0 ? "" : line.slice(at + 1).replace(/^ /, "");
-    if (field === "id" && /^\d+$/.test(value)) frame.id = Number(value);
+    if (field === "id" && POSITION.test(value)) frame.id = value;
     else if (field === "event") frame.event = value;
     else if (field === "data") data.push(value);
   }
@@ -33,10 +36,10 @@ function parseFrame(text) {
 
 /**
  * Follows `/v1/admin<path>`: `onOpen()` each time the stream opens (what came before it is read then), `onEvent(event)`
- * for each event once, as the server sends them (in the order of their ids, but for one written earlier and seen later). After a drop or the server's close it opens again from the last id read
- * (Last-Event-ID), at once after a close and after a growing wait after a failure. It stops for good on stop(), on
- * signing out or in as someone else, and on 401, 403 or 404 (not this person's, or a server without the stream).
- * `live()`: open now.
+ * for each event once (by its own `id`), as the server sends them (in order, but for one written earlier and seen
+ * later). After a drop or the server's close it opens again from the last position read (Last-Event-ID), at once after
+ * a close and after a growing wait after a failure. It stops for good on stop(), on signing out or in as someone else,
+ * and on 401, 403 or 404 (not this person's, or a server without the stream). `live()`: open now.
  */
 export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {}) {
   const stopper = new AbortController();
@@ -44,7 +47,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
   const stop = () => stopper.abort();
   identity.addEventListener("abort", stop, { once: true });
   let last = null;
-  /** The ids read lately: an event written earlier but seen later comes after newer ones, and is read once. */
+  /** The events read lately, by their own id: one written earlier but seen later comes after newer ones, and is read once. */
   const read = new Set();
   let open = false;
   let failures = 0;
@@ -69,12 +72,15 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
         buf = buf.slice(end).replace(/^\r?\n\r?\n/, "");
         const frame = parseFrame(text);
         if (frame.id === null) continue;
+        // The server says where it is: a reconnect goes on from there.
+        last = frame.id;
+        if (!frame.event || !frame.data) continue;
         // Each event once, in the order it comes: one read again after a reconnect is left out.
-        if (read.has(frame.id)) continue;
-        read.add(frame.id);
+        const key = typeof frame.data.id === "string" || typeof frame.data.id === "number" ? String(frame.data.id) : `@${frame.id}`;
+        if (read.has(key)) continue;
+        read.add(key);
         if (read.size > 2000) read.delete(read.values().next().value);
-        last = Math.max(last ?? 0, frame.id);
-        if (frame.event && frame.data && !stopper.signal.aborted) onEvent(frame.data);
+        if (!stopper.signal.aborted) onEvent(frame.data);
       }
     }
   };
@@ -83,7 +89,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
       let res;
       try {
         res = await fetch(`/v1/admin${path}`, {
-          headers: { ...authHeaders(), accept: "text/event-stream", ...(last !== null ? { "last-event-id": String(last) } : {}) },
+          headers: { ...authHeaders(), accept: "text/event-stream", ...(last !== null ? { "last-event-id": last } : {}) },
           cache: "no-store",
           signal: stopper.signal,
         });

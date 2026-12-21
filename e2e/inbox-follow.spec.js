@@ -105,7 +105,20 @@ test("after a drop the request open goes on from the last event read", async ({ 
   await signInAs(page, "owner");
   const v = await visitor(page);
   await keyTakesOver(page, v.id, "Giulia");
-  const [{ last }] = await withTestDatabase((sql) => sql`SELECT coalesce(max(id), 0)::int AS last FROM conversation_events WHERE conversation_id = ${v.id}`);
+  // Where the server's stream starts now (an opaque position, 1.0.55), read from its first line.
+  const last = await page.evaluate(
+    async ({ id, key }) => {
+      const abort = new AbortController();
+      const res = await fetch(`/v1/admin/conversations/${id}/events`, { headers: { authorization: `Bearer ${key}`, accept: "text/event-stream" }, signal: abort.signal });
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let text = "";
+      while (!text.includes("\n\n")) text += (await reader.read()).value ?? "";
+      abort.abort();
+      return /^id: (.+)$/m.exec(text)[1];
+    },
+    { id: v.id, key: seed().adminKey },
+  );
+  expect(last).toMatch(/^[\w-]{48}$/);
   // The first stream says where it starts and ends at once (a drop); the next ones reach the server.
   const asked = [];
   await page.route(`**/v1/admin/conversations/${v.id}/events`, async (route) => {
@@ -115,8 +128,8 @@ test("after a drop the request open goes on from the last event read", async ({ 
   });
   await openAt(page, v.id);
   await expect.poll(() => asked.length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
-  // Opened again from the last event read, the one the drop said.
-  expect(asked.slice(0, 2)).toEqual([null, String(last)]);
+  // Opened again from the last position read, the one the drop said.
+  expect(asked.slice(0, 2)).toEqual([null, last]);
   const ms = await writes(page, v, "Ci sono ancora?", 1500);
   expect(ms, "shown after the drop").not.toBeNull();
   expect(ms).toBeLessThan(1000);

@@ -13,6 +13,7 @@ import { can } from "../../auth/permissions.js";
 import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, type AlertDeps } from "../../inbox/alerts.js";
 import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
 import { encrypt, sha256 } from "../../lib/crypto.js";
+import { streamIds } from "../../lib/streamIds.js";
 import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { route } from "../define.js";
@@ -32,6 +33,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
   const ME = "Admin: my account";
   const deps: AlertDeps = { sql, log: s.log, cfg, key: s.secretsKey };
+  const ids = streamIds(cfg.SECRET_KEY);
 
   /** The signed-in person who may answer, and their sign-in; alerts are not for API keys or other roles. */
   const person = (c: Context<AppEnv>) => {
@@ -130,9 +132,10 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
-        "handles and `update` otherwise. No text of the conversation. The first line, `: ready`, carries the id it starts after; reconnect with " +
-        "Last-Event-ID to go on after the last event read (from the last 5 minutes at most). An event written earlier but seen later comes after " +
-        "newer ones: keep each id once. The server closes the stream after a minute; reconnect to continue. 429 with more than " +
+        "handles and `update` otherwise, and `id` the change's own id (the same each time it is sent). No text of the conversation. Each frame's " +
+        "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
+        "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
+        "closes the stream after a minute; reconnect to continue. 429 with more than " +
         `${STREAMS_PER_ACTOR} open at once for one person or key.`,
       auth: "admin", response: { status: 200, description: "text/event-stream of changes", contentType: "text/event-stream" },
     },
@@ -153,8 +156,9 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         else streams.delete(who);
       };
       try {
-        // Resumed from an id read before, within the last minutes (eventCursor.ts).
-        let last = await resumeAfter(sql, c.req.header("last-event-id"), await newestEventId(sql));
+        // Resumed from a position read before, within the last minutes (eventCursor.ts); no event number leaves the server
+        // (streamIds.ts).
+        let last = await resumeAfter(sql, ids.read(tenantId, c.req.header("last-event-id")), await newestEventId(sql));
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         return streamSSE(c, async (stream) => {
@@ -177,7 +181,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
           const settled = eventCursor(sql);
           const late = lateEvents();
           try {
-            await stream.write(`: ready\nid: ${last}\n\n`);
+            await stream.write(`: ready\nid: ${ids.position(tenantId, last)}\n\n`);
             while (!closed && Date.now() - started < STREAM_MAX_MS) {
               dirty = false;
               const pause = lastRead + STREAM_MIN_GAP_MS - Date.now();
@@ -201,8 +205,9 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                     ended = true;
                     break;
                   }
-                  const data = { id: Number(r.id), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
-                  await stream.writeSSE({ id: r.id, event: "changed", data: JSON.stringify(data) });
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  // Seen late: the position stays where the stream is.
+                  await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
                   lastWrite = Date.now();
                 }
                 if (ended) break;
@@ -225,8 +230,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                     ended = true;
                     break;
                   }
-                  const data = { id: Number(r.id), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
-                  await stream.writeSSE({ id: r.id, event: "changed", data: JSON.stringify(data) });
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  await stream.writeSSE({ id: ids.position(tenantId, Number(r.id)), event: "changed", data: JSON.stringify(data) });
                   lastWrite = Date.now();
                 }
                 if (ended) break;
