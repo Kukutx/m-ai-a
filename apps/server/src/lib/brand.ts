@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { BRAND_LOGO_MAX_BYTES, ConsoleBrand } from "@m-ai-a/protocol";
 import { sniffImage } from "../attachments/attachments.js";
+import { ImageRefused, withoutMetadata } from "../attachments/metadata.js";
 import type { Sql } from "../db/pool.js";
 import { badRequest } from "./errors.js";
 
@@ -55,6 +56,27 @@ export function imageProblem(dataUrl: string, maxBytes: number): { message: stri
 }
 
 /**
+ * An uploaded picture as it is kept and served (the console logo, the frame's pictures): without what it says besides the
+ * picture (a phone photo's GPS position, time and camera in EXIF, XMP, comments, PNG text and time chunks), as visitors'
+ * pictures are kept (attachments/metadata.ts). The pixels are not touched. For a picture that passed imageProblem; null
+ * when nothing that draws is left of it, or it has too many pixels to draw.
+ */
+export function pictureWithoutMetadata(dataUrl: string): string | null {
+  const type = dataUrl.slice(5, dataUrl.indexOf(";")) as "image/png" | "image/jpeg" | "image/webp";
+  const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  let kept: Uint8Array;
+  try {
+    kept = withoutMetadata(bytes, type);
+  } catch (err) {
+    if (err instanceof ImageRefused) return null;
+    throw err;
+  }
+  if (kept === bytes) return dataUrl;
+  const out = Buffer.from(kept);
+  return imageIsWhole(out, type) ? `data:${type};base64,${out.toString("base64")}` : null;
+}
+
+/**
  * The basic structure of an image file, so a file that only starts like an image (an HTML page
  * behind a PNG signature, say) is refused: PNG chunks from IHDR to IEND with nothing after; JPEG
  * from SOI to EOI; WebP's RIFF size matching the file.
@@ -91,6 +113,10 @@ export function mergeBrand(current: Brand, patch: Partial<Brand>): Brand {
   if (patch.logo) {
     const problem = logoProblem(patch.logo);
     if (problem) throw badRequest("invalid body", [{ path: "brand.logo", message: problem.message, code: "custom", reason: problem.reason }]);
+    // Kept without its metadata: the logo is served to anyone.
+    const logo = pictureWithoutMetadata(patch.logo);
+    if (!logo) throw badRequest("invalid body", [{ path: "brand.logo", message: "is damaged or has too many pixels to show", code: "custom", reason: "logo_invalid" }]);
+    patch = { ...patch, logo };
   }
   const out: Brand = { ...current };
   for (const key of FIELDS) if (patch[key] !== undefined) (out as Record<string, unknown>)[key] = patch[key];
