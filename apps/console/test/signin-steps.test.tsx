@@ -1,0 +1,217 @@
+// @vitest-environment happy-dom
+// The sign-in's steps joined to the server (answers stubbed): the code step names the account and starts each way
+// clean, "Forgot password?" asks for a link to this console, a set-password link opens its own step and leaves the
+// address bar, each step puts focus on its heading, and the page says what the console is once, with no label pill,
+// step picture or greeting beside the mascot.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthMethods } from "@m-ai-a/protocol";
+import { I18nProvider } from "@m-ai-a/ui/i18n";
+import { CATALOGS } from "../src/i18n";
+import { ThemeProvider } from "../src/prefs";
+import { bridgeSignOut } from "../src/session/api";
+import { SessionProvider } from "../src/session/session";
+import { AuthLayout, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
+import { SignIn } from "../src/signin/SignIn";
+
+const METHODS: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false };
+const json = (body: unknown, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const refused = (status: number, reason: string) => json({ error: { code: "x", message: "x", details: { reason } } }, status);
+
+type Answer = (body: Record<string, unknown>) => Response;
+/** The server's answers by path; every call is kept with its body. */
+function server(answers: Record<string, Answer>) {
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ path, body });
+      if (path === "/auth/methods") return json(METHODS);
+      if (path === "/auth/brand") return json({ name: null, subtitle: null, logo: null, logoUrl: null, accentColor: null, supportContact: null, language: "en" });
+      const answer = answers[path];
+      return answer ? answer(body) : json({}, 404);
+    }),
+  );
+  return calls;
+}
+
+const signIn = () =>
+  render(
+    <I18nProvider initial="en" catalogs={CATALOGS}>
+      <ThemeProvider>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <SessionProvider>
+            <SignIn />
+          </SessionProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </I18nProvider>,
+  );
+
+const passwordSignIn = async (email = "sam@example.com") => {
+  fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  bridgeSignOut();
+  sessionStorage.clear();
+  history.replaceState(null, "", "/console/");
+});
+
+describe("the code step", () => {
+  it("names the account with a way back to another, and starts the recovery code clean after a wrong app code", async () => {
+    server({
+      "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp", "recovery"] }),
+      "/auth/second-factor": () => refused(401, "code_wrong"),
+    });
+    signIn();
+    await passwordSignIn();
+    const code = await screen.findByLabelText("Verification code");
+    expect(screen.getByText("sam@example.com")).toBeTruthy();
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await screen.findByText(/Check that the time on your phone is correct/);
+    expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
+    const recovery = await screen.findByLabelText("Recovery code");
+    expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(recovery.getAttribute("aria-invalid")).toBeNull();
+    // And back: the app's way is clean too.
+    fireEvent.click(screen.getByRole("button", { name: "Use the authenticator app" }));
+    expect((await screen.findByLabelText("Verification code")).getAttribute("aria-invalid")).toBeNull();
+
+    // "Change account" goes back to the sign-in.
+    fireEvent.click(screen.getByRole("button", { name: "Change account" }));
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+});
+
+describe("focus", () => {
+  it("goes to the heading of the authenticator app's setup, as to every step's", async () => {
+    server({
+      "/auth/password": () => json({ next: "setup", pending: "p1", postponable: false, dueAt: null }),
+      "/auth/setup/totp": () => json({ secret: "ABCD EFGH IJKL MNOP", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml;base64,PHN2Zy8+" }),
+    });
+    signIn();
+    await passwordSignIn();
+    const setUp = await screen.findByRole("button", { name: "Set up the authenticator app" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Set up two-step verification" })));
+    setUp.focus();
+    fireEvent.click(setUp);
+    const heading = await screen.findByRole("heading", { level: 1, name: "Set up the authenticator app" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+});
+
+describe("forgot password", () => {
+  it("asks for a link that opens this console", async () => {
+    const calls = server({ "/auth/forgot-password": () => json(undefined, 202) });
+    signIn();
+    fireEvent.click(await screen.findByRole("button", { name: "Forgot password?" }));
+    fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: "sam@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the link" }));
+    await screen.findByText("Check your e-mail");
+    expect(calls.find((c) => c.path === "/auth/forgot-password")?.body).toEqual({ email: "sam@example.com", console: "new" });
+  });
+});
+
+describe("a set-password link", () => {
+  const LINK = { email: "sam@example.com", organisation: "Example", purpose: "reset", expiresAt: "2026-12-21T18:00:00Z", sharedInstallation: false };
+
+  it("opens its own step, takes the token out of the address bar, and goes on to the code step for that account", async () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_1");
+    const calls = server({
+      "/auth/password-link/check": () => json(LINK),
+      "/auth/password-link": () => json({ next: "second-factor", pending: "p2", methods: ["totp"] }),
+    });
+    signIn();
+    expect(location.hash).toBe("");
+    const heading = await screen.findByRole("heading", { level: 1, name: "Choose a new password" });
+    expect(heading).toBeTruthy();
+    // One organization: the page does not name it.
+    expect(screen.getByText(/For the account/).textContent).toBe("For the account sam@example.com.");
+    // On arrival, focus is in the new password's field.
+    expect(document.activeElement).toBe(screen.getByLabelText("New password"));
+    const pw = "a long walk by the quiet river";
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: pw } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: pw } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the password" }));
+    expect(await screen.findByLabelText("Verification code")).toBeTruthy();
+    expect(screen.getByText("sam@example.com")).toBeTruthy();
+    expect(calls.find((c) => c.path === "/auth/password-link")?.body).toEqual({ token: "tok_1", password: pw });
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("says when the link no longer works, with a new one through Forgot password?", async () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_old");
+    server({ "/auth/password-link/check": () => refused(410, "link_invalid") });
+    signIn();
+    await screen.findByRole("heading", { level: 1, name: "This link no longer works" });
+    fireEvent.click(screen.getByRole("button", { name: "Ask for a new link" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Set a new password" })).toBeTruthy();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("names the rule a refused password breaks and puts focus back in the field", async () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_2");
+    server({
+      "/auth/password-link/check": () => json({ ...LINK, sharedInstallation: true }),
+      "/auth/password-link": () => json({ error: { code: "bad_request", message: "x", details: { reason: "password_rule", rule: "common" } } }, 400),
+    });
+    signIn();
+    await screen.findByText("Example");
+    const pw = "password password password";
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: pw } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: pw } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the password" }));
+    expect(await screen.findByText("This password is too common: choose another one.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("New password")));
+  });
+});
+
+describe("the page around the steps", () => {
+  const MASCOT = "/immagini/mascotte.png";
+  const look = (page: Partial<NonNullable<SignInLook["page"]>>, over: Partial<SignInLook> = {}): SignInLook => ({
+    name: null, subtitle: null, logo: null, logoUrl: null, accentColor: null, supportContact: null, language: "en", page, ...over,
+  });
+  const show = (brand: SignInLook) =>
+    render(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <ThemeProvider>
+          <QueryClientProvider client={new QueryClient()}>
+            <SignInPreview value={{ brand }}>
+              <AuthLayout title="Sign in">
+                <p>form</p>
+              </AuthLayout>
+            </SignInPreview>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+  it("says what the console is once: as a line under the installation's mark, else in the organisation's mark", () => {
+    show(look({ logo: "/immagini/marchio.png", logoName: "Example", mascot: MASCOT }));
+    expect(screen.getAllByText("Admin console")).toHaveLength(1);
+    cleanup();
+    show(look({}, { name: "Example", subtitle: "Digital services" }));
+    expect(screen.getAllByText("Digital services")).toHaveLength(1);
+    expect(screen.queryByText("Admin console")).toBeNull();
+  });
+
+  it("shows the mascot still: no greeting beside it, no label pill, no picture over the heading", () => {
+    show(look({ logo: "/immagini/marchio.png", logoName: "Example", mascot: MASCOT }));
+    expect(document.querySelector(`img[src="${MASCOT}"]`)).toBeTruthy();
+    for (const text of ["Welcome!", "Welcome back!", "One more step"]) expect(screen.queryByText(text)).toBeNull();
+    expect(document.querySelector('[data-slot="badge"]')).toBeNull();
+    expect(document.querySelector('[data-slot="icon-tile"]')).toBeNull();
+  });
+});

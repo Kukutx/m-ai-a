@@ -1,11 +1,13 @@
 /**
  * Signing in, on today's routes (row 45, design §7.2): e-mail and password, the second factor (authenticator code
  * or recovery code), setting up the authenticator app with its QR code, recovery codes shown once, the admin key,
- * forgotten password. Each step is a state here, never an address: a pending sign-in stays out of the URL.
+ * forgotten password, and a set-password link (`#/set-password?token=…`, from "Forgot password?" asked here). Each step
+ * is a state here, never an address: a pending sign-in stays out of the URL, and a link's token leaves the address
+ * bar as soon as the page opens.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AuthMethods, SignInStep, TotpSetup } from "@m-ai-a/protocol";
+import type { AuthMethods, PasswordLinkInfo, SignInStep, TotpSetup } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Checkbox } from "@m-ai-a/ui/components/checkbox";
@@ -20,7 +22,9 @@ import { ApiError, api } from "../session/api";
 import { useSession } from "../session/session";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
+import { AccountChip } from "./parts";
 import { RecoveryCodesView } from "./RecoveryCodes";
+import { LinkInvalidStep, SetPasswordStep } from "./screens";
 import { TotpEnrolment } from "./TotpEnrolment";
 import { mustRestart, signInMessage } from "./errors";
 
@@ -29,19 +33,66 @@ type Step =
   | { kind: "key" }
   | { kind: "forgot" }
   | { kind: "forgot-sent" }
-  | { kind: "second-factor"; pending: string; methods: string[]; mode: "totp" | "recovery" }
+  | { kind: "second-factor"; pending: string; methods: string[]; mode: "totp" | "recovery"; email: string | null }
+  | { kind: "set-password"; token: string }
   | { kind: "setup"; pending: string; postponable: boolean; dueAt: string | null; afterReset: boolean }
   | { kind: "totp"; pending: string; setup: TotpSetup; postponable: boolean }
   | { kind: "codes"; codes: string[]; token: string }
   | { kind: "codes-left"; left: number; token: string };
+
+/** Where a set-password link's token is kept in this tab once it is out of the address bar (as the classic console). */
+const LINK_KEY = "m-ai-a-set-password";
+
+/**
+ * The token of a set-password link this tab opened: taken from the address (`#/set-password?token=…`), which then
+ * loses it, and kept in this tab until the link is used or left; null without one.
+ */
+export function takeLinkToken(): string | null {
+  try {
+    if (location.hash.startsWith("#/set-password")) {
+      const token = new URLSearchParams(location.hash.slice(location.hash.indexOf("?") + 1)).get("token");
+      history.replaceState(history.state, "", location.pathname + location.search);
+      if (token) sessionStorage.setItem(LINK_KEY, token);
+      else sessionStorage.removeItem(LINK_KEY);
+      return token;
+    }
+    return sessionStorage.getItem(LINK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The link is used or left: this tab forgets it. */
+function forgetLinkToken() {
+  try {
+    sessionStorage.removeItem(LINK_KEY);
+  } catch {
+    // Storage off: nothing was kept.
+  }
+}
 
 /** `ended`: the session ended (it says so); `kept`: over the pages, which keep what was typed (SignInAgain). */
 export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?: boolean }) {
   const { t } = useI18n();
   const session = useSession();
   const methods = useQuery({ queryKey: ["auth", "methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
-  const [step, setStep] = React.useState<Step | null>(null);
+  // A set-password link opens its own step; not over the pages (kept), which only sign the same person in again.
+  const [step, setStep] = React.useState<Step | null>(() => {
+    const token = kept ? null : takeLinkToken();
+    return token ? { kind: "set-password", token } : null;
+  });
   const current: Step = step ?? (methods.data?.keyFirst ? { kind: "key" } : { kind: "password" });
+
+  // A link opened in a tab that already shows the sign-in (pasted in its address bar) changes only the fragment.
+  React.useEffect(() => {
+    if (kept) return;
+    const onHash = () => {
+      const token = location.hash.startsWith("#/set-password") ? takeLinkToken() : null;
+      if (token) setStep({ kind: "set-password", token });
+    };
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, [kept]);
 
   const restart = (notice?: string) => setStep({ kind: "password", notice });
 
@@ -70,10 +121,10 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     return () => removeEventListener("popstate", onPop);
   }, []);
 
-  /** Where a sign-in answer leads. */
-  const follow = async (answer: SignInStep) => {
+  /** Where a sign-in answer leads; `email`: the account's, shown on the code step. */
+  const follow = async (answer: SignInStep, email: string | null = null) => {
     if (answer.next === "second-factor") {
-      setStep({ kind: "second-factor", pending: answer.pending, methods: answer.methods, mode: answer.methods.includes("totp") ? "totp" : "recovery" });
+      setStep({ kind: "second-factor", pending: answer.pending, methods: answer.methods, mode: answer.methods.includes("totp") ? "totp" : "recovery", email });
     } else if (answer.next === "setup") {
       setStep({ kind: "setup", pending: answer.pending, postponable: answer.postponable, dueAt: answer.dueAt, afterReset: answer.afterReset ?? false });
     } else if (answer.recoveryCodes?.length) {
@@ -137,6 +188,18 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       );
     case "second-factor":
       return <SecondFactorStep step={current} onAnswer={follow} onRestart={restart} onMode={(mode) => setStep({ ...current, mode })} />;
+    case "set-password":
+      return (
+        <SetPasswordLink
+          token={current.token}
+          forgotPassword={methods.data.password.forgotPassword}
+          onAnswer={follow}
+          onLeave={(next) => {
+            forgetLinkToken();
+            setStep(next === "forgot" ? { kind: "forgot" } : { kind: "password" });
+          }}
+        />
+      );
     case "setup":
       return (
         <SetupStep
@@ -217,7 +280,7 @@ function PasswordStep({
 }: {
   methods: AuthMethods;
   notice?: string;
-  onAnswer: (a: SignInStep) => Promise<void>;
+  onAnswer: (a: SignInStep, email: string) => Promise<void>;
   /** Over pages holding typed text: single sign-on leaves the page, so it says that text is lost. */
   losesTyped?: boolean;
   onKey: () => void;
@@ -233,8 +296,9 @@ function PasswordStep({
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const tenant = String(f.get("tenant") ?? "").trim();
+    const email = String(f.get("email") ?? "");
     void run(
-      async () => onAnswer(await api<SignInStep>("/auth/password", { method: "POST", body: { email: String(f.get("email") ?? ""), password: String(f.get("password") ?? ""), ...(tenant ? { tenant } : {}) } })),
+      async () => onAnswer(await api<SignInStep>("/auth/password", { method: "POST", body: { email, password: String(f.get("password") ?? ""), ...(tenant ? { tenant } : {}) } }), email.trim()),
       (err) => {
         if (err instanceof ApiError && err.reason === "tenant_required") {
           setAskTenant(true);
@@ -391,7 +455,8 @@ function ForgotStep({ onSent, onBack }: { onSent: () => void; onBack: () => void
     e.preventDefault();
     const email = String(new FormData(e.currentTarget).get("email") ?? "");
     void run(async () => {
-      await api("/auth/forgot-password", { method: "POST", body: { email } });
+      // The link in the e-mail opens this console (the server sends the classic one's while this one is a preview off).
+      await api("/auth/forgot-password", { method: "POST", body: { email, console: "new" } });
       onSent();
     });
   };
@@ -446,20 +511,27 @@ function SecondFactorStep({
         return false;
       },
     );
+  // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round.
+  const switchTo = (mode: "totp" | "recovery") => {
+    setError(null);
+    onMode(mode);
+  };
   return (
     <AuthLayout
       title={t("Two-step verification")}
       description={recovery ? t("Enter one of the recovery codes you saved when you set up two-step verification.") : t("Open your authenticator app and enter the 6-digit code it shows.")}
     >
+      {/* Whose sign-in this is, with the way back to another account (as the classic console). */}
+      {step.email ? <AccountChip email={step.email} onChange={() => onRestart()} /> : null}
       <div className="flex flex-col gap-4">
         <CodeField key={step.mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={submit} submitLabel={t("Verify")} />
         {recovery && step.methods.includes("totp") ? (
-          <Button wrap type="button" variant="ghost" onClick={() => onMode("totp")}>
+          <Button wrap type="button" variant="ghost" onClick={() => switchTo("totp")}>
             {t("Use the authenticator app")}
           </Button>
         ) : null}
         {!recovery && step.methods.includes("recovery") ? (
-          <Button wrap type="button" variant="ghost" onClick={() => onMode("recovery")}>
+          <Button wrap type="button" variant="ghost" onClick={() => switchTo("recovery")}>
             {t("Use a recovery code")}
           </Button>
         ) : null}
@@ -529,5 +601,92 @@ function SetupStep({
         </Button>
       </div>
     </AuthLayout>
+  );
+}
+
+/**
+ * A set-password link: what it is for (checked without using it up), then the new password, then the rest of the
+ * sign-in as after a password (two-step verification, its setup). A link that no longer works says so, with a new one
+ * through "Forgot password?" where the installation offers it.
+ */
+function SetPasswordLink({
+  token,
+  forgotPassword,
+  onAnswer,
+  onLeave,
+}: {
+  token: string;
+  forgotPassword: boolean;
+  onAnswer: (a: SignInStep, email: string) => Promise<void>;
+  /** Away from the link: to the sign-in, or to "Forgot password?" for a new link. */
+  onLeave: (to?: "forgot") => void;
+}) {
+  const { t } = useI18n();
+  const info = useQuery({
+    queryKey: ["auth", "password-link", token],
+    queryFn: () => api<PasswordLinkInfo>("/auth/password-link/check", { method: "POST", body: { token } }),
+    retry: false,
+    staleTime: Infinity,
+  });
+  const { busy, error, setError, run } = useSubmit();
+  const [invalid, setInvalid] = React.useState(false);
+  const linkInvalid = (err: unknown) => err instanceof ApiError && err.reason === "link_invalid";
+
+  if (invalid || linkInvalid(info.error)) {
+    return <LinkInvalidStep forgotPassword={forgotPassword} onNew={() => onLeave(forgotPassword ? "forgot" : undefined)} onBack={() => onLeave()} />;
+  }
+  if (info.isPending) {
+    return (
+      <AuthLayout title={t("Set your password")}>
+        <div className="flex justify-center py-6" role="status" aria-label={t("Loading")}>
+          <Spinner className="size-6" />
+        </div>
+      </AuthLayout>
+    );
+  }
+  if (info.isError || !info.data) {
+    return (
+      <AuthLayout title={t("Set your password")} back={{ onClick: () => onLeave() }}>
+        <FormError message={signInMessage(info.error, t)} />
+        <Button wrap className="mt-4 w-full" variant="outline" onClick={() => void info.refetch()}>
+          {t("Try again")}
+        </Button>
+      </AuthLayout>
+    );
+  }
+  const link = info.data;
+  const submit = (password: string) =>
+    void run(
+      async () => {
+        const answer = await api<SignInStep>("/auth/password-link", { method: "POST", body: { token, password } });
+        forgetLinkToken();
+        // The code step names this link's account, not one typed earlier in this tab.
+        await onAnswer(answer, link.email);
+      },
+      (err) => {
+        if (linkInvalid(err)) {
+          forgetLinkToken();
+          setInvalid(true);
+          return true;
+        }
+        return false;
+      },
+    ).then((ok) => {
+      if (!ok) requestAnimationFrame(() => refocus("set-password-new"));
+    });
+  return (
+    <SetPasswordStep
+      purpose={link.purpose}
+      email={link.email}
+      organisation={link.organisation}
+      named={link.sharedInstallation !== false}
+      error={error}
+      busy={busy}
+      onSubmit={(password) => {
+        setError(null);
+        submit(password);
+      }}
+      onBack={() => onLeave()}
+    />
   );
 }

@@ -4154,7 +4154,11 @@ export const PasswordLinkInfo = z.object({
 });
 export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
-export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice });
+/**
+ * POST /auth/forgot-password. `console` (1.0.55): the console it was asked from; the link opens the new console only for
+ * `new` while its preview is on, else the classic one.
+ */
+export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice, console: z.enum(["classic", "new"]).optional() });
 
 /** POST /v1/admin/users/{id}/password-link. `send` defaults to true when the server can send e-mail. */
 export const PasswordLinkInput = z.object({ purpose: z.enum(["invite", "reset"]), send: z.boolean().optional() });
