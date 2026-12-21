@@ -11,9 +11,11 @@
   - **Fine-tune the assistant** opens the assistant just made, not the list behind the dialog.
   - A suggested name that another assistant already has gets a number, as «Customer support (2)».
   - A suggested name left as it is is made free by the server as it creates the assistant: when another setup took it meanwhile, or the list of names could not be read, the assistant gets the next free number, and the dialog shows the name it got. A name typed is kept as typed.
+  - Without a website, the widget gets the assistant's name as it was created, number included.
+- **New assistant: a template's name left as it is gets a number when another assistant has it**, as in Quick setup. A name typed is kept as typed.
 - **A new action starts without arguments.** **Parameters** is empty and shows an example. Left empty, the action takes no arguments: one the model makes up is refused before the call. A schema that accepts any argument, made through the API, shows as it is and is saved unchanged.
-- **Trying an action checks its arguments as a run does.** Arguments that do not match the action's parameters are refused before anything is sent, with `code: "invalid_arguments"` in `POST /v1/admin/actions/{id}/test`.
-- **API: `nameIsSuggestion` when creating an assistant.** The name sent is a suggestion: when another assistant has it, the first free «name (2)», «name (3)»… is taken in the same transaction as the insert, so two requests at once never get the same one. Without it, the name is kept as sent.
+- **Trying an action checks its arguments as a run does.** Arguments that do not match the action's parameters are refused before anything is sent, with `code: "invalid_arguments"` in `POST /v1/admin/actions/{id}/test`. The dialog lists each argument at fault, such as a required one left out or a name the action has no parameter for; the API names them in `details`.
+- **API: `nameIsSuggestion` when creating an assistant.** The name sent is a suggestion: when another assistant has it, the first free «name (2)», «name (3)»… is taken in the same transaction as the insert, so two requests at once never get the same one. A long name is shortened before the number without splitting a character such as an emoji. Without the flag, the name is kept as sent.
 - **Quality tests: the example under Import questions is in the console's language.** The field names and «answer» stay as the import reads them.
 - **The readiness check sends the person to the field.**
   - The privacy notice item names the widget editor's category, **Texts for visitors**.
@@ -49,8 +51,10 @@
   - **Personalizza l'assistente** apre l'assistente appena creato.
   - Un nome già usato da un altro assistente riceve un numero, per esempio «Assistenza clienti (2)».
   - Se il nome proposto non viene cambiato e nel frattempo un altro assistente lo usa, il nuovo assistente riceve il numero libero successivo, anche con due configurazioni avviate nello stesso momento. Un nome scritto a mano resta com'è.
+  - Senza sito web, il widget prende il nome dell'assistente così come è stato creato, numero compreso.
+- **Nuovo assistente:** il nome di un modello di partenza lasciato com'è riceve un numero se un altro assistente lo usa già, come nella configurazione rapida.
 - **Una nuova azione parte senza argomenti.** Il campo **Parametri** è vuoto e mostra un esempio. Se resta vuoto, l'azione non riceve argomenti: quelli inventati dal modello vengono rifiutati prima della chiamata.
-- **Prova di un'azione:** gli argomenti che non corrispondono ai parametri dell'azione vengono rifiutati prima dell'invio, come durante una conversazione.
+- **Prova di un'azione:** gli argomenti che non corrispondono ai parametri dell'azione vengono rifiutati prima dell'invio, come durante una conversazione. La finestra elenca gli argomenti da correggere, per esempio uno obbligatorio mancante o un nome che l'azione non prevede.
 - **Test di qualità:** l'esempio in **Importa le domande** è nella lingua della console.
 - **La verifica prima della pubblicazione porta al campo da completare.**
   - Il punto sull'informativa privacy indica la categoria **Testi per i visitatori**.
