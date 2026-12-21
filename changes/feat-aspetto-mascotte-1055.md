@@ -1,6 +1,6 @@
 ### Before you upgrade
 
-- Nothing to migrate. To offer the Mascot look with the installation's own character, publish its pictures on the server (as the sign-in page's images, e.g. under `/immagini/`) and set `WIDGET_MASCOT_BUTTON`, `WIDGET_MASCOT_BUTTON_MOVING`, `WIDGET_MASCOT_HEADER`, `WIDGET_MASCOT_MESSAGE` and `WIDGET_MASCOT_WELCOME`. Unset, the style uses each widget's own pictures. A rollback to 1.0.54 refuses to save a widget with the Mascot style (the widget's other settings are kept); widgets saved with it show the default look there.
+- Nothing to migrate. To offer the Mascot look with the installation's own character, publish its pictures on the server (as the sign-in page's images, e.g. under `/immagini/`) and set `WIDGET_MASCOT_BUTTON`, `WIDGET_MASCOT_BUTTON_MOVING`, `WIDGET_MASCOT_HEADER`, `WIDGET_MASCOT_MESSAGE` and `WIDGET_MASCOT_WELCOME`. Unset, the style uses each widget's own pictures. Sites with a Content-Security-Policy that show the Mascot style need the pictures' host in `img-src` (the assistant server for addresses starting with `/`; see the website integration guide). A rollback to 1.0.54 refuses to save a widget with the Mascot style (the widget's other settings are kept); widgets saved with it show the default look there.
 
 ### New
 
