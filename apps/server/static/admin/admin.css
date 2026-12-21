@@ -771,7 +771,8 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 }
 /* Conversations (1.0.55): the whole row opens one. A phone shows each as a compact item instead of a card of labelled
    values: the title (two lines) with its badge and «⋯» at its right, then one muted line under both with the channel
-   (cut short when long), the number of messages and the last activity in few characters. */
+   (cut short when long), the number of messages and the last activity in few characters. Under the title, who wrote: the
+   person on a channel, else signed in or anonymous (the long id only on wider screens). */
 table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
 .cv-count-words,.cv-when-short{display:none}
 @media (max-width:600px){
@@ -786,7 +787,7 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list>tbody>tr>td[data-label]:not([data-label=""])::before{content:none}
   table.stacked.cv-list>tbody>tr>td[data-label]:is(:nth-child(3),:nth-child(4))::before{content:"·";display:inline;margin:0 6px;font:inherit;color:inherit;text-transform:none;letter-spacing:0}
   table.stacked.cv-list>tbody>tr>td:nth-child(2):empty+td::before{content:none}
-  table.stacked.cv-list :is(.cv-count,.cv-when,.cv-who){display:none}
+  table.stacked.cv-list :is(.cv-count,.cv-when){display:none}
   table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
