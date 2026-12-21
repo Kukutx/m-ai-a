@@ -179,7 +179,7 @@ test("a change typed while Settings saves stays unsaved; leaving during a save w
     await expect.poll(() => bodies.length).toBe(1);
     await budget.fill("200");
     answer();
-    await expect(toast(page)).toHaveText("Saved.");
+    await expect(toast(page)).toHaveText("Saved. Changes made since are not saved yet.");
     await expect(status).toHaveText("Unsaved changes");
     await expect(save).toHaveText("Save");
     await expect(budget).toHaveValue("200");
@@ -243,7 +243,7 @@ test("Operator hours and single sign-on keep what is typed while they save: not 
     await expect.poll(() => puts.length).toBe(1);
     await zone.selectOption("Asia/Tokyo");
     answer();
-    await expect(toast(page)).toHaveText("Saved.");
+    await expect(toast(page)).toHaveText("Saved. Changes made since are not saved yet.");
     await expect(zone).toHaveValue("Asia/Tokyo");
     await expect(hoursForm.locator(".save-bar .save-status")).toHaveText("Unsaved changes");
     expect(puts[0].hours.timeZone).toBe("America/New_York");
@@ -274,7 +274,7 @@ test("Operator hours and single sign-on keep what is typed while they save: not 
     await expect.poll(() => puts.length).toBe(3);
     await secret.fill("secret-three");
     answer();
-    await expect(toast(page)).toHaveText("Saved.");
+    await expect(toast(page)).toHaveText("Saved. Changes made since are not saved yet.");
     await expect(secret).toHaveValue("secret-three");
     await expect(status).toHaveText("Unsaved changes");
     expect(puts.slice(1).map((p) => p.clientSecret)).toEqual(["secret-one", "secret-two"]);
@@ -599,6 +599,40 @@ test("an Inbox view is said saved only once stored: the 31st, or one the browser
     expect(await views()).not.toContain("Thirty-first view e2e");
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+test("a dialog takes no changes while it saves, so nothing typed meanwhile is lost when it closes", async ({ page }) => {
+  const name = `Held dialog e2e ${unique()}`;
+  const assistant = await adminApi(page, "POST", "/assistants", { name });
+  let release = () => {};
+  try {
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+    const dlg = page.locator("dialog[open]");
+    const field = dlg.getByRole("textbox", { name: "Name", exact: true });
+    await field.fill(`${name} saved`);
+    const held = new Promise((ok) => (release = ok));
+    await page.route(new RegExp(`/v1/admin/assistants/${assistant.id}(\\?.*)?$`), async (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      await held;
+      await route.continue();
+    });
+    await dlg.getByRole("button", { name: "Save" }).click();
+    // While the server has not answered: the text is read-only, the focus and the cursor stay, and typing changes nothing.
+    await expect(field).toHaveAttribute("readonly", "");
+    await field.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" typed meanwhile");
+    await expect(field).toHaveValue(`${name} saved`);
+    release();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    expect((await adminApi(page, "GET", `/assistants/${assistant.id}`)).name).toBe(`${name} saved`);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await adminApi(page, "DELETE", `/assistants/${assistant.id}`);
   }
 });
 
