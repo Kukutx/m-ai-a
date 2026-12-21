@@ -1534,7 +1534,7 @@ export function busySubmit(event, action) {
   const form = event.currentTarget ?? event.target;
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
   // The form's save while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
-  if (form instanceof HTMLFormElement && !running.has(form)) {
+  if (typeof HTMLFormElement === "function" && form instanceof HTMLFormElement && !running.has(form)) {
     const at = sent.get(form);
     running.set(form, run);
     const end = () => {

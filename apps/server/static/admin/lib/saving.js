@@ -64,7 +64,7 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
 /** Moves the toast where it can be used (toastPlace); a dialog it is in takes it back to the page, still shown, when it closes. */
 function settle() {
   const place = toastPlace();
-  if (host.parentNode === place) return;
+  if (place === document.body ? host.isConnected && !host.closest?.("dialog") : host.parentNode === place) return;
   place.append(host);
   if (place !== document.body) place.addEventListener("close", () => {
     if (host.hidden || (host.isConnected && host.parentNode !== place)) return;
@@ -90,7 +90,7 @@ function later(ms) {
 function hide() {
   clearTimeout(hideTimer);
   if (!host) return;
-  const focused = host.contains(document.activeElement);
+  const focused = host.contains?.(document.activeElement) ?? false;
   try {
     if (host.matches(":popover-open")) host.hidePopover();
   } catch {}
