@@ -360,6 +360,8 @@ export interface ConversationRow {
   handoff_transferred_at?: Date | null;
   /** The group's id and name, where read with teamColumn (channelProvider reads it); absent where not read. */
   team?: { id: string; name: string } | null;
+  /** 1.0.55: whether its group's history has any line (kept when the group is deleted). */
+  team_history?: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -1332,7 +1334,8 @@ export const threadOfSubject = (subjectId: string) => (subjectId.startsWith("cha
  */
 /** The request's group as `team` ({ id, name }, null: the general queue), 1.0.55. Read with the channel columns. */
 export const teamColumn = (table: string) =>
-  `(SELECT json_build_object('id', tm.id, 'name', tm.name) FROM teams tm WHERE tm.tenant_id = ${table}.tenant_id AND tm.id = ${table}.team_id) AS team`;
+  `(SELECT json_build_object('id', tm.id, 'name', tm.name) FROM teams tm WHERE tm.tenant_id = ${table}.tenant_id AND tm.id = ${table}.team_id) AS team, ` +
+  `EXISTS (SELECT 1 FROM team_events te WHERE te.tenant_id = ${table}.tenant_id AND te.conversation_id = ${table}.id) AS team_history`;
 
 export const channelProvider = (sql: Tx, table = "c") =>
   sql.unsafe(
@@ -1375,6 +1378,8 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
       ? { provider: r.channel_provider, threadId: threadOfSubject(r.subject_id)!, ...(contact ? { name: r.channel_person?.name ?? null, address: r.channel_person?.address ?? null } : {}) }
       : null,
   ...(r.team !== undefined ? { team: r.team } : {}),
+  // Its group's history, also once the group (or every group) is deleted: only when there is one.
+  ...(r.team_history ? { hasTeamHistory: true } : {}),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
