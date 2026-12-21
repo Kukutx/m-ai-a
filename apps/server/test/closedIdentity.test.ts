@@ -14,13 +14,15 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { closeIdentity, createTenant, insertAdminKey } from "../src/db/store.js";
+import { closeIdentity, createTenant, insertAdminKey, revokeIdentity } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { routeRegistry } from "../src/http/define.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { SSE_IDENTITY_CHECK_MS } from "../src/http/routes/chat.js";
+import { purgeExpired } from "../src/lib/retention.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
@@ -213,16 +215,20 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     await json(close(v.token, a.id), 200);
     await json(req("POST", `/v1/conversations/${a.id}/revoke-identity`, { token: v.token }), 204);
     expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
-    // Its session still running reopens nothing: no other conversation, and the closure cannot be set again.
-    expect(await reason(create(v.token), 409)).toBe("identity_closed");
-    expect(await reason(close(v.token, a.id), 409)).toBe("other_conversations");
+    // Its session still running is refused (each route: the test below), and the closure is not set again.
+    expect(await reason(create(v.token), 401)).toBe("identity_ended");
+    expect(await reason(close(v.token, a.id), 401)).toBe("identity_ended");
+    const [t] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM widgets WHERE id = ${widgetId}`;
+    expect(await closeIdentity(sql, { tenantId: t!.tenant_id, widgetId, subjectId: `anon:${v.anonymousId}` }, a.id, 7)).toBeNull();
 
     const w = await visitor();
     const b = await json(create(w.token), 201);
     await json(close(w.token, b.id), 200);
     await sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${b.id}`;
     expect(await reason(session(w.anonymousId), 409)).toBe("identity_ended");
-    expect(await reason(create(w.token), 409)).toBe("identity_closed");
+    expect(await reason(create(w.token), 401)).toBe("identity_ended");
+    // Past its days, asking again for the same conversation gives no end either.
+    expect(await closeIdentity(sql, { tenantId: t!.tenant_id, widgetId, subjectId: `anon:${w.anonymousId}` }, b.id, 7)).toBeNull();
   });
 
   it("the closure outlives the conversation: deleted, the id still starts nothing", async () => {
@@ -254,6 +260,327 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       expect(res.headers.get("cache-control") ?? "", `${path} (${res.status})`).toMatch(/\bno-store\b/);
       ac.abort();
       await res.body?.cancel().catch(() => undefined);
+    }
+  });
+  /** Every route behind a visitor's session, with a placeholder for each id in its path. */
+  const sessionRoutes = (ids: Record<string, string>) =>
+    routeRegistry()
+      .filter((r) => r.auth === "session")
+      .map((r) => ({ method: r.method.toUpperCase(), path: r.path.replace(/\{(\w+)\}/g, (_, k: string) => ids[k] ?? "none") }));
+  /** Each route refuses the token as ended (401 identity_ended, kept by no cache): reads, writes and streams alike. */
+  const refusedEverywhere = async (token: string, ids: Record<string, string>) => {
+    const routes = sessionRoutes(ids);
+    expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual(
+      expect.arrayContaining([
+        "GET /v1/conversations",
+        `GET /v1/conversations/${ids.id}/messages`,
+        `POST /v1/conversations/${ids.id}/messages`,
+        `GET /v1/conversations/${ids.id}/attachments/${ids.attachmentId}`,
+        `POST /v1/conversations/${ids.id}/handoff`,
+        `GET /v1/conversations/${ids.id}/events`,
+        `GET /v1/runs/${ids.id}/events`,
+        `POST /v1/messages/${ids.id}/feedback`,
+        `POST /v1/conversations/${ids.id}/revoke-identity`,
+      ]),
+    );
+    for (const r of routes) {
+      const body = r.method === "GET" || r.method === "DELETE" ? undefined : {};
+      const res = await req(r.method, r.path, { token, body });
+      expect(res.headers.get("cache-control") ?? "", `${r.method} ${r.path}`).toMatch(/\bno-store\b/);
+      expect(await reason(res, 401), `${r.method} ${r.path}`).toBe("identity_ended");
+    }
+  };
+  const ownerOf = async (anonymousId: string) => {
+    const [t] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM widgets WHERE id = ${widgetId}`;
+    return { tenantId: t!.tenant_id, widgetId, subjectId: `anon:${anonymousId}` };
+  };
+  const rowsOf = async (anonymousId: string) =>
+    sql<{ conversation_id: string; ended: boolean }[]>`
+      SELECT conversation_id, (revoked_at IS NOT NULL OR until <= now()) AS ended FROM closed_identities WHERE subject_id = ${`anon:${anonymousId}`}`;
+  const revoke = (token: string, id: string) => req("POST", `/v1/conversations/${id}/revoke-identity`, { token });
+
+  it("a session issued before the id ended is refused on every route: ended by the visitor, or past its days", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    await json(close(v.token, a.id), 200);
+    // A second session of the id, taken before it ends (a copy of the tab, or of the id).
+    const copy = (await json(session(v.anonymousId), 201)).token as string;
+    await json(req("GET", `/v1/conversations/${a.id}/messages`, { token: copy }), 200);
+    await json(revoke(v.token, a.id), 204);
+    await refusedEverywhere(copy, { id: a.id, attachmentId: "att_none" });
+    await refusedEverywhere(v.token, { id: a.id, attachmentId: "att_none" });
+
+    const w = await visitor();
+    const b = await json(create(w.token), 201);
+    await json(close(w.token, b.id), 200);
+    await json(req("GET", `/v1/conversations/${b.id}`, { token: w.token }), 200);
+    await sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${b.id}`;
+    await refusedEverywhere(w.token, { id: b.id, attachmentId: "att_none" });
+  });
+
+  it("a new session of a closed id ends with its days at the latest", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    await json(close(v.token, a.id), 200);
+    const [row] = await sql<{ until: Date }[]>`
+      UPDATE closed_identities SET until = now() + interval '90 seconds' WHERE conversation_id = ${a.id} RETURNING until`;
+    const sess = await json(session(v.anonymousId), 201);
+    expect(Date.parse(sess.expiresAt)).toBeLessThanOrEqual(row!.until.getTime());
+    expect(Date.parse(sess.expiresAt)).toBeGreaterThan(Date.now() + 60_000);
+    // An id not closed keeps the usual length.
+    const w = await visitor();
+    expect(Date.parse((await json(session(w.anonymousId), 201)).expiresAt)).toBeGreaterThan(Date.now() + 3_600_000);
+  });
+
+  it("No: an id never closed ends too, at once and for good, under the lock creation and closing take", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const copy = (await json(session(v.anonymousId), 201)).token as string;
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    await json(revoke(v.token, a.id), 204);
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+    expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
+    expect(await reason(create(copy), 401)).toBe("identity_ended");
+    expect(await reason(req("GET", `/v1/conversations/${a.id}`, { token: copy }), 401)).toBe("identity_ended");
+    // The conversation stays on the server, under the site's rules.
+    expect((await sql`SELECT 1 FROM conversations WHERE id = ${a.id}`).length).toBe(1);
+    // Nothing reopens it: not closing, not a store call, not another end.
+    expect(await closeIdentity(sql, await ownerOf(v.anonymousId), a.id, 7)).toBeNull();
+    await json(revoke(v.token, a.id), 401);
+
+    // Not this id's conversation: nothing ends.
+    const w = await visitor();
+    await json(revoke(w.token, a.id), 404);
+    expect(await rowsOf(w.anonymousId)).toEqual([]);
+
+    // At the same time as a new conversation or the closure: the id always ends, whichever goes first.
+    for (let i = 0; i < 8; i++) {
+      const x = await visitor();
+      const c = await json(create(x.token), 201);
+      const [ended, created, closed] = await Promise.all([revoke(x.token, c.id), create(x.token), close(x.token, c.id)]);
+      expect(ended.status, `round ${i}`).toBe(204);
+      expect([201, 401, 409], `round ${i}`).toContain(created.status);
+      expect([200, 401, 409], `round ${i}`).toContain(closed.status);
+      expect(await reason(session(x.anonymousId), 409), `round ${i}`).toBe("identity_ended");
+      expect((await rowsOf(x.anonymousId)).map((r) => r.ended), `round ${i}`).toEqual([true]);
+    }
+  });
+
+  it("a signed-in user's id is not ended (403)", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const userToken = await new SignJWT({ sub: "resident-2", exp: now + 600 }).setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(identitySecret));
+    const sess = await json(req("POST", "/v1/sessions", { body: { widgetId, userToken } }), 201);
+    const a = await json(create(sess.token), 201);
+    await json(revoke(sess.token, a.id), 403);
+    await json(req("GET", `/v1/conversations/${a.id}`, { token: sess.token }), 200);
+  });
+
+  /** Ends an id as a page being left does (the widget's `keepalive` request): a plain-text body, no session, no preflight. */
+  const end = (body: Record<string, unknown>, origin = ORIGIN) =>
+    app.request("/v1/sessions/end", { method: "POST", headers: { origin, "content-type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) });
+
+  it("as the page is left: the id ends without a session, from a plain-text body; a copy of its session reads nothing", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const copy = (await json(session(v.anonymousId), 201)).token as string;
+    // Another id's conversation, another site, no such widget, not an id: nothing ends.
+    const w = await visitor();
+    const b = await json(create(w.token), 201);
+    await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: b.id }), 404);
+    await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id }, "https://other.example.net"), 403);
+    await json(end({ widgetId: "wdg_none", anonymousId: v.anonymousId, conversationId: a.id }), 404);
+    await json(end({ widgetId, anonymousId: "short", conversationId: a.id }), 400);
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    expect(await rowsOf(w.anonymousId)).toEqual([]);
+    await json(req("GET", `/v1/conversations/${a.id}`, { token: copy }), 200);
+
+    const res = await end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id });
+    expect(res.status, await res.clone().text()).toBe(204);
+    expect(res.headers.get("cache-control") ?? "").toMatch(/\bno-store\b/);
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+    await refusedEverywhere(copy, { id: a.id, attachmentId: "att_none" });
+    expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
+    // Sent again (a retry whose first answer was lost): the same end.
+    await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id }), 204);
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+    // The other visitor goes on.
+    await json(req("GET", `/v1/conversations/${b.id}`, { token: w.token }), 200);
+  });
+
+  it("ending an id waits for the lock that creating a conversation and closing the id take", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const owner = await ownerOf(v.anonymousId);
+    let release!: () => void;
+    const released = new Promise<void>((ok) => (release = ok));
+    let held!: () => void;
+    const holding = new Promise<void>((ok) => (held = ok));
+    // The owner's lock (store.ts lockOwner), held by another transaction.
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${owner.tenantId}:${owner.widgetId}:${owner.subjectId}`}, 0))`;
+      held();
+      await released;
+    });
+    await holding;
+    let done = false;
+    const ending = revokeIdentity(sql, owner, a.id).then(() => (done = true));
+    await new Promise((ok) => setTimeout(ok, 400));
+    expect(done).toBe(false);
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    release();
+    await holder;
+    await ending;
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+  });
+
+  /** An event stream read in steps: each step until `until` matches, the stream ends or the time runs out. */
+  const eventStream = (res: Response) => {
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    let ended = false;
+    return {
+      async read(until: (events: string[]) => boolean, ms: number) {
+        const events: string[] = [];
+        const deadline = Date.now() + ms;
+        while (!ended && Date.now() < deadline && !until(events)) {
+          const r = await Promise.race([reader.read(), new Promise<null>((ok) => setTimeout(() => ok(null), deadline - Date.now()))]);
+          if (!r) break;
+          if (r.done) {
+            ended = true;
+            break;
+          }
+          buf += r.value;
+          let i: number;
+          while ((i = buf.indexOf("\n\n")) >= 0) {
+            const ev = buf.slice(0, i).split("\n").find((l) => l.startsWith("event:"));
+            if (ev) events.push(ev.slice(6).trim());
+            buf = buf.slice(i + 2);
+          }
+        }
+        return { events, ended };
+      },
+      cancel: () => reader.cancel().catch(() => {}),
+    };
+  };
+
+  it("open event streams end before the next event once the id ended: a conversation's and an answer's", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    // A person's message after the visitor ended the id: the open stream ends without it.
+    const follow = await req("GET", `/v1/conversations/${a.id}/events`, { token: v.token });
+    expect(follow.status).toBe(200);
+    await new Promise((ok) => setTimeout(ok, SSE_IDENTITY_CHECK_MS + 200));
+    await json(revoke(v.token, a.id), 204);
+    await s.bus.appendConversation(a.id, "conversation.updated", { conversation: { id: a.id } } as never);
+    const followed = eventStream(follow);
+    expect(await followed.read((e) => e.includes("conversation.updated"), 4000)).toEqual({ events: [], ended: true });
+
+    // An answer being written: the next piece of it is not sent.
+    const w = await visitor();
+    const b = await json(create(w.token), 201);
+    const runId = `run_cx24stream${n}`;
+    await sql`
+      INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version)
+      SELECT ${runId}, tenant_id, id, widget_id, 'msg_none', 'running', 'standard', 1 FROM conversations WHERE id = ${b.id}`;
+    await s.bus.append(runId, 1, "run.started", { modelAlias: "standard" });
+    const answer = await req("GET", `/v1/runs/${runId}/events`, { token: w.token });
+    expect(answer.status).toBe(200);
+    const answered = eventStream(answer);
+    expect(await answered.read((e) => e.includes("run.started"), 3000)).toEqual({ events: ["run.started"], ended: false });
+    await new Promise((ok) => setTimeout(ok, SSE_IDENTITY_CHECK_MS + 200));
+    await json(revoke(w.token, b.id), 204);
+    await s.bus.append(runId, 2, "message.delta", { messageId: "msg_none", text: "after the end" });
+    expect(await answered.read((e) => e.includes("message.delta"), 4000)).toEqual({ events: [], ended: true });
+    // Reconnecting says why.
+    expect(await reason(req("GET", `/v1/runs/${runId}/events`, { token: w.token }), 401)).toBe("identity_ended");
+  });
+
+  it("an open event stream ends once its session is past its end", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const [t] = await sql<{ tenant_id: string; assistant_id: string }[]>`SELECT tenant_id, assistant_id FROM widgets WHERE id = ${widgetId}`;
+    const soon = Math.floor(Date.now() / 1000) + 2;
+    const short = (
+      await s.sessions.sign(
+        { tenantId: t!.tenant_id, widgetId, assistantId: t!.assistant_id, subjectId: `anon:${v.anonymousId}`, subjectKind: "anonymous", subjectName: null, access: ["public"] },
+        soon,
+      )
+    ).token;
+    const follow = await req("GET", `/v1/conversations/${a.id}/events`, { token: short });
+    expect(follow.status).toBe(200);
+    await new Promise((ok) => setTimeout(ok, soon * 1000 - Date.now() + 300));
+    await s.bus.appendConversation(a.id, "conversation.updated", { conversation: { id: a.id } } as never);
+    expect(await eventStream(follow).read((e) => e.includes("conversation.updated"), 4000)).toEqual({ events: [], ended: true });
+  });
+
+  it("erasing the visitor's data erases its closure too; retention drops an ended one once no conversation is left", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    await json(close(v.token, a.id), 200);
+    await json(revoke(v.token, a.id), 204);
+    const w = await visitor();
+    const b = await json(create(w.token), 201);
+    await json(close(w.token, b.id), 200);
+    expect(await rowsOf(v.anonymousId)).toHaveLength(1);
+    await admin("DELETE", `/subjects/${encodeURIComponent(`anon:${v.anonymousId}`)}`, undefined, 200);
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    expect(await rowsOf(w.anonymousId)).toHaveLength(1);
+
+    // Retention: an ended id that still owns its conversation keeps its end; a closure still within its days too,
+    // with its conversation deleted; an ended one with nothing left goes.
+    const x = await visitor();
+    const c = await json(create(x.token), 201);
+    await json(revoke(x.token, c.id), 204);
+    const y = await visitor();
+    const d = await json(create(y.token), 201);
+    await json(close(y.token, d.id), 200);
+    await json(req("DELETE", `/v1/conversations/${d.id}`, { token: y.token }), 204);
+    const z = await visitor();
+    const e = await json(create(z.token), 201);
+    await json(revoke(z.token, e.id), 204);
+    await sql`DELETE FROM conversations WHERE id = ${e.id}`;
+    await purgeExpired(sql, 0);
+    expect(await rowsOf(x.anonymousId)).toHaveLength(1);
+    expect(await rowsOf(y.anonymousId)).toHaveLength(1);
+    expect(await rowsOf(z.anonymousId)).toEqual([]);
+    // Past its days with its conversation gone: goes too.
+    await sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE subject_id = ${`anon:${y.anonymousId}`}`;
+    await purgeExpired(sql, 0);
+    expect(await rowsOf(y.anonymousId)).toEqual([]);
+  });
+
+  it("errors on the visitor API are kept by no cache either, before any session is read", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const ended = await visitor();
+    const e = await json(create(ended.token), 201);
+    await json(revoke(ended.token, e.id), 204);
+    const cases: [string, Promise<Response>, number][] = [
+      ["no token", req("GET", "/v1/conversations"), 401],
+      ["a token not ours", req("GET", "/v1/conversations", { token: "not-a-token" }), 401],
+      ["another origin", app.request("/v1/conversations", { headers: { origin: "https://other.example.net", authorization: `Bearer ${v.token}` } }), 403],
+      ["an ended id's new session", session(ended.anonymousId), 409],
+      ["a body too large", req("POST", `/v1/conversations/${a.id}/messages`, { token: v.token, body: { content: "x".repeat(200 * 1024) } }), 413],
+      ["no such route", req("GET", `/v1/conversations/${a.id}/nothing/here`, { token: v.token }), 404],
+      // Before every body limit: an upload refused from the length it declares, before its session is read.
+      [
+        "an upload declaring more than it may be",
+        app.request(`/v1/conversations/${a.id}/attachments?name=shot.png`, {
+          method: "POST",
+          headers: { origin: ORIGIN, authorization: `Bearer ${v.token}`, "content-type": "image/png", "content-length": String(64 * 1024 * 1024) },
+          body: new ReadableStream({ start: (c) => (c.enqueue(new Uint8Array(16)), c.close()) }),
+          duplex: "half",
+        } as RequestInit),
+        413,
+      ],
+      ["a session asked with a body too large", req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "x".repeat(70 * 1024) } }), 413],
+      ["an end with a body too large", req("POST", "/v1/sessions/end", { body: { widgetId, anonymousId: "x".repeat(70 * 1024) } }), 413],
+      ["an end of an id not its own", req("POST", "/v1/sessions/end", { body: { widgetId, anonymousId: v.anonymousId, conversationId: e.id } }), 404],
+    ];
+    for (const [what, pending, status] of cases) {
+      const res = await pending;
+      expect(res.status, what).toBe(status);
+      expect(res.headers.get("cache-control") ?? "", what).toMatch(/\bno-store\b/);
     }
   });
 });

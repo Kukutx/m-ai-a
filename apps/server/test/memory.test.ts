@@ -190,8 +190,10 @@ describe.skipIf(!DB)("long-term memory (postgres)", () => {
     expect((await admin("GET", "/subjects/user:ana/memories")).items).toEqual([]);
     await ask(ana, "remember Again");
     expect(await admin("DELETE", "/subjects/user:ana/memories", undefined, 200)).toEqual({ deleted: 1 });
-    const audit = await admin("GET", "/audit-log");
-    expect(audit.items.find((e: { action: string }) => e.action === "memories.erase")).toMatchObject({ target: { type: "memories", id: "user:ana" } });
+    // Named by a keyed hash of the user's id (1.0.55), found by the id.
+    const audit = await admin("GET", `/audit-log?targetId=${encodeURIComponent("user:ana")}`);
+    const erased = audit.items.find((e: { action: string }) => e.action === "memories.erase");
+    expect(erased).toMatchObject({ target: { type: "memories", id: expect.stringMatching(/^subject:[A-Za-z0-9_-]{22}$/) } });
   });
 
   it("keeps at most the latest facts and expires unused ones", async () => {

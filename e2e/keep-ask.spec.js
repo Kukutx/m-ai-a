@@ -358,3 +358,116 @@ test("a request for a person, then New conversation: both in History, and the pe
     await w.remove();
   }
 });
+
+test("No in one tab: a duplicated tab's copy of the conversation's id and session reads nothing more", async ({ page, request }) => {
+  const w = await askWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const panel = await openChat(page, wid);
+    await ask(panel, FIRST);
+    const id = await conversation(page, wid);
+    // What a duplicated tab starts with: a copy of this tab's storage.
+    const copy = await page.evaluate((x) => Object.fromEntries(Object.keys(sessionStorage).filter((k) => k.startsWith(`m-ai-a:${x}:`)).map((k) => [k, sessionStorage.getItem(k)])), wid);
+    const anonymousId = copy[`m-ai-a:${wid}:anon`];
+    const token = JSON.parse(copy[`m-ai-a:${wid}:session`]).token;
+    expect(anonymousId && token && id).toBeTruthy();
+
+    await closeButton(panel).click();
+    await card(panel).getByRole("button", { name: "No", exact: true }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+    // The server ended the id: its session and the id itself read nothing.
+    await expect
+      .poll(async () => (await request.get(`/v1/conversations/${id}/messages`, { headers: { authorization: `Bearer ${token}` } })).status(), { timeout: 10_000 })
+      .toBe(401);
+    const again = await request.post("/v1/sessions", { headers: { origin: `http://localhost:${process.env.E2E_PORT ?? 8788}` }, data: { widgetId: wid, anonymousId } });
+    expect(again.status(), await again.text()).toBe(409);
+    expect((await again.json()).error.details.reason).toBe("identity_ended");
+
+    // The duplicated tab, opened now: nothing of the conversation.
+    const twin = await page.context().newPage();
+    noDialogs(twin);
+    await twin.addInitScript((entries) => {
+      for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v);
+    }, copy);
+    const panel2 = await openChat(twin, wid);
+    await panel2.locator("[aria-haspopup=menu]").click();
+    await panel2.getByRole("menuitem", { name: "Conversazioni" }).click();
+    // The list as the server gave it: under a new id, without the conversation.
+    await expect(panel2.locator(".ga-history")).toBeVisible({ timeout: 15_000 });
+    await expect(panel2.locator(".ga-history-open").filter({ hasText: "carta d'identità" })).toHaveCount(0);
+    expect(await twin.evaluate((x) => sessionStorage.getItem(`m-ai-a:${x}:anon`), wid)).not.toBe(anonymousId);
+    await expect(panel2.locator(".ga-msg-user").filter({ hasText: FIRST })).toHaveCount(0);
+  } finally {
+    await w.remove();
+  }
+});
+
+test("No, then the page left at once: the server still ends the id, and a copy of its session reads nothing", async ({ page, request }) => {
+  const w = await askWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const panel = await openChat(page, wid);
+    await ask(panel, FIRST);
+    const id = await conversation(page, wid);
+    const token = await page.evaluate((x) => JSON.parse(sessionStorage.getItem(`m-ai-a:${x}:session`) ?? "null")?.token, wid);
+    expect(token && id).toBeTruthy();
+    expect((await request.get(`/v1/conversations/${id}/messages`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(200);
+    await closeButton(panel).click();
+    await card(panel).getByRole("button", { name: "No", exact: true }).click();
+    // Away at once, as with a link of the site: the request that ends the id goes on without the page.
+    await page.goto("about:blank");
+    await expect
+      .poll(async () => (await request.get(`/v1/conversations/${id}/messages`, { headers: { authorization: `Bearer ${token}` } })).status(), { timeout: 10_000 })
+      .toBe(401);
+  } finally {
+    await w.remove();
+  }
+});
+
+test("a kept conversation, a request for a person in it, then New conversation: both in History, and the person's reply is there", async ({ page, request }) => {
+  const w = await handoffWidget(request);
+  const wid = w.widget.id;
+  noDialogs(page);
+  try {
+    const current = await w.admin("GET", `/widgets/${wid}`);
+    await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
+    const { panel, person } = await openHandoffChat(page, wid);
+    await ask(panel, FIRST);
+    const waiting = await conversation(page, wid);
+    // Kept from the menu (the server closes its id to it), then a person asked for in it.
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: /Conserva per 7 giorni/ }).click();
+    await expect.poll(() => kept(page, wid)).toEqual([waiting]);
+    await person.click();
+    await panel.getByRole("button", { name: "Sì, parla con un operatore" }).click();
+    await expect(panel.locator(".ga-wait")).toBeVisible();
+
+    // New conversation: its id is closed to the kept one, so the next starts under a new id.
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await ask(panel, "Quando è aperto lo sportello?");
+    const next = await conversation(page, wid);
+    expect(next).not.toBe(waiting);
+
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(panel.locator(".ga-history-item")).toHaveCount(2);
+
+    await w.admin("POST", `/conversations/${waiting}/assign`, { displayName: "Maria Rossi" });
+    await w.admin("POST", `/conversations/${waiting}/reply`, { content: "Buongiorno, la aiuto io." });
+    await panel.locator(".ga-history-item").filter({ hasText: "carta d'identità" }).first().locator(".ga-history-open").click();
+    await expect(panel.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+    expect(await conversation(page, wid)).toBe(waiting);
+
+    // The other one is still listed, under its own id.
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(panel.locator(".ga-history-item")).toHaveCount(2);
+    await panel.locator(".ga-history-item").filter({ hasText: "sportello" }).first().locator(".ga-history-open").click();
+    await expect(panel.locator(".ga-msg-user").filter({ hasText: "Quando è aperto lo sportello?" })).toBeVisible();
+  } finally {
+    await w.remove();
+  }
+});

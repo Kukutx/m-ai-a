@@ -384,8 +384,6 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
-// App 237 KB (2026-12-21, 1.0.55: header icon, quick replies width; measured 242,568 B, 2,460 B more than 240,108; final
-// value set at the cut).
 // App 237 KB (2026-12-21, 1.0.55; measured 242,251 / 72,405 B gzip, 2,143 / 523 B more than 235 KB's 240,108 / 71,882):
 // the question at the first close whether to keep the conversation on this device (features.keepAsk), its English texts.
 // App 238 KB (2026-12-21, 1.0.55; measured 243,014 / 72,606 B gzip, 763 / 201 B more than 237 KB's 242,251 / 72,405):
@@ -394,8 +392,6 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 240 KB (2026-12-21, 1.0.55; measured 245,165 / 73,298 B gzip, 2,151 / 692 B more than 238 KB's 243,014 / 72,606):
 // each kept conversation kept on its own (a new anonymous id per conversation, the server's count before keeping), the
 // card's own-device line, the box emptied with Delete conversation.
-// App 239 KB (2026-12-21, 1.0.55: header icon, quick replies width, the header's touch boxes and the panel's foot shadow;
-// measured 244,261 B, 4,153 B more than 240,108; final value set at the cut).
 // App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
 // set at the cut.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
