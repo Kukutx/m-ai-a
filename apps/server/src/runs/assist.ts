@@ -1,7 +1,7 @@
 import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { Logger } from "pino";
-import { coversPassage } from "../knowledge/retrieve.js";
+import { coversPassage, GLOSSARY_EXTRA } from "../knowledge/retrieve.js";
 import { cjkPairs, foldLanguage, queryParts, queryTokens, searchTokens, termMatches } from "../knowledge/tokenize.js";
 import { languageName, type Language } from "../i18n/messages.js";
 
@@ -126,11 +126,17 @@ export async function turnPassages(
     const have = new Set(searchTokens(`${x.title} ${x.heading ?? ""} ${x.content}`));
     return 2 * words.filter((w) => termMatches(w, have)).length > words.length;
   };
-  const first = found.filter(asked);
-  const earlier = p.query === p.question ? found.filter((x) => !asked(x)).slice(0, own.length ? EARLIER_MOST : undefined) : [];
-  if (!first.length && !earlier.length) return { sources: own, also, earlierOnly: 0 };
-  const sources = merged([...first, ...inTurn(own, earlier)], queryTokens(also));
-  const theirs = new Set([...own, ...first].flatMap((x) => [x, ...(x.copies ?? [])]).map(passageKey));
+  // The searches' own passages are merged as without a search glossary; the passages only the glossary found (1.0.55)
+  // come after them, the combined search's only with the follow-up's words, so none takes an own passage's place.
+  const mine = own.filter((x) => !x.glossary);
+  const theirsFound = found.filter((x) => !x.glossary);
+  const added = [...own.filter((x) => x.glossary), ...found.filter((x) => x.glossary && asked(x))];
+  const first = theirsFound.filter(asked);
+  const earlier = p.query === p.question ? theirsFound.filter((x) => !asked(x)).slice(0, mine.length ? EARLIER_MOST : undefined) : [];
+  const addsGlossary = added.length > own.length - mine.length;
+  if (!first.length && !earlier.length && !addsGlossary) return { sources: own, also, earlierOnly: 0 };
+  const sources = merged([...first, ...inTurn(mine, earlier)], queryTokens(also), added);
+  const theirs = new Set([...own, ...first, ...added].flatMap((x) => [x, ...(x.copies ?? [])]).map(passageKey));
   const earlierOnly = sources.filter((x) => ![x, ...(x.copies ?? [])].some((c) => theirs.has(passageKey(c)))).length;
   return { sources, also, earlierOnly };
 }
@@ -151,21 +157,25 @@ const passageKey = (x: SourcePassage) => x.chunkId ?? `${x.documentId}:${x.conte
 /**
  * Passages in order, each once: not one given already or set aside as a copy of one, nor another page's copy of a
  * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer), up to
- * PASSAGES, numbered again.
+ * PASSAGES; then the search glossary's (`added`) by the same rules, in the places left free or, when the others filled
+ * them, up to GLOSSARY_EXTRA more, as retrieve gives them. Numbered again.
  */
-function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
+function merged(list: SourcePassage[], tokens: string[], added: SourcePassage[] = []): SourcePassage[] {
   const taken = new Set<string>();
   const perDoc = new Map<string, number>();
   const out: SourcePassage[] = [];
-  for (const x of list) {
-    if (out.length >= PASSAGES) break;
-    if (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c)))) continue;
-    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) continue;
-    if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) continue;
+  const take = (x: SourcePassage, most: number) => {
+    if (out.length >= most) return;
+    if (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c)))) return;
+    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) return;
+    if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) return;
     for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
     perDoc.set(x.documentId, (perDoc.get(x.documentId) ?? 0) + 1);
     out.push(x);
-  }
+  };
+  for (const x of list) take(x, PASSAGES);
+  const most = out.length < PASSAGES ? PASSAGES : PASSAGES + GLOSSARY_EXTRA;
+  for (const x of added) take(x, most);
   return out.map((x, i) => ({ ...x, index: i + 1, ...(x.copies ? { copies: x.copies.map((c) => ({ ...c, index: i + 1 })) } : {}) }));
 }
 

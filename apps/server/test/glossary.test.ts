@@ -25,7 +25,7 @@ import {
   readyGlossary,
   storedGlossary,
 } from "../src/knowledge/glossary.js";
-import { GLOSSARY_EXTRA, glossaryHits } from "../src/knowledge/retrieve.js";
+import { GLOSSARY_EXTRA, GLOSSARY_TIME, glossaryHits, withinTime } from "../src/knowledge/retrieve.js";
 import { searchTokens, stem } from "../src/knowledge/tokenize.js";
 import { auditAction } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
@@ -149,6 +149,42 @@ describe("glossaryHits", () => {
   it("keeps the glossary search's hits that cover the question, through it or with its own words, in their order", () => {
     const found = [p("g1", "refuse collection"), p("g2", "refuse collection timetable"), p("g3", "nothing"), p("g4", "the timetable"), p("g5", "refuse")];
     expect(glossaryHits(found, terms, credit).map((c) => c.id)).toEqual(["g1", "g2", "g4"]);
+  });
+});
+
+describe("withinTime", () => {
+  const later = <T>(ms: number, value: T, fail = false) => new Promise<T>((resolve, reject) => setTimeout(() => (fail ? reject(new Error("late failure")) : resolve(value)), ms));
+  const warnings = () => {
+    const seen: string[] = [];
+    return { seen, log: { warn: (_: unknown, msg: string) => void seen.push(msg) } };
+  };
+
+  it("gives the work's result when it comes in time, and nothing when it fails, with a warning", async () => {
+    const w = warnings();
+    expect(await withinTime(500, w.log, "glossary", later(5, "found"))).toBe("found");
+    expect(await withinTime(500, w.log, "glossary", later(5, "x", true))).toBeNull();
+    expect(w.seen).toEqual(["glossary failed; searching without it"]);
+  });
+
+  it("goes on without work that is too slow, ignores its later result and handles its later failure", async () => {
+    const unhandled: unknown[] = [];
+    const spy = (reason: unknown) => void unhandled.push(reason);
+    process.on("unhandledRejection", spy);
+    try {
+      const w = warnings();
+      const slowOk = later(60, "late");
+      const slowFail = later(60, "late", true);
+      const started = Date.now();
+      expect(await withinTime(10, w.log, "glossary", slowOk)).toBeNull();
+      expect(await withinTime(10, w.log, "glossary", slowFail)).toBeNull();
+      expect(Date.now() - started).toBeLessThan(55);
+      await expect(slowOk).resolves.toBe("late");
+      await new Promise((r) => setTimeout(r, 80));
+      expect(unhandled).toEqual([]);
+      expect(w.seen).toEqual(["glossary too slow; searching without it", "glossary too slow; searching without it", "glossary failed; searching without it"]);
+    } finally {
+      process.off("unhandledRejection", spy);
+    }
   });
 });
 
@@ -332,6 +368,10 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(room).toHaveLength(10);
     expect(room.slice(0, 5).sort()).toEqual(["Both", "Servizi demografici A", "Servizi demografici B", "Servizi demografici C", "Servizi demografici D"]);
     expect(room.slice(5).every((x) => /^(General|Office) /.test(x))).toBe(true);
+    // One place left free: an answer gets one of the glossary's there, and none past it.
+    const one = await t.titles("servizi demografici", 6);
+    expect(one).toHaveLength(6);
+    expect(one.filter((x) => x.startsWith("+"))).toHaveLength(1);
   });
 
   it("gives an answer a page the glossary finds before the question's own that hold fewer of its words", async () => {
@@ -364,5 +404,41 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(await t.titles("upper town")).toEqual(["+Citta alta"]);
     expect(await t.titles("IT")).toEqual(["+Ufficio informatica"]);
     expect(await t.titles("informatica")).toEqual(["Ufficio informatica"]);
+  });
+
+  it("answers with the question's own passages when the glossary's search is ended by the database or waited for too long", async () => {
+    const t = await tenant([
+      { title: "Città vecchia", content: "Visite guidate nel centro storico." },
+      { title: "Old town walks", content: "Old town tours every Sunday." },
+    ]);
+    expect((await t.save([group(["old town", "Città vecchia"])])).status).toBe(200);
+    expect(await t.titles("old town")).toEqual(["Old town walks", "+Città vecchia"]);
+    const saved = { ...GLOSSARY_TIME };
+    /** The search while another connection keeps the passages locked for `ms`: both searches wait for it. */
+    const whileLocked = async (q: string, ms: number) => {
+      let locked!: () => void;
+      const taken = new Promise<void>((r) => (locked = r));
+      const lock = sql.begin(async (tx) => {
+        await tx`LOCK TABLE chunks IN ACCESS EXCLUSIVE MODE`;
+        locked();
+        await new Promise((r) => setTimeout(r, ms));
+      });
+      await taken;
+      const found = await t.titles(q);
+      await lock;
+      return found;
+    };
+    try {
+      // The database ends the glossary's statement; the question's own search waits for the lock and answers.
+      Object.assign(GLOSSARY_TIME, { statementMs: 150, waitMs: 10_000 });
+      expect(await whileLocked("old town", 600)).toEqual(["Old town walks"]);
+      // The search stops waiting for the glossary; its result, which comes once the lock is gone, is not used.
+      Object.assign(GLOSSARY_TIME, { statementMs: 10_000, waitMs: 150 });
+      expect(await whileLocked("old town", 600)).toEqual(["Old town walks"]);
+    } finally {
+      Object.assign(GLOSSARY_TIME, saved);
+    }
+    // Nothing is left behind: the next search uses the glossary again.
+    expect(await t.titles("old town")).toEqual(["Old town walks", "+Città vecchia"]);
   });
 });

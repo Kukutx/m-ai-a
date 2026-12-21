@@ -74,6 +74,22 @@ describe("short follow-ups (unit)", () => {
     expect(r.earlierOnly).toBe(1);
   });
 
+  it("merges the two searches' own passages first and the search glossary's after them, without changing the earlier topic's share", async () => {
+    // "registry ↔ municipality": the combined search finds X only through the glossary; the follow-up's six stay, in order.
+    const six = ["a", "b", "c", "d", "e", "f"].map((id) => passage(id, `Opening hours of desk ${id}, every weekday.`));
+    const x = passage("X", "Municipality opening hours, every weekday.", { glossary: true });
+    const s = stub({ "hours?": six, "registry permits hours?": [x] });
+    const r = await turnPassages(s.find, s.findWords, { query: "hours?", question: "hours?", history: history("registry permits") });
+    expect(r.sources.map((y) => y.chunkId)).toEqual(["a", "b", "c", "d", "e", "f", "X"]);
+    expect(r.sources.map((y) => y.index)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // A follow-up whose only passage the glossary found keeps every passage of the earlier topic, as without it.
+    const g = passage("G", "Municipality notices.", { glossary: true });
+    const registry = ["r1", "r2", "r3", "r4"].map((id) => passage(id, `Registry permits, desk ${id}.`));
+    const t = stub({ "e la TARI?": [g], [`${REGISTRY} e la TARI?`]: registry });
+    const u = await turnPassages(t.find, t.findWords, { query: "e la TARI?", question: "e la TARI?", history: history(REGISTRY) });
+    expect(u.sources.map((y) => y.chunkId)).toEqual(["r1", "r2", "r3", "r4", "G"]);
+  });
+
   it("keeps a new topic's passages first, with at most two of the earlier topic, and the earlier topic when the follow-up finds nothing", async () => {
     const tari = [passage("tari1", "La TARI si paga in due rate."), passage("tari2", "Riduzioni TARI per il compostaggio.")];
     const registry = ["r1", "r2", "r3", "r4"].map((id) => passage(id, `Anagrafe, sportello ${id}: orari e certificati.`));

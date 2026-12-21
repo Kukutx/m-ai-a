@@ -163,4 +163,29 @@ describe.skipIf(!DB)("help center (postgres)", () => {
     expect(row.snippet).not.toContain("work email");
     expect((await json(req("GET", `/v1/help/articles/${id}`, { token }))).content).not.toContain("work email");
   });
+
+  it("searches at most `limit` articles: the query's own first, the search glossary's only in places left free", async () => {
+    await admin("PATCH", `/widgets/${widgetId}`, { features: { helpCenter: true } });
+    expect((await configOf(true)).features.helpCenter).toBe(true);
+    const token = await session();
+    for (const d of [
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({ title: `Library ${i}`, content: `Opening hours of reading room ${i}.` })),
+      { title: "Registry notes", content: "The anagrafe keeps the population register." },
+      { title: "Servizi demografici", content: "Servizi demografici: opening hours Monday to Friday, 9 to 12." },
+    ])
+      await admin("PUT", `/sources/${guides}/documents`, d);
+    const q = "anagrafe opening hours";
+    const titles = async (limit: number) => (await json(req("GET", `/v1/help/articles?q=${encodeURIComponent(q)}&limit=${limit}`, { token }))).items.map((a: { title: string }) => a.title);
+    const before = await titles(6);
+    expect(before).toHaveLength(6);
+    const glossary = async (groups: { terms: string[] }[]) => admin("PUT", "/search-glossary", { groups, revision: (await admin("GET", "/search-glossary")).revision });
+    await glossary([{ terms: ["anagrafe", "servizi demografici"] }]);
+    try {
+      expect(await titles(6)).toEqual(before);
+      // Insights count the articles given.
+      await expect.poll(async () => (await sql<{ n: number }[]>`SELECT max(result_count)::int AS n FROM searches WHERE query = ${q}`)[0]!.n).toBe(6);
+    } finally {
+      await glossary([]);
+    }
+  });
 });

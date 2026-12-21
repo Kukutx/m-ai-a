@@ -110,8 +110,34 @@ export function withGlossaryPassages<T>(
 }
 /** Glossary passages a search adds when the question's own filled its places (retrieve), at most as many as its limit. */
 export const GLOSSARY_EXTRA = 2;
-/** How long the glossary's own search may take before it is cancelled. */
-const GLOSSARY_SEARCH_MS = 1500;
+/**
+ * How long the glossary's own search may take (1.0.55): the database ends its statement after `statementMs`, and a
+ * search waits for it, the glossary's revision read included, at most `waitMs`; then it goes on without it.
+ */
+export const GLOSSARY_TIME = { statementMs: 1500, waitMs: 2000 };
+
+/**
+ * The result of optional work, or null when it fails or is not done within `ms` (logged, as `what`). A result that
+ * comes later is not used, and a later failure is handled.
+ */
+export async function withinTime<T>(ms: number, log: Pick<Logger, "warn">, what: string, work: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      log.warn({ ms }, `${what} too slow; searching without it`);
+      resolve(null);
+    }, ms);
+  });
+  const done = work.catch((err: unknown) => {
+    log.warn({ err: err instanceof Error ? err.message : String(err) }, `${what} failed; searching without it`);
+    return null;
+  });
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * The keyword hits of a search that could not search by meaning: those the question's words find, kept and ordered as
@@ -393,27 +419,25 @@ export async function retrieve(
   // The organization's search glossary (1.0.55), read beside the question's own search: when the question holds a term of a
   // group, the group's other terms are searched on their own (passages holding one, ranked with the question's other
   // words), so they never take the places of the question's own hits. A failure searches without it (logged).
-  const glossaryP = (async () => {
+  const glossaryP = withinTime(GLOSSARY_TIME.waitMs, log, "search glossary", (async () => {
     const expansion = glossaryExpansion(p.query, await readGlossary(sql, log, p.tenantId), textLanguage(p.query));
     const alternatives = alternativesQuery(expansion.alternatives);
     if (!alternatives) return null;
     const standing = new Set(expansion.matched.map((w) => stem(w)));
     const others = toTsQuery(tokens.filter((t) => !standing.has(t)));
-    const query = sql<Candidate[]>`
-      SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
-      FROM chunks c JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${alternatives}) q, to_tsquery('simple', ${others ? `${alternatives} | ${others}` : alternatives}) r
-      WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
-        AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[])
-      ORDER BY ts_rank_cd(c.tsv, r, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
-      LIMIT ${PER_SOURCE_LIMIT}`;
-    // A glossary search that takes too long is cancelled: the question's own search answers alone.
-    const deadline = setTimeout(() => void query.cancel(), GLOSSARY_SEARCH_MS);
-    const found = await query.finally(() => clearTimeout(deadline));
+    const found = await sql.begin(async (tx) => {
+      // The database ends a glossary search that takes too long; the question's own search answers alone.
+      await tx`SELECT set_config('statement_timeout', ${String(GLOSSARY_TIME.statementMs)}, true)`;
+      return tx<Candidate[]>`
+        SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
+        FROM chunks c JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${alternatives}) q, to_tsquery('simple', ${others ? `${alternatives} | ${others}` : alternatives}) r
+        WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
+          AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[])
+        ORDER BY ts_rank_cd(c.tsv, r, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
+        LIMIT ${PER_SOURCE_LIMIT}`;
+    });
     return { found, terms: new Set([...tokens, ...standing]), credit: glossaryCredit(expansion.alternatives, (w) => stem(w)) };
-  })().catch((err: unknown) => {
-    log.warn({ err: (err as Error).message }, "search glossary failed; using the question's own words only");
-    return null;
-  });
+  })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
   const forms = queryTokens(p.query, foldLanguage(p.query));
@@ -620,7 +644,8 @@ export async function retrieve(
   const fromGlossary = new Set<string>();
   if (extras.length && glossary) {
     const free = p.glossaryPlaces === "free";
-    const most = free ? limit : Math.max(limit, picked.length + Math.min(GLOSSARY_EXTRA, limit));
+    // The places left free, or GLOSSARY_EXTRA more when the question's own filled them all, never both.
+    const most = free || picked.length < limit ? limit : limit + Math.min(GLOSSARY_EXTRA, limit);
     const given = new Set(picked.flatMap((x) => [x.c.id, ...x.alike.map((a) => a.id)]));
     const added: Copy[] = [];
     for (const c of extras) {
