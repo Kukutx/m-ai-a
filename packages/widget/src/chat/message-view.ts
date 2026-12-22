@@ -5,6 +5,7 @@
  */
 import type { Citation } from "@m-ai-a/protocol";
 import type { Client } from "../client.js";
+import { last } from "../compat.js";
 import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } from "../dom.js";
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
@@ -49,6 +50,8 @@ export class MessageView {
   following = false;
   private readonly els = new Map<ViewMessage, HTMLElement>();
   private readonly queued = new Set<ViewMessage>();
+  /** Answers held while they stream (hold): each with what stops watching the focus in its words. */
+  private readonly held = new Map<ViewMessage, () => void>();
   private raf = 0;
   /** Whether the visitor was at the end at the last scroll: content that grows since leaves no scroll event (1.0.54). */
   private atEnd = true;
@@ -78,6 +81,21 @@ export class MessageView {
       { passive: true },
     );
     for (const type of ["animationend", "transitionend"]) body.addEventListener(type, () => this.atEnd && this.showCard());
+    // The view made shorter under a conversation read to its very end (the AI notice back under the message box once the
+    // visitor leaves it, a keyboard, a line above the box): its end stays in view. Where it was before, from its old
+    // height: the content and the scroll are as they were.
+    if (typeof ResizeObserver === "function") {
+      let high = body.clientHeight;
+      new ResizeObserver(() => {
+        const was = high;
+        high = body.clientHeight;
+        if (high >= was || body.scrollHeight - body.scrollTop - was > 1) return;
+        const smooth = body.style.scrollBehavior;
+        body.style.scrollBehavior = "auto";
+        body.scrollTop = body.scrollHeight;
+        body.style.scrollBehavior = smooth;
+      }).observe(body);
+    }
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A pen hovers
     // as a mouse does; either counts as a tap where the device's main pointer cannot hover (a tablet with a trackpad):
@@ -187,7 +205,7 @@ export class MessageView {
       const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
       for (const m of this.queued) {
         const el = this.els.get(m);
-        if (!el) continue;
+        if (!el || this.hold(el, m)) continue;
         const root = el.getRootNode() as Document | ShadowRoot;
         const had = root.activeElement;
         fillMessage(this.d, el, m);
@@ -202,9 +220,37 @@ export class MessageView {
     });
   }
 
+  /**
+   * An answer still streaming with the focus in its words (a link, a source number, a table's box) is not drawn again
+   * (1.0.55): each new piece would put the focus on a new control, which screen readers announce again each time, and
+   * the controls can change places as it grows. It is drawn once written, or as soon as the focus leaves its words.
+   */
+  private hold(el: HTMLElement, m: ViewMessage): boolean {
+    const words = el.querySelector<HTMLElement>(":scope > .ga-content");
+    const active = (el.getRootNode() as Document | ShadowRoot).activeElement;
+    if (m.status !== "streaming" || !words || !active || !words.contains(active)) {
+      this.held.get(m)?.();
+      return false;
+    }
+    if (!this.held.has(m)) {
+      const left = (e: FocusEvent) => {
+        if (e.relatedTarget instanceof Node && words.contains(e.relatedTarget)) return;
+        stop();
+        this.update(m);
+      };
+      const stop = () => {
+        words.removeEventListener("focusout", left);
+        this.held.delete(m);
+      };
+      words.addEventListener("focusout", left);
+      this.held.set(m, stop);
+    }
+    return true;
+  }
+
   /** The last message, when it is an answer written in full. */
   private written(): ViewMessage | undefined {
-    const m = this.d.chat.messages.at(-1);
+    const m = last(this.d.chat.messages);
     return m?.role === "assistant" && m.status !== "streaming" ? m : undefined;
   }
 
@@ -328,12 +374,13 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const streaming = vm.status === "streaming";
   const done = vm.status === "complete";
   const stopped = vm.status === "cancelled";
-  const last = chat.messages.at(-1) === vm;
+  const isLast = last(chat.messages) === vm;
   // The focus in an offer's card stays where it was when the message is drawn again (its answer streams on).
   const active = (wrap.getRootNode() as Document | ShadowRoot).activeElement;
   const kept = vm.proposal && active && wrap.contains(active) ? (active as HTMLElement).dataset.k : undefined;
   // The picture beside an answer is kept while it is drawn again (an answer streams), so it does not load again.
   const icon = wrap.querySelector<HTMLImageElement>(":scope > .ga-msg-icon");
+  const place = wordsPlace(wrap, active);
   wrap.replaceChildren();
   wrap.classList.remove("ga-with-icon");
   if (vm.role === "user") {
@@ -363,7 +410,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     if (!vm.proposal && formAfter(vm.handoff)) appendForm(d, wrap, vm);
     return;
   }
-  wrap.appendChild(speakerLabel(env, vm));
+  // A failed answer with nothing of it to show is the error alone: not dressed as an answer, no name and no AI tag.
+  const failedOnly = !!vm.error && !vm.content && !vm.tools.length && !vm.confirm && !streaming;
+  if (!failedOnly) wrap.appendChild(speakerLabel(env, vm));
   if (vm.tools.length) {
     // Once the answer is complete and every step went well, the steps are a quiet line (1.0.50), not chips.
     const quiet = done && vm.tools.every((x) => x.state === "done");
@@ -388,7 +437,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
   if (vm.content) {
     // Numbers to call only once the answer is written: a number still being written would call a part of it.
-    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { phones: done, citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
+    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { phones: done, citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap, n) })));
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
@@ -398,6 +447,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (streaming && vm.offline) content.appendChild(h("div", { class: "ga-status ga-offline", text: t.reconnecting }));
   // Never an empty box: a failed answer with no text shows only the error, a step under way (an approval card) only itself.
   if (content.firstChild) wrap.appendChild(content);
+  if (place) backInPlace(content, place);
   if (offer && !answered) wrap.appendChild(offer);
   // Who wrote the answer and when: beside its copy and rating icons, or, without them, the message's last part (below).
   const meta = metaLine(env, vm);
@@ -419,7 +469,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     }
     wrap.appendChild(err);
     // The start-screen links, as another way to find the answer (while paused, the paused view's own links do that).
-    const alt = last && d.nav.view !== "paused" ? d.links() : null;
+    const alt = isLast && d.nav.view !== "paused" ? d.links() : null;
     if (alt) wrap.appendChild(h("div", { class: "ga-error-alt" }, h("p", { class: "ga-section-title", text: t.errorAlternatives }), alt));
   }
 
@@ -436,7 +486,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     // and no room of its own on hover (styles.ts).
     wrap.appendChild(actions(d, vm, meta));
   }
-  if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
+  if (done && vm.suggestions.length && !chat.answering && isLast && d.nav.view !== "paused") {
     // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
     const box = h("div", { class: "ga-followups", role: "group", "aria-labelledby": `ga-related-${vm.key}` }, h("div", { class: "ga-followups-label ga-sr", id: `ga-related-${vm.key}`, text: t.related }));
     for (const q of vm.suggestions.slice(0, 3)) {
@@ -451,7 +501,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // (styles.ts), and nothing comes after it to collide with. Not while the answer is written: the line comes once,
   // with the icons and in its place, rather than moving there from under the words when they come. A step waiting for
   // the visitor's approval (its card) keeps it under the card meanwhile, however long the visitor takes.
-  if (!meta.parentNode && (!streaming || vm.confirm)) wrap.appendChild(meta);
+  if (!meta.parentNode && (!streaming || vm.confirm) && !failedOnly) wrap.appendChild(meta);
   // The assistant's picture beside its answers (1.0.49), not beside a person's replies. Last, so it changes no
   // :first-child rule; placed by CSS.
   const pic = vm.author ? null : answerIcon(d, icon);
@@ -459,6 +509,56 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // A person's reply (1.0.54): its bubble in a tint of the theme colour.
   wrap.classList.toggle("ga-msg-person", !!vm.author);
   if (pic) wrap.appendChild(pic);
+}
+
+/** What takes the keyboard in an answer's words: links, source numbers, the table and code boxes that scroll sideways. */
+const WORDS_FOCUS = "a[href],button,[tabindex]";
+
+/**
+ * Where the visitor was in an answer's words before they are drawn again (1.0.55): the control with the focus, and how
+ * far each box was scrolled sideways. The control is known by what it is, not by its place, which changes as the answer
+ * grows (one marker per source in a paragraph: an earlier one goes when the same source comes again): a source number
+ * by its source, a table's box by its table, a link by its address and words; `nth` among those that are the same.
+ */
+interface WordsPlace {
+  key: string;
+  nth: number;
+  scrolled: number[];
+}
+
+function wordsKey(el: Element, regions: Element[]): string {
+  if (el.classList.contains("ga-cite")) return `cite ${el.getAttribute("data-source")}`;
+  if (el.getAttribute("role") === "region") return `region ${regions.indexOf(el)}`;
+  return `${el.tagName} ${el.getAttribute("href")} ${el.textContent}`;
+}
+
+/** The controls of the words that are `key`. */
+function sameAs(words: Element, key: string): HTMLElement[] {
+  const regions = [...words.querySelectorAll("[role=region]")];
+  return [...words.querySelectorAll<HTMLElement>(WORDS_FOCUS)].filter((e) => wordsKey(e, regions) === key);
+}
+
+function wordsPlace(wrap: HTMLElement, active: Element | null): WordsPlace | undefined {
+  const old = wrap.querySelector<HTMLElement>(":scope > .ga-content");
+  if (!old) return undefined;
+  const regions = [...old.querySelectorAll<HTMLElement>("[role=region]")];
+  const scrolled = regions.map((r) => r.scrollLeft);
+  const key = active && old.contains(active) && active.matches(WORDS_FOCUS) ? wordsKey(active, regions) : "";
+  const nth = key ? sameAs(old, key).indexOf(active as HTMLElement) : -1;
+  if (nth < 0 && !scrolled.some(Boolean)) return undefined;
+  return { key, nth, scrolled };
+}
+
+/** The same place in the words drawn again: each box's sideways scroll, and the focus on the same control there. */
+function backInPlace(content: HTMLElement, p: WordsPlace) {
+  const boxes = content.querySelectorAll<HTMLElement>("[role=region]");
+  p.scrolled.forEach((x, i) => {
+    if (x && boxes[i]) boxes[i].scrollLeft = x;
+  });
+  if (p.nth < 0) return;
+  // The same one, or the last left of its kind (the earlier marker of a source gone).
+  const same = sameAs(content, p.key);
+  same[Math.min(p.nth, same.length - 1)]?.focus({ preventScroll: true });
 }
 
 /**
@@ -586,23 +686,25 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   // its notice has them then.
   if (!p.open && !(cards && p.said !== "l")) return h("div", { class: "ga-system", ...inLang(said ? l : x.lang), text: said || x.question });
   const q = h("p", { class: "ga-propose-q", id: `ga-pq-${vm.key}`, text: x.question });
-  const line = away && !cards ? null : h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: away ? away.lead : x.line });
+  // A line of the card, its id by letter `k` (aria-describedby names it).
+  const para = (k: string, text: string, cls = "", more = {}) => h("p", { class: "ga-propose-line" + cls, id: `ga-p${k}-${vm.key}`, ...more, text });
+  const line = away && !cards ? null : para("l", away ? away.lead : x.line);
   const icon = h("span", { class: "ga-propose-icon", "aria-hidden": "true", html: I.person });
   if (!p.open) return h("div", { class: "ga-propose", ...inLang(x.lang) }, icon, h("div", { class: "ga-propose-body" }, q, line, cards, said ? h("p", { class: "ga-propose-line ga-propose-note", ...inLang(l), text: said }) : null));
   // Nobody can answer, from an older card: that line under the question, in the card's language.
-  const back = x.back && !away ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, text: x.back }) : null;
+  const back = x.back && !away ? para("b", x.back) : null;
   // The group chosen before is no longer offered (1.0.55): said first, in the widget's words in the card's language.
-  const gone = p.gone ? h("p", { class: "ga-propose-line", id: `ga-pg-${vm.key}`, ...(l !== x.lang ? inLang(l) : {}), text: t.teamGone }) : null;
+  const gone = p.gone ? para("g", t.teamGone, "", l !== x.lang ? inLang(l) : {}) : null;
   // What leaving the request leads to, a small note under the buttons (they come first on a small screen): if it is left,
   // the team answers here once someone is there.
-  const note = away?.note ? h("p", { class: "ga-propose-line ga-propose-note", id: `ga-pn-${vm.key}`, text: away.note }) : null;
+  const note = away?.note ? para("n", away.note, " ga-propose-note") : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
   const button = (text: string, k: string, primary?: boolean, marks: (string | false)[] = []) =>
     h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...marks.flatMap((m) => (m ? [" ", h("small", { text: m })] : [])));
   // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No. A
   // group nobody of which can answer now says so, the proposed one too.
   const g = x.groups;
-  const pick = g ? h("p", { class: "ga-propose-line ga-team-pick", id: `ga-pp-${vm.key}`, text: g.words.pick }) : null;
+  const pick = g ? para("p", g.words.pick, " ga-team-pick") : null;
   const choices = g
     ? [...g.list].sort((a, b) => +(b.id === g.proposed) - +(a.id === g.proposed)).map((team) => {
         const b = button(team.name, `t:${team.id}`, team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
@@ -667,7 +769,7 @@ const requestOf = (d: MessageDeps, vm: ViewMessage): Handoff | null =>
  */
 function busyBox(env: Env, text: string, ho: Handoff | null): HTMLElement {
   const box = h("div", { class: "ga-handoff ga-busy" }, h("span", { text }));
-  const cards = env.cfg?.handoff?.afterWait === "contacts" ? (ho?.contacts ? contactCards(env, ho.url, undefined, ho.contacts) : contactCards(env)) : null;
+  const cards = env.cfg?.handoff?.afterWait === "contacts" ? contactCards(env, ho?.contacts && ho.url, undefined, ho?.contacts) : null;
   if (cards) box.appendChild(cards);
   return box;
 }
@@ -703,9 +805,23 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
   const c = vm.confirm!;
   const t = d.env.t;
   const dl = h("dl");
+  // Yes and No in the visitor's language; an empty value (an empty list too) as «—», so a field to be emptied shows; a
+  // list of plain values as one line, its items apart by «·» (a comma may be inside one); anything else as written.
+  const shown = (v: unknown): string =>
+    v == null || v === "" || (Array.isArray(v) && !v.length)
+      ? "—"
+      : typeof v === "boolean"
+        ? v ? t.valueYes : t.valueNo
+        : typeof v === "string"
+          ? v
+          : Array.isArray(v) && v.every((x) => !x || typeof x !== "object")
+            ? v.map(shown).join(" · ")
+            : JSON.stringify(v);
+  // Each argument by the title the tool's schema gives it, else by its name.
+  const labels = c.labels ?? {};
   for (const [k, v] of Object.entries(c.input).slice(0, 10)) {
-    const text = typeof v === "string" ? v : JSON.stringify(v);
-    dl.append(h("dt", { text: k }), h("dd", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }));
+    const text = shown(v);
+    dl.append(h("dt", { text: Object.prototype.hasOwnProperty.call(labels, k) ? labels[k]! : k }), h("dd", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }));
   }
   const allow = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.allow, disabled: c.busy });
   const deny = h("button", { class: "ga-btn", type: "button", text: t.deny, disabled: c.busy });
@@ -737,12 +853,13 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
   );
 }
 
-function citationChip(d: MessageDeps, n: number, c: Citation | undefined, wrap: HTMLElement): Node | null {
+/** `source`: the number in the answer's text, which stays while the shown number `n` may change (wordsPlace). */
+function citationChip(d: MessageDeps, n: number, c: Citation | undefined, wrap: HTMLElement, source: number): Node | null {
   if (d.env.cfg?.features.sources === false) return document.createTextNode("");
   const label = c ? `${n}: ${c.title}` : String(n);
   const href = c?.url ? safeUrl(c.url) : null;
-  if (href) return link(d.env.t, href, "plain", { class: "ga-cite", title: label, "aria-label": label }, String(n));
-  const b = h("button", { class: "ga-cite", type: "button", title: label, "aria-label": label, text: String(n) });
+  if (href) return link(d.env.t, href, "plain", { class: "ga-cite", title: label, "aria-label": label, "data-source": String(source) }, String(n));
+  const b = h("button", { class: "ga-cite", type: "button", title: label, "aria-label": label, "data-source": String(source), text: String(n) });
   b.addEventListener("click", () => {
     const target = wrap.querySelector<HTMLElement>(`.ga-source[data-index="${n}"]`);
     if (!target) return;

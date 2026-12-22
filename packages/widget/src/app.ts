@@ -28,7 +28,7 @@ import { errorText } from "./format.js";
 import { webUrl } from "./links.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
-import { StringsStore } from "./i18n/load.js";
+import { answerShips, StringsStore, textsFile } from "./i18n/load.js";
 import type { Locale } from "./i18n/index.js";
 import type { Strings } from "./i18n/types.js";
 import { localized } from "./i18n/versions.js";
@@ -53,6 +53,8 @@ import { RTL } from "./rtl.js";
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
+import { fitViewport, watchRoom } from "./viewport-fit.js";
+import { syncTeamRows } from "./views/availability.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -104,12 +106,16 @@ class App {
   private readonly nav = new Nav();
   private readonly chat: ChatController;
   private opened = false;
+  /** The start screen's team row read again (teamClock). */
+  private teamTimer?: ReturnType<typeof setTimeout>;
   private expanded = false;
   private built = false;
   private configPromise: Promise<void> | null = null;
   private mediaDark = window.matchMedia?.("(prefers-color-scheme: dark)");
   private mediaFull = window.matchMedia?.(FULLSCREEN);
   private mediaCoarse = window.matchMedia?.("(pointer: coarse)");
+  /** While open: stops the full-screen panel following the visible part of the page (viewport-fit.ts). */
+  private unfit: (() => void) | null = null;
   /** The last input was a pointer (mouse, touch), not the keyboard; `touchInput`: a finger or a pen, not a mouse. */
   private pointerInput = false;
   private touchInput = false;
@@ -137,6 +143,8 @@ class App {
   private readonly langs: StringsStore;
   /** The language in use (shared.ts chooseLanguage), a code the widget ships. */
   private lang = "en";
+  /** The form of address of the texts in use: "", or the assistant's when not the usual one (".formal", ".informal"). */
+  private form = "";
   /** The visitor's choice from the menu on this page (also kept in the browser: "lang"). */
   private choice: string | null = null;
   /** Replies not seen yet, in the tab's title (1.0.55). */
@@ -146,6 +154,8 @@ class App {
   private composer!: Composer;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
+  /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
+  private afterAck: (() => void) | null = null;
   /** The same, in the Help tab, where the widget asks for it before a search too (shown when the server says so). */
   private searchAck!: PrivacyAck;
   // The messages on screen
@@ -238,6 +248,7 @@ class App {
     const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage, o.preset));
     this.langs = new StringsStore(`${HOME ?? `${o.apiBase}/widget/`}i18n/`);
     // The language the loader chose with the settings, its texts fetched meanwhile; else the page's, until the settings arrive.
+    // Those are in the language's usual form of address: the assistant's own form, when the settings say another, follows.
     const [first, data] = ctx.strings ?? [chooseLanguage(o.locale, undefined, null, ships)];
     this.langs.put(first, data);
     const t = this.langs.now(first);
@@ -269,14 +280,23 @@ class App {
     return languages(this.ctx.options.locale, this.raw?.defaultLocale).find((l): l is string => !!l?.trim())?.trim();
   }
 
-  /** The languages the visitor can choose (one or none: no choice). */
+  /** The languages the visitor can choose (one or none: no choice), among the answer languages when they are set. */
   private offered(): string[] {
-    return offeredLanguages(this.raw ?? {}, ships);
+    return offeredLanguages(this.raw ?? {}, answerShips(this.raw?.answerLanguages, ships));
   }
 
-  /** The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts). */
+  /**
+   * The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts), among
+   * the answer languages when they are set; English when none of them ships.
+   */
   private language(): string {
-    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), ships);
+    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), answerShips(this.raw?.answerLanguages, ships)) || "en";
+  }
+
+  /** The assistant's form of address when not the usual one, as the texts' files name it (".formal"); "" otherwise. */
+  private addressed(): string {
+    const a = this.raw?.assistant.address;
+    return a ? `.${a}` : "";
   }
 
   /** The visitor's own choice from the menu, while it is one of the languages offered. */
@@ -292,10 +312,14 @@ class App {
    */
   private async relang(draw: boolean): Promise<void> {
     const lang = this.language();
-    const t = await this.langs.get(lang);
+    const form = this.addressed();
+    const file = textsFile(lang, form);
+    // The form's file not read (blocked, slow): the language's usual texts, which the loader has often fetched already.
+    const t = (await this.langs.get(file)) ?? (file !== lang ? await this.langs.get(lang) : null);
     // Chosen again meanwhile: the later call applies its own.
-    if (lang !== this.language()) return;
+    if (lang !== this.language() || form !== this.addressed()) return;
     this.lang = lang;
+    this.form = form;
     // The button's name and the host's language follow (the loader set them in the language it chose).
     this.ctx.host.lang = lang;
     this.ctx.launcher?.setAttribute("data-ga-name", LAUNCHER_TEXTS[lang as Locale][0]);
@@ -381,9 +405,13 @@ class App {
       window.removeEventListener("pagehide", this.onPageHide);
       window.removeEventListener("resize", this.fitMenu);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // Closed for good: a read still on its way arms no clock on the widget taken off the page (teamClock).
+      this.opened = false;
+      clearTimeout(this.teamTimer);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
       this.mediaFull?.removeEventListener?.("change", this.onFull);
+      this.unfit?.();
       this.panel?.remove();
     },
     isOpen: () => this.opened,
@@ -412,6 +440,7 @@ class App {
       busy: () => this.composer.syncSendButton(),
       follow: () => (this.list.following = true),
       restore: (text) => this.composer.restore(text),
+      sendDraft: () => this.composer.sendDraft(),
       putBack: (text) => this.composer.putBack(text),
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
@@ -449,8 +478,9 @@ class App {
       ackNeeded: () => this.built && this.ack.needed(),
       ackGiven: (version, days) => this.built && this.ack.given(version, days),
       ackVersion: () => this.ackVersion(),
-      askAck: (details) => {
+      askAck: (details, then) => {
         if (!this.built) return;
+        this.afterAck = then ?? null;
         this.ack.require(details);
         this.announce(this.env.t.privacyAckRequired);
       },
@@ -458,6 +488,7 @@ class App {
       filesBack: (files, text, off) => this.composer.filesBack(files, text, off),
       free: (m, files) => this.composer.free(m, files),
       cleared: (focus) => {
+        this.afterAck = null;
         this.syncHandoff();
         this.composer.filesOff = false;
         this.composer.clearPending();
@@ -492,6 +523,7 @@ class App {
       // An acknowledgement given on this page and not kept by the browser was the previous visitor's;
       // the next one reads the notice at once (a kept one went with the previous identity, see Client).
       this.ack.mem = this.searchAck.mem = "";
+      this.afterAck = null;
       this.ack.render();
       this.searchAck.render();
       // Signed-in visitors may read more of the knowledge.
@@ -556,8 +588,10 @@ class App {
         delete this.env.answers;
         // The widget's storage setting (session or local) applies from here: the conversation is read again.
         this.chat.reread();
-        // Its texts and the session in the language for the visitor (the settings may now decide it).
-        await this.relang(false);
+        // Its texts and the session in the language for the visitor (the settings may now decide it), in the
+        // assistant's form of address; a form changed since the panel was drawn shows at once.
+        const form = this.form;
+        await this.relang(this.built && form !== this.addressed());
         if (this.built) this.applyConfig();
       });
   }
@@ -576,11 +610,25 @@ class App {
     // Desktop opens from the visitor take focus into the view (see focusView).
     const desktop = !this.ctx.options.inline && !auto && !this.mediaFull?.matches && !this.mediaCoarse?.matches;
     this.opened = true;
+    this.teamClock();
     chat.human.look(!document.hidden);
     // The host page may have changed its colours since the last time.
     this.applyTheme();
     this.panel.classList.add("ga-open");
     this.panel.setAttribute("aria-hidden", "false");
+    // Full screen, the panel follows the visible part of the page; not part of the page, it folds what it must for the
+    // message box to stay in it.
+    const full = () => !this.ctx.options.inline && !!this.mediaFull?.matches;
+    const room = this.ctx.options.inline ? null : watchRoom(this.panel, () => this.body, full);
+    // A new height: folded or not, then the footer's row measured, in the same frame (no frame with the old minimum).
+    const unfit = fitViewport(this.panel, () => this.body, full, () => {
+      room?.check();
+      this.composer.measureRow();
+    });
+    this.unfit = () => {
+      unfit();
+      room?.stop();
+    };
     this.syncLauncher();
     this.pushHistory();
     this.ctx.emit("open");
@@ -696,6 +744,7 @@ class App {
   private close() {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
+    clearTimeout(this.teamTimer);
     this.resumed = false;
     this.gateSeq++;
     this.decided();
@@ -707,6 +756,8 @@ class App {
     this.panel.querySelector(".ga-viewer")?.remove();
     this.panel.classList.remove("ga-open");
     this.panel.setAttribute("aria-hidden", "true");
+    this.unfit?.();
+    this.unfit = null;
     this.syncLauncher();
     this.popHistory();
     this.ctx.emit("close");
@@ -765,6 +816,8 @@ class App {
     if (!this.opened) return;
     if (!document.hidden) this.note.clear();
     this.chat.human.look(!document.hidden);
+    // Back on the page: the start screen's team row read again at once; hidden, it is not read.
+    this.teamClock(true);
     // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
     if (document.hidden) this.markActive(false);
   };
@@ -1002,7 +1055,7 @@ class App {
     new MutationObserver(() => this.syncLatest()).observe(body, { childList: true, subtree: true, characterData: true });
     body.addEventListener("load", () => this.syncLatest(), true);
     if (typeof ResizeObserver === "function") new ResizeObserver(() => this.syncLatest()).observe(body);
-    this.bannerSlot = h("div");
+    this.bannerSlot = h("div", { class: "ga-banner-slot" });
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
     this.waitText = h("span", { class: "ga-wait-text" });
@@ -1015,8 +1068,14 @@ class App {
       h("span", { class: "ga-wait-body" }, this.waitText, this.waitMore),
       this.cancelBtn,
     );
+    // Acknowledged: the input box takes over, and the question that waited for it is sent.
     this.ack = new PrivacyAck(env, client, () => this.asked(), () => {
-      if (this.nav.view === "chat") this.composer.input.focus();
+      const then = this.afterAck;
+      this.afterAck = null;
+      if (this.nav.view !== "chat") return;
+      this.composer.input.focus();
+      // After the click that acknowledged has finished (the block hidden, the acknowledgement kept).
+      if (then) setTimeout(then);
     });
     // Given in the Help tab: the search it held back goes on. Its button goes with the notice: the focus moves to the
     // search box, or after a tap or a click to the view, so no on-screen keyboard opens over the results.
@@ -1124,6 +1183,8 @@ class App {
         if (still) void chat.load(id);
         else this.syncPrevious();
       },
+      askPerson: () => void this.requestHandoff(),
+      personAsked: () => chat.human.pending || chat.human.mode === "human",
     });
     this.list = new MessageView(body, {
       env,
@@ -1258,7 +1319,7 @@ class App {
       const current = () => this.chat.conversationId === id && this.helped() === was && this.chat.human.began === began;
       const until = await client.keep(id, current);
       if (!current()) return;
-      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorGeneric)); // or storage full or blocked meanwhile
+      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorTryAgain)); // or storage full or blocked meanwhile
       said = t.kept.replace("{date}", this.untilText(until, true)) + (replaces ? ` ${this.replacesText()}` : "");
       kept = true;
     }
@@ -1500,6 +1561,19 @@ class App {
     this.syncLauncher();
   }
 
+  /**
+   * While the panel is open on a visible page with operator hours and nothing asked (1.0.55): the settings read again at
+   * the next whole minute (`now`: at once), whatever the view, so the start screen's row and the person button follow who
+   * is online and their times and days stay right; midnight and the hours' opening and closing fall on a whole minute in
+   * any time zone. Closed, hidden or asked: nothing is read.
+   */
+  private teamClock(now = false) {
+    clearTimeout(this.teamTimer);
+    const { human } = this.chat;
+    const shown = () => this.opened && !document.hidden && !human.pending && human.mode !== "human" && !!availability(this.env);
+    if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
+  }
+
   /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
@@ -1518,6 +1592,9 @@ class App {
       this.handoffBtn.setAttribute("aria-disabled", "true");
       this.failed?.remove();
     } else this.handoffBtn.removeAttribute("aria-disabled");
+    // The start screen's row says the same (1.0.55), from the settings last read.
+    syncTeamRows(this.body, this.env, requested);
+    this.teamClock();
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();
@@ -1897,6 +1974,9 @@ class App {
   /** The card of leave(): `go` closes the chat (`close`) or starts the new conversation. */
   private askKeep(id: string, close: boolean, go: () => void) {
     const { chat, client } = this;
+    // Asked from another view (History's or an article's New conversation): the chat first, as drawing it drops the
+    // banners of the view left, a card already made with them.
+    if (this.nav.view !== "chat") this.renderChat();
     const t = this.env.t;
     const days = client.keepDays;
     const theme = this.env.cfg?.theme;
@@ -1932,7 +2012,7 @@ class App {
         if (!current()) return;
         // Owned with others now, or storage full or blocked meanwhile: said, and the card stays under it.
         if (until === null) {
-          this.showBanner(t.errorGeneric);
+          this.showBanner(t.errorTryAgain);
           this.bannerSlot.append(card);
           this.keepCard = card;
           return void yes.focus({ preventScroll: true });
@@ -1950,7 +2030,6 @@ class App {
       if (this.keepCard === card) this.dropKeepCard();
       else card.remove();
     });
-    if (this.nav.view !== "chat") this.renderChat();
     // A banner belongs to its view (chrome): so does the card, gone when the visitor moves on.
     this.bannerMoves = this.nav.moves;
     this.bannerSlot.replaceChildren(card);
@@ -1978,7 +2057,7 @@ class App {
     // Nothing written for it stays in the box either (the next person at this computer would see it).
     this.composer.discard();
     this.newChat();
-    if (!gone) return void this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
+    if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
     this.announce(this.env.t.chatCleared);
     // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
     void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));

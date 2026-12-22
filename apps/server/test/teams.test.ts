@@ -116,6 +116,10 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     (await sql<{ id: string; tenant_id: string; widget_id: string; mode: string; assignee_id: string | null; team_id: string | null }[]>`
       SELECT id, tenant_id, widget_id, mode, assignee_id, team_id FROM conversations WHERE id = ${conv}`)[0]!;
   const visitorConv = (token: string, conv: string) => json(req("GET", `/v1/conversations/${conv}`, { token }), 200);
+  /** The conversation's newest stored event, and the conversations of its `conversation.updated` events after one (what open tabs get). */
+  const lastEvent = async (conv: string) => Number((await sql<{ id: string }[]>`SELECT coalesce(max(id), 0) AS id FROM conversation_events WHERE conversation_id = ${conv}`)[0]!.id);
+  const updatesSince = async (conv: string, id: number) =>
+    (await sql<{ data: { conversation: Record<string, unknown> } }[]>`SELECT data FROM conversation_events WHERE conversation_id = ${conv} AND type = 'conversation.updated' AND id > ${id} ORDER BY id`).map((e) => e.data.conversation);
   const config = (site: string) => json(req("GET", `/v1/widgets/${sites[site]!}/config`), 200);
   const team = (name: string, extra: Record<string, unknown> = {}) => admin("POST", "/teams", { name, description: "", hours: null, contacts: null, memberIds: [], ...extra }, 201);
   const removeTeams = async () => {
@@ -627,9 +631,18 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const { token, conv, result } = await waiting("main", tributi.id);
       expect(result.expiresAt).not.toBeNull();
       // A person of Tributi moves it to Anagrafe without taking it.
+      const before = await lastEvent(conv);
       await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id }, 200, people.tributi.token);
       expect((await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${conv}`).length).toBe(0);
       expect(await visitorConv(token, conv)).toMatchObject({ handoffTransfer: { team: "Anagrafe" }, handoffExpiresAt: null, handoffEnded: null });
+      // Every open tab learns of it at once, by the conversation's event: no limit, and as nobody of Anagrafe is online,
+      // that, with its phone (no page of its own), for the visitor's contacts and form.
+      expect(await updatesSince(conv, before)).toEqual([
+        expect.objectContaining({
+          handoffTransfer: { at: expect.any(String), team: "Anagrafe", available: false, opensAt: null, url: null, contacts: { phone: "+39 06 3333 4444", email: null } },
+          handoffExpiresAt: null,
+        }),
+      ]);
       // A contact left with no group (the widget sends none under a request passed on): Anagrafe's request, its people.
       expect(await contact(token, conv, { email: "visitatore@example.org" })).toMatchObject({ contacts: { phone: "+39 06 3333 4444" } });
       expect((await row(conv)).team_id).toBe(anagrafe.id);
@@ -637,6 +650,26 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     } finally {
       await online(people.tributi.id, false);
       await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a waiting request moved to a group someone of which can answer now: the open tabs learn where it went, and nothing more", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { contacts: { url: null, phone: "+39 06 3333 4444", email: null }, memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await online(people.tributi.id, true);
+    await online(people.anagrafe.id, true);
+    try {
+      const { conv } = await waiting("main", tributi.id);
+      const before = await lastEvent(conv);
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id }, 200, people.tributi.token);
+      expect(await updatesSince(conv, before)).toEqual([expect.objectContaining({ handoffTransfer: { at: expect.any(String), team: "Anagrafe" }, handoffExpiresAt: null })]);
+    } finally {
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, false);
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();

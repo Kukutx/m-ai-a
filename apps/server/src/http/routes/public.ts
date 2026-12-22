@@ -19,7 +19,7 @@ import { anyDestination, availabilityText, hoursStatus, withPresence, type Hours
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
-import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
@@ -30,6 +30,7 @@ import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
 import { budgetUsedUp } from "../../lib/rateLimit.js";
+import { tokenCeilingReached } from "../../platform/tokenCeiling.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { chosenLists, loadChecks, loadItems } from "../../suggestions/lists.js";
 import { param, route } from "../define.js";
@@ -63,13 +64,15 @@ const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["priv
 const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
 
 export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
-  /** Whether each widget's daily token budget was used up, as last checked (per process). */
+  /** Whether each widget's daily token budget, or its organization's daily token ceiling, was used up, as last checked (per process). */
   const budgetChecks = new Map<string, { at: number; usedUp: boolean }>();
   async function budgetGone(widget: WidgetRow): Promise<boolean> {
     const now = Date.now();
     const seen = budgetChecks.get(widget.id);
     if (seen && now - seen.at < BUDGET_CHECK_MS) return seen.usedUp;
-    const usedUp = (await budgetUsedUp(s.sql, s.cfg.DEFAULT_DAILY_TOKEN_BUDGET, { tenantId: widget.tenant_id, widgetId: widget.id, budget: widget.daily_token_budget })) !== null;
+    const usedUp =
+      (await budgetUsedUp(s.sql, s.cfg.DEFAULT_DAILY_TOKEN_BUDGET, { tenantId: widget.tenant_id, widgetId: widget.id, budget: widget.daily_token_budget })) !== null ||
+      (await tokenCeilingReached(s.sql, widget.tenant_id)) !== null;
     if (budgetChecks.size >= 10_000) for (const [id, c] of budgetChecks) if (now - c.at >= BUDGET_CHECK_MS) budgetChecks.delete(id);
     budgetChecks.set(widget.id, { at: now, usedUp });
     return usedUp;
@@ -92,7 +95,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
     // not set it serves the config it served before.
     const { welcomeStyle, ...saved } = themeOf(widget);
-    const t = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    const shown = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    const t = shown.teaser ? { ...shown, teaser: currentWording(shown.teaser) } : shown;
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
     return { ...t, icon: BRAND_ICON_FALLBACK, iconUrl: logo ? widgetLogoUrl(s.cfg.PUBLIC_BASE_URL, widget.id, logo) : null };
@@ -123,7 +127,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // The main texts in the widget's language, and the versions of the other languages it can offer.
       const local = publicTextsOf(assistant, widget);
       const pause = pauseOf(widget);
-      // No language model answers now (none, all failing, or the budget used up): answers are only quotes.
+      // No language model answers now (none, all failing, the budget or the organization's ceiling used up): answers are only quotes.
       const quotes = !models.answersNow(assistant.model_alias) || (await budgetGone(widget));
       // The suggested questions for that mode, by what the last check of the sources found.
       const items = await loadItems(s.sql, assistant);
@@ -170,8 +174,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l).teamCard } : {}) },
-                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
+                handoff: { ...messages(l, address).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
+                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, address) } : {}),
               },
             ]),
           )

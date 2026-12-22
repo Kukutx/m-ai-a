@@ -15,6 +15,7 @@ import type { MiddlewareHandler } from "hono";
 import type { AuditEvent } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import type { AppEnv, Services } from "../http/env.js";
+import { handlerParam, handlerRoute } from "../http/handlerRoute.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { newId } from "./ids.js";
 import { activeTraceIds } from "./telemetry.js";
@@ -34,6 +35,7 @@ const NAMED: Record<string, string | [string, string]> = {
   "DELETE /keys/:id": "keys.revoke",
   "GET /conversations/export": "conversations.export",
   "POST /logout": "auth.logout",
+  "POST /support/management/allow": "support.management-allow",
   "POST /evals/:id/runs": "evals.run",
   "POST /insights/topics": "insights.analyze-topics",
   "POST /evals/:id/cases": "eval-cases.create",
@@ -49,6 +51,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /sources/test-feed": "sources.test",
   // A test e-mail to the office's saved addresses (1.0.55).
   "POST /handoff-mail/test": "handoff-mail.test",
+  // A reply by e-mail to the address a visitor left (1.0.55): recorded with the length of the text, not the text or the address.
+  "POST /conversations/:id/reply/email": ["conversations.reply-email", "id"],
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
@@ -290,10 +294,25 @@ function storable(text: string): string {
   return text.replace(LONE_SURROGATE, "\ufffd").replaceAll("\u0000", "\ufffd");
 }
 
-/** Copy of a request body that is safe to keep: secrets redacted, also inside addresses, long values shortened. */
+/** A `data:` URL (an uploaded picture or file): its type and size are kept, never its content. */
+const DATA_URL = /^data:([^,]{0,200}),/i;
+function withoutPayload(value: string): string | null {
+  const m = DATA_URL.exec(value);
+  if (!m) return null;
+  const payload = value.slice(m[0].length);
+  const bytes = /;base64$/i.test(m[1]!) ? Buffer.byteLength(payload, "base64") : payload.length;
+  return storable(`data:${m[1]},… (${bytes} bytes)`);
+}
+
+/**
+ * Copy of a request body that is safe to keep: secrets redacted, also inside addresses, long values shortened; a `data:`
+ * URL keeps its type and size only (its bytes as uploaded could carry what the picture's metadata says, 1.0.55).
+ */
 export function redactForAudit(value: unknown, depth = 0, parentKey = ""): unknown {
   if (value === null || value === undefined) return value ?? null;
   if (typeof value === "string") {
+    const data = withoutPayload(value);
+    if (data !== null) return data;
     if (value.length <= MAX_STRING) return storable(redactAddresses(value));
     return storable(`${redactAddresses(cutBeforeRedacting(value))}… (${value.length} chars)`);
   }
@@ -331,12 +350,16 @@ export interface AuditRow {
   request_id: string | null;
   trace_id: string | null;
   changes: unknown;
+  /** Made through support access (1.0.55): the grant. */
+  support_grant_id?: string | null;
+  /** In the platform log (1.0.55): the customer the entry is about. */
+  about_tenant_id?: string | null;
 }
 
 export const toAuditEvent = (r: AuditRow): AuditEvent => ({
   id: r.id,
   at: r.at.toISOString(),
-  actor: { type: r.actor_type as "api_key" | "user" | "system", id: r.actor_id, name: r.actor_name },
+  actor: { type: r.actor_type as AuditEvent["actor"]["type"], id: r.actor_id, name: r.actor_name, ...(r.support_grant_id ? { grantId: r.support_grant_id } : {}) },
   action: r.action,
   method: r.method,
   route: r.route,
@@ -357,13 +380,13 @@ export async function recordAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
   return row;
 }
 
-async function insertAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
+export async function insertAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
   const [row] = await sql<AuditRow[]>`
     INSERT INTO audit_log (id, tenant_id, actor_type, actor_id, actor_name, action, method, route, target_type, target_id,
-                           status, ip, user_agent, request_id, trace_id, changes)
+                           status, ip, user_agent, request_id, trace_id, changes, support_grant_id, about_tenant_id)
     VALUES (${newId("aud")}, ${e.tenant_id}, ${e.actor_type}, ${e.actor_id}, ${e.actor_name}, ${e.action}, ${e.method}, ${e.route},
             ${e.target_type}, ${e.target_id}, ${e.status}, ${e.ip}, ${e.user_agent}, ${e.request_id}, ${e.trace_id},
-            ${e.changes === null || e.changes === undefined ? null : sql.json(e.changes as never)})
+            ${e.changes === null || e.changes === undefined ? null : sql.json(e.changes as never)}, ${e.support_grant_id ?? null}, ${e.about_tenant_id ?? null})
     RETURNING *`;
   return row!;
 }
@@ -480,18 +503,19 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
     await next();
     const status = c.res.status;
     if (status < 200 || status >= 300) return;
-    const a = auditAction(c.req.method, c.req.routePath);
+    const route = handlerRoute(c);
+    const a = auditAction(c.req.method, route);
     const actor = c.get("actor");
     if (!a || !actor) return;
     try {
       let changes: unknown = c.get("auditChanges") ?? null;
       const type = c.req.header("content-type") ?? "";
-      if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${c.req.routePath.slice("/v1/admin".length)}`)) {
+      if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${route.slice("/v1/admin".length)}`)) {
         // The route already parsed the body; Hono caches it, so this does not read the stream again.
         changes = redactForAudit(await c.req.json().catch(() => null));
         if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
       }
-      const named = a.targetParam ? (c.req.param(a.targetParam) ?? null) : null;
+      const named = a.targetParam ? (handlerParam(c, a.targetParam) ?? null) : null;
       const targetId = (named !== null && SUBJECT_PARAMS.has(a.targetParam!) ? subjectRef(subjectKey, actor.tenantId, named) : named) ?? (await createdId(c.res));
       const ids = activeTraceIds();
       const entry: AuditInput = {
@@ -501,7 +525,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         actor_name: actor.type === "user" ? (actor.email ?? actor.name) : actor.name,
         action: a.action,
         method: c.req.method,
-        route: c.req.routePath.replace(/:(\w+)/g, "{$1}"),
+        route: route.replace(/:(\w+)/g, "{$1}"),
         target_type: a.targetType,
         target_id: targetId ?? null,
         status,
@@ -510,6 +534,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         request_id: c.get("requestId") ?? null,
         trace_id: "trace_id" in ids ? ids.trace_id : null,
         changes,
+        support_grant_id: actor.grantId ?? null,
       };
       let row: AuditRow;
       try {

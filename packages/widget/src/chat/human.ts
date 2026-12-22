@@ -4,6 +4,7 @@
  */
 import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, notTheirs, teamGone } from "../client.js";
+import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
@@ -59,8 +60,14 @@ export function cardTexts(
 /** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
 export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: string }, said: "y" | "n" | "l") => (said === "n" ? t.offerNo : said === "l" ? t.offerLeft : t.offerYes);
 
-/** Where a person moved the request (1.0.55): to a group, or to another person of the team. */
-const movedText = (t: { handoffMoved: string; handoffMovedQueue: string }, team?: string | null) => (team ? t.handoffMoved.replace("{team}", team) : t.handoffMovedQueue);
+/**
+ * Where a person moved the request (1.0.55): to a group, or to another person of the team; while nobody of it can answer
+ * now, its contacts and the leave-a-contact form follow, as under a request passed on then.
+ */
+const movedNotice = (t: { handoffMoved: string; handoffMovedQueue: string }, m: NonNullable<Conversation["handoffTransfer"]>): [string, Partial<ViewMessage>?] => {
+  const text = m.team ? t.handoffMoved.replace("{team}", m.team) : t.handoffMovedQueue;
+  return [text, m.available === false ? { handoff: { message: text, url: m.url ?? null, available: false, contacts: m.contacts } } : undefined];
+};
 
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */
 export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)[1]?.handoff;
@@ -231,6 +238,8 @@ export class Human {
         if (notTheirs(err) && this.note()?.c === id) this.clearNote();
         // The assistant is now for signed-in users only: the sign-in screen instead of retrying.
         if (needsSignIn(err)) this.d.view.signIn();
+        // Opened but never readable (1.0.55): said, instead of asking for it again forever.
+        else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
       });
   }
 
@@ -296,7 +305,8 @@ export class Human {
     // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
     // told as it comes back from them (setMode).
     if (transfer && movedKey && was && this.mode === "assistant" && transfer.at !== movedAt && !this.chat.noted(movedKey)) {
-      this.notice(movedText(this.d.env.t, transfer.team), movedKey);
+      const [text, extra] = movedNotice(this.d.env.t, transfer);
+      this.notice(text, movedKey, extra);
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
@@ -373,7 +383,7 @@ export class Human {
         joined
           ? t.agentJoined.replace("{name}", agentName ?? "")
           : moved
-            ? movedText(t, moved.team)
+            ? movedNotice(t, moved)[0]
           : ended === "resolved"
             ? t.handoffClosed
             : ended === "released"
@@ -403,8 +413,8 @@ export class Human {
                 return said === null ? x : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said];
               }),
         key,
-        // At the limit: the office's contacts after the text.
-        !joined && ended === "expired" ? { contacts: true } : undefined,
+        // At the limit: the office's contacts after the text; after a move, as movedNotice says.
+        !joined && ended === "expired" ? { contacts: true } : moved && movedNotice(t, moved)[1],
       );
     }
   }
@@ -550,8 +560,8 @@ export class Human {
         this.d.view.changed(vm);
       } else this.chat.remove(vm);
       const t = env.in?.(x?.lang)[0] ?? env.t;
-      const last = this.chat.messages.at(-1);
-      if (said === "n" && last?.role === "notice" && last.content === t.offerNo) return;
+      const latest = last(this.chat.messages);
+      if (said === "n" && latest?.role === "notice" && latest.content === t.offerNo) return;
       if (said === "n" && !keep && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", saidText(t, said)));
       return;

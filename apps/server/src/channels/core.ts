@@ -33,7 +33,7 @@ import {
   type WidgetRow,
 } from "../db/store.js";
 import type { Services } from "../http/env.js";
-import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
@@ -42,7 +42,7 @@ import { recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
-import { emitWebhook } from "../webhooks/webhooks.js";
+import { emitSubjectErased, emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
 import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
 
@@ -180,6 +180,12 @@ const EXPORT_MAX_BYTES = 16_000;
 /** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
+/** The option whose words a person typed (case, spaces and punctuation aside; a label's earlier wording too), or null. */
+export function optionByWords<T extends { label: string }>(options: readonly T[], text: string): T | null {
+  const words = bare(text);
+  return (words && options.find((c) => labelWordings(c.label).some((l) => bare(l) === words))) || null;
+}
+
 /** Incoming messages a person may send in a minute; more are not stored (the provider still gets its 200). */
 const INBOUND_PER_MINUTE = 30;
 /** A refused call (a wrong signature or token) is logged once a minute per channel: a misconfigured provider retries all day. */
@@ -238,6 +244,9 @@ interface Ctx {
   /** The language of the server's own lines, read once per pass. */
   lang?: Language;
 }
+
+/** What ask() answers when the organization was suspended since the pass read it. */
+const SUSPENDED = Symbol("suspended");
 
 export class ChannelService {
   timing: ChannelTiming = DEFAULT_TIMING;
@@ -352,14 +361,16 @@ export class ChannelService {
    */
   async sweep(): Promise<void> {
     await this.expireKept();
+    // A suspended organization's threads wait, their messages kept, until it is reactivated.
     const rows = await this.s.sql<{ id: string }[]>`
       SELECT t.id FROM channel_threads t JOIN widgets w ON w.id = t.widget_id AND w.kind = 'channel'
-      WHERE t.handoff_open
+        JOIN tenants tn ON tn.id = t.tenant_id AND tn.status = 'active'
+      WHERE (t.handoff_open
         OR EXISTS (SELECT 1 FROM channel_inbound i WHERE i.thread_id = t.id AND i.state = 'waiting')
         OR EXISTS (SELECT 1 FROM channel_outbound o WHERE o.thread_id = t.id AND o.state = 'waiting')
         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = t.conversation_id
                      AND (t.out_cursor_at IS NULL OR m.created_at > t.out_cursor_at))
-        OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL)))`;
+        OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL))))`;
     for (const r of rows) this.wake(r.id);
   }
 
@@ -515,7 +526,8 @@ export class ChannelService {
     try {
       const ctx = await this.context(t);
       if (!ctx) return true;
-      await this.ask(ctx);
+      // Suspended since context() read it: the pass ends, nothing collected or sent.
+      if ((await this.ask(ctx)) === SUSPENDED) return true;
       if (ctx.erased) return true;
       await this.autoRelease(ctx);
       await this.collect(ctx);
@@ -528,8 +540,10 @@ export class ChannelService {
 
   private async context(t: ThreadRow): Promise<Ctx | null> {
     const { sql } = this.s;
+    // Nothing is asked, collected or sent for a suspended organization: its thread waits for the reactivation.
     const [w] = await sql<(WidgetRow & { c: ConnectionRow })[]>`
       SELECT w.*, row_to_json(cc.*) AS c FROM widgets w JOIN channel_connections cc ON cc.widget_id = w.id
+        JOIN tenants tn ON tn.id = w.tenant_id AND tn.status = 'active'
       WHERE w.id = ${t.widget_id} AND w.tenant_id = ${t.tenant_id} AND w.kind = 'channel'`;
     if (!w) return null;
     const { c, ...widget } = w;
@@ -683,12 +697,11 @@ export class ChannelService {
     if (!options?.length) return null;
     const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
     if (number) return this.asButtons(ctx, options) ? null : (options[Number(number[1]) - 1] ?? null);
-    const words = bare(text);
-    return (words && options.find((c) => bare(c.label) === words)) || null;
+    return optionByWords(options, text);
   }
 
   /** Incoming messages that wait: asked as one question, passed to the person handling the chat, or answered with a line. */
-  private async ask(ctx: Ctx): Promise<void> {
+  private async ask(ctx: Ctx): Promise<void | typeof SUSPENDED> {
     const { sql } = this.s;
     const rows = await sql<InboundRow[]>`
       SELECT id, provider_message_id, kind, text, media, sent_at, state, created_at FROM channel_inbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting'
@@ -872,6 +885,8 @@ export class ChannelService {
       if (!("replay" in result)) this.startTyping(ctx, runId, texts.at(-1)!.row.provider_message_id);
     } catch (err) {
       if (err instanceof ApiError && err.code === ErrorCode.WidgetPaused) await this.paused(ctx, ids);
+      // Suspended meanwhile (startAnswer's only refusal of this kind): the messages wait for the reactivation.
+      else if (err instanceof ApiError && err.code === ErrorCode.Unauthorized) return SUSPENDED;
       else await this.refused(ctx, err, ids);
     }
   }
@@ -1280,7 +1295,7 @@ export class ChannelService {
     const groups = data?.teams ?? (await this.groupsNow(ctx));
     if (groups.length) return this.groupCard(ctx, lang, c, groups, data?.proposedTeamId ?? null, proposalId, team, now);
     const away = team && !team.status.open ? messages(lang).handoffCard : null;
-    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now) : null;
+    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now, addressOf(ctx.assistant)) : null;
     const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
     return {
       parts: [
@@ -1341,7 +1356,7 @@ export class ChannelService {
     const rows = (await listTeams(this.s.sql, ctx.t.tenant_id)).filter((r) => groups.some((g) => g.id === r.id));
     const closed = { open: false, opensAt: null, closesAt: null };
     const state = anyDestination(team, rows.map((r) => ({ status: closed, scheduled: hoursStatus(hoursForTeam(r, team.hours)!, now) })));
-    return availabilityText(state, team.hours.timeZone, lang, now);
+    return availabilityText(state, team.hours.timeZone, lang, now, addressOf(ctx.assistant));
   }
 
   // ------------------------------------------------------------------ the person's data, files to a person (1.0.55)
@@ -1437,9 +1452,9 @@ export class ChannelService {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
-      await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject}`;
+      const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).
-      await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id}`;
+      const threads = await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id} RETURNING id`;
       // A hash of the address and the time, no content: what the person sent before now, delivered again (a second tap,
       // a provider's repeat), is dropped on arrival and brings nothing back (storeIncoming).
       await keepErasure(tx, this.s.cfg, ctx.widget, ctx.t.address);
@@ -1459,6 +1474,13 @@ export class ChannelService {
         request_id: null,
         trace_id: null,
         changes: { by: "the person, by chat command", widgetId: ctx.widget.id, deletedConversations: conversations.length },
+      });
+      await emitSubjectErased(tx, ctx.t.tenant_id, {
+        subjectId: subject,
+        conversationIds: conversations.map((r) => r.id as string),
+        deletedMemories: memories.length,
+        deletedChannelThreads: threads.length,
+        by: "person",
       });
     });
     ctx.erased = true;
@@ -1902,6 +1924,11 @@ export class ChannelService {
 
   // ------------------------------------------------------------------ sending
 
+  private async tenantActive(ctx: Ctx): Promise<boolean> {
+    const [r] = await this.s.sql`SELECT 1 FROM tenants WHERE id = ${ctx.t.tenant_id} AND status = 'active'`;
+    return Boolean(r);
+  }
+
   private async renew(ctx: Ctx): Promise<boolean> {
     const [r] = await this.s.sql`
       UPDATE channel_threads SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000})
@@ -1951,6 +1978,9 @@ export class ChannelService {
       }
       if (!(await this.renew(ctx))) return;
       await this.pace(ctx);
+      // Suspended meanwhile (also during the pacing wait): nothing more goes out in its name; what waits is sent after
+      // the reactivation.
+      if (!(await this.tenantActive(ctx))) return;
       const choices = row.choices && this.asButtons(ctx, row.choices) ? row.choices.map((c) => ({ id: c.id, label: c.label })) : undefined;
       const menu = choices ? (await this.texts(ctx)).channel.more.menu : undefined;
       const result: SendResult = await ctx.adapter

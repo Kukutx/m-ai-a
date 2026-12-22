@@ -162,6 +162,8 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    /** The line under the input box while a person answers (1.0.55). */
+    humanNotice: z.string(),
     keepAskQuestion: z.string(),
     keepAskText: z.string(),
     keepAskYes: z.string(),
@@ -583,6 +585,12 @@ export const Message = z.object({
    * model wrote with it (none for a message that only asked for a person). Absent otherwise.
    */
   handoffProposed: z.literal(true).optional(),
+  /** A person's reply that went by e-mail to the address the visitor left (1.0.55, POST /v1/admin/conversations/{id}/reply/email), not in the chat. Absent: in the chat. */
+  via: z.literal("email").optional(),
+  /** With `via`, in the console for those who reply to visitors: the address it went to. */
+  viaAddress: z.string().optional(),
+  /** With `via`, in the console: the mail server did not confirm it (or it is being sent), so it may not have gone out. */
+  viaUncertain: z.literal(true).optional(),
   /**
    * The run that writes (or wrote) this assistant answer (1.0.42; absent on replies by a person and on
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
@@ -639,10 +647,22 @@ export const Conversation = z.object({
    */
   handoffContactLeft: z.boolean().optional(),
   /**
-   * The latest request moved to another group while a person of the team had it (1.0.55): when, and the group's name
-   * (null: the general queue). The visitor waits for that group; a client says so once. Absent otherwise.
+   * The latest request moved to another group by a person of the team (1.0.55): when, and the group's name (null: the
+   * general queue). The visitor waits for that group; a client says so once. Absent otherwise. On the event of the move
+   * only, while nobody of that group can answer: `available` false, `opensAt` when someone is back (null: not within 400
+   * days, or only nobody online), `url` the group's page and `contacts` its phone and e-mail (absent: the assistant's),
+   * shown as for a request passed on while nobody can answer (HandoffResult).
    */
-  handoffTransfer: z.object({ at: Timestamp, team: z.string().nullable() }).optional(),
+  handoffTransfer: z
+    .object({
+      at: Timestamp,
+      team: z.string().nullable(),
+      available: z.boolean().optional(),
+      opensAt: Timestamp.nullable().optional(),
+      url: z.string().nullable().optional(),
+      contacts: z.object({ phone: z.string().nullable(), email: z.string().nullable() }).optional(),
+    })
+    .optional(),
   /**
    * `assistant`: questions go to POST /runs. `human`: a person on the team is handling the
    * conversation; send messages with POST /messages and follow GET /events for replies.
@@ -1012,6 +1032,11 @@ export const RunEvent = z.discriminatedUnion("type", [
       title: z.string(),
       kind: z.enum(["client", "confirmation"]),
       input: z.record(z.string(), z.unknown()),
+      /**
+       * A confirmation's argument names as the tool's own schema titles them (`properties.<name>.title`), as written
+       * (1.0.55); only arguments with a title. The widget shows the others by their name.
+       */
+      labels: z.record(z.string(), z.string()).optional(),
       timeoutMs: z.number().int(),
     }),
   }),
@@ -1098,10 +1123,13 @@ export type UserTokenClaims = z.infer<typeof UserTokenClaims>;
 export const ACCESS_PUBLIC = "public";
 export const ACCESS_USERS = "users";
 
+export * from "./lifecycle.js";
 export * from "./admin.js";
 export * from "./channels.js";
 export * from "./tools.js";
 export * from "./text.js";
+export * from "./platform.js";
+export * from "./support.js";
 export * from "./consoleHelp.js";
 
 // ---------------------------------------------------------------------------

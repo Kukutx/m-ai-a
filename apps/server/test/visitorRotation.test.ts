@@ -335,8 +335,8 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     await revokeIdentity(sql, own(gone.subjectId), await conversation(gone.token, address()));
     await linkVisitor(sql, own(gone.subjectId), next.subjectId);
     expect(await rootOf(gone.subjectId)).toBeNull();
-    // A root that moves while a link waits for its locks, and ends meanwhile: the link is read again under the new
-    // root's lock and goes to the id it names, never to the ended one.
+    // A root that moves while a link waits for its locks, and ends meanwhile: the link does not wait for the new
+    // root's lock (out of order), and is not made; never to the ended one.
     const first = await visitor(address());
     const firstIn = await conversation(first.token, address());
     const waiting = await visitor(address());
@@ -366,7 +366,47 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     await ending;
     await link;
     expect(await rootOf(middle.subjectId)).toBeNull();
-    expect(await rootOf(waiting.subjectId)).toBe(middle.subjectId);
+    expect(await rootOf(waiting.subjectId)).toBeNull();
+    // A root that moves while a link waits for its locks, its new root free: the link goes to the chain's first id.
+    const chainFirst = await visitor(address());
+    const chainMiddle = await visitor(address());
+    const chainLast = await visitor(address());
+    let releaseLinking!: () => void;
+    const linking = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lock(chainMiddle.subjectId)}, 0))`;
+      await tx`INSERT INTO visitor_links (tenant_id, widget_id, subject_id, root_subject_id) VALUES (${tenantId}, ${widgetId}, ${chainMiddle.subjectId}, ${chainFirst.subjectId})`;
+      await new Promise<void>((r) => (releaseLinking = r));
+    });
+    await sleep(300);
+    const chained = linkVisitor(sql, own(chainLast.subjectId), chainMiddle.subjectId);
+    await sleep(300);
+    releaseLinking();
+    await linking;
+    await chained;
+    expect(await rootOf(chainLast.subjectId)).toBe(chainFirst.subjectId);
+    // Links taken at once never wait on each other, even when a root moves: x < y < z; z's link reads root y and waits
+    // for it; y's link to x is made meanwhile; y's next session naming x holds x and waits for y. Both end.
+    const x = await visitor(address());
+    const y = await visitor(address());
+    const z = await visitor(address());
+    expect(x.subjectId < y.subjectId && y.subjectId < z.subjectId).toBe(true);
+    let releaseY!: () => void;
+    const holdY = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lock(y.subjectId)}, 0))`;
+      await new Promise<void>((r) => (releaseY = r));
+    });
+    await sleep(300);
+    const settled = (p: Promise<void>) => p.then(() => "ok", (e: { code?: string }) => `error ${e.code}`);
+    const zLink = settled(linkVisitor(sql, own(z.subjectId), y.subjectId));
+    await sleep(300);
+    await sql`INSERT INTO visitor_links (tenant_id, widget_id, subject_id, root_subject_id) VALUES (${tenantId}, ${widgetId}, ${y.subjectId}, ${x.subjectId})`;
+    const yLink = settled(linkVisitor(sql, own(y.subjectId), x.subjectId));
+    await sleep(300);
+    releaseY();
+    await holdY;
+    expect(await Promise.all([zLink, yLink])).toEqual(["ok", "ok"]);
+    expect(await rootOf(y.subjectId)).toBe(x.subjectId);
+    expect([null, x.subjectId]).toContain(await rootOf(z.subjectId));
     // The id itself ending at the same moment: the link waits for that end, then sees it.
     const racing = await visitor(address());
     const racingIn = await conversation(racing.token, address());
@@ -437,9 +477,21 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     // Found by the visitor's id, as an erasure request names it.
     const found = await admin("GET", `/audit-log?targetId=${encodeURIComponent(v.subjectId)}`, undefined, 200);
     expect(found.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
-    // And by the search box.
-    const searched = await admin("GET", `/audit-log?q=${encodeURIComponent(v.subjectId)}`, undefined, 200);
-    expect(searched.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
+    // And by a search for that id, alone or with the id as the target too: under its hashed name, never in clear.
+    for (const query of [`q=${encodeURIComponent(v.subjectId)}`, `q=${encodeURIComponent(v.subjectId)}&targetId=${encodeURIComponent(v.subjectId)}`]) {
+      const searched = await admin("GET", `/audit-log?${query}`, undefined, 200);
+      expect(searched.items.map((e: { action: string }) => e.action).sort(), query).toEqual(["memories.erase", "subjects.erase"]);
+      expect(searched.items.every((e: { target: { id: string } }) => e.target.id === ref), query).toBe(true);
+      expect(JSON.stringify(searched), query).not.toContain(v.subjectId);
+    }
+    // Only the exact id finds them.
+    expect((await admin("GET", `/audit-log?q=${encodeURIComponent(v.subjectId.slice(0, -1))}`, undefined, 200)).items).toEqual([]);
+    // Another organisation searching for the same id finds none of them.
+    const otherTenant = await createTenant(sql, "Rotation other");
+    const otherKey = generateAdminKey();
+    await insertAdminKey(sql, otherTenant, "ci", otherKey.hash, otherKey.prefix);
+    const elsewhere = await json(req("GET", `/v1/admin/audit-log?q=${encodeURIComponent(v.subjectId)}`, { token: otherKey.key }), 200);
+    expect(elsewhere.items).toEqual([]);
     // The same id in another organisation has another name.
     expect(subjectRef(key, "tnt_other", v.subjectId)).not.toBe(ref);
 

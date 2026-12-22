@@ -48,12 +48,21 @@ const EXEMPT: Record<string, string> = {
   "POST /v1/admin/session/keep-alive": "keeps this tab's session in use and gives nothing new",
   "POST /v1/admin/webhooks": "a webhook's signing secret signs what we send out and opens nothing of ours",
   "POST /v1/admin/webhooks/{id}/rotate-secret": "a webhook's signing secret signs what we send out and opens nothing of ours",
-  "PATCH /v1/platform/tenants/{id}": "an organisation's name, reference or status: no credential",
-  "DELETE /v1/platform/tenants/{id}": "deletes an organisation: takes ways in away",
+  "POST /v1/platform/support-grants/{id}/cancel": "withdraws a support request still waiting: takes a way in away",
+  "POST /v1/platform/support-grants/{id}/end": "ends a support grant and its sessions: takes a way in away",
+  "DELETE /v1/platform/tenants/{id}/deletion": "cancels an organisation's scheduled deletion: no credential",
+  "POST /v1/platform/recoveries/{id}/cancel": "cancels a recovery of access: takes a way in away",
+  "PUT /v1/platform/tenants/{id}/token-ceiling": "a limit on an organisation's use: no credential",
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
   "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
   "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
+  "PATCH /v1/platform/console-frame": "the consoles' frame (band, pictures, footer): no credential",
+  "DELETE /v1/platform/operators/{id}": "removes an operator: takes a way in away",
+  "DELETE /v1/platform/keys/{id}": "revokes a platform key: takes a way in away",
 };
+
+/** Actions whose routes come with another part of the same release, with which; each fails here once a route uses it. */
+const PENDING_ACTIONS: Record<string, string> = {};
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */
 const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "mcp"> = {
@@ -66,6 +75,7 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "m
   "GET /admin/*": "product file",
   "GET /admin/vendor/webauthn.js": "product file",
   "GET /admin/fonts/*": "product file",
+  "GET /admin/frame.css": "product file",
   "GET /console/*": "product file",
   "GET /widget/*": "product file",
   "GET /demo": "product file",
@@ -97,6 +107,7 @@ const SERVED: Record<string, { dir?: string; prefix?: string; urls: string[] }> 
   "GET /demo/demo.js": { urls: ["/demo/demo.js"] },
   "GET /admin/vendor/webauthn.js": { urls: ["/admin/vendor/webauthn.js"] },
   "GET /admin/fonts/*": { dir: resolveFontsDir() ?? undefined, prefix: "/admin/fonts/", urls: [] },
+  "GET /admin/frame.css": { urls: ["/admin/frame.css"] },
 };
 
 /** Pages meant to be framed, with the reason. None: such a page belongs on another host than the console's. */
@@ -196,7 +207,8 @@ describe("every route, as a console session in the cookie", () => {
     expect(routes.filter((r) => r.path.startsWith("/v1/admin/") && r.auth !== "admin").map(name)).toEqual([]);
     expect(routes.filter((r) => r.confirm && r.auth !== "admin" && r.auth !== "platform").map(name)).toEqual([]);
     const used = new Set(routes.flatMap((r) => (r.confirm ? [r.confirm.action] : [])));
-    expect(ConfirmAction.options.filter((a) => !used.has(a))).toEqual([]);
+    expect(ConfirmAction.options.filter((a) => !used.has(a) && !PENDING_ACTIONS[a])).toEqual([]);
+    expect(Object.keys(PENDING_ACTIONS).filter((a) => used.has(a)), "on a route now: take them off PENDING_ACTIONS").toEqual([]);
   });
 
   it("classifies every handler outside route(), and each answers what its class says", async () => {

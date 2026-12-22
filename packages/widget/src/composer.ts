@@ -125,6 +125,8 @@ export class Composer {
   recognition: Recognition | null = null;
   /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
   private rtl = false;
+  /** What the footer notice was last drawn from (syncNotice). */
+  private noticeKey = "";
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -167,22 +169,35 @@ export class Composer {
     this.dictDiscard = h("button", { class: "ga-icon-btn ga-dict-x", type: "button", html: I.x });
     this.dictKeep = h("button", { class: "ga-icon-btn ga-dict-ok", type: "button", html: I.check });
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
-    this.footer = h(
-      "div",
-      { class: "ga-footer" },
-      this.tray,
-      this.attachHint,
-      d.ack.el,
-      this.dictBar,
-      h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn),
-      this.count,
-      this.disclaimer,
-    );
+    const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
+    this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
+    // Full screen and short of room, the footer scrolls when it holds more than fits and the message box stays at its
+    // bottom (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it. Sizes
+    // that change are measured in the next frame, not in the observer: the footer's minimum changed there would resize
+    // an observed box again, a loop the host page's error log would show. A new height of the panel is measured at once
+    // (measureRow, from app.ts).
+    if (typeof ResizeObserver === "function") {
+      let frame = 0;
+      const watch = new ResizeObserver(() => {
+        if (!frame)
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            this.measureRow();
+          });
+      });
+      watch.observe(row);
+      watch.observe(this.footer);
+    }
 
     this.notesBtn.addEventListener("click", () => {
       const open = !this.disclaimer.classList.contains("ga-notes-open");
       this.disclaimer.classList.toggle("ga-notes-open", open);
       this.notesBtn.setAttribute("aria-expanded", String(open));
+      // In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      if (open) {
+        const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
+        if (below > 0) this.footer.scrollTop += below;
+      }
     });
     this.sendBtn.addEventListener("click", () => {
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).
@@ -238,6 +253,18 @@ export class Composer {
         if (this.sentNow) this.sent();
       }
     });
+  }
+
+  /** The message box's row and the footer's smallest height, for the footer that scrolls (styles/across.ts). */
+  measureRow() {
+    const row = this.input.parentElement!;
+    const f = getComputedStyle(this.footer);
+    const pad = parseFloat(f.paddingTop) + parseFloat(f.paddingBottom);
+    const high = row.offsetHeight;
+    this.footer.style.setProperty("--ga-row", `${high}px`);
+    this.footer.style.setProperty("--ga-footer-min", `${high + pad}px`);
+    // No room for a control above the row (about 44px).
+    this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + pad);
   }
 
   /**
@@ -298,14 +325,19 @@ export class Composer {
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
    * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
-   * answers; the notice comes back when the assistant does (1.0.54).
+   * answers, in the widget's own words when it has them (`theme.humanNotice`, 1.0.55); the notice comes back when the
+   * assistant does (1.0.54).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
     const person = this.d.chat.human.mode === "human";
-    // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = person ? t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    // Not set in the console: the widget's own line or notice, in the visitor's language.
+    const text = person ? cfg?.theme?.humanNotice?.trim() || t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
+    // Unchanged, nothing is redrawn: the privacy link may have the focus (the settings are read again each minute, 1.0.55).
+    const key = [person, text, privacy, t.privacy, t.newTab].join("\n");
+    if (key === this.noticeKey) return;
+    this.noticeKey = key;
     this.disclaimer.replaceChildren();
     // The AI notice's own class only for that notice, not for the line that a person answers.
     if (text) this.disclaimer.append(h("span", person ? { title: text, text } : { class: "ga-disclaimer-text", title: text, text }));
@@ -580,6 +612,11 @@ export class Composer {
     } catch {
       /* ended already */
     }
+  }
+
+  /** Sends what the box holds, as the Send button does: the question that waited for the privacy notice. */
+  sendDraft() {
+    this.submit();
   }
 
   private submit() {

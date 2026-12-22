@@ -12,6 +12,7 @@ import { siteOrigin } from "../lib/addresses.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
+import { answerLanguagesField, baseLanguage } from "../lib/answerLanguages.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -137,7 +138,7 @@ export async function widgets(main) {
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
-  else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
+  else if (check) modal(tx("Readiness check"), readinessBox(check.id), { wide: true, subtitle: check.name });
 }
 
 /**
@@ -270,7 +271,7 @@ function pauseDialog(w, canAdd = false) {
           id,
         );
     const dlg = modal(
-      w.paused ? tx("Change what visitors see") : tx("Pause {0}", w.name),
+      w.paused ? tx("Change what visitors see") : tx("Pause the widget"),
       h(
         "div",
         { class: "confirm" },
@@ -278,6 +279,7 @@ function pauseDialog(w, canAdd = false) {
         h("fieldset", { class: "field" }, h("legend", { text: tx("What visitors see") }), h("div", { class: "choices" }, options)),
         h("div", { class: "row end", style: "margin-top:18px" }, cancel, act),
       ),
+      { subtitle: w.name },
     );
     if (intro) dlg.setAttribute("aria-describedby", id);
     dlg.classList.add("narrow");
@@ -410,7 +412,7 @@ async function showSnippet(w, signal) {
   const { html } = await readItem(`/widgets/${w.id}/snippet`, ...gone(w));
   if (signal?.aborted) return;
   modal(
-    tx("Embed {0}", w.name),
+    tx("Embed"),
     h(
       "div",
       {},
@@ -428,6 +430,7 @@ async function showSnippet(w, signal) {
         ),
       ),
     ),
+    { subtitle: w.name },
   );
 }
 
@@ -1179,6 +1182,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       notice: text("notice", tx("Notice"), f.notice, { max: 200 }),
       noticeUrl: text("noticeUrl", tx("Notice link (optional)"), f.noticeUrl, { address: true }),
       privacyUrl: text("privacyUrl", tx("Privacy notice (optional)"), f.privacyUrl, { address: true }),
+      humanNotice: text("humanNotice", tx("Line while a person answers"), f.humanNotice, { max: 200, builtIn: BUILT_IN() }),
       signInUrl: text("signInUrl", tx("Sign-in page address"), f.signInUrl, { address: true }),
       signInMessage: text("signInMessage", tx("Message for visitors who are not signed in"), f.signInMessage, { max: 200, builtIn: BUILT_IN(), counts: () => signedIn() && !!f.signInMessage.value.trim() }),
       keepAskQuestion: askText("keepAskQuestion", tx("Question"), 140),
@@ -1219,6 +1223,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         row(fields.suggestionsTitle.el, fields.linksTitle.el),
         row(fields.notice.el, fields.noticeUrl.el),
         fields.privacyUrl.el,
+        fields.humanNotice.el,
         linkList.el,
         signIn,
         keepAsk,
@@ -1359,6 +1364,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
+    // Empty: the widget's built-in line in the visitor's language (the placeholder shows it in the console's).
+    humanNotice: h("input", { value: t.humanNotice ?? "", maxlength: 200, placeholder: tx("A person from the team is answering you, not the AI."), "data-placeholder": "default" }),
     links: linksEditor(t.links ?? []),
     privacyAck: privacyAckEditor(t.privacyAck),
     // A new widget speaks the installation's language (the API's default stays "auto").
@@ -1512,6 +1519,9 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
+  // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its
+  // language field, or the installation's for "Browser language"); none is guessed when the installation's is unknown.
+  const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => baseLanguage(f.locale.value || installationLanguage()));
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
   const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];
@@ -1526,6 +1536,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // The visitor texts of the start screen and header in the widget's language, then a tab per other language.
   const texts = widgetTexts(f, w, assistantsList, [
     narrow(field(tx("Default UI language"), f.locale, tx("The chat's language when the site does not set one, and the language of the texts below."))),
+    answerLanguages.el,
     field(tx("Subtitle (optional)"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
     field(tx("Second message after the greeting (optional)"), f.intro, tx("Short, e.g. what the assistant can help with.")),
     // The built-in headings are the placeholders; when they show is said once for both.
@@ -1537,6 +1548,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     row(noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
+    field(
+      tx("Line while a person answers (optional)"),
+      f.humanNotice,
+      tx("Under the input box while someone from the team handles the conversation. Empty: the built-in line."),
+      tx("For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back."),
+    ),
     f.privacyAck.el,
     f.links.el,
   ], () => look.refresh());
@@ -1548,7 +1565,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   look.previewIn({ code: previewCode, text: (key) => texts.bar.versions().get(previewCode())?.value()[key] });
   texts.bar.el.addEventListener("input", () => look.refresh());
-  f.locale.addEventListener("change", () => look.refresh());
+  f.locale.addEventListener("change", () => {
+    look.refresh();
+    answerLanguages.refresh();
+  });
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = w && JSON.stringify(versionTexts(texts.bar.versions()));
@@ -1631,6 +1651,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             notice: textOrNull(f.notice),
             noticeUrl: textOrNull(f.noticeUrl),
             privacyUrl: textOrNull(f.privacyUrl),
+            humanNotice: textOrNull(f.humanNotice),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
             keepAskQuestion: textOrNull(f.keepAskQuestion),
@@ -1640,6 +1661,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             keepAskReplaces: textOrNull(f.keepAskReplaces),
           },
           defaultLocale: f.locale.value || null,
+          answerLanguages: answerLanguages.value(),
           texts: versionTexts(texts.bar.versions()),
           dailyTokenBudget: f.budget.value ? Number(f.budget.value) : null,
           access: f.access.value,
@@ -1730,7 +1752,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const control = LINKED_FIELDS.includes(name) ? f[name] : null;
     if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
-  const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
+  const dlg = modal(w ? (canWrite ? tx("Edit widget") : tx("Widget")) : tx("New widget"), form, { full: true, subtitle: w?.name ?? null });
   return { showNotice, showField };
 }
 
@@ -2049,7 +2071,7 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id), { wide: true, subtitle: w.name }) })),
       ),
       disclosure(
         tx("For developers"),

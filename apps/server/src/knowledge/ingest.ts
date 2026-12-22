@@ -625,7 +625,7 @@ export interface ShorterListAcceptance {
   /** The settings the refused sync read with (apiScopeKey): under others the acceptance does not hold. */
   scope: string;
   /** Who accepted it, and the request that did: the audit row of the outcome names them. */
-  actor: { type: "api_key" | "user"; id: string | null; name: string | null };
+  actor: { type: "api_key" | "user" | "support"; id: string | null; name: string | null };
   requestId: string | null;
 }
 
@@ -636,7 +636,7 @@ export function acceptanceOf(payload: Record<string, unknown>): ShorterListAccep
   const text = (v: unknown) => (typeof v === "string" ? v : null);
   const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
   if (!a || !count(a.items) || !count(a.toRemove) || typeof a.digest !== "string" || typeof a.scope !== "string") return undefined;
-  if (!actor || (actor.type !== "api_key" && actor.type !== "user")) return undefined;
+  if (!actor || (actor.type !== "api_key" && actor.type !== "user" && actor.type !== "support")) return undefined;
   return {
     items: a.items,
     toRemove: a.toRemove,

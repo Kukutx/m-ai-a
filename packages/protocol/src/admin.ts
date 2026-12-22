@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
 import { because, isStorableText, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
 import { ChannelConnection, ChannelMark, WidgetKind } from "./channels.js";
+import { TenantLifecycleFields, TenantLifecyclePatch } from "./lifecycle.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -430,13 +431,30 @@ export const OperatorHoursStatus = z.object({
 });
 export type OperatorHoursStatus = z.infer<typeof OperatorHoursStatus>;
 
-/** GET /v1/admin/operator-hours: the schedule (null = always open) and, with one, its status now. */
-export const OperatorHoursView = z.object({ hours: OperatorHours.nullable(), status: OperatorHoursStatus.nullable() });
+/**
+ * GET /v1/admin/operator-hours: the schedule (null = always open) and, with one, its status now (`status`, the hours'
+ * own) and what visitors are told now (`visitors`, 1.0.55): within the hours, open only while someone who answers in the
+ * Inbox has the console open and is not away.
+ */
+export const OperatorHoursView = z.object({ hours: OperatorHours.nullable(), status: OperatorHoursStatus.nullable(), visitors: OperatorHoursStatus.nullable().optional() });
 export type OperatorHoursView = z.infer<typeof OperatorHoursView>;
 
 /** PUT /v1/admin/operator-hours: the whole schedule, or null for always open. */
 export const OperatorHoursInput = z.object({ hours: OperatorHours.nullable() });
 export type OperatorHoursInput = z.infer<typeof OperatorHoursInput>;
+
+/**
+ * A person's own state for visitors (1.0.55, GET and PUT /v1/admin/me/presence). `away`: they said they are away (since
+ * `awaySince`): they do not count as online, as with their console closed, and still see and answer requests.
+ * `answers`: the caller answers requests (a console user whose role may reply); for others there is nothing to set.
+ * What visitors are told is in the widget's config and, for the general queue, GET /v1/admin/operator-hours `visitors`.
+ */
+export const MyPresence = z.object({ answers: z.boolean(), away: z.boolean(), awaySince: Timestamp.nullable() });
+export type MyPresence = z.infer<typeof MyPresence>;
+
+/** PUT /v1/admin/me/presence: away, or available again. */
+export const MyPresenceInput = z.object({ away: z.boolean() });
+export type MyPresenceInput = z.infer<typeof MyPresenceInput>;
 
 // E-mail to the office when a person waits for the team (1.0.55).
 
@@ -1346,6 +1364,12 @@ const ThemeExtras = {
   privacyUrl: WebUrl.nullable().optional(),
   /** Acknowledgement of that notice before the first question (1.0.43). Absent = off. */
   privacyAck: PrivacyAckSettings.optional(),
+  /**
+   * The line under the input box while a person of the team handles the conversation (1.0.55), instead of the built-in
+   * one in the visitor's language («A person from the team is answering you, not the AI.»), for example to say which
+   * documents to send. The privacy notice's link still follows it. Absent or null = the built-in line.
+   */
+  humanNotice: OneLine().max(200).nullable().optional(),
   /** Answer feedback as icons or as text buttons. */
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
@@ -1506,6 +1530,8 @@ export const WidgetTextVersion = z
     privacyUrl: WebUrl.refine(linksWhole, LINKS_WHOLE),
     signInMessage: VisibleLine().min(1).max(200),
     signInUrl: WebUrl,
+    // The line while a person answers (1.0.55).
+    humanNotice: OneLine().min(1).max(200),
     // The question at the first close (1.0.55).
     keepAskQuestion: OneLine().min(1).max(140),
     keepAskText: OneLine().min(1).max(300),
@@ -2919,6 +2945,36 @@ export const AgentReplyRequest = z.object({
   /** As in AssignRequest; in a conversation an API key took over, the name it took over with. */
   displayName: VisibleLine().min(1).max(80).optional(),
 });
+/**
+ * A reply by e-mail to the address a visitor left with the leave-a-contact form (1.0.55): the text, as in a reply. It is
+ * sent in the organization's name and also kept in the conversation.
+ */
+export const MailReplyRequest = z.object({
+  content: z.string().trim().min(1).max(8000).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")),
+  /** The address the caller showed (`MailReplyState.to`): when the person left another one meanwhile, nothing is sent (409 `contact_changed`). */
+  to: z.string().trim().min(1).max(320),
+  /** One key per reply being written (the console's dialog): a repeat with the same key returns the first e-mail's message instead of sending again. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+});
+/** Whether a reply by e-mail can be sent in a conversation, and if not, why (the 409 reasons of the reply). */
+export const MailReplyState = z.object({
+  available: z.boolean(),
+  /**
+   * `mail_reply_off`: the organization does not reply by e-mail (settings, `mailReply`); `mail_not_configured`: this server
+   * sends no e-mail; `no_contact_email`: the person left no e-mail address.
+   */
+  reason: z.enum(["mail_reply_off", "mail_not_configured", "no_contact_email"]).nullable(),
+  /** The sender's name the e-mail carries: the organization's. */
+  from: z.string(),
+  /** The address it goes to, for those who reply to visitors (null for others, and when none was left). Left by the person, not verified. */
+  to: z.string().nullable(),
+  /**
+   * Where the person's answer goes: the office's public address (the group's contact e-mail, else the assistant's handoff
+   * e-mail). null: none is set, and the e-mail says that answers to it are not read.
+   */
+  replyTo: z.string().nullable(),
+});
+export type MailReplyState = z.infer<typeof MailReplyState>;
 export const ReleaseRequest = z.object({
   /** Mark the handoff as resolved (default) or put it back in the waiting queue. */
   resolve: z.boolean().default(true),
@@ -3350,6 +3406,8 @@ export const WebhookEventType = z.enum([
   "guardrail.triggered",
   /** The weekly insights digest (topics, resolution, suggested docs) is ready. */
   "insights.digest",
+  /** A visitor's, user's or channel person's data was erased, by an admin or by the person (1.0.55): delete your copies. */
+  "subject.erased",
 ]);
 export type WebhookEventType = z.infer<typeof WebhookEventType>;
 
@@ -3600,6 +3658,95 @@ export const ConsoleThemeView = z.object({
 });
 export type ConsoleThemeView = z.infer<typeof ConsoleThemeView>;
 
+/** Largest background picture of the consoles' frame, after decoding (one for the light theme, one for the dark). */
+export const FRAME_PICTURE_MAX_BYTES = 512 * 1024;
+/** Largest logo of the consoles' frame, after decoding. */
+export const FRAME_LOGO_MAX_BYTES = 100 * 1024;
+/** The least contrast of the frame's band text (white) on the band's colour: WCAG AA for normal text. */
+export const FRAME_BAND_MIN_CONTRAST = 4.5;
+/** The frame's images, each served at GET /auth/frame/{slot} (`slot` as here, kebab-case in the address). */
+export const FRAME_IMAGE_SLOTS = ["background", "backgroundDark", "bandLogo", "bandLogo2", "footerLogo"] as const;
+export type FrameImageSlot = (typeof FRAME_IMAGE_SLOTS)[number];
+
+/** An uploaded picture: a PNG, JPEG or WebP data URL of at most `maxBytes` once decoded (the server also checks its bytes). */
+const ImageDataUrl = (maxBytes: number) =>
+  z
+    .string()
+    // refine, not max(): zod keeps a reason (`params`) only on custom checks.
+    .refine((v) => v.length <= Math.ceil(maxBytes / 3) * 4 + 32, { ...because(`must be at most ${maxBytes / 1024} KB`, "image_size"), abort: true })
+    .refine((v) => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v), because("must be a PNG, JPEG or WebP image as a base64 data URL", "image_type"));
+
+/**
+ * A frame around both consoles for the whole installation (1.0.55), separate from the theme: a band on top with the
+ * organization's mark and up to two logos, the content in a box on a background picture, a footer with a text and a
+ * logo. Off by default: with `enabled` false nothing of it shows and the consoles look as without it. The sign-in page
+ * never shows it. On phones only the band shows, as the bar at the top, and the footer after the content. Colours stay
+ * with the theme: the band's colour is the theme's unless `bandColor` is set.
+ */
+export const ConsoleFramePatch = z
+  .object({
+    enabled: z.boolean(),
+    /** `#rrggbb` of the band and the footer; null: the theme's. White text on it needs FRAME_BAND_MIN_CONTRAST (`band_contrast`). */
+    bandColor: z
+      .string()
+      .overwrite((v) => v.trim().toLowerCase())
+      .refine((v) => /^#[0-9a-f]{6}$/.test(v), because("must be a colour like #0a6a71", "color"))
+      .nullable(),
+    /** The background picture around the box, repeated (decoration: behind no text). */
+    background: ImageDataUrl(FRAME_PICTURE_MAX_BYTES).nullable(),
+    /** The picture in the dark theme; null: no picture there. */
+    backgroundDark: ImageDataUrl(FRAME_PICTURE_MAX_BYTES).nullable(),
+    /** Width of one repetition of the picture in CSS pixels; null: the picture's own width. */
+    backgroundWidth: z.number().int().min(40).max(4000).nullable(),
+    /** Logos at the right of the band, each with the name read out in its place. */
+    bandLogo: ImageDataUrl(FRAME_LOGO_MAX_BYTES).nullable(),
+    bandLogoName: VisibleLine().min(1).max(60).nullable(),
+    bandLogo2: ImageDataUrl(FRAME_LOGO_MAX_BYTES).nullable(),
+    bandLogo2Name: VisibleLine().min(1).max(60).nullable(),
+    /** The footer's first line, such as "A project of", before its logo. */
+    footerText: VisibleLine().min(1).max(120).nullable(),
+    footerLogo: ImageDataUrl(FRAME_LOGO_MAX_BYTES).nullable(),
+    footerLogoName: VisibleLine().min(1).max(60).nullable(),
+  })
+  .partial();
+export type ConsoleFramePatch = z.infer<typeof ConsoleFramePatch>;
+
+/** The frame as the consoles read it: the images as addresses on this server (GET /auth/frame/{slot}?v=…), null without one. */
+export const ConsoleFrame = z.object({
+  enabled: z.boolean(),
+  bandColor: z.string().nullable(),
+  background: z.string().nullable(),
+  backgroundDark: z.string().nullable(),
+  backgroundWidth: z.number().nullable(),
+  bandLogo: z.string().nullable(),
+  bandLogoName: z.string().nullable(),
+  bandLogo2: z.string().nullable(),
+  bandLogo2Name: z.string().nullable(),
+  footerText: z.string().nullable(),
+  footerLogo: z.string().nullable(),
+  footerLogoName: z.string().nullable(),
+});
+export type ConsoleFrame = z.infer<typeof ConsoleFrame>;
+
+export const ConsoleFrameView = z.object({
+  frame: ConsoleFrame,
+  /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/console-frame), with the platform API on or more than one tenant. */
+  editable: z.boolean(),
+  updatedAt: Timestamp.nullable(),
+  /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
+  updatedBy: z.string().nullable(),
+  /** The largest picture and logo, in bytes. */
+  limits: z.object({ picture: z.number(), logo: z.number() }),
+});
+export type ConsoleFrameView = z.infer<typeof ConsoleFrameView>;
+
+/** The frame in GET /v1/admin/me when it is on: with the installation's legal name for the footer's second line. */
+export const ConsoleFrameShown = ConsoleFrame.extend({
+  /** The vendor's legal name (Vendor details), after "©"; null: not shown. */
+  legalName: z.string().nullable(),
+});
+export type ConsoleFrameShown = z.infer<typeof ConsoleFrameShown>;
+
 /**
  * The sign-in page's brand (GET /auth/brand): `logoUrl` is the logo's address (GET /auth/brand/logo, with a
  * version that changes with the image), null without a logo. `logo` repeats the image inline for consoles
@@ -3669,6 +3816,11 @@ export const TenantSettings = z.object({
    * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
    */
   inboxStaleHours: z.number().int().min(1).max(720).optional(),
+  /**
+   * Those who reply to visitors may reply by e-mail from the inbox to an address a person left (1.0.55), when this server
+   * sends e-mail (`SMTP_URL`). On by default; owners and admins change it.
+   */
+  mailReply: z.boolean().optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
@@ -3742,6 +3894,40 @@ export const VendorSettingsView = z.object({
   countries: z.array(z.object({ code: z.string(), eu: z.boolean() })),
 });
 export type VendorSettingsView = z.infer<typeof VendorSettingsView>;
+
+// ---------------------------------------------------------------------------
+// Installation: its language and the organization's name, asked at the first run (1.0.55)
+// ---------------------------------------------------------------------------
+
+/**
+ * A new installation's first run (1.0.55): the console asks its language and the organization's name once. `language`
+ * is the installation's (the stored choice, else `DEFAULT_LANGUAGE`): the last fallback of every text, the language of
+ * new assistants and widgets, of the console's e-mails and of the console when neither a saved choice nor the browser
+ * gives one it has.
+ */
+export const InstallationView = z.object({
+  /** True on a new installation until its language and name are set; false once set, and on one that ran before 1.0.55. */
+  firstRun: z.boolean(),
+  language: z.string(),
+  /** The languages to choose from (the server's), each by its own name. */
+  languages: z.array(z.object({ code: z.string(), name: z.string() })),
+  /** The organization's name, as e-mails, the sign-in page and authenticator apps show it. */
+  organization: z.string(),
+  /** False when this caller cannot set them: the platform API is on, or the installation has more than one organization. */
+  editable: z.boolean(),
+});
+export type InstallationView = z.infer<typeof InstallationView>;
+
+/**
+ * Sets the installation's language and the organization's name; ends the first run. Texts the first setup (`seed`)
+ * wrote in the language before and nobody changed since (the first assistant's, the demo widget's and the demo
+ * source's names) are written again in the new one.
+ */
+export const InstallationInput = z.strictObject({
+  language: LanguageCode,
+  organization: z.string().trim().min(1).max(120),
+});
+export type InstallationInput = z.infer<typeof InstallationInput>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
 /**
@@ -4137,8 +4323,8 @@ export const TopicReportRequest = z.object({
 export const AuditEvent = z.object({
   id: Id,
   at: Timestamp,
-  /** Who made the change. `api_key` today; console users come later. */
-  actor: z.object({ type: z.enum(["api_key", "user", "system"]), id: z.string().nullable(), name: z.string().nullable() }),
+  /** Who made the change: a key, a person, the installation (`system`), the provider's staff (`operator`, 1.0.55) or support access (`support`, with `grantId`). */
+  actor: z.object({ type: z.enum(["api_key", "user", "system", "operator", "support"]), id: z.string().nullable(), name: z.string().nullable(), grantId: z.string().nullable().optional() }),
   /** Dotted action name, e.g. `widgets.update`, `keys.create`, `sources.sync`. */
   action: z.string(),
   method: z.string(),
@@ -4333,7 +4519,7 @@ export type PublicNameInput = z.infer<typeof PublicNameInput>;
 
 /** Who is calling the admin API. */
 export const Me = z.object({
-  type: z.enum(["api_key", "user"]),
+  type: z.enum(["api_key", "user", "operator", "support"]),
   id: Id,
   name: z.string().nullable(),
   email: z.string().nullable(),
@@ -4359,9 +4545,11 @@ export const Me = z.object({
   /**
    * How the console looks for the caller's organization (every role sees it), the installation's theme (1.0.51) and its
    * sign-in page (`page`, 1.0.52, as GET /auth/brand gives it): the consoles show its logo and name (`page.logo`,
-   * `page.logoName`) where the organization set none.
+   * `page.logoName`) where the organization set none. `frame` (1.0.55): the installation's console frame while it is
+   * on and it is this organization's or the installation's (saved by the platform operator, by this organization, or on
+   * an installation with one organization), else null; absent from older servers.
    */
-  brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional() }),
+  brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
   /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
 });
@@ -4484,7 +4672,11 @@ export const PasswordLinkInfo = z.object({
 });
 export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
-export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice });
+/**
+ * POST /auth/forgot-password. `console` (1.0.55): the console it was asked from; the link opens the new console only for
+ * `new` while its preview is on, else the classic one.
+ */
+export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice, console: z.enum(["classic", "new"]).optional() });
 
 /** POST /v1/admin/users/{id}/password-link. `send` defaults to true when the server can send e-mail. */
 export const PasswordLinkInput = z.object({ purpose: z.enum(["invite", "reset"]), send: z.boolean().optional() });
@@ -4583,6 +4775,13 @@ export const ConfirmAction = z.enum([
   "me.passkeys",
   "me.recovery-codes",
   "platform.key",
+  "platform.operator",
+  "platform.tenant-delete",
+  "platform.tenant-suspend",
+  "platform.recovery",
+  "platform.support",
+  "support.approve",
+  "support.policy",
 ]);
 export type ConfirmAction = z.infer<typeof ConfirmAction>;
 
@@ -4793,6 +4992,7 @@ export const Tenant = z.object({
   suspendedAt: Timestamp.nullable(),
   /** Usage over the last 30 days: conversations stored; tokens of the last 30 UTC days from the usage ledger, deleted conversations included. */
   usage: z.object({ conversations: z.number().int(), inputTokens: z.number().int(), outputTokens: z.number().int() }),
+  ...TenantLifecycleFields,
 });
 export type Tenant = z.infer<typeof Tenant>;
 export const TenantList = z.object({ items: z.array(Tenant), nextCursor: z.string().nullable() });
@@ -4810,6 +5010,7 @@ export const TenantPatch = z.object({
   metadata: Metadata,
   /** Suspended tenants' widgets, admin API, console and MCP endpoint stop working; their data is kept. */
   status: TenantStatus,
+  ...TenantLifecyclePatch,
 }).partial();
 export const CreatedTenant = z.object({ tenant: Tenant, adminKey: z.string() });
 export const PlatformKeyInput = z.object({ name: z.string().trim().min(1).max(100).default("break-glass") });

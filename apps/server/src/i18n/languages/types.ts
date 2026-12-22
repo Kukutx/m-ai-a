@@ -122,6 +122,8 @@ export interface Messages {
   languageInList: string;
   /** Under an answer citing a passage in another language: `{language}`, its name in this language; `{refs}`, the citation markers ([1], [2]). */
   officialIn: string;
+  /** A page of a PDF where a citation's title or a quoted passage names it (1.0.55): `{n}`, its number. */
+  pdfPage: string;
   /**
    * Lines a channel (a chat app such as Telegram or WhatsApp; 1.0.52, see channels/) sends besides answers, in the
    * person's language. The AI notice that opens each conversation is the assistant's disclaimer, else
@@ -273,4 +275,6 @@ export interface ServerLanguage {
   newAssistant: { greeting: string; disclaimer: string };
   /** The first assistant `seed` creates (each text can be replaced with an option or a SEED_* variable). */
   seed: { assistantName: string; greeting: string; suggestions: string[]; disclaimer: string };
+  /** The names `seed` gives the organization, the demo widget and the demo source (1.0.55); the console's first run asks the organization's own. */
+  seedNames: { organization: string; widget: string; source: string };
 }

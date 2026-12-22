@@ -9,7 +9,8 @@ import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
 import { forModel, visitorTurns } from "./visitorText.js";
-import { handoffShown, messages as texts, ownVersion, visitorLanguage, type VisitorLanguage } from "../i18n/messages.js";
+import { addressOf, handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
@@ -258,7 +259,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const url = own?.url ?? p.assistant.handoff.url;
   if (state === "closed") {
     return {
-      ...closedText(hours!, status!, language.language, language.found, now),
+      ...closedText(hours!, status!, language.language, language.found, now, addressOf(p.assistant)),
       url,
       ...contacts,
       requestedAt: now.toISOString(),
@@ -273,9 +274,9 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const recorded = state?.taken
     ? null
     : outside
-      ? recordedText(hours!, status!, language.language, now)
+      ? recordedText(hours!, status!, language.language, now, addressOf(p.assistant))
       : team && !team.status.open
-        ? texts(language.language).handoffRecordedSoon
+        ? texts(language.language, addressOf(p.assistant)).handoffRecordedSoon
         : null;
   // Every open tab (and a reload) shows the wait and its limit.
   if (state?.waiting && deps.bus) {
@@ -344,16 +345,19 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   return result(open.handoff_at);
 }
 
-/** The language of the visitor's latest messages (the newest that shows one), else of these locales (page, session, widget). */
+/**
+ * The language of the visitor's latest messages (the newest that shows one), else of these locales (page, session,
+ * widget); within the widget's answer languages when it lists them (spokenLanguage).
+ */
 async function conversationLanguage(sql: Tx, tenantId: string, conversationId: string, locales: (string | null | undefined)[]): Promise<VisitorLanguage> {
   const rows = await sql<{ content: string }[]>`
     SELECT content FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND role = 'user'
     ORDER BY created_at DESC, id DESC LIMIT 3`;
-  return visitorLanguage(rows.map((r) => r.content), ...locales);
+  return spokenLanguage(await conversationAnswerLanguages(sql, tenantId, conversationId), rows.map((r) => r.content), locales);
 }
 
 /** A stored conversation's language: the visitor's latest messages, else the page of its latest answer, else the widget's default. */
-async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id">): Promise<VisitorLanguage> {
+export async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id">): Promise<VisitorLanguage> {
   const [where] = await sql<{ locale: string | null; default_locale: string | null }[]>`
     SELECT (SELECT r.context->>'locale' FROM runs r WHERE r.conversation_id = ${conv.id} ORDER BY r.created_at DESC LIMIT 1) AS locale,
       (SELECT default_locale FROM widgets WHERE id = ${conv.widget_id}) AS default_locale`;

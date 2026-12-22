@@ -125,7 +125,14 @@ describe("presets", () => {
     expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
 
-  // A source's number is small (11.2 px in the institutional preset), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
+  it("the AI notice is at least 12 px, also with a smaller text size, grows with the visitor's and wraps a long address; the source numbers are .8 of the text (1.0.55)", () => {
+    // 12 px alone too: the text size "small" (.9) and a small browser font would take the scaled one under it.
+    expect(STYLES.match(/\.ga-disclaimer\{[^}]*font-size:([^;}]*)/)?.[1]).toBe("max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88))");
+    expect(STYLES.match(/\.ga-disclaimer\{([^}]*)\}/)?.[1]).toContain("overflow-wrap:anywhere");
+    expect(STYLES.match(/\.ga-cite\{[^}]*font-size:([^;}]*)/)?.[1]).toBe(".8em");
+  });
+
+  // A source's number is small (12.8 px in the institutional preset, 11.2 px before 1.0.55), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
   // its own background, in every preset, light and dark (1.0.54; 3.98:1 in the institutional preset before).
   it("the source numbers reach 4.5:1 in every preset, light and dark", () => {
     const rule = STYLES.match(/\.ga-cite\{([^}]*)\}/)?.[1] ?? "";

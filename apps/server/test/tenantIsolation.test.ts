@@ -43,7 +43,7 @@ type Kind =
   | "assistant" | "widget" | "channelWidget" | "source" | "answersSource" | "document" | "answer" | "suggestion" | "action"
   | "webhook" | "key" | "user" | "passkey" | "topic" | "mcp" | "connection" | "reply" | "eval" | "evalCase" | "evalRun"
   | "playbook" | "conversation" | "channelConversation" | "attachment" | "outgoing" | "run" | "message" | "memory"
-  | "team" | "supportGrant" | "tenant" | "platformObject"
+  | "team" | "supportGrant" | "recovery" | "tenant" | "platformObject"
   | "subject" | "version" | "alias";
 
 /** The kind of a path parameter, by the collection before it. */
@@ -54,6 +54,7 @@ const OF: Record<string, Kind> = {
   conversations: "conversation", attachments: "attachment", outgoing: "outgoing", runs: "run", messages: "message", memories: "memory",
   articles: "document", channels: "channelWidget", subjects: "subject", versions: "version", "model-orders": "alias",
   teams: "team", support: "supportGrant", "support-grants": "supportGrant", tenants: "tenant", operators: "platformObject",
+  recoveries: "recovery",
 };
 
 /** Routes whose id must be of a narrower kind than its collection says (a channel widget, an answers source). */
@@ -102,6 +103,11 @@ const NOT_AN_OBJECT: Record<string, string> = {
   "config.fields.id": "a path into the API's JSON (the field holding an item's id), not an id",
   "feed.fields.id": "a path into the feed's JSON (the field holding an item's id), not an id",
   "acceptShorterList.id": "the refused list's id, within the source named in the path",
+};
+
+/** Path parameters that name nothing of an organisation's, as `METHOD path {param}`, with the reason. */
+const NOT_AN_OBJECT_IN_PATH: Record<string, string> = {
+  "GET /auth/frame/{slot} {slot}": "a place in the installation's console frame (the background, a logo): one of a few fixed names, the same for every organisation",
 };
 
 // ------------------------------------------------------------------ the exceptions, each with its reason
@@ -340,6 +346,13 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
       const team = await ok(side, "POST", "/teams", { name: `Office ${M}`, description: `Desk ${M}`, memberIds: [ids.user] });
       ids.team = team.id ?? team.team?.id;
     }
+    // A recovery of access the provider started for the owner, waiting to be sent, where the app has them: an owner
+    // may cancel it (POST /v1/admin/settings/recoveries/{id}/cancel), an operator may approve or cancel it.
+    if (hasRoute("POST /v1/admin/settings/recoveries/{id}/cancel")) {
+      ids.recovery = made("rcv");
+      await c.sql`INSERT INTO tenant_recoveries (id, tenant_id, email, user_id, reason, ticket, requested_by, approved_by, approved_at, send_after)
+        VALUES (${ids.recovery}, ${tenantId}, ${ownerEmail}, ${owner.id}, 'Lost the password', 'T-1', 'Support 1', 'Support 1', now(), now() + interval '1 day')`;
+    }
     // Alerts on the owner's computer, where the app has them: what GET /v1/admin/me/alerts lists.
     if (hasRoute("PUT /v1/admin/me/alerts/device")) {
       const b64 = (n: number) => randomBytes(n).toString("base64url");
@@ -470,10 +483,17 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
   }
 
   /** What a route's path parameter names, or why it names nothing of an organisation's. */
-  function paramKind(r: WalkedRoute, name: string, of: string): Kind | undefined {
+  /** What a path parameter names; null when it names nothing of an organisation's (NOT_AN_OBJECT_IN_PATH). */
+  function paramKind(r: WalkedRoute, name: string, of: string): Kind | null | undefined {
+    if (NOT_AN_OBJECT_IN_PATH[`${r.key} {${name}}`]) return null;
     for (const [re, p, k] of NARROWER) if (re.test(r.path) && p === name) return k;
     return OF[of];
   }
+  /** Whether a route names an object of an organisation in its path. */
+  const namesAnObject = (r: WalkedRoute) => r.params.some((p) => {
+    const k = paramKind(r, p.name, p.of);
+    return k ? ofAnOrganisation(k) : false;
+  });
 
   /**
    * What a query or body field names; null when it names nothing of an organisation's (NOT_AN_OBJECT). A name with a
@@ -595,7 +615,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
       const kinds: (Kind | null | undefined)[] = [];
       for (const p of r.params) {
         const k = paramKind(r, p.name, p.of);
-        if (!k) unclassified.push(`${r.key}: {${p.name}}`);
+        if (k === undefined) unclassified.push(`${r.key}: {${p.name}}`);
         kinds.push(k);
       }
       for (const f of [...r.queryIds, ...r.bodyIds]) {
@@ -621,7 +641,9 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const failures: string[] = [];
     let calls = 0;
     for (const r of routes) {
-      if (isPlatform(r) || !r.params.length) continue;
+      // Walked with B's ids: every route with a parameter in its path, but those whose every parameter names nothing of an
+      // organisation's (NOT_AN_OBJECT_IN_PATH). One of a NAMESPACE kind is walked too: it answers and changes nothing of B's.
+      if (isPlatform(r) || !r.params.length || r.params.every((p) => paramKind(r, p.name, p.of) === null)) continue;
       const kinds = r.params.map((p) => paramKind(r, p.name, p.of)!);
       const objects = kinds.filter(ofAnOrganisation).length;
       // B's ids everywhere; then, for a nested route, A's parent with B's child.
@@ -757,7 +779,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
   it("answers A's own ids on the same routes, so each refusal above came from the organisation's filter", async () => {
     const before = await state();
     const failures: string[] = [];
-    const walked = routes.filter((r) => r.params.length && !isPlatform(r) && r.params.some((p) => ofAnOrganisation(paramKind(r, p.name, p.of)!)));
+    const walked = routes.filter((r) => !isPlatform(r) && namesAnObject(r));
     // The visitor's calls first, then the console's, then what deletes, the deepest first; after a delete, what it
     // removed is not asked for again.
     const LAST: Kind[] = ["document", "answer", "attachment", "evalCase", "passkey", "memory", "conversation", "evalRun", "eval", "team", "widget", "channelWidget", "assistant"];

@@ -5,7 +5,7 @@
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const NOTHING =
-  "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.";
+  "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure rivolgersi all'ufficio competente.";
 const TAX = "TARI - Tassa sui rifiuti";
 
 // An assistant over two service pages and the given verified answers, its preview open; returns ask(question).

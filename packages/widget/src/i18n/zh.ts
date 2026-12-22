@@ -42,7 +42,8 @@ export default {
   searching: "正在查找相关内容…",
   noConversations: "还没有对话。",
   deleteConversation: "删除对话",
-  errorGeneric: "出了点问题，请重试。",
+  errorGeneric: "出了点问题。",
+  errorTryAgain: "出了点问题，请稍后重试。",
   errorRateLimited: "发送太频繁了，请稍等片刻。",
   errorBusy: "助手现在比较繁忙，请过几秒再试。",
   maskedData: "已隐藏",
@@ -56,9 +57,13 @@ export default {
   answerReady: "回答已生成",
   poweredBy: "AI 助手",
   talkToHuman: "联系工作人员",
+  teamLeave: "给工作人员留言",
+  teamContacts: "办公室联系方式",
   approvalNeeded: "允许执行此操作吗？",
   allow: "允许",
   deny: "不允许",
+  valueYes: "是",
+  valueNo: "否",
   declined: "已拒绝",
   approved: "已允许",
   related: "相关问题",
@@ -225,3 +230,17 @@ export default {
   keepAskReplaces: "它会替换此前保留在这里的对话。",
   conversationGone: "此对话已不可用。",
 } satisfies Strings;
+
+/** The texts above that say 你, with 您, for an assistant set to the polite form (1.0.47). */
+export const formal = {
+  placeholder: "输入您的问题…",
+  thanks: "感谢您的反馈",
+  memoryHint: "您告诉过我、我会在之后的对话中记住的信息。不想让我记住的可以随时删除。",
+  handoffWith: "{name} 正在为您服务",
+  feedbackThanks: "感谢您的评价。",
+  errorAlternatives: "您也可以先查看：",
+  keepAskOwn: "只在您自己的设备上选择“是”，不要在公共电脑上选择。",
+  handoffMoved: "您的请求已转给：{team}。对方会尽快在这里回复您。",
+  handoffMovedQueue: "您的请求已转给团队的其他人员。对方会尽快在这里回复您。",
+  teamGone: "您选择的选项已不可用。",
+} satisfies Partial<Strings>;

@@ -390,6 +390,12 @@ export interface MessageRow {
   answer_mode?: AnswerMode | null;
   /** The message offers the visitor a person (the yes/no card; handoff_proposals, 057, read with proposalMark). */
   handoff_proposed?: boolean | null;
+  /** A person's reply sent by e-mail to the address the visitor left (message_authors.via, 101; read by listMessages). */
+  via?: "email" | null;
+  /** With `via`: the address it went to (only the console shows it, to those who reply to visitors). */
+  via_address?: string | null;
+  /** With `via`: 'sending' while the mail server has it, 'uncertain' when it did not confirm it (105); null once sent. */
+  via_state?: string | null;
   /** The language the answer is written in (1.0.55; message_languages, 106, read with langMark); null for quotes, replies by a person and older rows. */
   lang?: string | null;
   created_at: Date;
@@ -672,6 +678,7 @@ export const toMessage = (r: MessageRow): Message => ({
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
+  ...(r.role === "assistant" && r.via === "email" ? { via: "email" as const } : {}),
   ...(r.role === "assistant" && r.lang ? { lang: r.lang } : {}),
   createdAt: iso(r.created_at),
 });
@@ -735,14 +742,14 @@ export const REPLY_ROLES = Object.entries(ROLE_PERMISSIONS)
 
 /**
  * Whether someone who can answer in the Inbox (REPLY_ROLES) has the console open now: an enabled user with a session
- * used within ONLINE_WITHIN. Only whether: never who, or how many. With `widgetId` (a group's request, 1.0.55): only
- * someone who works on that site (eligible.ts).
+ * used within ONLINE_WITHIN, not away (the Inbox's «Disponibile» switch, `away_since`, 1.0.55). Only whether: never who,
+ * or how many. With `widgetId` (a group's request, 1.0.55): only someone who works on that site (eligible.ts).
  */
 export async function operatorOnline(sql: Tx, tenantId: string, widgetId?: string | null): Promise<boolean> {
   const [r] = await sql<{ online: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM console_sessions s JOIN console_users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
-      WHERE u.tenant_id = ${tenantId} AND ${widgetId ? eligible(sql, "u", widgetId) : sql`NOT u.disabled AND u.role = ANY(${REPLY_ROLES})`}
+      WHERE u.tenant_id = ${tenantId} AND ${widgetId ? eligible(sql, "u", widgetId) : sql`NOT u.disabled AND u.role = ANY(${REPLY_ROLES})`} AND u.away_since IS NULL
         AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)
     ) AS online`;
   return r?.online ?? false;
@@ -1184,6 +1191,9 @@ export interface Owner {
 
 /** The lock an owner's conversations are created and its id closed under (closeIdentity), until the transaction ends. */
 const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0))`;
+/** lockOwner, only when free now: true when this transaction holds it (also when it held it already). */
+const tryLockOwner = async (tx: Tx, o: Owner): Promise<boolean> =>
+  (await tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0)) AS ok`)[0]!.ok;
 
 /** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
 const closedTo = (tx: Tx, o: Owner) =>
@@ -1285,14 +1295,15 @@ export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Prom
                            WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${previous}), ${previous}) AS id`
       )[0]!.id;
     // The root read under its lock: once all three are held, no link of `previous` is made or deleted but by this
-    // transaction. A root that moved before the locks is locked too and read again (locks taken twice are held once).
+    // transaction. Waited for in one order, so that two links taken at once never wait on each other.
     let root = await rootOf();
+    for (const id of [...new Set([owner.subjectId, previous, root])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
     for (let tries = 0; ; tries++) {
-      // In one order, so that two links taken at once never wait on each other.
-      for (const id of [...new Set([owner.subjectId, previous, root])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
       const now = await rootOf();
       if (now === root) break;
-      if (tries === 3) return;
+      // The root moved before the locks: its lock is taken only when free, as waiting for it now, out of that order,
+      // could deadlock with another link. Busy, or moved again and again: nothing is linked (links only count visitors).
+      if (tries === 3 || !(await tryLockOwner(tx, { ...owner, subjectId: now }))) return;
       root = now;
     }
     await tx`
@@ -1358,7 +1369,9 @@ export async function listMessages(
 ): Promise<MessageRow[]> {
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
-    SELECT *, ${proposalMark(sql)}, ${langMark(sql)} FROM messages
+    SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via,
+      (SELECT a.via_address FROM message_authors a WHERE a.message_id = messages.id) AS via_address,
+      (SELECT a.via_state FROM message_authors a WHERE a.message_id = messages.id) AS via_state, ${langMark(sql)} FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC

@@ -39,7 +39,7 @@ export default {
     officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
     lawStep: "جارٍ قراءة نص القانون",
     lawNotRead: "لم أتمكن من قراءة النص النافذ للقانون الذي استند إليه جزء من الإجابة، لذا حذفته.",
-    lawNotReadLink: "يمكنك قراءة المادة هنا: {link}",
+    lawNotReadLink: "يمكن قراءة المادة هنا: {link}",
     quotesModeNotice: "أجيب حاليًا باقتباس صفحات الموقع، دون تلخيصها.",
     handoffCard: {
       question: "هل تريد التحدث إلى موظف؟",
@@ -68,6 +68,7 @@ export default {
     answersOnlyIn: "أجيب باللغات التالية فقط: {languages}.",
     languageInList: "{language}",
     officialIn: "النص الرسمي باللغة {language}: {refs}",
+    pdfPage: "الصفحة {n}",
     channel: {
       privacy: "إشعار الخصوصية: {url}",
       failed: "عذرًا، تعذّر إكمال الإجابة. يُرجى إرسال سؤالك مرة أخرى.",
@@ -131,4 +132,5 @@ export default {
     suggestions: ["كيف أضيف المساعد إلى موقع؟", "كيف يتعرّف المساعد على المستخدمين الذين سجّلوا الدخول؟", "ما نماذج الذكاء الاصطناعي المدعومة؟"],
     disclaimer: "الإجابات من إنتاج الذكاء الاصطناعي وقد تحتوي على أخطاء. يرجى التحقق من المعلومات المهمة.",
   },
+  seedNames: { organization: "مؤسستي", widget: "أداة العرض التجريبي", source: "البدء (عرض تجريبي)" },
 } satisfies ServerLanguage;
