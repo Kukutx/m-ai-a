@@ -665,16 +665,17 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(new Set(to).size).toBe(12);
     expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 12)).toBe(true);
     // Where another attempt has the job by then, the rest is that one's.
-    await sql`UPDATE jobs SET status = 'running', payload = payload - 'told' WHERE id = ${job!.id}`;
+    const next = await request();
+    const [taken] = await claimAll();
     to.length = 0;
-    const running = deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
+    const running = deliverOperatorAlert({ ...deps, send, services: new Map() }, taken!);
     expect(await until(() => to.length === 8)).toBe(true);
-    await sql`UPDATE jobs SET attempts = attempts + 1 WHERE id = ${job!.id}`;
+    await sql`UPDATE jobs SET attempts = attempts + 1 WHERE id = ${taken!.id}`;
     await running;
     await new Promise((ok) => setTimeout(ok, 1500));
     expect(to).toHaveLength(8);
     await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
-    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    for (const { id } of [r, next]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
   it("leaves a computer alone while its push service asks for it, then sends it what it did not take; that never counts as a failure", async () => {

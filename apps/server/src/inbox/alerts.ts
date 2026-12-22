@@ -515,7 +515,8 @@ interface Part {
  * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
  * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
  * other failures count, one in FAILURE_GAP_MS at most, and the computer is forgotten after MAX_FAILURES in a row; a
- * service that takes no more for now (429, or 503 with Retry-After) counts for none. One this server cannot reach for now (reachOf) is kept. Returns how many were sent.
+ * service that takes no more for now (429, or 503 with Retry-After) counts for none. One this server cannot reach for
+ * now (reachOf) is kept. Returns how many were sent.
  * `still`: the devices that may still get it, read again before each batch of SEND_BATCH (a person's access, sign-in
  * or registration changed while slow push services were answering); the others are skipped.
  * The push services are sent to side by side, by host: a computer's address decides only which others wait with it. One
