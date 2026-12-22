@@ -2244,6 +2244,7 @@
 "pause": "sospensione",
 "resume": "ripresa",
 "Change what visitors see": "Cambia cosa vedono i visitatori",
+"This widget was paused meanwhile, from another page or by someone else. Choose what visitors see, or Cancel to leave it as it is.": "Nel frattempo questo widget è stato sospeso, da un'altra pagina o da un'altra persona. Scegli cosa vedono i visitatori, oppure Annulla per lasciarlo com'è.",
 "{0} resumed this widget on {1}, so it is not paused any more: nothing was changed.": "{0} ha ripreso questo widget il {1}, quindi non è più sospeso: non è stato cambiato nulla.",
 "Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed.": "Nel frattempo qualcuno ha ripreso questo widget, quindi non è più sospeso: non è stato cambiato nulla.",
 "since {0} by {1}.": "dal {0} da {1}.",

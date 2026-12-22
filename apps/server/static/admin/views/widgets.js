@@ -176,8 +176,15 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
   return button("pause", tx("Pause"), {
     "data-focus-key": "pause",
     onclick: safely(async () => {
-      const mode = await pauseDialog(w, Boolean(addTexts));
-      if (!mode) return;
+      // Read again first: paused meanwhile (by someone else, in another tab), with a notice, a Pause from this page would
+      // turn it into hiding. Then the question is the one of a paused widget, its choice as it is, and says so.
+      const fresh = await api("GET", `/widgets/${w.id}`).then((r) => r?.widget ?? r, () => w);
+      const meanwhile = Boolean(fresh?.paused);
+      const mode = await pauseDialog(meanwhile ? fresh : w, Boolean(addTexts), meanwhile);
+      if (!mode) {
+        if (meanwhile) await done(fresh);
+        return;
+      }
       // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved.
       const paused = await api("POST", `/widgets/${w.id}/pause`, { mode: mode === ADD_TEXTS ? "notice" : mode });
       await done(paused);
@@ -193,9 +200,10 @@ const ADD_TEXTS = "add-texts";
  * Asks what pausing does and what visitors see meanwhile (hide the chat, the default, or a notice); resolves with the mode,
  * or null. On a paused widget it changes only what visitors see (it stays paused). It says what visitors will read, from
  * the widget's main texts and the languages that have their own (see pausedExtras). When the main texts have no notice
- * and `canAdd`, the notice option offers "Pause and add a notice" (resolves ADD_TEXTS).
+ * and `canAdd`, the notice option offers "Pause and add a notice" (resolves ADD_TEXTS). `meanwhile`: Pause found the widget
+ * paused already (pauseButton reads it again), which the dialog says first.
  */
-function pauseDialog(w, canAdd = false) {
+function pauseDialog(w, canAdd = false, meanwhile = false) {
   return new Promise((resolve) => {
     let mode = null;
     const current = w.paused?.mode ?? "hide";
@@ -259,7 +267,9 @@ function pauseDialog(w, canAdd = false) {
     // Paused already: only what visitors see changes, so what pausing does is not said again. What it means for the
     // team and for answers being written is behind «?»: the choice comes first.
     const intro = w.paused
-      ? null
+      ? meanwhile
+        ? h("p", { id, class: "notice", text: tx("This widget was paused meanwhile, from another page or by someone else. Choose what visitors see, or Cancel to leave it as it is.") })
+        : null
       : helpLine(
           tx("While the widget is paused, the assistant answers nobody. You can resume at any time."),
           tx("New questions are refused at once and reach no AI model (an answer already being written finishes, unless it then needs a tool). Conversations already with a person go on, and the team can still reply in the Inbox, also with Draft with AI."),

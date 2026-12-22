@@ -452,6 +452,7 @@ for (const [name, size] of [
   ["an upright iPad", { width: 768, height: 1024 }],
   ["an iPad on its side", { width: 1024, height: 768 }],
   ["1366 px", { width: 1366, height: 768 }],
+  ["1920 px", { width: 1920, height: 1080 }],
 ])
   test(`each start-screen link and acknowledgement row names its fields in view, at ${name}`, async ({ page }) => {
     await page.setViewportSize(size);
@@ -467,6 +468,20 @@ for (const [name, size] of [
     expect(seen.problems).toEqual([]);
     expect(seen.names).toEqual(["Label", "Address", "Short description (optional)", "Icon", "Language", "Text (optional)"]);
     expect(await audit(panel, { only: "fields" })).toEqual([]);
+    // Four in a line only where each text field has 200 px; otherwise two a line, «×» at the end of the first.
+    const link = await panel.locator(".link-row:not(.link-head)").first().evaluate((row) => {
+      const at = (sel) => row.querySelector(sel).querySelector("input, select").getBoundingClientRect();
+      const [label, url, desc, icon] = [".link-label", ".link-url", ".link-desc", ".link-icon"].map(at);
+      const remove = row.querySelector(".link-remove button").getBoundingClientRect();
+      return { one: Math.round(label.top) === Math.round(desc.top), narrowest: Math.round(Math.min(label.width, url.width, desc.width)), lines: [label, url, desc, icon].map((r) => Math.round(r.top)), removeTop: Math.round(remove.top), labelTop: Math.round(label.top) };
+    });
+    if (link.one) expect(link.narrowest, "a text field of a link in one line").toBeGreaterThanOrEqual(200);
+    else if (size.width > 430) {
+      expect(link.lines[0]).toBe(link.lines[1]);
+      expect(link.lines[2]).toBe(link.lines[3]);
+      expect(link.lines[2]).toBeGreaterThan(link.lines[0]);
+      expect(link.removeTop).toBeLessThan(link.lines[2]);
+    }
   });
 
 // «What visitors see now»: its marks wrap inside a phone's width, in Italian, whose words are longer (#260, point 2).
@@ -1072,5 +1087,116 @@ test("the widgets list keeps each address whole and its rows' actions in line, p
   } finally {
     await removed(request, `widgets/${running.id}`);
     await removed(request, `widgets/${paused.id}`);
+  }
+});
+
+// On a phone a knowledge source's long name stays beside its tick box, from its first line, and its access badge goes
+// under it; the boxes of the list stand in line with the other ticks of the category.
+test("a knowledge source's long name stays beside its tick box on a phone", async ({ page, request }) => {
+  const source = await made(request, "sources", { name: `Regolamento per l'occupazione del suolo pubblico e il canone unico patrimoniale e2e ${Date.now() % 100000}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await page.setViewportSize(PHONE);
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
+    await openCategory(page, "Knowledge");
+    const dialog = page.locator("dialog[open]");
+    const row = dialog.locator("label.check", { hasText: source.name });
+    await row.scrollIntoViewIfNeeded();
+    const seen = await row.evaluate((label) => {
+      const box = label.querySelector("input").getBoundingClientRect();
+      const name = label.querySelector(".check-name");
+      const lines = [...name.getClientRects()];
+      return { boxRight: box.right, boxTop: box.top, boxBottom: box.bottom, nameLeft: Math.min(...lines.map((r) => r.left)), nameTop: lines[0].top };
+    });
+    expect(seen.nameLeft, "the name beside its box").toBeGreaterThan(seen.boxRight);
+    expect(seen.nameTop, "from the box's line").toBeLessThan(seen.boxBottom);
+    // The source boxes start where the category's other ticks do.
+    const lefts = await dialog.locator(".sf-panel:visible").evaluate((panel) =>
+      [...panel.querySelectorAll("label.check > input[type=checkbox]")].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().left)),
+    );
+    expect(new Set(lefts).size, `tick boxes at ${[...new Set(lefts)].join(", ")} px`).toBe(1);
+  } finally {
+    await removed(request, `sources/${source.id}`);
+  }
+});
+
+// The comparison of two versions: laws and official websites by their labels; a value taller than its cell scrolls in
+// it, reached by Tab and named by its field and version (a list of fewer than 400 characters can be that tall too).
+test("the comparison of two versions names laws and websites, and a value that scrolls is reached and named", async ({ page, request }) => {
+  const a = await made(request, "assistants", { name: `Confronto leggi e2e ${Date.now() % 100000}` });
+  try {
+    expect((await request.patch(`/v1/admin/assistants/${a.id}`, { headers: auth(), data: { greeting: "Buongiorno" } })).ok()).toBe(true);
+    const domains = Array.from({ length: 24 }, (_, i) => `ente${i}.gov.it`);
+    await page.context().route(`**/v1/admin/assistants/${a.id}/versions/*`, async (route) => {
+      const response = await route.fetch();
+      const v = await response.json();
+      const later = v.version > 1;
+      return route.fulfill({ response, json: { ...v, config: { ...v.config, officialSources: { enabled: later, domains: later ? domains : [] }, lawSources: { enabled: later, provider: "normattiva" } } } });
+    });
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("dialog", { name: `History of ${a.name}` }).getByRole("button", { name: "Compare", exact: true }).first().click();
+    const compare = page.locator("dialog[open]");
+    await expect(compare.locator("td strong").filter({ hasText: /^Read the laws on Normattiva$/ })).toHaveCount(1);
+    await expect(compare.locator("td strong").filter({ hasText: /^Websites$/ })).toHaveCount(1);
+    await expect(compare.locator("td .muted.small").filter({ hasText: /^National laws$/ }).first()).toBeVisible();
+    await expect(compare.locator("td .muted.small").filter({ hasText: /^Official websites$/ }).first()).toBeVisible();
+    const list = compare.getByRole("region", { name: /^Websites · v\d+ \(live\)$/ });
+    await expect(list).toHaveAttribute("tabindex", "0");
+    expect(await list.evaluate((el) => el.textContent.length)).toBeLessThan(400);
+  } finally {
+    await removed(request, `assistants/${a.id}`);
+  }
+});
+
+// Pause from a row read before someone else paused the widget with a notice: the widget is read again, the question is
+// the paused widget's, the notice still chosen, and Cancel leaves it as it is (it used to become «hide»).
+test("Pause on a widget paused meanwhile with a notice says so and keeps the notice", async ({ page, request }) => {
+  const assistantId = (await anyAssistant(request)).id;
+  const w = await made(request, "widgets", { assistantId, name: `Sospeso altrove e2e ${Date.now() % 100000}`, allowedOrigins: ["https://example.org"] });
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator(`tr[data-widget="${w.id}"]`);
+    await expect(row.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    expect((await request.post(`/v1/admin/widgets/${w.id}/pause`, { headers: auth(), data: { mode: "notice" } })).ok()).toBe(true);
+    await row.getByRole("button", { name: "Pause", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Change what visitors see" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("This widget was paused meanwhile", { exact: false })).toBeVisible();
+    await expect(dialog.getByRole("radio", { name: /^Show a notice instead/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
+    expect((after.widget ?? after).paused?.mode).toBe("notice");
+    await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  } finally {
+    await removed(request, `widgets/${w.id}`);
+  }
+});
+
+// The readiness check opened from the editor's «Embed code»: an item fixed in this widget's form acts there: the check
+// closes, the editor stays with what was typed, and its field has the focus (it used to reload the page on the editor).
+test("the readiness check from the widget editor opens the field to fix in the same editor, nothing typed lost", async ({ page, request }) => {
+  const assistantId = (await anyAssistant(request)).id;
+  const w = await made(request, "widgets", { assistantId, name: `Pronto qui e2e ${Date.now() % 100000}`, allowedOrigins: ["https://example.org"] });
+  try {
+    await signIn(page);
+    await page.goto(`/admin/#/widgets?open=${w.id}`);
+    const editor = page.getByRole("dialog", { name: "Edit widget" });
+    const name = editor.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill(`${w.name} cambiato`);
+    await openCategory(page, "Embed code");
+    await editor.getByRole("button", { name: "Readiness check", exact: true }).click();
+    const check = page.getByRole("dialog", { name: "Readiness check" });
+    await check.getByRole("link", { name: "Open Texts for visitors", exact: true }).click();
+    await expect(check).toHaveCount(0);
+    await expect(editor).toBeVisible();
+    await expect(editor.getByRole("textbox", { name: /^Privacy notice/ })).toBeFocused();
+    await expect(name).toHaveValue(`${w.name} cambiato`);
+    expect(page.url()).toContain(`open=${w.id}`);
+  } finally {
+    await removed(request, `widgets/${w.id}`);
   }
 });

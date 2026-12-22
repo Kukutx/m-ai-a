@@ -2244,6 +2244,7 @@
 "pause": "暂停",
 "resume": "恢复",
 "Change what visitors see": "更改访客看到的内容",
+"This widget was paused meanwhile, from another page or by someone else. Choose what visitors see, or Cancel to leave it as it is.": "此小组件在此期间已被暂停（在另一个页面或由其他人操作）。请选择访客看到的内容，或点“取消”保持不变。",
 "{0} resumed this widget on {1}, so it is not paused any more: nothing was changed.": "{0} 已于 {1} 恢复此聊天组件，它不再处于暂停状态：未做任何更改。",
 "Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed.": "在此期间有人恢复了此聊天组件，它不再处于暂停状态：未做任何更改。",
 "since {0} by {1}.": "自 {0} 起，由 {1} 操作。",

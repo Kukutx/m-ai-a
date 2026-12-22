@@ -1323,10 +1323,17 @@ async function compareVersion(a, version, current, refs) {
   const [old, live, teams] = await Promise.all([api("GET", `/assistants/${a.id}/versions/${version}`), api("GET", `/assistants/${a.id}/versions/${current}`), teamsOf()]);
   const rows = configDiff(old.config, live.config, { ...refs, teams });
   const heads = [tx("Field"), `v${version}`, tx("v{0} (live)", current)];
-  const cell = (label, v) => {
+  const cell = (label, v, field) => {
     const { text, note } = typeof v === "object" ? v : { text: v, note: null };
-    // Long texts (instructions) scroll inside their cell, which keyboard users can then focus.
-    return h("td", { "data-label": label }, h("div", { class: "cmp-value", dir: "auto", tabindex: text.length > 400 ? "0" : undefined, text }), note ? h("div", { class: "muted small", text: note }) : null);
+    // A value taller than its cell (instructions, a long list) scrolls inside it: then the keyboard reaches it too, and it
+    // is named by its field and its version (admin.css .cmp-value).
+    const value = h("div", { class: "cmp-value", dir: "auto", text });
+    if (typeof ResizeObserver === "function")
+      new ResizeObserver(() => {
+        const scrolls = value.scrollHeight > value.clientHeight + 1;
+        for (const [k, x] of [["tabindex", "0"], ["role", "region"], ["aria-label", `${field} · ${label}`]]) scrolls ? value.setAttribute(k, x) : value.removeAttribute(k);
+      }).observe(value);
+    return h("td", { "data-label": label }, value, note ? h("div", { class: "muted small", text: note }) : null);
   };
   modal(
     tx("v{0} compared with live v{1}", version, current),
@@ -1335,7 +1342,7 @@ async function compareVersion(a, version, current, refs) {
           "table",
           { class: "stacked cmp" },
           headRow(heads),
-          h("tbody", {}, rows.map(([group, label, was, now]) => h("tr", {}, h("td", { "data-label": heads[0] }, group ? h("div", { class: "muted small", text: group }) : null, h("strong", { text: label })), cell(heads[1], was), cell(heads[2], now)))),
+          h("tbody", {}, rows.map(([group, label, was, now]) => h("tr", {}, h("td", { "data-label": heads[0] }, group ? h("div", { class: "muted small", text: group }) : null, h("strong", { text: label })), cell(heads[1], was, label), cell(heads[2], now, label)))),
         )
       : h("p", { class: "muted", text: tx("Same configuration as the live version.") }),
     { wide: true },
