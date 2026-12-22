@@ -454,6 +454,8 @@ const MARK = /\[\d{1,2}\](?!\()/u.source;
 /** Between markers in a row ("[1], [2]", "[1]、[2]"): spaces and a list comma, never a word. One way to read each run of spaces. */
 const JOIN = /[ \t]*(?:[,;、，；][ \t]*)?/u.source;
 const MARKS = `${MARK}(?:${JOIN}${MARK})*`;
+/** Only what joins two markers of one group. */
+const JOINED = new RegExp(`^${JOIN}$`, "u");
 /** A list comma left just before the end of the sentence ("online [1], [2]."). */
 const DANGLING = /(?:[ \t]*[,;、，；](?=[ \t]*[.!?。！？]))?/u.source;
 /**
@@ -1080,7 +1082,9 @@ function repointed(
     const at = rest.find((x) => typeof x === "number") as number;
     // Code, links and addresses are part of what a marker follows ("[the form](https://…) [2]"), their targets aside.
     if (kept !== undefined) return group;
-    const goesOn = first && open !== null && at >= skip && /^[ \t,;、，；\-–—(]*$/u.test(answer.slice(skip, at));
+    // Only what joins markers into one group (spaces, a list comma: JOIN): after a dash or a parenthesis a group of its
+    // own starts, which follows that dash, as in the whole answer.
+    const goesOn = first && open !== null && at >= skip && JOINED.test(answer.slice(skip, at));
     first = false;
     const before = goesOn ? open!.claim : from < 0 ? lead + answer.slice(Math.min(skip, at), at) : answer.slice(from, at);
     from = at + group.length;

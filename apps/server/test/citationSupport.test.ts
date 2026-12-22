@@ -143,6 +143,10 @@ describe("a long run of markers cut while it streams", () => {
     `${claim} ${run([20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])}. Fine.`,
     // No page of the run says it: each marker goes to the page that does, once.
     `${claim} ${run([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])}. Fine.`,
+    // Joined by dashes, each marker is a group of its own that follows the dash before it, also after a first marker
+    // that names no passage, or one in parentheses.
+    `${claim} [21] - [10] - [9] - [1] - [9] - [10] - [11] - [12] - [13] - [20]. Fine.`,
+    `${claim} [21] - [10-12] - [9] ([1], [9]) - [10] - [20]. Fine.`,
   ];
   const streamed = (pieces: string[], sources: SourcePassage[]) => {
     const marks = streamedMarks(() => sources);
@@ -164,5 +168,7 @@ describe("a long run of markers cut while it streams", () => {
     expect(citedAnswer(answers[0]!, twenty).text).toContain("[1], [2]");
     expect(citedAnswer(answers[2]!, twenty).text).toBe(`${claim} [20]. Fine.`);
     expect(citedAnswer(answers[2]!, laws).text).toBe(`${claim} ${run([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20])}. Fine.`);
+    // The marker that names no passage goes; the others follow a dash, not the claim, and stay.
+    expect(citedAnswer(answers[3]!, twenty).text).toBe(`${claim} - [10] - [9] - [1] - [9] - [10] - [11] - [12] - [13] - [20]. Fine.`);
   });
 });
