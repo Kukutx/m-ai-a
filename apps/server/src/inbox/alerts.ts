@@ -26,6 +26,7 @@ import { retryAfterMs } from "../channels/adapters/http.js";
 import { eligible, eligibleUsers } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
+import { isoOrNull } from "../lib/time.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -76,7 +77,7 @@ export const alertedOf = (sql: Tx): Fragment =>
  * assignment as queued): taken, handed back again or closed before it goes, it is not sent. `except`: the person who
  * handed it back. A message's alert names when the message was written (`messageAt`): a person whose console has shown
  * it to them by the time the alert goes is not told (their read position, inbox/reminders.ts), and which message it is
- * (`messageId`), as the inbox's stream names it to the console: a computer rings once for it. Nothing is queued for an
+ * (`messageId`), as the inbox's stream names it to the console (AlertPayload.event). Nothing is queued for an
  * organization where nobody turned alerts on. Never throws: an alert that cannot be queued must not fail the visitor's
  * request.
  */
@@ -326,17 +327,23 @@ export interface AlertPayload {
   /** The Inbox view it opens in. */
   view: "waiting" | "mine";
   /**
-   * What it is about, as the console's open tabs name it too (static/admin/lib/waiting.js): a computer rings once for it,
-   * however late or often it comes. Absent for a test, and for an alert queued before 1.0.56.
+   * What it is about, as the console's open tabs name it too (static/admin/lib/waiting.js): still on screen, it is
+   * replaced without a second sound. Absent for a test, and for an alert queued before 1.0.56.
    */
   event?: string;
+  /** The person it is for, as the console names them there (organization:user): several may use one browser. */
+  who?: string;
 }
 
 /** The words of a reminder about a request that is no longer new. */
 export const stillWaiting = (language: AlertLanguage): string => WORDS[language].waiting;
 
-/** A request's coming to the list it waits in, as an alert's `event`: this group, handled as `assignment` says. */
-export const requestEvent = (c: { id: string; team_id?: string | null }, assignment: string): string => `request:${c.id}:${c.team_id ?? ""}:${assignment}`;
+/**
+ * What brought a request to its team, as an alert's `event`: its group, handled as `assignment` says, and when the team
+ * was last told of it (asked, asked again after a while, moved), so that moved away and back it is another one.
+ */
+export const requestEvent = (c: { id: string; team_id?: string | null; handoff_notified_at?: Date | null }, assignment: string): string =>
+  `request:${c.id}:${c.team_id ?? ""}:${assignment}:${isoOrNull(c.handoff_notified_at ?? null) ?? ""}`;
 
 export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = "", event?: string): AlertPayload {
   const w = WORDS[language];
@@ -486,6 +493,8 @@ export interface DeviceRow {
   language: string;
   /** When it was registered. */
   created_at?: Date;
+  /** The person who registered it (AlertPayload.who). */
+  who?: string;
 }
 
 /** The job of an alert. As the queue claims it, with its id and attempt: what it told is noted in its row. */
@@ -605,7 +614,7 @@ export async function pushToDevices(
   if (passed) log.warn({ computers: passed }, "operator alerts not sent again to some computers: an earlier attempt, which did not end, had begun to tell them, and may not have");
   const one = async (state: ServiceState, { d, to, keys }: Part["to"][number]): Promise<number> => {
     state.waiting++;
-    const answer = await send(to, payloadOf(alertLanguage(d.language)), keys, Math.max(1, Math.min(SEND_TIMEOUT_MS, left()))).finally(() => state.waiting--);
+    const answer = await send(to, { ...payloadOf(alertLanguage(d.language)), ...(d.who ? { who: d.who } : {}) }, keys, Math.max(1, Math.min(SEND_TIMEOUT_MS, left()))).finally(() => state.waiting--);
     const { status, retryAfterMs: rest } = typeof answer === "number" ? { status: answer, retryAfterMs: undefined } : answer;
     if (rest && (status === 429 || status === 503)) state.resting.set(d.id, Date.now() + Math.min(rest, STALE_MS));
     const ok = status >= 200 && status < 300;
@@ -712,7 +721,7 @@ export async function pushToDevices(
 export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string })[]> {
   if (!users.length) return [];
   return sql<(DeviceRow & { user_id: string })[]>`
-    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id FROM operator_push_devices d
+    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who FROM operator_push_devices d
     JOIN console_sessions s ON s.token_hash = d.session_hash AND s.user_id = d.user_id
     JOIN tenants t ON t.id = d.tenant_id AND t.status = 'active'
     WHERE d.tenant_id = ${tenantId} AND d.user_id = ANY(${users}) AND s.expires_at > now()
@@ -743,12 +752,12 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Prom
   const { sql } = deps;
   const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string; messageId?: string };
   if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
-  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev"> & { waiting: boolean; site: string };
+  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "handoff_notified_at" | "assignment_rev"> & { waiting: boolean; site: string };
   /** The conversation now, while the alert still holds; and the computers that may get it now. */
   const holding = async (): Promise<Row | null> => {
     const [conv] = await sql<Row[]>`
       SELECT c.*, w.name AS site FROM (
-        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, handoff_notified_at, assignment_rev,
           (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
       ) c JOIN widgets w ON w.id = c.widget_id`;

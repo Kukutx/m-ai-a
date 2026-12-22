@@ -144,30 +144,10 @@ export function refreshPush() {
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
 
 /**
- * How long ago this browser said the event, by a push shown by its worker (which remembers, sw.js) or in a tab, in
- * milliseconds; null when not, or without a worker. It counts as said from now on: a push that comes later is silent.
- */
-export async function saidAgo(event) {
-  const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE).catch(() => null) : null;
-  if (!reg?.active) return null;
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    // A worker of before 1.0.56, about to be replaced, answers nothing.
-    const timer = setTimeout(() => resolve(null), 1000);
-    port1.onmessage = (e) => {
-      clearTimeout(timer);
-      port1.close();
-      resolve(e.data?.ago ?? null);
-    };
-    reg.active.postMessage({ type: "m-ai-a-said", event }, [port2]);
-  });
-}
-
-/**
- * Shows an alert on this computer, of an `event` not said here before (saidAgo): through the worker when registered,
- * with the tag the worker's push uses, so a request has one notification (several messages in a row: one in 20 s); else as a
- * notification of this page. A click opens the request. Never with what anyone wrote: `title` and `body` are fixed
- * words and a site's name.
+ * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
+ * same request shows once whichever comes first (the same `event` still on screen is left out, as the worker does; so
+ * are several messages in a row within 20 s); else as a notification of this page. A click opens the request. Never with
+ * what anyone wrote: `title` and `body` are fixed words and a site's name.
  */
 export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
   const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
@@ -175,8 +155,11 @@ export async function showAlert(title, { body = "", conversationId = "", view = 
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
-      const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000 && (kind === "message" || !event || !n.data.event));
-      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), who: ownerId(), event } });
+      const who = ownerId();
+      const same = ({ data: d }) => event && d?.event === event && d.who === who;
+      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const shown = (await reg.getNotifications({ tag })).some((n) => same(n) || recent(n));
+      if (!shown) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), event, who } });
       return true;
     }
   } catch {}
@@ -277,8 +260,9 @@ export async function testAlert() {
 }
 
 /**
- * What this tab answers to a click on a notification for `who` (none: a push, for whoever this browser's subscription
- * carries): "mine" when that person is signed in here, "out" when nobody is, "other" when someone else is.
+ * What this tab answers when the worker asks whether an alert for `who` is its person's (none: a push of a server before
+ * 1.0.56, for whoever this browser's subscription carries): "mine" when that person is signed in here, "out" when nobody
+ * is, "other" when someone else is.
  */
 function whose(who) {
   if (!me) return "out";

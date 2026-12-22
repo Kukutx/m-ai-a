@@ -469,9 +469,11 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(alertTopic(a.subscription, r.id)).toBe(topic);
     expect(alertTopic(b.subscription, r.id)).not.toBe(topic);
     const payload = a.open(push.body);
-    // What it is about, as the console's tabs name it from the same request: a computer rings once for it.
-    const { assignment } = await admin("GET", `/conversations/${r.id}`);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting", event: `request:${r.id}::${assignment}` });
+    // What it is about and whose it is, as the console's tabs name them from the same request and sign-in.
+    const { assignment, handoffNotifiedAt } = await admin("GET", `/conversations/${r.id}`);
+    const me = await json(req("GET", "/v1/admin/me", { token: anna.token }), 200);
+    const event = `request:${r.id}::${assignment}:${new Date(handoffNotifiedAt).toISOString()}`;
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting", event, who: `${me.tenantId}:${me.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Taken before the alert went: nobody is told.

@@ -15,7 +15,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
+import { type AlertConversation, type AlertDeps, deliverOperatorAlert } from "../src/inbox/alerts.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { deliverOperatorEscalation, dueAt, escalationRecipients, openFor, queueEscalation } from "../src/inbox/escalation.js";
 import { sendReminders } from "../src/inbox/reminders.js";
@@ -268,7 +268,7 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     // Anagrafe's alert went to Aldo and Olga: the escalation goes to Otto, the administrator it did not reach.
     expect(await runDue()).toEqual(["/otto"]);
     const payload = browsers.otto!.open(received[0]!.body);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sito main", conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}` });
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sito main", conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}`, who: `${tenantId}:${people.otto.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Sent once: one done counts as queued.
@@ -287,6 +287,40 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     await admin("PUT", "/handoff-mail", { addresses: [], reminderMinutes: 15 });
     const general = await waiting(null);
     expect(await escalations(general.conv)).toEqual([]);
+  });
+
+  /** The request alerts queued so far, sent: what they say they are about, as the list the console's tab reads names it too. */
+  const alertsOf = async (conv: string) => {
+    received.length = 0;
+    const alerts = new JobWorker(sql, deps.log, { operator_alert: (job) => deliverOperatorAlert(deps, job).then(() => {}) });
+    while (await alerts.tick(["operator_alert"]));
+    const l = (await admin("GET", "/conversations?handoff=waiting&sort=waiting_oldest&limit=200")).items.find((c: { id: string }) => c.id === conv);
+    const names = new Set(received.map((r) => browsers[r.path.slice(1)]!.open(r.body).event));
+    expect([...names]).toEqual([`request:${conv}:${l.team.id}:${l.assignment}:${l.handoffNotifiedAt}`]);
+    return { name: [...names][0], assignment: l.assignment as string };
+  };
+
+  it("a request moved to another group and back is a new alert to the first one, also in the list the console's tab reads", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    const first = await alertsOf(conv);
+    await admin("POST", `/conversations/${conv}/transfer`, { teamId: teams.tributi });
+    const moved = await alertsOf(conv);
+    await admin("POST", `/conversations/${conv}/transfer`, { teamId: teams.anagrafe });
+    const back = await alertsOf(conv);
+    expect(back.assignment).toBe(first.assignment);
+    expect(new Set([first.name, moved.name, back.name]).size).toBe(3);
+  });
+
+  it("a request the visitor asks again after ten minutes is a new alert, also in the list the console's tab reads", async () => {
+    const { token, conv } = await waiting(teams.anagrafe);
+    await sql`UPDATE conversations SET handoff_at = handoff_at - interval '11 minutes', handoff_notified_at = handoff_notified_at - interval '11 minutes' WHERE id = ${conv}`;
+    // Its alert goes as it is now: the ask is made older, not the alert.
+    await sql`UPDATE jobs SET payload = payload - 'entry' WHERE type = 'operator_alert'`;
+    const first = await alertsOf(conv);
+    await json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { reason: VISITOR_TEXT } }), 200);
+    const again = await alertsOf(conv);
+    expect(again.assignment).toBe(first.assignment);
+    expect(again.name).not.toBe(first.name);
   });
 
   it("sends nothing once the request is taken, moved or closed, and escalates a move in its new group", async () => {

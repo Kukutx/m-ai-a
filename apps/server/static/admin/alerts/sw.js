@@ -37,62 +37,13 @@ async function tabFor(who) {
   const said = await Promise.all(answers);
   return tabs.find((_, i) => said[i] === null) ?? tabs.find((_, i) => said[i] === "out") ?? null;
 }
-
 /**
- * How long this browser remembers the events its alerts were about: longer than one can still come (the server drops an
- * alert after 5 minutes and tries a reminder for a few, and the push service keeps either for 5).
+ * Whether a console tab in front says an alert for `who` itself: only one where that person is signed in, and says so in
+ * time. Any tab in front for a push that does not say who it is for (a server before 1.0.56).
  */
-const REMEMBER_MS = 60 * 60_000;
-const memory = () =>
-  new Promise((resolve, reject) => {
-    const open = indexedDB.open("m-ai-a-alerts", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("said");
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  });
-/**
- * How long ago this browser said the event, by a push or in a console tab (alerts.js), and says it now: null when this
- * is the first time, or the browser keeps no memory. One at a time, so two that come together are not both the first.
- */
-async function saidAgo(event) {
-  try {
-    const db = await memory();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction("said", "readwrite");
-        const said = tx.objectStore("said");
-        const now = Date.now();
-        let ago = null;
-        said.get(event).onsuccess = (e) => {
-          if (e.target.result === undefined) said.put(now, event);
-          else ago = Math.max(0, now - e.target.result);
-        };
-        said.openCursor().onsuccess = (e) => {
-          const c = e.target.result;
-          if (!c) return;
-          if (now - c.value > REMEMBER_MS) c.delete();
-          c.continue();
-        };
-        tx.oncomplete = () => resolve(ago);
-        tx.onabort = () => reject(tx.error);
-      });
-    } finally {
-      db.close();
-    }
-  } catch {
-    return null;
-  }
-}
-// A console tab says an event itself: it asks whether this browser has, and it counts as said from now on.
-self.addEventListener("message", (event) => {
-  if (event.data?.type !== "m-ai-a-said" || typeof event.data.event !== "string") return;
-  event.waitUntil(saidAgo(event.data.event).then((ago) => event.ports[0]?.postMessage({ ago })));
-});
-
-/** Shown and gone at once, without a sound: for a push that has nothing left to say, where the browser wants one shown. */
-async function showNothing(title) {
-  await self.registration.showNotification(title, { tag: "m-ai-a-quiet", silent: true });
-  for (const n of await self.registration.getNotifications({ tag: "m-ai-a-quiet" })) n.close();
+async function saidInFront(who) {
+  const front = (await consoleTabs()).filter((tab) => tab.focused);
+  return who ? (await Promise.all(front.map((tab) => ask(tab, who)))).includes("mine") : front.length > 0;
 }
 
 self.addEventListener("push", (event) => {
@@ -105,33 +56,32 @@ self.addEventListener("push", (event) => {
   if (!p || p.v !== 1 || typeof p.title !== "string") return;
   event.waitUntil(
     (async () => {
-      const tabs = await consoleTabs();
       const kind = ["request", "message", "test"].includes(p.kind) ? p.kind : "request";
-      // A console tab in front already says it (its own stream): no second alert on top of it. Chromium asks for no
-      // notification while a tab of the site is in view; other browsers may end a subscription whose pushes show none,
-      // so they get one that goes at once, without a sound. A test always shows.
-      if (kind !== "test" && tabs.some((t) => t.focused)) {
+      const who = typeof p.who === "string" ? p.who : "";
+      // The person's console tab in front already says it (its own stream): no second alert on top of it. Chromium asks
+      // for no notification while a tab of the site is in view; other browsers may end a subscription whose pushes show
+      // none, so they get one that goes at once, without a sound. A test always shows.
+      if (kind !== "test" && (await saidInFront(who))) {
         if (self.navigator.userAgentData) return;
-        return showNothing(p.title);
+        await self.registration.showNotification(p.title, { tag: "m-ai-a-quiet", silent: true });
+        for (const n of await self.registration.getNotifications({ tag: "m-ai-a-quiet" })) n.close();
+        return;
       }
       const id = typeof p.conversationId === "string" ? p.conversationId : "";
-      // One notification per request: a newer one replaces it and alerts again. The same event said before in this
-      // browser, by its tab in the background or by an earlier push, makes no second sound however late it comes: its
-      // notification is replaced as it is, or stays away when the person closed it. Several messages in a row sound once
-      // in 20 s; so does what a server before 1.0.56 sends, which does not say what it is about.
+      // One notification per request: a newer one replaces it and alerts again. The same alert still on screen (its
+      // `event`), from the person's tab in the background or an earlier push, is replaced without a second sound; so are
+      // several messages in a row, and what a server before 1.0.56 sends (it names no event), within 20 s.
       const tag = id ? `m-ai-a-${id}` : "m-ai-a-test";
-      const about = kind !== "test" && typeof p.event === "string" ? p.event : "";
-      const before = about ? await saidAgo(about) : null;
-      const there = await self.registration.getNotifications({ tag });
-      if (before !== null && !there.length) return showNothing(p.title);
-      const recent = (n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000;
-      const shown = kind !== "test" && (before !== null || there.some((n) => recent(n) && (kind === "message" || !about || !n.data.event)));
+      const about = typeof p.event === "string" ? p.event : "";
+      const same = ({ data: d }) => about && d?.event === about && d.who === who;
+      const recent = ({ data: d }) => (kind === "message" || !about || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const shown = kind !== "test" && (await self.registration.getNotifications({ tag })).some((n) => same(n) || recent(n));
       await self.registration.showNotification(p.title, {
         body: typeof p.body === "string" ? p.body : "",
         tag,
         renotify: !shown,
         silent: shown,
-        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now(), event: about },
+        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now(), event: about, who },
       });
     })(),
   );
@@ -157,7 +107,7 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     (async () => {
       // An open console comes to the front and goes to the request (the page moves itself: this worker controls no page).
-      const tab = await tabFor(who ?? null);
+      const tab = await tabFor(who || null);
       const front = await tab?.focus().then(() => true, () => false);
       // None open, or the browser did not bring it forward (closed meanwhile): a new tab. Not even that: the open one
       // still goes to the request.

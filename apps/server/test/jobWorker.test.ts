@@ -274,7 +274,8 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
       ["job failed, not tried again", 3, 3, "failure 3"],
     ]);
     // Left behind by its server at the last attempt it had: not one more for those given back.
-    await sql`UPDATE jobs SET status = 'running', locked_at = now() - interval '16 minutes' WHERE id = ${id}`;
+    await putJobBack(sql, id, "running");
+    await sql`UPDATE jobs SET locked_at = now() - interval '16 minutes' WHERE id = ${id}`;
     await can.tick();
     expect((await state(id))!.status).toBe("failed");
   });
