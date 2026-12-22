@@ -27,7 +27,8 @@ const OFF = { ...Object.fromEntries(Object.keys(ON).map((k) => [k, null])), enab
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
 const SIGN_OUT = /^(Sign out|Esci)$/;
-const KEY_ACCOUNT = /^(Admin key|Chiave di amministrazione)/;
+/** The account card of a sign-in with a key: the key's name, then what it is and its role. */
+const KEY_ACCOUNT = /(Admin key|Chiave di amministrazione) ·/;
 
 async function setFrame(request, data) {
   const res = await request.fetch(`${origin}/v1/admin/settings/console-frame`, { method: "PATCH", headers: { authorization: `Bearer ${key()}`, origin }, data });
@@ -97,15 +98,14 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   await expect(foot.getByRole("img", { name: "Example Foundation" })).toBeVisible();
   await expect(foot.locator(".cf-foot-meta")).toContainText(/(Version|Versione) \d+\.\d+\.\d+/);
   expect((await box(page, "footer.cf-foot")).top).toBeGreaterThanOrEqual((await box(page, ".cf-box")).bottom);
-  // Scrolled into a long page, the menu's column runs on below the menu (which keeps the window's height less the band's):
-  // the box's colour there, not the picture.
+  // Scrolled into a long page, the menu's column reaches the window's bottom: the box's colour there, not the picture.
   await expect.poll(() => page.evaluate(() => document.querySelector(".cf-box").getBoundingClientRect().bottom + window.scrollY)).toBeGreaterThan(1200);
   await page.evaluate(() => window.scrollTo(0, 200));
   const column = await page.evaluate(() => {
     const menu = document.querySelector('[data-slot="sidebar-container"]').getBoundingClientRect();
     const el = document.elementFromPoint(menu.left + menu.width / 2, window.innerHeight - 8);
-    const style = el && getComputedStyle(el);
-    return { inMenu: !!el?.closest('[data-slot="sidebar"]'), painted: !!style && (style.backgroundImage !== "none" || style.backgroundColor !== "rgba(0, 0, 0, 0)") };
+    const column = el?.closest('[data-slot="sidebar"]');
+    return { inMenu: !!column, painted: !!column && getComputedStyle(column).backgroundColor !== "rgba(0, 0, 0, 0)" };
   });
   expect(column).toEqual({ inMenu: true, painted: true });
   // One banner and one footer for screen readers: the band and the frame's footer (the phone bar is hidden here).

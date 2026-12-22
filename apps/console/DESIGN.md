@@ -95,7 +95,7 @@ reason. Her later accessible values (sign-in pages, 2026-12-15) replace her firs
 | button `#0A6A71` → `#0B7F86` at 55 % → `#0E7F62`, 120° | `gradient.button`, `gradient.angle`, `gradient.via` | hers; white on every point of it at 4.78:1 or more (measured along the blend, not only at the stops). In dark her first stop is 2.6:1 on the card, so there it is lifted to `#1C747B` (3:1, same hue) |
 | her first gradient `#0B6F7A` → `#0E8F86` → `#22B27F` | `gradient.decor` | white on its end is 2.71:1, so it is decoration only (chart areas, shapes without text): never under text, a test makes sure |
 | text `#2B3F42`, titles `#12302F`, secondary `#5D7275` | `foreground`, `heading`, `muted-foreground` | hers |
-| pale labels `#8EA3A5` (menu sections, table headings) | `muted-foreground` | 2.65:1 on white: they use her secondary text colour, with her upper case and letter spacing (`tracking-label`) |
+| pale labels `#8EA3A5` (table headings) | `muted-foreground` | 2.65:1 on white: they use her secondary text colour, with her upper case and letter spacing (`tracking-label`) |
 | placeholder `#5F7376`, field `#F7FAFA` | `placeholder`, `field` | hers |
 | field border `#7F9395` (first `#DDE8E8`) | `input` | `#809092`: hers is 3.23:1 on white but 2.96 on her page background, and a control's border needs 3:1 |
 | error `#B3261E` on `#FDECEA`; warning `#7A4A00` on `#FFF4E0`; success `#13795B` on `#E1F5EC` | `destructive`, `destructive-soft`, `warning`, `warning-soft`, `success`, `success-soft` | hers |
@@ -260,8 +260,10 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Alert`: `destructive` is her error message, the error colour on `destructive-soft`, without a frame.
 - `CardTitle`, dialog, sheet and empty titles: the heading font and colour; `figure` in bold.
 - `Table`: headings as small upper-case labels; rows parted by the quiet `divider`.
-- `Sidebar`: section titles as small upper-case labels; the chosen entry on `--tint-fill` with its text and icon in
-  `sidebar-primary`; icons in `icon`; the counter as `count`; the person's block at the foot under a line.
+- `Sidebar`: the classic console's menu, so both consoles have one: its rows, gaps, text sizes (`--sidebar-text`), closer
+  rows in a short window (`short-menu:`) and account card (`variant="card"`); the chosen entry on `--tint-fill` with its
+  text and icon in `sidebar-primary`; icons in `icon`; the counter as `count`. A change to one menu goes into the other
+  (`apps/server/static/admin/look.css`); `e2e/console-next-menu.spec.js` compares them.
 - `Input`: the field surface, the theme's control border, the `placeholder` colour.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
@@ -295,6 +297,9 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.
+- `sidebar.tsx`: the menu is one piece, the header, the pages and the footer one after the other. Nothing in it is held
+  over the rest (shadcn scrolls the pages between the other two); only a menu taller than the window scrolls by itself,
+  whole, with a shade at its bottom while there is more. A long name goes on to a second line.
 - `sidebar.tsx`, `use-mobile.ts`: the menu stays beside the page from the tokens' `sidebar.breakpoint` (64rem: 1024 px,
   1280 px at 125 % text), a drawer below it. The stylesheet reads it as the `side-menu:` variant (shadcn's `md:`) and
   the script with the same media query in rem, so the two never disagree; the page beside the menu has `min-w-0`.

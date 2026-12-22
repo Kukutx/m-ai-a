@@ -250,9 +250,9 @@ function notesBanner(info) {
 
 /** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell). */
 export function mountHelp() {
-  const nav = document.querySelector(".side .nav");
-  if (nav && !document.querySelector(".side .help-open")) {
-    nav.after(h("div", { class: "help-entry" }, h("button", { class: "nav-item help-open", type: "button", onclick: toggleHelp }, svg(HELP_ICON), h("span", { text: tx("Help") }))));
+  const account = document.querySelector(".side .account");
+  if (account && !document.querySelector(".side .help-open")) {
+    account.before(h("div", { class: "help-entry" }, h("button", { class: "nav-item help-open", type: "button", onclick: toggleHelp }, svg(HELP_ICON), h("span", { text: tx("Help") }))));
   }
   const bar = document.querySelector(".mobilebar");
   if (bar && !bar.querySelector(".help-open")) {
