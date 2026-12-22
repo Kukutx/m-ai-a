@@ -2048,6 +2048,7 @@ const ICONS = {
   down: "M6 9l6 6 6-6",
   // What a row's actions do (rowAction).
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
@@ -2057,6 +2058,7 @@ const ICONS = {
   send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   plus: "M12 5v14M5 12h14",
+  copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
   power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
   tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
   // The sign-in steps: back, and the picture of each step.
