@@ -13,6 +13,7 @@ import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { createCookieSession } from "../src/auth/cookieSession.js";
 import { HOLD_FAILURES } from "../src/auth/limits.js";
 import { recoveryCodesLeft, recoveryKeys, replaceRecoveryCodes } from "../src/auth/recoveryCodes.js";
+import { SignIns } from "../src/auth/signIn.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
 import { loadConfig } from "../src/config.js";
@@ -428,19 +429,26 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
       const h = { "x-forwarded-for": c.ip() };
       for (let i = 0; i < 6; i++) await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: "not this one at all", tenant: other }, h });
       const { pending } = (await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: PW, tenant: t.tenantId }, h })).body;
-      // Both are refused at their end before either takes back what the sign-in counted.
+      /** Holds whoever comes until two are there. */
+      const two = () => {
+        let here = 0;
+        let go = () => {};
+        const both = new Promise<void>((r) => (go = r));
+        return () => (++here === 2 && go(), both);
+      };
+      // Both codes are counted before either is looked at, and both refused before either takes back what was counted.
+      const [bothCounted, bothRefused] = [two(), two()];
+      const completing = SignIns.prototype.completing;
+      const counting = vi.spyOn(SignIns.prototype, "completing").mockImplementation(async function (this: SignIns, ...args) {
+        await bothCounted();
+        return completing.apply(this, args);
+      });
       const begin = t.s.sql.begin as (...args: unknown[]) => Promise<unknown>;
-      let refused = 0;
-      let bothRefused = () => {};
-      const both = new Promise<void>((r) => (bothRefused = r));
-      const spy = vi.spyOn(t.s.sql, "begin").mockImplementation((async (...args: unknown[]) => {
+      const refusing = vi.spyOn(t.s.sql, "begin").mockImplementation((async (...args: unknown[]) => {
         try {
           return await begin(...args);
         } catch (err) {
-          if ((err as { details?: { reason?: string } }).details?.reason === "console_platform_only") {
-            if (++refused === 2) bothRefused();
-            await both;
-          }
+          if ((err as { details?: { reason?: string } }).details?.reason === "console_platform_only") await bothRefused();
           throw err;
         }
       }) as never);
@@ -449,7 +457,8 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
         expect(answers.map(reasonOf)).toEqual(["console_platform_only", "console_platform_only"]);
         expect(answers.map((r) => r.headers.get("set-cookie"))).toEqual([null, null]);
       } finally {
-        spy.mockRestore();
+        counting.mockRestore();
+        refusing.mockRestore();
       }
       // The six wrong passwords against the other organization stay counted.
       expect(await counted(who)).toBe(6);
