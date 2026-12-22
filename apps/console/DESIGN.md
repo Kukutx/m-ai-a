@@ -64,7 +64,7 @@ After changing a theme, run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --
   light and dark.
 - **Adding one:** a new entry in `THEMES` with every colour light and dark (the test fails on a missing one), and its
   name in `ThemeName`. No component changes. The contrast test measures it at once, with organisation colours too.
-- **Turning things off:** `gradient: null` gives flat buttons, a flat chosen menu entry and no coloured shadow, and
+- **Turning things off:** `gradient: null` gives flat buttons and no coloured shadow, and
   every screen still looks finished; `tint: null` keeps the theme's neutral hover surface; `fonts` set to the
   platform's stack (`SYSTEM_FONT`) downloads no font file (a file loads only when a stack names its family).
 - **Mascot and logos** are installation settings, never required: with no logo the product's name stands alone and
@@ -102,7 +102,7 @@ reason. Her later accessible values (sign-in pages, 2026-12-15) replace her firs
 | counter `#C8352A` (first `#EF5A4C`, 3.37:1) | `count` | hers |
 | chart line `#F0A43A` | `chart-2` | `#D48210`: hers is 2.08:1 on white as a line; the lighter tone can fill areas |
 | page `#F3F6F6`, cards white, borders `#DDE8E8` | `background`, `card`, `border` | hers |
-| chosen menu entry: tint of her gradient | `activeTint` → `--tint-fill` | a tint of the accent and of the gradient's end, opaque; its text in `sidebar-primary` (`#06747A`) is held to 4.6:1 at both ends and measured along the blend |
+| chosen menu entry: tint of her gradient | `--menu-chosen` on `--menu-ground`, `--menu-hover` | flat in the menu of both consoles, calmer beside a long list: 12 % of the primary colour on a ground with 3 % of it; `activeTint` → `--tint-fill` stays for chosen items elsewhere (classic console); the text of both, `sidebar-primary` (`#06747A`), is held to 4.6:1 |
 | chosen segment: white raised item | `toggle.tsx` (outline) | with a primary border: the white item alone is about 1.2:1 against the groove, a choice needs 3:1 (WCAG 1.4.11) |
 | avatar circles in the gradient, with initials | `avatar.tsx` (`variant="brand"`) | the button fill, which carries text, not the decoration |
 | Poppins (text), Outfit (titles, figures) | `fonts`, `packages/tokens/fonts/` | hers, served from the console |
@@ -119,7 +119,7 @@ chroma but not her turn of hue, so a red stays red (taking the teal's turn towar
 ### The decoration and the fills
 
 The theme's gradients are drawn through four variables: `--button-fill` and `--button-fill-hover` (main buttons,
-the brand avatar, a switch that is on), `--tint-fill` (the chosen menu entry) and `--decor-fill` (decoration only).
+the brand avatar, a switch that is on), `--tint-fill` (a chosen item) and `--decor-fill` (decoration only).
 They are declared with each scheme's colours, not on `:root`: a variable that reads others is worked out where it is
 declared, so an organisation's colour or a dark panel inside a light page gets its own. The decoration goes only on
 an element with `aria-hidden="true"` and nothing inside (the catalogue test checks it).
@@ -263,8 +263,9 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `CardTitle`, dialog, sheet and empty titles: the heading font and colour; `figure` in bold.
 - `Table`: headings as small upper-case labels; rows parted by the quiet `divider`.
 - `Sidebar`: the classic console's menu, so both consoles have one: its rows, gaps, text sizes (`--sidebar-text`), closer
-  rows in a short window (`short-menu:`) and account card (`variant="card"`); the chosen entry on `--tint-fill` with its
-  text and icon in `sidebar-primary`; icons in `icon`; the counter as `count`. A change to one menu goes into the other
+  rows in a short window (`short-menu:`) and account card (`variant="card"`); its ground, the entry under the pointer and the chosen one
+  (`--menu-ground`, `--menu-hover`, `--menu-chosen`), its text and icon in `sidebar-primary`; icons in `icon`, drawn once for
+  both (`packages/tokens/src/icons.ts`); the counter as `count`. A change to one menu goes into the other
   (`apps/server/static/admin/look.css`); `e2e/console-next-menu.spec.js` compares them.
 - `Input`: the field surface, the theme's control border, the `placeholder` colour.
 

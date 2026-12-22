@@ -3,12 +3,15 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", card: ".side .account > .who", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   head: "[data-sidebar=header]",
   entries: '[data-slot="sidebar-container"] nav a',
+  // The entry's own, not the sign beside the name of one that opens the classic console.
+  icon: "svg:not(.lucide-arrow-up-right)",
   card: '[data-slot="sidebar-footer"] button[aria-haspopup]',
+  help: '[data-slot="sidebar-footer"] button:not([aria-haspopup])',
   role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
   lang: "m-ai-a-console-lang",
   box: ".cf-box",
@@ -47,6 +50,8 @@ export async function menuAt(page, where, part) {
       entriesInside: entries.every((el) => rect(el).bottom <= foot),
       // Its first part: its head, which the frame leaves out, or its first entry.
       first: rect(head.getClientRects().length ? head : entries[0]).top,
+      /** Its parts' places in it: the first and last entry's and the card's. */
+      parts: [entries[0], entries.at(-1), document.querySelector(at.card)].map((el) => Math.round(rect(el).top - s.top)),
       /** What is cut off in the menu itself. */
       over: side.scrollHeight - side.clientHeight,
       // The menu, or parts of it, that scroll by themselves.
@@ -76,24 +81,27 @@ export async function expectStill(page, where) {
 }
 
 /**
- * The menu is one piece at this window size: nothing in it scrolls by itself, and scrolled down to the page's middle and end
- * its foot is at the window's bottom, the whole card in sight. `fits`: at the middle its first part is in sight too.
+ * The menu is one piece at this window size: nothing in it scrolls by itself, its parts stay at the same distance from each
+ * other at the page's top (the frame's band in sight), middle and end, and its foot is at the window's bottom, the whole card
+ * in sight. `fits`: at the middle its first part is in sight too; `atTop`: all of it is, at the page's top.
  */
-export async function expectOnePiece(page, where, { fits, label }) {
+export async function expectOnePiece(page, where, { fits, atTop, label }) {
+  let parts = null;
   for (const [name, part] of [["top", 0], ["middle", 0.5], ["end", 1]]) {
     const at = await menuAt(page, where, part);
     const said = `${label}, the page at its ${name}: ${JSON.stringify(at)}`;
     expect(at.inner, said).toBe(0);
     expect(at.over, said).toBeLessThanOrEqual(1);
     expect(at.covered, said).toEqual([]);
-    if (name === "top") continue;
+    expect(at.parts, said).toEqual((parts ??= at.parts));
+    if (name === "top" && !atTop) continue;
     // No empty strip under the menu, nor under the card in it.
     expect(Math.abs(at.gap), said).toBeLessThanOrEqual(1.5);
     expect(at.underCard, said).toBeLessThanOrEqual(12);
     expect(at.cardInside, said).toBe(true);
     expect(at.entriesInside, said).toBe(true);
     // (At the page's end the frame's footer takes the window's bottom, and the menu's top has moved on with the page.)
-    if (name === "middle") expect(at.first >= -0.5, said).toBe(fits);
+    if (name !== "end") expect(at.first >= -0.5, said).toBe(fits);
   }
 }
 
@@ -151,9 +159,11 @@ export async function expectMovesWithPage(page, where, { label }) {
   expect(steps, label).toEqual({ seen: [], more: steps.more, down: 0, up: 0, left: true, back: true });
 }
 
-/** Tab goes through every entry to the card and back, from the page's middle: what has the focus is always whole in sight. */
+/**
+ * Tab goes through every entry to the card and back, from the page's middle: what has the focus is always whole in sight. The
+ * first gets it as the page jumps there, before the page has come to rest.
+ */
 export async function expectFocusInSight(page, where, { label }) {
-  await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
   const count = await page.locator(where.entries).count();
   const focused = () =>
     page.evaluate(async () => {
@@ -162,7 +172,14 @@ export async function expectFocusInSight(page, where, { label }) {
       const r = el.getBoundingClientRect();
       return { name: el.textContent.trim(), whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, card: el.matches("summary, button[aria-haspopup]"), top: Math.round(r.top), y: Math.round(scrollY) };
     });
-  await page.locator(where.entries).first().focus();
+  await page.evaluate(() => scrollTo(0, 0));
+  // From here on the keyboard is in use.
+  await page.keyboard.press("Tab");
+  await focused();
+  await page.locator(where.entries).first().evaluate((el) => {
+    scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2);
+    el.focus();
+  });
   const seen = [await focused()];
   for (let i = 0; i < count + 3 && !seen.at(-1).card; i++) {
     await page.keyboard.press("Tab");
@@ -177,20 +194,141 @@ export async function expectFocusInSight(page, where, { label }) {
   expect(seen.filter((s) => !s.whole), label).toEqual([]);
 }
 
-/** On a phone: «Help» stands at the end of the bar at the top, however long the name before it is, with nothing past the window. */
+/**
+ * On a phone: «Help» stands at the end of the bar at the top, however long the name before it is, with nothing past the
+ * window. A name too long for one line takes a second one, inside the bar.
+ */
 export async function expectHelpAtEnd(bar, { label }) {
-  const read = () =>
-    bar.evaluate((el) => {
-      const [box, help] = [el, [...el.querySelectorAll("button")].at(-1)].map((e) => e.getBoundingClientRect());
-      // The button may take part of the bar's own blank: its icon is what stands at the end.
-      return { atEnd: help.right <= box.right && help.right >= box.right - parseFloat(getComputedStyle(el).paddingRight) - 1, over: document.documentElement.scrollWidth - innerWidth };
-    });
-  expect(await read(), label).toEqual({ atEnd: true, over: 0 });
-  await bar.evaluate((el) => {
-    // The bar's first text is the name: its buttons have none.
-    document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode().textContent = "Comune di Esempio della Val Lunga e delle Colline di Levante";
+  const read = (name) =>
+    bar.evaluate((el, name) => {
+      // The bar's first text is the name: its buttons have none.
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode();
+      if (name) text.textContent = name;
+      const [box, said, help] = [el, text.parentElement, [...el.querySelectorAll("button")].at(-1)].map((e) => e.getBoundingClientRect());
+      return {
+        // The button may take part of the bar's own blank: its icon is what stands at the end.
+        atEnd: help.right <= box.right && help.right >= box.right - parseFloat(getComputedStyle(el).paddingRight) - 1,
+        over: document.documentElement.scrollWidth - innerWidth,
+        lines: Math.round(said.height / parseFloat(getComputedStyle(text.parentElement).lineHeight)),
+        inside: said.top >= box.top && said.bottom <= box.bottom,
+      };
+    }, name);
+  expect(await read(), label).toEqual({ atEnd: true, over: 0, lines: 1, inside: true });
+  expect(await read("Comune di Esempio della Val Lunga e delle Colline di Levante"), `${label}, a long name`).toEqual({ atEnd: true, over: 0, lines: 2, inside: true });
+}
+
+/**
+ * From page to page nothing moves in the menu and in the frame's band: the places and sizes of the first and last entry, of
+ * Help, the account card and the logos, read at every frame from before each page is asked for until it is drawn.
+ * `pages`: [name, open], where open() ends once the page is drawn whole.
+ */
+export async function expectNothingMoves(page, where, pages, { label }) {
+  const start = () =>
+    page.evaluate((at) => {
+      const places = () => {
+        const entries = [...document.querySelectorAll(at.entries)];
+        return [entries[0], entries.at(-1), ...document.querySelectorAll([at.help, at.card, ".cf-band", ".cf-band img"].join())]
+          .map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 4) / 4).join(); })
+          .join(" | ");
+      };
+      const watch = (window.menuWatch = { on: true, seen: new Set() });
+      const run = () => {
+        if (!watch.on) return;
+        watch.seen.add(places());
+        requestAnimationFrame(run);
+      };
+      run();
+    }, where);
+  const stop = () => page.evaluate(() => { window.menuWatch.on = false; return [...window.menuWatch.seen]; });
+  // As painted: the window may have just changed its size.
+  await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); });
+  await start();
+  const [first] = await stop();
+  for (const [name, open] of pages) {
+    await start();
+    await open();
+    await page.waitForTimeout(150);
+    expect(await stop(), `${label}, to ${name}`).toEqual([first]);
+  }
+}
+
+/**
+ * A page that fills the window (the Inbox) stays where it is while the page scrolls for a menu taller than the window: its
+ * top and bottom edges move 0 px, the parts named in `inSight` stay in the window. In the frame the footer comes after the
+ * menu's end, and moves it up by what the footer takes.
+ */
+export async function expectPageStays(page, shown, { inSight, list, label }) {
+  const at = async (part) => {
+    await page.evaluate((p) => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * p), part);
+    return shown.evaluate(async (el, { inSight }) => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      const { top, bottom } = el.getBoundingClientRect();
+      const out = inSight.filter((s) => { const r = el.querySelector(s)?.getBoundingClientRect(); return !r || r.top < 0 || r.bottom > innerHeight; });
+      return { y: scrollY, top, bottom, out, end: document.querySelector(".side").parentElement.getBoundingClientRect().bottom, foot: document.querySelector(".cf-foot") !== null, more: document.documentElement.scrollHeight - innerHeight, window: innerHeight };
+    }, { inSight });
+  };
+  const start = await at(0);
+  expect(start.out, `${label}: in sight at the page's top`).toEqual([]);
+  expect(start.bottom, `${label}: it ends in the window`).toBeLessThanOrEqual(start.window);
+  // What the menu travels: its column goes on that much under the window's bottom.
+  const travel = Math.max(0, start.end - start.window);
+  if (!start.foot) expect(start.more, `${label}: the page scrolls for the menu alone`).toBeLessThanOrEqual(Math.ceil(travel));
+  const stays = (now, when) => {
+    const said = `${label}, ${when}: ${JSON.stringify({ start, now, travel })}`;
+    const up = Math.max(0, now.y - travel);
+    expect(Math.abs(now.top - (start.top - up)), said).toBeLessThanOrEqual(1);
+    expect(Math.abs(now.bottom - (start.bottom - up)), said).toBeLessThanOrEqual(1);
+    if (!up) expect(now.out, said).toEqual([]);
+  };
+  for (const part of [0.25, 0.5, 1]) stays(await at(part), `scrolled ${part * 100} %`);
+  if (start.more) stays(await at(Math.min(1, travel / start.more)), "at the menu's end");
+  // The wheel at the end of the list goes on to the page.
+  await at(0);
+  await shown.locator(list).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await shown.locator(list).hover();
+  for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(60); }
+  const y = await page.evaluate(() => scrollY);
+  stays(await at(start.more ? y / start.more : 0), "with the wheel at the end of the list");
+  await at(0);
+}
+
+/** A phone's Back, as Chromium tells a page of it (CloseWatcher): the browser of these tests has no such key. */
+export const watchBack = (page) =>
+  page.addInitScript(() => {
+    window.CloseWatcher = class extends window.CloseWatcher {
+      constructor(...args) {
+        super(...args);
+        window.lastWatcher = this;
+      }
+    };
   });
-  expect(await read(), `${label}, a long name`).toEqual({ atEnd: true, over: 0 });
+export const goBack = (page) => page.evaluate(() => window.lastWatcher.requestClose());
+
+/** The menu's look, light and dark: every entry's icon, the menu's ground, the entry of the page open now, one under the pointer. */
+export async function menuLook(page, where) {
+  const look = {};
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.locator(where.entries).nth(2).hover();
+    look[colorScheme] = await page.evaluate(async (at) => {
+      // Colours that change with a transition are read once it is over.
+      await new Promise((done) => setTimeout(done, 400));
+      const entry = (el) => ({ ground: getComputedStyle(el).backgroundColor, text: getComputedStyle(el).color, icon: getComputedStyle(el.querySelector(at.icon)).color });
+      const entries = [...document.querySelectorAll(at.entries)];
+      return {
+        ground: getComputedStyle(document.querySelector(at.side).parentElement).backgroundColor,
+        current: entry(entries.find((el) => el.getAttribute("aria-current") === "page")),
+        hovered: entry(entries[2]),
+        other: entry(entries[3]),
+      };
+    }, where);
+  }
+  await page.emulateMedia({ colorScheme: null, reducedMotion: null });
+  look.icons = await page.locator(where.entries).evaluateAll(
+    (els, icon) => els.map((el) => [el.querySelector("span").textContent.trim(), el.querySelector(`${icon} path`).getAttribute("d"), el.querySelector(icon).getBoundingClientRect().width]),
+    where.icon,
+  );
+  return look;
 }
 
 /** A page shorter than the menu is as tall as the menu, so all of it can be reached there too. */
@@ -248,7 +386,9 @@ export async function asPersonAnswering(page, where, role) {
 /** The account card says «Away» on the role's line: it is as tall as before, and the menu's entries stay where they were. */
 export async function expectSameCardAway(page, where, { role, set }) {
   const read = () =>
-    page.evaluate((at) => {
+    page.evaluate(async (at) => {
+      // As it is painted, a new window size included.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       const [card, side, last] = [document.querySelector(at.card), document.querySelector(at.side), [...document.querySelectorAll(at.entries)].at(-1)];
       return { card: card.getBoundingClientRect().height, needs: side.scrollHeight, last: last.getBoundingClientRect().bottom, place: card.textContent.includes("Comune di Esempio") };
     }, where);

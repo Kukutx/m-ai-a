@@ -8,7 +8,8 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  --side-w:248px;
+  /* 248 px up to text of 125 %; with larger text the menu widens with it, so its words stay whole. */
+  --side-w:max(248px,min(12.4rem,30vw));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -67,7 +68,8 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .nav-label{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);padding:var(--space-1) var(--space-2) 2px}
 .nav-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:5px var(--space-2);border-radius:var(--radius-control);color:var(--muted);cursor:pointer;font-weight:500;line-height:1.4}
 .nav-item:hover{background:var(--hover);color:var(--fg)}
-.nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg);font-weight:600}
+/* The same weight as the others: a heavier one could take a second line, and move what is under it. */
+.nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg)}
 .nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* Visitors waiting, on the Inbox item. */
 .nav-count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--count);color:var(--count-fg);font-size:.75rem;font-weight:600;line-height:20px;text-align:center}
@@ -806,11 +808,12 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}
   .mobilebar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding:8px 12px}
   /* What follows the name (the frame's logo, «Help») stands at the bar's end. */
-  .mobilebar .brand{--mark:26px;padding:0;font-size:.875rem;min-width:0;margin-inline-end:auto}
-  .mobilebar .brand-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mobilebar .brand{--mark:26px;align-items:center;padding:0;font-size:.875rem;min-width:0;margin-inline-end:auto}
+  /* A name too long for one line goes on to a second one; what does not fit in two is cut (the menu has it whole). */
+  .mobilebar .brand-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-top:0;line-height:1.2}
   .brand-preview{grid-template-columns:1fr}
   .brand-preview-side{border-right:0;border-bottom:1px solid var(--border)}
-  .mobilebar .brand .mark{border-radius:var(--radius-control)}
+  .mobilebar .brand .mark{margin-top:0;border-radius:var(--radius-control)}
   .mobilebar .btn{padding:6px}
   /* The menu in its drawer on a phone or tablet: taller rows for a finger (it scrolls there anyway). */
   .nav-item{padding-block:var(--space-2)}

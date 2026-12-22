@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -38,13 +38,39 @@ for (const frame of [true, false]) {
     for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
       const label = `${width}x${height}`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, APP, { fits, label });
+      await expectOnePiece(page, APP, { fits, atTop: height > 1000, label });
       await expectStill(page, APP);
       if (!fits) await expectMovesWithPage(page, APP, { label });
     }
     await expectFocusInSight(page, APP, { label: "1093x614" });
     await expectShortPageHoldsMenu(page, APP);
     await expectAccessible(page, { include: '[data-slot="sidebar"]' });
+  });
+}
+
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, going from page to page moves nothing in the menu and nothing in the band`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, frame);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    // The entries that open a page of this console (the others go to the classic one).
+    const links = page.locator(`${APP.entries}[href^="/console"]`);
+    const hrefs = await links.evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+    expect(hrefs.length).toBeGreaterThan(4);
+    const pages = [...hrefs, hrefs[0]].map((href) => [
+      href,
+      async () => {
+        await page.locator(`${APP.entries}[href="${href}"]`).click();
+        await expect(page.locator(`${APP.entries}[href="${href}"]`)).toHaveAttribute("aria-current", "page");
+        await expect(page.locator("main h1")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+      },
+    ]);
+    for (const [width, height] of [[1526, 780], [1366, 768], [2576, 1300]]) {
+      await page.setViewportSize({ width, height });
+      await expectNothingMoves(page, APP, pages, { label: `${width}x${height}` });
+    }
   });
 }
 
@@ -60,7 +86,7 @@ for (const frame of [true, false]) {
     for (const [width, height, fits] of [[1526, 780, false], [1366, 768, false], [1093, 614, false]]) {
       const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, APP, { fits, label });
+      await expectOnePiece(page, APP, { fits, atTop: height > 1000, label });
       if (!fits) await expectMovesWithPage(page, APP, { label });
     }
   });
@@ -75,7 +101,7 @@ for (const [role, name] of [["agent", "Operatore"], ["admin", "Amministratore"],
   });
 }
 
-test("both consoles have one menu: the same pages, in the same places", async ({ page, request }) => {
+test("both consoles have one menu: the same pages, in the same places, with the same icons and colours", async ({ page, request }) => {
   await setFrame(request, false);
   const heights = [780, 1030];
   const places = async (where) => {
@@ -88,12 +114,15 @@ test("both consoles have one menu: the same pages, in the same places", async ({
   };
   await signIn(page);
   const app = await places(APP);
+  const appLook = await menuLook(page, APP);
   // The classic console of the same server.
   await page.goto(`${origin}/admin/`);
   await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
   await page.reload();
   await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
   const classic = await places(CLASSIC);
+  const classicLook = await menuLook(page, CLASSIC);
+  expect({ ...appLook, icons: appLook.icons.filter(([name]) => name !== "Usage") }).toEqual(classicLook);
   for (const [n, height] of heights.entries()) {
     // Usage is a page of the new console alone: the entries after it start one row lower.
     const usage = app[n].findIndex(([name]) => name === "Usage");
@@ -167,13 +196,32 @@ test("with a person's own text spacing a long name goes on to a second line, who
   expect(seen[0].tall).toBeGreaterThan(seen[1].tall * 1.5);
 });
 
+test("Help covers the page up to 640 px, and is beside it in a wider window", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.setViewportSize({ width: 639, height: 800 });
+  await signIn(page);
+  await page.locator("header").getByRole("button", { name: "Help" }).click();
+  const panel = page.getByRole("complementary", { name: "Help" });
+  await expect(panel.getByLabel("Your question")).toBeFocused();
+  const root = page.locator("#root");
+  expect((await panel.boundingBox()).width).toBe(639);
+  await expect(root).toHaveAttribute("inert", "");
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(root).not.toHaveAttribute("inert");
+  expect((await panel.boundingBox()).width).toBeLessThan(640);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
   test("the menu opens with the focus on the page open now, and its rows are tall enough for a finger", async ({ page, request }) => {
     await setFrame(request, false);
     await signIn(page);
-    await page.getByRole("button", { name: "Open the menu" }).click();
+    const button = page.getByRole("button", { name: "Open the menu" });
+    const { width, height } = await button.boundingBox();
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+    await expect(button.locator("svg path")).toHaveAttribute("d", "M4 5h16M4 12h16M4 19h16");
+    await button.click();
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("link", { name: "Overview" })).toBeFocused();
     const rows = await drawer.locator('[data-slot="sidebar-menu-button"]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
@@ -189,6 +237,42 @@ test.describe("on a phone", () => {
       await expectHelpAtEnd(page.locator("header", { has: page.getByRole("button", { name: "Open the menu" }) }), { label: "phone" });
     });
   }
+
+  test("the bar at the top is the classic console's: the menu's button, the name and Help in the same places", async ({ page, request }) => {
+    await setFrame(request, false);
+    const places = (bar) =>
+      bar.evaluate((el) => {
+        const [first, ...others] = [...el.querySelectorAll("svg")].map((svg) => svg.getBoundingClientRect());
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode();
+        const name = document.createRange();
+        name.selectNodeContents(text);
+        return { menu: first.left, size: first.width, name: name.getBoundingClientRect().left, help: others.at(-1).right, helpSize: others.at(-1).width };
+      });
+    await signIn(page);
+    const app = await places(page.locator("header", { has: page.getByRole("button", { name: "Open the menu" }) }));
+    await page.goto(`${origin}/admin/`);
+    await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
+    await page.reload();
+    await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
+    const classic = await places(page.locator(".mobilebar"));
+    for (const part of Object.keys(classic)) expect(Math.abs(app[part] - classic[part]), `${part}: ${JSON.stringify({ app, classic })}`).toBeLessThanOrEqual(1);
+  });
+
+  test("the phone's Back closes the menu, and the page stays", async ({ page, request }) => {
+    await setFrame(request, false);
+    await watchBack(page);
+    await signIn(page);
+    const { href } = new URL(page.url());
+    const button = page.getByRole("button", { name: "Open the menu" });
+    for (let i = 0; i < 2; i++) {
+      await button.click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await goBack(page);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(button).toBeFocused();
+    }
+    expect(page.url()).toBe(href);
+  });
 
   test("Help covers the page, from the menu and from the bar at the top", async ({ page, request }) => {
     await setFrame(request, false);

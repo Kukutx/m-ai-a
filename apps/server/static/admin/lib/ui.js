@@ -7,6 +7,7 @@ import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange,
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
+import { MENU_ICONS } from "./tokens.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -2091,31 +2092,13 @@ export function copyButton(text) {
 }
 
 
-// Line icons (24×24, drawn with the current text color).
+// Line icons (24×24, drawn with the current text color): the menu's pages, «Help» and the phone's menu button, drawn once for
+// both consoles (packages/tokens/src/icons.ts), then this console's own.
 const ICONS = {
-  overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
-  inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
-  hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
-  teams: "M3 21h18M5 21V7l7-4 7 4v14M10 21v-4h4v4M9 10h2M13 10h2M9 13.5h2M13 13.5h2",
-  conversations: "M4 5h16v11H9.5L5 20v-4H4z",
-  insights: "M5 20V11M12 20V4M19 20v-6",
+  ...MENU_ICONS,
+  // Under this name the assistants' work (a draft with AI); their page has the robot.
+  robot: MENU_ICONS.assistants,
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
-  knowledge: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3",
-  actions: "M13 2L4.5 13.5H11L10 22l8.5-11.5H12z",
-  playbooks: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
-  models: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
-  mcp: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-  widgets: "M3 5h18v14H3zM3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2",
-  channels: "M7 3h10v18H7zM11 17.5h2M10 6h4",
-  evals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
-  webhooks: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  team: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21a6.5 6.5 0 0 1 13 0M16 3.3a4 4 0 0 1 0 7.4M18 14.2a6.5 6.5 0 0 1 3.5 6.8",
-  // The same drawings as in the new console's menu (1.0.56): a written scroll (not a second clock beside the operator
-  // hours), a gear (not lines like the playbooks') and the assistants' robot.
-  audit: "M10 8.2h5M10 12h5M4.4 3.5H17a2 2 0 0 1 2 2v11.7M8.6 20.5H19a2.2 2.2 0 0 0 2.2-2.2v-1.1H10.8v1.1a2.2 2.2 0 0 1-4.4 0V5.5a2 2 0 1 0-4 0v2.2h4",
-  settings: "M10.4 5.2L10.6 2.7L13.4 2.7L13.6 5.2L15.7 6.1L17.6 4.4L19.6 6.4L17.9 8.3L18.8 10.4L21.3 10.6L21.3 13.4L18.8 13.6L17.9 15.7L19.6 17.6L17.6 19.6L15.7 17.9L13.6 18.8L13.4 21.3L10.6 21.3L10.4 18.8L8.3 17.9L6.4 19.6L4.4 17.6L6.1 15.7L5.2 13.6L2.7 13.4L2.7 10.6L5.2 10.4L6.1 8.3L4.4 6.4L6.4 4.4L8.3 6.1zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-  robot: "M12 8V4H8.5M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M9 13v2M15 13v2",
-  menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
   // Alerts on this computer (1.0.55): on and off.
   bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",

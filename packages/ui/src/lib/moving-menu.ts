@@ -11,8 +11,8 @@
 /** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
 const REST = 200
 
-/** `menu` is the only child of its column; `lead` tells the blank above its first entry, which may stay out of the window. */
-export function moveWithPage(menu: HTMLElement, lead: () => number): () => void {
+/** `menu` is the only child of its column. */
+export function moveWithPage(menu: HTMLElement): () => void {
   const column = menu.parentElement!
   const stop = new AbortController()
   const { signal } = stop
@@ -43,7 +43,7 @@ export function moveWithPage(menu: HTMLElement, lead: () => number): () => void 
   }
   const measure = () => {
     const { height } = menu.getBoundingClientRect()
-    moves = height > window.innerHeight + lead() + 0.5
+    moves = height > window.innerHeight + 0.5
     column.style.setProperty("--menu-h", `${height}px`)
     column.toggleAttribute("data-moves", moves)
     note(0)
@@ -61,8 +61,17 @@ export function moveWithPage(menu: HTMLElement, lead: () => number): () => void 
     { passive: true, signal }
   )
   window.addEventListener("scrollend", () => note(0), { signal })
-  // Before the focus moves: the browser scrolls to the entry from where the menu rests.
-  document.addEventListener("keydown", (event) => event.key === "Tab" && note(0), { signal })
+  // The keyboard on an entry while the page still moves: the browser brings it in sight from the place noted last, which may
+  // be short of the menu's own.
+  menu.addEventListener(
+    "focusin",
+    ({ target }) => {
+      if (!moves || !(target instanceof Element) || !target.matches(":focus-visible")) return
+      note(0)
+      target.scrollIntoView({ block: "nearest" })
+    },
+    { signal }
+  )
   window.addEventListener("resize", measure, { signal })
   const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
   sizes?.observe(menu)

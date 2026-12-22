@@ -27,9 +27,10 @@ html[data-console-frame] {
   --cf-surface: var(--bg, var(--background));
   /* The page around the box: the theme's surface with a trace of the band's colour, under the picture. */
   --cf-page: color-mix(in srgb, var(--cf-band) 8%, var(--cf-surface));
-  /* The height the band, the gaps and the box's border take from the window: a page that fills the window's height
-     (the Inbox) subtracts it, and loses nothing to the footer, which comes after it. */
-  --cf-top: calc(var(--cf-band-h) + 2 * var(--cf-gap) + 2px);
+  /* What the band, the gap under it and the box's border take from the window. The box goes on to the window's bottom on
+     every page, and the footer comes after it. The side menu and a page that fills the window (the Inbox) leave this out of
+     their height, so they are the same on every page and nothing in the menu moves as the band goes. */
+  --cf-top: calc(var(--cf-band-h) + var(--cf-gap) + 1px);
 }
 /* From 1280 px the picture shows around the box as a frame of its own, not as a thin border: wider gutters. */
 @media (min-width: 80rem) {
@@ -123,7 +124,7 @@ html[data-console-frame] .cf-box {
   border-radius: var(--cf-radius);
   box-shadow: var(--shadow-xl);
   overflow: clip;
-  min-height: calc(100dvh - var(--cf-top));
+  min-height: calc(100dvh - var(--cf-top) + 2px); /* its borders */
 }
 
 /* ---- the footer */

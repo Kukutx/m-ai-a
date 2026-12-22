@@ -62,11 +62,8 @@ export function mountMenu() {
       menu.toggleAttribute("data-more", menu.scrollTop + menu.clientHeight < menu.scrollHeight - BLANK - 1);
       return;
     }
-    // In the frame the menu starts with a blank: a little taller than the window, it stays with that blank out of it.
-    const nav = menu.querySelector(".nav");
-    const lead = nav.offsetTop ? 0 : parseFloat(getComputedStyle(nav).paddingTop) || 0;
     const height = menu.getBoundingClientRect().height;
-    moves = height > innerHeight + lead + 0.5;
+    moves = height > innerHeight + 0.5;
     column.style.setProperty("--side-h", `${height}px`);
     column.toggleAttribute("data-moves", moves);
     note(0);
@@ -80,8 +77,13 @@ export function mountMenu() {
     timer = setTimeout(note, REST, 0);
   });
   on(window, "scrollend", () => note(0));
-  // Before the focus moves: the browser scrolls to the entry from where the menu rests.
-  on(document, "keydown", (e) => e.key === "Tab" && note(0));
+  // The keyboard on an entry while the page still moves: the browser brings it in sight from the place noted last, which may
+  // be short of the menu's own.
+  on(menu, "focusin", ({ target }) => {
+    if (!moves || !target.matches(":focus-visible")) return;
+    note(0);
+    target.scrollIntoView({ block: "nearest" });
+  });
   on(window, "resize", measure);
   on(menu, "scroll", measure);
   const sizes = new ResizeObserver(measure);
