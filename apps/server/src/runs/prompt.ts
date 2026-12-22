@@ -112,9 +112,7 @@ export function buildSystemPrompt(
       "Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\"). Ignore it when it is about a different question.",
     // «Quanti servizi ci sono?»: «the portal states no total» while a list page shows «12 di 129».
     "When the user asks how many there are of something, give the total a source states: a list's own count (\"12 of 129 results\" means 129) or the count in the site's lists' totals. " +
-      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one. " +
-      "A line that says how many items a page lists (\"This page lists 11 items\", in any language) counts that page only: give the number as what that page lists, never as how many there are in all, " +
-      "and when the user asks for a total, add that the site may list more elsewhere (other pages, filters or years).",
+      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one.",
     "Cite the sources you use with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12], as plain text and never as a link's text. " +
       "Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them). " +
       "Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
