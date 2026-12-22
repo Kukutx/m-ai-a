@@ -6,7 +6,7 @@
 // even where the browser's worker shows the same by push, with the same tag (one notification), so an alert never
 // depends on the push service alone. Open tabs share one check: the last answer is kept in localStorage, and a tab
 // asks the server only when it is old.
-import { alertsOn, answers, showAlert } from "./alerts.js";
+import { alertsOn, answers, saidAgo, showAlert } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { followEvents } from "./follow.js";
@@ -150,14 +150,16 @@ function saidElsewhere(alert) {
 /**
  * Says that a request came (`request`) or that a visitor wrote in one the person handles (`message`): the sound when on;
  * a notification when alerts are on here and no tab of this person is in front or shows the request; words for a screen
- * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `asked`: another tab
- * handed it to this one, in front.
+ * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `key`: what it is
+ * about, as the server's push names it (inbox/alerts.ts, `event`): said by a push before, it neither shows nor sounds
+ * again here (the sound still goes with a push that came just now). `asked`: another tab handed it to this one, in front.
  */
 async function alertHere(kind, conversationId, widgetId, key, asked = false) {
   if (!answers()) return;
   if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere({ kind, conversationId, widgetId, key }))) return;
   if (!firstToAlert(key)) return;
-  if (alertSettings().sound) chime();
+  const ago = await saidAgo(key);
+  if (alertSettings().sound && (ago === null || ago < 10_000)) chime();
   const title = kind === "message" ? tx("New message in a request") : tx("New request");
   const site = widgetId ? await siteName(widgetId) : "";
   const front = inFront();
@@ -165,7 +167,7 @@ async function alertHere(kind, conversationId, widgetId, key, asked = false) {
     if (front) announce([title, site].filter(Boolean).join(": "));
     return;
   }
-  await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind });
+  if (ago === null) await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind, event: key });
 }
 
 /** A waiting request as alerts tell it apart (1.0.55): moved to another group, it is new to that group's people. */
@@ -182,7 +184,7 @@ export const freshRequests = (items, prev) => {
 };
 
 function announceNew(fresh) {
-  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${requestKey(c)}:${c.waitingSince ?? ""}`);
+  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${requestKey(c)}:${c.assignment ?? c.waitingSince ?? ""}`);
 }
 
 let running = null;
@@ -237,7 +239,7 @@ let soon = null;
  * what it keeps by the others (`told`); a visitor's message to this person said at once.
  */
 function changed(e, told = false) {
-  if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.conversationId}:${e.id ?? Date.now()}`);
+  if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.messageId ?? `${e.conversationId}:${e.id ?? Date.now()}`}`);
   clearTimeout(soon);
   soon = setTimeout(() => check(!told), told ? 1500 : 400);
 }

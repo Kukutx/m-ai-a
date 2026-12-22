@@ -144,19 +144,39 @@ export function refreshPush() {
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
 
 /**
- * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
- * same request shows once whichever comes first (a second one of the same kind within 20 s is left out); else as a
+ * How long ago this browser said the event, by a push shown by its worker (which remembers, sw.js) or in a tab, in
+ * milliseconds; null when not, or without a worker. It counts as said from now on: a push that comes later is silent.
+ */
+export async function saidAgo(event) {
+  const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE).catch(() => null) : null;
+  if (!reg?.active) return null;
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    // A worker of before 1.0.56, about to be replaced, answers nothing.
+    const timer = setTimeout(() => resolve(null), 1000);
+    port1.onmessage = (e) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(e.data?.ago ?? null);
+    };
+    reg.active.postMessage({ type: "m-ai-a-said", event }, [port2]);
+  });
+}
+
+/**
+ * Shows an alert on this computer, of an `event` not said here before (saidAgo): through the worker when registered,
+ * with the tag the worker's push uses, so a request has one notification (several messages in a row: one in 20 s); else as a
  * notification of this page. A click opens the request. Never with what anyone wrote: `title` and `body` are fixed
  * words and a site's name.
  */
-export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request" } = {}) {
+export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
   const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
   const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
-      const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
-      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), who: ownerId() } });
+      const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000 && (kind === "message" || !event || !n.data.event));
+      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), who: ownerId(), event } });
       return true;
     }
   } catch {}

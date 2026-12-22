@@ -417,6 +417,58 @@ test("the browser's worker shows a push with no console tab open, controls no pa
   expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
 });
 
+test("a push of what the console's tab said already stays silent, however late it comes, and does not come back once closed; another event sounds", async ({ page, context, request, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon/);
+  const cdp = await context.newCDPSession(page);
+  const registrations = [];
+  cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => registrations.push(...e.registrations));
+  await cdp.send("ServiceWorker.enable");
+  await prepare(page);
+  await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const v = await visitor(page);
+  await page.evaluate(() => window.__background(true));
+  expect(await asksForPerson(page, v)).toBe(200);
+  /** What is on screen for this request, with whether it sounded. */
+  const shown = () =>
+    page.evaluate(async (scope) => {
+      const reg = await navigator.serviceWorker.getRegistration(scope);
+      return (await reg.getNotifications()).map((n) => ({ tag: n.tag, silent: n.silent === true, renotify: n.renotify, event: n.data?.event }));
+    }, SCOPE);
+  // The tab in the background says it, naming the request as the server's push does (operatorAlerts.test.ts).
+  const { assignment, team } = await (await request.get(`/v1/admin/conversations/${v.id}`, { headers: { authorization: `Bearer ${seed().adminKey}` } })).json();
+  const event = `request:${v.id}:${team?.id ?? ""}:${assignment}`;
+  await expect.poll(shown, { timeout: 10_000 }).toEqual([{ tag: `m-ai-a-${v.id}`, silent: false, renotify: true, event }]);
+
+  // The push of the same request, tried again a minute and a half later, with no console page open.
+  await page.goto("/healthz");
+  const worker = context.serviceWorkers().find((w) => w.url().endsWith("/admin/alerts/sw.js"));
+  await worker.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 90_000;
+  });
+  const registrationId = registrations.find((r) => r.scopeURL.endsWith(SCOPE) && !r.isDeleted).registrationId;
+  const push = (about) =>
+    cdp.send("ServiceWorker.deliverPushMessage", {
+      origin: new URL(baseURL).origin,
+      registrationId,
+      data: JSON.stringify({ v: 1, kind: "request", title: "New request", body: "Test site", conversationId: v.id, view: "waiting", event: about }),
+    });
+  await push(event);
+  await expect.poll(shown, { timeout: 10_000 }).toEqual([{ tag: `m-ai-a-${v.id}`, silent: true, renotify: false, event }]);
+  // Closed by the person: once more, nothing comes back. Handed to another group, it is new there: that sounds.
+  await page.evaluate(async (scope) => {
+    for (const n of await (await navigator.serviceWorker.getRegistration(scope)).getNotifications()) n.close();
+  }, SCOPE);
+  await push(event);
+  await page.waitForTimeout(1500);
+  expect(await shown()).toEqual([]);
+  const moved = `request:${v.id}:team_other:${assignment}`;
+  await push(moved);
+  await expect.poll(shown, { timeout: 10_000 }).toEqual([{ tag: `m-ai-a-${v.id}`, silent: false, renotify: true, event: moved }]);
+});
+
 test("a click on a notification goes to the tab of the person it is for, not to the one in front where someone else is", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["notifications"], { origin: baseURL });
   await prepare(page);
