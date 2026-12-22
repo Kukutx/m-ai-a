@@ -125,15 +125,14 @@ test("Save keeps its place whether or not something changed, and each tick box's
   );
   expect(gaps.length).toBeGreaterThan(1);
   expect(Math.max(...gaps), "under a text of one line as of two").toBeLessThanOrEqual(5);
-  // A finger still has 44 px around the text: just above it is the box's too.
-  const hinted = form.locator(".fm-check:has(> .check-hint)").last();
-  const text = hinted.locator(".fm-check-text");
+  // A finger still has 44 px: the space above the text and under it is the box's too.
+  const text = form.locator(".fm-check:has(> .check-hint) .fm-check-text").last();
   await text.scrollIntoViewIfNeeded();
-  const box = await text.boundingBox();
-  const tick = hinted.locator('input[type="checkbox"]');
-  const was = await tick.isChecked();
-  await page.touchscreen.tap(box.x + 20, box.y - 8);
-  expect(await tick.isChecked()).toBe(!was);
+  const reached = await text.evaluate((el) => {
+    const { left, top, bottom } = el.getBoundingClientRect();
+    return [-21, 21].map((far) => el.closest("label").contains(document.elementFromPoint(left + 20, (top + bottom) / 2 + far)));
+  });
+  expect(reached).toEqual([true, true]);
 });
 
 test("a card that could not be read opens with its error; the browser's search opens the card that has the words", async ({ page }) => {
