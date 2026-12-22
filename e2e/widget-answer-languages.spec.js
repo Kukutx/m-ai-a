@@ -17,7 +17,7 @@ test("the widget editor saves the answer languages, the main language first", as
   const saved = async () => (await (await page.request.get(`/v1/admin/widgets/${widget.id}`, { headers })).json()).answerLanguages;
   const edit = async () => {
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-    const dialog = page.getByRole("dialog", { name: `Edit ${name}` });
+    const dialog = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     await openCategory(page, "Texts for visitors");
     return { dialog, group: dialog.getByRole("group", { name: "Answer languages" }) };
   };
@@ -26,7 +26,7 @@ test("the widget editor saves the answer languages, the main language first", as
     await dialog.getByRole("button", { name: "Save" }).click();
     await checked;
     // What the widget still needs shows after a save while something blocks it (a privacy notice): closed, as a person would.
-    const readiness = page.getByRole("dialog", { name: `Readiness of ${name}` });
+    const readiness = page.getByRole("dialog", { name: `Readiness check: ${name}` });
     await readiness.waitFor({ timeout: 2000 }).then(() => readiness.getByRole("button", { name: "Close" }).first().click(), () => null);
     await expect(page.locator("dialog[open]")).toHaveCount(0);
   };
