@@ -5,7 +5,7 @@
 // with push (where the server and the browser offer it) the browser's worker (alerts/sw.js) says it also while every
 // console tab is closed, for as long as this sign-in lasts. Both show one notification per request (the same tag).
 // Opening the console again on another day registers the computer again with the new sign-in, without asking.
-import { allowed, me } from "./auth.js";
+import { allowed, askToSignInAgain, me } from "./auth.js";
 import { LANG, tx } from "./i18n.js";
 import { identitySignal, onIdentityChange } from "./session.js";
 import { api, fmtDate, h, signedInHere } from "./ui.js";
@@ -145,18 +145,21 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 
 /**
  * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
- * same request shows once whichever comes first (a second one of the same kind within 20 s is left out); else as a
- * notification of this page. A click opens the request. Never with what anyone wrote: `title` and `body` are fixed
- * words and a site's name.
+ * same request shows once whichever comes first (the same `event` still on screen is left out, as the worker does; so
+ * are several messages in a row within 20 s); else as a notification of this page. A click opens the request. Never with
+ * what anyone wrote: `title` and `body` are fixed words and a site's name.
  */
-export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request" } = {}) {
+export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
   const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
   const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
-      const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
-      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now() } });
+      const who = ownerId();
+      const same = ({ data: d }) => event && d?.event === event && d.who === who;
+      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const shown = (await reg.getNotifications({ tag })).some((n) => same(n) || recent(n));
+      if (!shown) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), event, who } });
       return true;
     }
   } catch {}
@@ -164,7 +167,7 @@ export async function showAlert(title, { body = "", conversationId = "", view = 
     const n = new Notification(title, { body, tag });
     n.onclick = () => {
       window.focus();
-      location.hash = hash;
+      openAlert(hash);
       n.close();
     };
     return true;
@@ -256,17 +259,44 @@ export async function testAlert() {
   return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this computer.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
 }
 
-// A click on a notification shown by the worker, with a console tab open: that tab goes to the request. The browser
-// replaced or ended this computer's subscription (the worker says so): registered again at once.
+/**
+ * What this tab answers when the worker asks whether an alert for `who` is its person's (none: a push of a server before
+ * 1.0.56, for whoever this browser's subscription carries): "mine" when that person is signed in here, "out" when nobody
+ * is, "other" when someone else is.
+ */
+function whose(who) {
+  if (!me) return "out";
+  let owner = who;
+  try {
+    owner ||= localStorage.getItem(OWNER);
+  } catch {}
+  if (owner && owner !== ownerId()) return "other";
+  return signedInHere() ? "mine" : "out";
+}
+
+/** Opens an alert's request, from a click on it. One this tab shows already stays as it is, with the reply being written. */
+function openAlert(hash) {
+  const request = (at) => (at.startsWith("#/inbox?") ? new URLSearchParams(at.slice(8)).get("c") : null);
+  if (!request(hash) || request(hash) !== request(location.hash)) location.hash = hash;
+  else if (!signedInHere()) askToSignInAgain();
+}
+
+// A click on a notification shown by the worker, with a console tab open: the worker asks each tab whose it is, and the
+// one it picks goes to the request. The browser replaced or ended this computer's subscription (the worker says so):
+// registered again at once.
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.type === "m-ai-a-whose") {
+      e.ports[0]?.postMessage({ tab: whose(e.data.who) });
+      return;
+    }
     if (e.data?.type === "m-ai-a-push-changed") {
       checkedAt = 0;
       if (alertsOn() && signedInHere()) void connectPush();
       return;
     }
     const hash = e.data?.type === "m-ai-a-open" ? e.data.hash : null;
-    if (typeof hash === "string" && /^#\/inbox(?:\?[\w=&%.-]*)?$/.test(hash)) location.hash = hash;
+    if (typeof hash === "string" && /^#\/inbox(?:\?[\w=&%.-]*)?$/.test(hash)) openAlert(hash);
   });
 }
 

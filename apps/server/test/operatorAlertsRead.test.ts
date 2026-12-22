@@ -6,7 +6,7 @@
  */
 import { createECDH, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { deliverOperatorAlert, forgetPushKeys, pushKeys, type AlertDeps } from "../src/inbox/alerts.js";
+import { deliverOperatorAlert, pushKeys, type AlertDeps } from "../src/inbox/alerts.js";
 import { createLogger } from "../src/lib/log.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -64,7 +64,6 @@ describe.skipIf(!DB)("alerts about a message already read (postgres)", () => {
   beforeAll(async () => {
     t = await consoleApp(DB!);
     deps = { sql: t.sql, log: createLogger("silent"), cfg: t.s.cfg, key: t.s.secretsKey, send: async (sub) => (pushed.push(sub.endpoint.split("/").at(-1)!), 201) };
-    forgetPushKeys();
     await pushKeys(deps, { make: true });
     const a = (await t.admin("POST", "/assistants", { name: "Help", handoff: { enabled: true, message: "A person will join.", url: null, label: null }, followUps: false, queryRewrite: false })).body;
     widgetId = (await t.admin("POST", "/widgets", { assistantId: a.id, name: "Shop", allowedOrigins: [ORIGIN] })).body.widget.id;
@@ -75,7 +74,6 @@ describe.skipIf(!DB)("alerts about a message already read (postgres)", () => {
       expect((await t.call(who.token, "PUT", "/me/alerts/device", { subscription: subscription(name), language: "en" })).status).toBe(200);
   });
   afterAll(async () => {
-    forgetPushKeys();
     await t?.close();
   });
   beforeEach(() => {
