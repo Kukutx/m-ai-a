@@ -438,11 +438,11 @@ export async function inbox(main) {
     if (team && !everyTeam) p.set("team", team);
     return p.toString();
   };
-  // The counts beside the views; with only the caller's groups shown, how many wait in all of them too (`everywhere`).
+  // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`).
   const readCounts = async () => {
     const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`).catch(() => null);
     const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
-    return own && { ...own, everywhere: all?.waiting ?? null };
+    return own && { ...own, everywhere: all };
   };
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
   // Where «← Inbox» on Quick replies goes back to: this list, with its view, channel and open request.
@@ -553,7 +553,7 @@ export async function inbox(main) {
           onclick: () => keepTeam(v),
         },
         h("span", { class: "ib-view-name", text: label }),
-        v ? null : siteCount(from?.everywhere),
+        v ? null : siteCount(from?.everywhere?.waiting),
       ),
     );
   const rail = h(
@@ -600,19 +600,25 @@ export async function inbox(main) {
       : view.id === "unanswered"
         ? tx("Every request has been taken within {0} hours.", fmtNumber(hours))
         : tx("Nothing here.");
-  // Nobody waits for the caller's groups (1.0.56) while others wait elsewhere: said, with the way there.
-  const nobody = team === "mine" && view.id === "waiting" && !filtered;
+  // Nobody waits for the caller's groups (1.0.56), or nobody for that long, while others do elsewhere: said, with the way there.
+  const nobody = team === "mine" && !filtered && (view.id === "waiting" || view.id === "unanswered");
+  const offices = me?.teams?.label === "offices";
+  const nobodyText = () =>
+    view.id === "waiting"
+      ? offices ? tx("Nobody is waiting for your offices.") : tx("Nobody is waiting for your groups.")
+      : offices ? tx("Nobody has been waiting over {0} h for your offices.", fmtNumber(hours)) : tx("Nobody has been waiting over {0} h for your groups.", fmtNumber(hours));
   const others = nobody ? h("a", { class: "btn", href: hrefOf({ team: "" }), onclick: () => keepTeam("") }) : null;
-  const drawOthers = (n) => {
+  const drawOthers = (from) => {
     if (!others) return;
+    const n = from?.everywhere && countOf(view, from.everywhere);
     others.hidden = !n;
     others.textContent = `${teamWords().all} (${fmtNumber(n ?? 0)})`;
   };
-  drawOthers(counts?.everywhere);
+  drawOthers(counts);
   const empty = h(
     "p",
     { class: "ib-empty" },
-    h("span", { text: !nobody ? emptyText : me.teams.label === "offices" ? tx("Nobody is waiting for your offices.") : tx("Nobody is waiting for your groups.") }),
+    h("span", { text: nobody ? nobodyText() : emptyText }),
     others,
   );
   const more = h("button", { class: "btn ghost", type: "button", style: "margin:8px auto;display:flex", text: tx("Load more"), hidden: true });
@@ -1181,7 +1187,7 @@ export async function inbox(main) {
   // Refresh the queue and the counts while the page is open, without redrawing what someone is using.
   const stateOf = (c) => JSON.stringify([c.mode ?? null, c.assignee?.id ?? null, c.assignee?.name ?? null, c.handoffRequestedAt ?? null, c.handoffResolvedAt ?? null, c.handoffReleasedAt ?? null, c.handoffEnded ?? null]);
   let stale = null;
-  let lastWaiting = counts?.everywhere ?? counts?.waiting;
+  let lastWaiting = (counts?.everywhere ?? counts)?.waiting;
   /**
    * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
    * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
@@ -1249,14 +1255,14 @@ export async function inbox(main) {
         rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
         const all = rail.querySelector('[data-team="all"]');
         all?.querySelector(".ib-count")?.remove();
-        all?.append(...present([siteCount(now.everywhere)]));
-        drawOthers(now.everywhere);
+        all?.append(...present([siteCount(now.everywhere?.waiting)]));
+        drawOthers(now);
         if (!inPanel.matches && rail.scrollHeight > rail.clientHeight) fitChannels();
         const m = countOf(view, now);
         listCount.hidden = m === null || m === undefined;
         listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
         // The menu's number and the tab's title, asked again as soon as the number waiting changed.
-        const waiting = now.everywhere ?? now.waiting;
+        const { waiting } = now.everywhere ?? now;
         if (waiting !== lastWaiting) checkWaitingNow();
         lastWaiting = waiting;
       }

@@ -4,6 +4,10 @@
   the general queue; «All groups» is one press away and says how many wait in all. The last choice is kept in that
   browser. Someone without a group sees everything, as before, and a request of another group still opens from its
   address or an alert. `GET /v1/admin/me` gives `teams.mine`, how many groups the caller belongs to.
+- **«My groups» leaves out nothing one would miss.** `team=mine` (the list, the counts and `waitingBySite`) also has the
+  requests the caller handles, whatever their group, and those of a group where nobody may answer, which already
+  alerted everybody; never one of a site the person does not work on. When nobody waits for one's groups, or nobody for
+  long enough to be in «Unanswered», the page says so of one's groups and offers «All groups» with their number.
 - **The Inbox fits the window.** With the installation's frame on or off, the page itself no longer scrolls: only the
   list and the open conversation do, each with a thin bar that takes no room from the text. The installation's footer is
   one line there, and in a window up to 760 px high (950 with text at 125 %) the page's title gives its room to the conversation (the menu and the
@@ -47,7 +51,8 @@
 
 - **Le Richieste all'operatore si aprono sui propri uffici.** Chi fa parte di almeno un ufficio vede subito le
   richieste dei suoi e quelle della coda generale; **Tutti gli uffici** è a un clic e dice quante persone attendono in
-  tutto. L'ultima scelta resta in quel browser.
+  tutto. L'ultima scelta resta in quel browser. Restano sempre in vista anche le richieste che si sono prese in carico,
+  di qualunque ufficio siano, e quelle di un ufficio in cui nessuno può rispondere.
 - **Le Richieste all'operatore stanno intere nella finestra.** Scorrono solo l'elenco e la conversazione, ognuno con una
   barra sottile, e la colonna di sinistra mostra sempre anche le sue ultime voci. Se i canali sono molti, restano in
   vista quelli con richieste in attesa; gli altri sono in **Altri canali**.

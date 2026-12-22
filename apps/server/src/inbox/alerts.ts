@@ -21,7 +21,7 @@ import type { Sql } from "../db/pool.js";
 import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
-import { eligible, eligibleUsers } from "./eligible.js";
+import { eligible, eligibleUsers, nobodyInGroup } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -63,9 +63,7 @@ export const alertedOf = (sql: Tx): Fragment =>
   sql`${eligible(sql, "u", sql`c.widget_id`)}
     AND (c.team_id IS NULL
       OR u.id IN (SELECT m.user_id FROM team_members m WHERE m.tenant_id = c.tenant_id AND m.team_id = c.team_id)
-      OR NOT EXISTS (
-        SELECT 1 FROM console_users u JOIN team_members m ON m.user_id = u.id AND m.tenant_id = c.tenant_id AND m.team_id = c.team_id
-        WHERE u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id`)}))` as Fragment;
+      OR ${nobodyInGroup(sql)})` as Fragment;
 
 /**
  * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's

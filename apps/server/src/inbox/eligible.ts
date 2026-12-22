@@ -1,8 +1,8 @@
 /**
- * Who may answer a request (1.0.55): the one rule for the alerts, a group's presence (what the widget and the card say)
- * and the office e-mail. An enabled console user whose role has every permission asked (by default, answering visitors)
- * and who works on the request's site: every site, or a limit that includes it (for the roles a limit applies to, see
- * scopable). Without a site (the console's own lists of groups): any site.
+ * Who may answer a request (1.0.55): the one rule for the alerts, a group's presence (what the widget and the card say),
+ * the office e-mail and the Inbox of one's own groups. An enabled console user whose role has every permission asked (by
+ * default, answering visitors) and who works on the request's site: every site, or a limit that includes it (for the
+ * roles a limit applies to, see scopable). Without a site (the console's own lists of groups): any site.
  */
 import type postgres from "postgres";
 import { ROLE_PERMISSIONS, type Permission, type Role } from "@m-ai-a/protocol";
@@ -30,6 +30,16 @@ export function eligible(sql: Tx, u: "u", site: string | Fragment | null, permis
   const within = site === null ? sql`` : sql`AND (NOT (${a}.role = ANY(${scoped})) OR ${a}.widget_scope IS NULL OR ${site} = ANY(${a}.widget_scope))`;
   return sql`(NOT ${a}.disabled AND ${a}.role = ANY(${roles}) ${within})` as Fragment;
 }
+
+/**
+ * Nobody of the request's group may answer it (no members, or none left who may on its site): the request is then
+ * everybody's, in the alerts (alertedOf) and in the Inbox of one's own groups (conversationWhere). A condition on `c`, a
+ * request or a pair of group and site: its tenant_id, widget_id and team_id.
+ */
+export const nobodyInGroup = (sql: Tx): Fragment =>
+  sql`NOT EXISTS (
+    SELECT 1 FROM console_users u JOIN team_members m ON m.user_id = u.id AND m.tenant_id = c.tenant_id AND m.team_id = c.team_id
+    WHERE u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id` as Fragment)})` as Fragment;
 
 /**
  * The console users who may answer a request of `conv` (eligible), by id. `team`: only that group's members among them;

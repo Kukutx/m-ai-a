@@ -2906,6 +2906,8 @@
 "More channels ({0})": "Altri canali ({0})",
 "Nobody is waiting for your groups.": "Nessuno in attesa nei tuoi gruppi.",
 "Nobody is waiting for your offices.": "Nessuno in attesa nei tuoi uffici.",
+"Nobody has been waiting over {0} h for your groups.": "Nessuno in attesa da oltre {0} h nei tuoi gruppi.",
+"Nobody has been waiting over {0} h for your offices.": "Nessuno in attesa da oltre {0} h nei tuoi uffici.",
 "Nobody is waiting. Requests appear here as soon as someone asks for a person.": "Nessuno in attesa. Le richieste compaiono qui appena qualcuno chiede di parlare con una persona.",
 "The assistant answers again and the request goes back to Waiting, for a colleague to pick up.": "L'assistente torna a rispondere e la richiesta torna in attesa, per un collega.",
 "Write a reply…  Type / for quick replies": "Scrivi una risposta…  Digita / per le risposte rapide",

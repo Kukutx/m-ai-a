@@ -2906,6 +2906,8 @@
 "More channels ({0})": "更多渠道（{0}）",
 "Nobody is waiting for your groups.": "你的小组目前没有等待中的请求。",
 "Nobody is waiting for your offices.": "你的部门目前没有等待中的请求。",
+"Nobody has been waiting over {0} h for your groups.": "你的小组目前没有等待超过 {0} 小时的请求。",
+"Nobody has been waiting over {0} h for your offices.": "你的部门目前没有等待超过 {0} 小时的请求。",
 "Nobody is waiting. Requests appear here as soon as someone asks for a person.": "没有人在等待。一有人请求人工，就会出现在这里。",
 "The assistant answers again and the request goes back to Waiting, for a colleague to pick up.": "助手重新回复，请求回到等待中，由同事接手。",
 "Write a reply…  Type / for quick replies": "写下回复……  输入 / 使用快捷回复",

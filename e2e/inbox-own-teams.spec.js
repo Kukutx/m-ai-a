@@ -1,35 +1,45 @@
 // The Inbox opens on one's own offices (1.0.56): someone who belongs to one sees its requests and the general queue, with
 // how many wait in every office beside «Tutti gli uffici»; the last choice is kept in the browser; a request of another
-// office still opens by its address; someone without an office sees everything, as before.
+// office still opens by its address; someone without an office sees everything, as before. One's own offices leave out
+// nothing one would miss: what one handles, and the requests of an office where nobody answers.
 import { randomBytes } from "node:crypto";
 import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
 
 const id = (prefix) => `${prefix}_E2EOT${randomBytes(8).toString("hex").toUpperCase()}`;
-const made = { assistant: null, widget: null, teams: [], open: {} };
+const made = { assistant: null, widget: null, teams: [], open: {}, tenantId: null, colleague: null };
 const api = (request) => async (method, path, data) => {
   const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, ...(data === undefined ? {} : { data }) });
   expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
   return res.status() === 204 ? null : res.json();
 };
 
+/** A request in the queue of office `team` (null: the general one), waiting since `minutes`: its id. */
+async function add(title, team, minutes) {
+  const at = new Date(Date.now() - minutes * 60_000);
+  const cid = id("conv");
+  await withTestDatabase(async (sql) => {
+    await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: made.tenantId, assistant_id: made.assistant.id, widget_id: made.widget.id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title, created_at: at, updated_at: at, handoff_at: at, handoff_notified_at: at, handoff_reason: "Chiede di parlare con una persona", team_id: team === null ? null : made.teams[team].id })}`;
+    await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "user", content: `Buongiorno, scrivo per: ${title}.`, status: "complete", created_at: at })}`;
+  });
+  return cid;
+}
+const remove = (...ids) => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql(ids)}`);
+
 test.beforeAll(async ({ request }) => {
   const admin = api(request);
   made.assistant = await admin("POST", "/assistants", { name: `Uffici ${Date.now()}`, mainLanguage: "it" });
   made.widget = (await admin("POST", "/widgets", { name: "Sito uffici", assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget;
   await admin("PUT", "/team-settings", { label: "offices" });
-  for (const name of ["Tributi", "Anagrafe"]) made.teams.push(await admin("POST", "/teams", { name, description: "", memberIds: [] }));
+  // Each office has somebody who answers: one where nobody does shows to everybody.
+  made.colleague = (await admin("POST", "/users", { email: `collega-${Date.now()}@example.com`, name: "Collega Example", role: "agent" })).id;
+  for (const name of ["Tributi", "Anagrafe"]) made.teams.push(await admin("POST", "/teams", { name, description: "", memberIds: [made.colleague] }));
   await withTestDatabase(async (sql) => {
-    const [{ tenant_id: tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widget.id}`;
-    const requests = { "Rata della TARI": 0, "Avviso di pagamento": 0, "Cambio di residenza": 1, "Orari di apertura": null };
-    for (const [i, [title, team]] of Object.entries(requests).entries()) {
-      const at = new Date(Date.now() - (20 - i) * 60_000);
-      const cid = (made.open[title] = id("conv"));
-      await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: tenantId, assistant_id: made.assistant.id, widget_id: made.widget.id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title, created_at: at, updated_at: at, handoff_at: at, handoff_notified_at: at, handoff_reason: "Chiede di parlare con una persona", team_id: team === null ? null : made.teams[team].id })}`;
-      await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: tenantId, conversation_id: cid, role: "user", content: `Buongiorno, scrivo per: ${title}.`, status: "complete", created_at: at })}`;
-    }
+    [{ tenant_id: made.tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widget.id}`;
   });
+  const requests = { "Rata della TARI": 0, "Avviso di pagamento": 0, "Cambio di residenza": 1, "Orari di apertura": null };
+  for (const [i, [title, team]] of Object.entries(requests).entries()) made.open[title] = await add(title, team, 20 - i);
 });
 
 test.afterAll(async ({ request }) => {
@@ -41,14 +51,16 @@ test.afterAll(async ({ request }) => {
   if (made.assistant) await admin("DELETE", `/assistants/${made.assistant.id}`);
 });
 
-/** Signs in as a new operator, a member of these offices. */
-async function operatorOf(page, request, members) {
+/** Office `n`'s members. */
+async function setMembers(request, n, memberIds) {
   const admin = api(request);
+  const t = (await admin("GET", "/teams")).teams.find((x) => x.id === made.teams[n].id);
+  await admin("PUT", `/teams/${t.id}`, { name: t.name, description: t.description, hours: t.hours, contacts: t.contacts, memberIds, revision: t.revision });
+}
+/** Signs in as a new operator, a member of these offices with the colleague of every office. */
+async function operatorOf(page, request, members) {
   const user = await signInAs(page, "agent", { lang: "it" });
-  for (const n of members) {
-    const t = (await admin("GET", "/teams")).teams.find((x) => x.id === made.teams[n].id);
-    await admin("PUT", `/teams/${t.id}`, { name: t.name, description: t.description, hours: t.hours, contacts: t.contacts, memberIds: [user], revision: t.revision });
-  }
+  for (const n of members) await setMembers(request, n, [made.colleague, user]);
   // The console reads who one is when it opens.
   await page.reload();
   return user;
@@ -121,6 +133,76 @@ test("nobody waits for one's offices while others wait: said, with the way to th
   await others.click();
   shown = shownAt(page);
   await expect.poll(() => titles(shown)).toContain("Cambio di residenza");
+});
+
+test("nobody has waited that long for one's offices while others have: said in «Senza risposta» too, with their number", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1509, height: 790 });
+  await operatorOf(page, request, [1]);
+  // One of the other office's for two days; one of one's own for two hours: waiting, not yet unanswered.
+  const added = [await add("Rimborso mai arrivato", 0, 50 * 60), await add("Carta scaduta", 1, 120)];
+  try {
+    let shown = await inbox(page, "#/inbox?tab=unanswered");
+    test.skip((await titles(shown)).length > 0, "requests of the general queue left by another file");
+    await expect(shown.locator(".ib-empty")).toContainText(/Nessuno in attesa da oltre \d+ h nei tuoi uffici\./);
+    await expect(shown.locator(".ib-empty")).not.toContainText("sono state prese in carico");
+    const others = shown.locator(".ib-empty .btn");
+    const { unanswered, waiting } = await api(request)("GET", "/conversations/counts");
+    expect(waiting).toBeGreaterThan(unanswered);
+    await expect(others).toHaveText(`Tutti gli uffici (${unanswered})`);
+    // The number follows the refresh, in place.
+    added.push(await add("Pratica ferma", 0, 60 * 60));
+    await expect(others).toHaveText(`Tutti gli uffici (${unanswered + 1})`, { timeout: 15_000 });
+    await others.click();
+    shown = shownAt(page);
+    await expect.poll(() => titles(shown)).toEqual(expect.arrayContaining(["Rimborso mai arrivato", "Pratica ferma"]));
+    await expect(shown.locator('.ib-rail [data-view="unanswered"]')).toHaveAttribute("aria-current", "page");
+  } finally {
+    await remove(...added);
+  }
+});
+
+test("a request of another office one takes over stays under «Assegnate a me» and «In corso», with one's offices shown", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1509, height: 790 });
+  await operatorOf(page, request, [0]);
+  const added = [await add("Ricevuta da correggere", 0, 9), await add("Certificato di nascita", 1, 8)];
+  try {
+    for (const cid of added) {
+      const shown = await inbox(page, `#/inbox?tab=waiting&c=${cid}`);
+      await shown.getByRole("button", { name: "Prendi in carico" }).click();
+      await expect.poll(async () => (await api(request)("GET", `/conversations/${cid}`)).mode).toBe("human");
+    }
+    let shown = await inbox(page, "#/inbox?tab=mine");
+    await expect(shown.locator('.ib-teams [data-team="mine"]')).toHaveAttribute("aria-current", "true");
+    await expect.poll(async () => (await titles(shown)).sort()).toEqual(["Certificato di nascita", "Ricevuta da correggere"]);
+    await expect(shown.locator('.ib-rail [data-view="mine"] .ib-count')).toHaveText("2");
+    // «In corso» may hold other files' too (the general queue's).
+    shown = await inbox(page, "#/inbox?tab=active");
+    await expect.poll(() => titles(shown)).toEqual(expect.arrayContaining(["Certificato di nascita", "Ricevuta da correggere"]));
+    await expect(shown.locator('.ib-rail [data-view="active"] .ib-count')).toHaveText(String((await titles(shown)).length));
+  } finally {
+    await page.goto("/healthz").catch(() => {});
+    await remove(...added);
+  }
+});
+
+test("a request of an office where nobody answers shows to everybody: it alerts them all", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1509, height: 790 });
+  await operatorOf(page, request, [0]);
+  const added = await add("Iscrizione alle liste", 1, 7);
+  try {
+    const shown = await inbox(page);
+    await expect.poll(() => titles(shown)).toContain("Rata della TARI");
+    expect(await titles(shown)).not.toContain("Iscrizione alle liste");
+    const own = Number(await shown.locator('.ib-rail [data-view="waiting"] .ib-count').textContent());
+    // The office loses its last member: at the next refresh its requests are here, counted.
+    await setMembers(request, 1, []);
+    await expect.poll(() => titles(shown), { timeout: 15_000 }).toContain("Iscrizione alle liste");
+    await expect(shown.locator('.ib-rail [data-view="waiting"] .ib-count')).toHaveText(String((await titles(shown)).length));
+    expect((await titles(shown)).length).toBeGreaterThan(own);
+  } finally {
+    await setMembers(request, 1, [made.colleague]);
+    await remove(added);
+  }
 });
 
 test("without an office of one's own everything shows, as before", async ({ page, request }) => {
