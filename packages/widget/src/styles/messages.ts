@@ -101,15 +101,44 @@ export const MESSAGES = /* css */ `
 .ga-content pre code{background:none;padding:0;white-space:pre}
 .ga-content blockquote{margin:0 0 10px;padding-inline-start:12px;border-inline-start:3px solid var(--ga-border);color:var(--ga-muted)}
 .ga-content hr{border:0;border-top:1px solid var(--ga-border);margin:12px 0}
-.ga-table{overflow-x:auto;max-width:100%;margin:0 0 10px}
+/* A table wider than the answer scrolls sideways in its own box, with a shadow on each side where more follows: covers
+   in the colour behind the table slide over the shadows at either end (1.0.55). */
+.ga-table{overflow-x:auto;max-width:100%;margin:0 0 10px;
+  background:linear-gradient(to right,var(--ga-table-cover,var(--ga-surface)) 30%,transparent) left/28px 100% no-repeat local,
+    linear-gradient(to left,var(--ga-table-cover,var(--ga-surface)) 30%,transparent) right/28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--ga-fg) 24%,transparent),transparent) left/12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--ga-fg) 24%,transparent),transparent) right/12px 100% no-repeat scroll}
+.ga-msg-person .ga-table{--ga-table-cover:var(--ga-tint)}
+.ga-article .ga-table{--ga-table-cover:var(--ga-bg)}
 .ga-content table{border-collapse:collapse;font-size:var(--ga-fs-sm)}
 .ga-content th,.ga-content td{border:1px solid var(--ga-border);padding:5px 8px;text-align:start;vertical-align:top}
-/* Table cells wrap between words only: "Giorni" must not break as "Gior/ni"; a wide table scrolls instead. */
+/* Table cells wrap between words only: "Giorni" must not break as "Gior/ni"; a wide table scrolls instead. A short
+   cell (a time, a day, a number: markdown.ts) stays on one line. */
 .ga-content :is(th,td){overflow-wrap:normal;word-break:normal;min-width:4.5em}
+.ga-content :is(th,td).ga-short{white-space:nowrap}
 .ga-content th{background:var(--ga-surface-2)}
+/* In a narrow panel (the 400px panel, a phone) each row is a card instead: "heading: value" lines, the first value in
+   bold, nothing to scroll sideways or hidden past the edge (1.0.55). The headings stay for screen readers, and the roles
+   markdown.ts sets keep the table a table for them; the headings seen in a card are left out of what they read
+   (aria-hidden: markdown.ts). A table whose headings hold a link stays a grid (ga-table-grid). An empty
+   cell takes no room and shows no heading, but stays where it is for screen readers: the cells after it keep their
+   columns. */
+.ga-body{container:ga-body/inline-size}
+.ga-cell-label{display:none}
+@container ga-body (max-width:480px){
+  .ga-content .ga-table:not(.ga-table-grid){overflow:visible;background:none}
+  .ga-content .ga-table:not(.ga-table-grid) :is(table,tbody,tr,td){display:block}
+  .ga-content .ga-table:not(.ga-table-grid) thead{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .ga-content .ga-table:not(.ga-table-grid) tr{padding:8px 12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);background:var(--ga-bg)}
+  .ga-content .ga-table:not(.ga-table-grid) tr+tr{margin-top:6px}
+  .ga-content .ga-table:not(.ga-table-grid) td{min-width:0;padding:1px 0;border:0;white-space:normal;overflow-wrap:anywhere}
+  .ga-content .ga-table:not(.ga-table-grid) td:first-child{padding-bottom:3px;font-weight:600}
+  .ga-content .ga-table:not(.ga-table-grid) .ga-cell-label{display:inline;color:var(--ga-muted);font-weight:400}
+  .ga-content .ga-table:not(.ga-table-grid) td:empty{padding:0}
+}
 /* A source's number: small, raised, muted, tight to the word before it (1.0.50). The muted text on the panel's colour
    with a hairline (1.0.54): at least 4.5:1 in every preset, light and dark, also inside a bubble (test: contrast.test.ts). */
-.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.7em;font-weight:600;
+.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.8em;font-weight:600;
   line-height:1;vertical-align:.5em;background:var(--ga-bg);box-shadow:inset 0 0 0 1px var(--ga-border);color:var(--ga-muted);text-decoration:none!important;border:0;cursor:pointer;font-family:inherit}
 .ga-content .ga-cite{color:var(--ga-muted)}
 a.ga-cite:hover,button.ga-cite:hover,.ga-content a.ga-cite:hover{background:var(--ga-accent);color:var(--ga-accent-text)}

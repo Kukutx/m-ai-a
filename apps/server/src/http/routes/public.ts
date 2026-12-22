@@ -19,7 +19,7 @@ import { anyDestination, availabilityText, hoursStatus, withPresence, type Hours
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
-import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
@@ -92,7 +92,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
     // not set it serves the config it served before.
     const { welcomeStyle, ...saved } = themeOf(widget);
-    const t = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    const shown = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    const t = shown.teaser ? { ...shown, teaser: currentWording(shown.teaser) } : shown;
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
     return { ...t, icon: BRAND_ICON_FALLBACK, iconUrl: logo ? widgetLogoUrl(s.cfg.PUBLIC_BASE_URL, widget.id, logo) : null };
@@ -170,7 +171,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l).teamCard } : {}) },
+                handoff: { ...messages(l, address).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
                 ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
               },
             ]),

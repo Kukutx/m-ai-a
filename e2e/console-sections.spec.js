@@ -21,7 +21,7 @@ test("the widget editor: every setting is in a category; nothing changed sends n
   await signIn(page);
   await openPage(page, "widgets");
   await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
-  const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
+  const dialog = page.getByRole("dialog", { name: `Edit widget: ${before.name}` });
   await expect(categories(dialog).getByRole("tab")).toHaveText(["General", "Appearance", "Button and hint", "Images", "Texts for visitors", "Messages", "Privacy and features", "Embed code"]);
   // One category at a time, the first on screen, the focus on its first field.
   await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
@@ -66,7 +66,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await signIn(page);
     await openPage(page, "widgets");
     await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
-    const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
+    const dialog = page.getByRole("dialog", { name: `Edit widget: ${before.name}` });
     const unsaved = dialog.getByRole("status").filter({ hasText: "Unsaved changes" });
     await expect(unsaved).toBeHidden();
 

@@ -16,12 +16,12 @@ type Json = Record<string, unknown>;
 /** The thanks after the leave-a-contact form, with the contact left (XC-26). */
 const SENT = IT.contactFormSent.replace("{contact}", "mario.rossi@example.com");
 const HO = {
-  question: "Vuoi parlare con un operatore?",
+  question: "Parlare con un operatore?",
   line: "La richiesta arriva al personale dell'ufficio.",
-  yes: "Sì, parla con un operatore",
-  no: "No, continua con l'assistente",
+  yes: "Sì, parlare con un operatore",
+  no: "No, continuare con l'assistente",
   cancel: "Annulla la richiesta",
-  busy: "In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.",
+  busy: "In questo momento gli operatori sono tutti occupati. È possibile continuare a scrivere qui all'assistente.",
 };
 const BACK = "Gli operatori sono disponibili da lunedì alle 9:00.";
 const PAGE = "https://www.comune.example.com/contatti";
