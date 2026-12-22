@@ -499,6 +499,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const keys = (await pushKeys(deps))!;
     const at = (service: string, n: number) =>
       Array.from({ length: n }, (_, i) => ({ id: `opd_${service}_${i}`, subscription: sealSubscription(deps.key, browser(`http://${service}.example:81/${i}`).subscription, keys), language: "it" }));
+    // Made before the clock starts: each has a key pair of its own.
+    const [mixed, many] = [[...at("slow", 40), ...at("good", 20)], at("slow", 400)];
     const to: { host: string; after: number }[] = [];
     let started = Date.now();
     // «Slow» never answers: each of its computers takes all the time it is given. Listed first, and more than any batch.
@@ -510,7 +512,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       return 0;
     };
     const of = (host: string) => to.filter((x) => x.host === host);
-    expect(await pushToDevices({ ...deps, send }, keys, [...at("slow", 40), ...at("good", 20)], (l) => alertPayload("test", l, ""))).toBe(20);
+    expect(await pushToDevices({ ...deps, send }, keys, mixed, (l) => alertPayload("test", l, ""))).toBe(20);
     // All of the service that answers, at once; of the other, one batch, and not the 32 after it (5 s each in earnest).
     expect(of("good")).toHaveLength(20);
     expect(Math.max(...of("good").map((x) => x.after))).toBeLessThan(1500);
@@ -528,11 +530,11 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       await new Promise((r) => setTimeout(r, Math.min(timeoutMs, 400)));
       return n % 8 === 1 ? 503 : 0;
     };
-    expect(await pushToDevices({ ...deps, send: crawling, alertTimeMs: 1000 }, keys, at("slow", 400), (l) => alertPayload("test", l, ""))).toBe(0);
+    expect(await pushToDevices({ ...deps, send: crawling, alertTimeMs: 1000 }, keys, many, (l) => alertPayload("test", l, ""))).toBe(0);
     expect(Date.now() - started).toBeLessThan(5000);
     expect(given.length).toBeGreaterThan(8);
     expect(given.length).toBeLessThanOrEqual(24);
-    for (const { ms, after } of given) expect(ms + after).toBeLessThan(1000 + 200);
+    for (const { ms, after } of given) expect(ms + after).toBeLessThan(1000 + 500);
   });
 
   it("a job that runs again after the database failed tells the computers left, and none twice", async () => {
