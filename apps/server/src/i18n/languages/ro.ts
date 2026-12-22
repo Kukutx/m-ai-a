@@ -61,6 +61,7 @@ export default {
       leaveNote: "Dacă lăsați solicitarea, echipa vă va răspunde aici când va fi cineva disponibil.",
     },
     teamCard: { pick: "Cui doriți să scrieți?", suggested: "Recomandat", unavailable: "Indisponibil acum", any: "Nu știu" },
+    teamAuto: { by: "De cerere se ocupă: {team}.", change: "Schimbați destinatarul", keep: "Lăsați așa" },
     contactNames: { page: "Pagina de contact", call: "Sunați", mail: "Trimiteți un e-mail", newTab: "(se deschide într-o filă nouă)" },
     handoffUnavailable: "Momentan nu este disponibil nimeni din echipă.",
     nextAvailable: "Echipa revine {when}.",

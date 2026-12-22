@@ -2379,16 +2379,16 @@ class App {
     }
     this.handoffBtn.setAttribute("aria-disabled", "true");
     try {
-      await this.ask();
+      await this.ask(undefined, undefined, this.pointerInput);
     } finally {
       this.syncHandoff();
     }
   }
 
-  /** Asks for a person (`offer`: the card answered Yes); a failure shows, unless the visitor waits by now. True when asked. */
-  private async ask(offer?: ViewMessage, team?: string | null): Promise<boolean> {
+  /** Asks for a person (`offer`: the card answered Yes; `quiet`: a card shown first draws no outline); a failure shows, unless the visitor waits by now. True when asked. */
+  private async ask(offer?: ViewMessage, team?: string | null, quiet?: boolean): Promise<boolean> {
     try {
-      return await this.chat.human.request(offer, team);
+      return await this.chat.human.request(offer, team, quiet);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
       if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();

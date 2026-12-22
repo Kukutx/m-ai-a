@@ -1565,12 +1565,12 @@ export async function insertMessage(
 /**
  * The answer `messageId` offers the visitor a person (1.0.47, the card), with the request's reason for when they accept.
  * Stored as the offer is made, before the client is told: "yes" (`proposalId`) works from then on. finishMessage
- * records whether the offer is all the answer is.
+ * records whether the offer is all the answer is. `teamId` (1.0.56): the group the card says the request goes to with "yes".
  */
-export async function recordProposal(sql: Tx, m: { tenantId: string; conversationId: string; messageId: string; reason: string | null }): Promise<void> {
+export async function recordProposal(sql: Tx, m: { tenantId: string; conversationId: string; messageId: string; reason: string | null; teamId?: string | null }): Promise<void> {
   await sql`
-    INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only)
-    VALUES (${m.messageId}, ${m.conversationId}, ${m.tenantId}, ${m.reason}, false)
+    INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only, team_id)
+    VALUES (${m.messageId}, ${m.conversationId}, ${m.tenantId}, ${m.reason}, false, ${m.teamId ?? null})
     ON CONFLICT (message_id) DO NOTHING`;
 }
 
