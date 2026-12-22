@@ -366,6 +366,8 @@ const MOST_WAITING = 64;
 
 /** What this process knows of a push service, by its host. */
 interface ServiceState {
+  /** When an alert last took it. */
+  usedAt: number;
   slowUntil: number;
   /** Sends that wait for its answer now. */
   waiting: number;
@@ -377,9 +379,11 @@ function stateOf(services: Map<string, ServiceState>, host: string): ServiceStat
   const now = Date.now();
   for (const [h, s] of services) {
     for (const [id, until] of s.resting) if (until < now) s.resting.delete(id);
-    if (h !== host && !s.waiting && !s.resting.size && s.slowUntil < now) services.delete(h);
+    // Not one an alert has just taken: what happens to that alert is kept here.
+    if (!s.waiting && !s.resting.size && Math.max(s.usedAt + SLOW_MS, s.slowUntil) < now) services.delete(h);
   }
-  const state = services.get(host) ?? { slowUntil: 0, waiting: 0, resting: new Map() };
+  const state = services.get(host) ?? { usedAt: now, slowUntil: 0, waiting: 0, resting: new Map() };
+  state.usedAt = now;
   services.set(host, state);
   return state;
 }

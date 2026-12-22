@@ -253,7 +253,10 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
 
   // Each test registers its own computers.
   beforeEach(async () => {
-    if (sql) await sql`DELETE FROM operator_push_devices`;
+    if (!sql) return;
+    await sql`DELETE FROM operator_push_devices`;
+    // One visitor's address asks for a person in every test.
+    await sql`DELETE FROM rate_limits`;
   });
 
   afterAll(async () => {
@@ -431,6 +434,11 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     received.length = 0;
     expect(await pushToDevices({ ...deps, services: new Map() }, keys, local, (l) => alertPayload("test", l, ""))).toBe(1);
     expect(received.map((x) => x.path).sort()).toEqual([...Array.from({ length: 8 }, (_, i) => `/elsewhere/${i}`), "/send/8"]);
+    // Nor is one sent to without end while it answers nothing: with so many waiting for it, the next wait for their turn.
+    const full = new Map([["mixed.push.example", { usedAt: 0, slowUntil: 0, waiting: 64, resting: new Map<string, number>() }]]);
+    to.length = 0;
+    expect(await pushToDevices({ ...deps, send, services: full, alertTimeMs: 300 }, keys, at("mixed.push.example", 9), (l) => alertPayload("test", l, ""))).toBe(0);
+    expect(to).toEqual([]);
   });
 
   it("pushes a new request to the computers of those who may answer it, encrypted, signed and without the visitor's words", async () => {
@@ -650,11 +658,22 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const started = Date.now();
     await deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
     expect(Date.now() - started).toBeLessThan(1400);
-    await sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${job!.id}`;
+    // The four it has not come to are noted too, before the job ends: from there on nobody else sends to them.
+    const [noted] = await sql<{ told: string[] }[]>`UPDATE jobs SET status = 'succeeded' WHERE id = ${job!.id} RETURNING payload->'told' AS told`;
+    expect(new Set(noted!.told).size).toBe(12);
     expect(to).toHaveLength(8);
     expect(await until(() => to.length === 12)).toBe(true);
     expect(new Set(to).size).toBe(12);
     expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 12)).toBe(true);
+    // Where another attempt has the job by then, the rest is that one's.
+    await sql`UPDATE jobs SET status = 'running', payload = payload - 'told' WHERE id = ${job!.id}`;
+    to.length = 0;
+    const running = deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
+    expect(await until(() => to.length === 8)).toBe(true);
+    await sql`UPDATE jobs SET attempts = attempts + 1 WHERE id = ${job!.id}`;
+    await running;
+    await new Promise((ok) => setTimeout(ok, 1500));
+    expect(to).toHaveLength(8);
     await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
@@ -874,6 +893,26 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded"]);
     expect(logged.map((l) => JSON.parse(l).msg)).toEqual(["an operator alert was given up"]);
     await close(last.id, ...requests.map((r) => r.id));
+  it("sends to a computer whose rest ends while the others of its batch answer", async () => {
+    const [anna, bruno] = [await person("anna35@shop.example", "agent"), await person("bruno35@shop.example", "agent")];
+    await register(anna.token, browser("http://rests.example:81/anna35").subscription);
+    await register(bruno.token, browser("http://rests.example:81/bruno35").subscription);
+    const r = await request();
+    const [job] = await claimAll();
+    const [device] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE user_id = ${anna.id}`;
+    const resting = new Map([[device!.id, Date.now() + 10_000]]);
+    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting }]]);
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      to.push(new URL(sub.endpoint).pathname);
+      // Anna's rest is over once the batch began and before Bruno's answer.
+      resting.set(device!.id, Date.now() - 1);
+      return 201;
+    };
+    expect(await deliverOperatorAlert({ ...deps, send, services }, job!)).toBe(2);
+    expect(to).toEqual(["/bruno35", "/anna35"]);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
   it("a job that runs again after the database failed tells the computers left, and none twice", async () => {

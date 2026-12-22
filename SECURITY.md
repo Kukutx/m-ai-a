@@ -45,7 +45,7 @@ Security fixes are released as new patch versions of the latest release and note
 Each GitHub release from 1.0.55 carries its SBOMs in CycloneDX JSON, made by the [Release workflow](.github/workflows/release.yml) with [Syft](https://github.com/anchore/syft) ([scripts/sbom.sh](scripts/sbom.sh)):
 
 - `m-ai-a-<version>-source.cdx.json`: the code's dependencies, from the lockfile;
-- `m-ai-a-<version>-image-linux-amd64.cdx.json` and `m-ai-a-<version>-image-linux-arm64.cdx.json`: the packages of the Docker image of that version, as published.
+- `m-ai-a-<version>-image-linux-amd64.cdx.json` and `m-ai-a-<version>-image-linux-arm64.cdx.json`: the packages of the Docker image of that version, as published. The libraries built into the new console's files (React and the like) are listed in the first one only.
 
 ## For operators
 

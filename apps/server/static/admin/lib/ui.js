@@ -192,21 +192,23 @@ document.addEventListener("input", (e) => e.isTrusted && writesIn(e.target) && (
 /** Whether the person is writing: the focus is in a text field and, with `ms`, something was typed in that time and nothing done since. */
 export const writing = (ms = Infinity) => writesIn(document.activeElement) && Date.now() - typedAt < ms;
 /**
- * The person's acts being handled now: a click that is not one into a text, a form sent, a choice made. Each lasts until
- * the last listener has it, with what they awaited that was ready; the timer is for one that stops it on the way.
+ * The person's acts being handled now: a click that is not one into a text, a form sent, a choice made, Enter (which
+ * sends what is written where the page takes it). Each lasts until the last listener has it, with what they awaited that
+ * was ready; the timer is for one that stops it on the way.
  */
 let acts = 0;
-for (const type of ["click", "submit", "change"])
+for (const type of ["click", "submit", "change", "keydown"])
   document.addEventListener(
     type,
     (e) => {
-      if (!e.isTrusted || (type !== "submit" && writesIn(e.target))) return;
-      typedAt = 0;
+      if (!e.isTrusted || (type === "keydown" ? e.key !== "Enter" : type !== "submit" && writesIn(e.target))) return;
       acts++;
       let over = false;
       const end = () => {
-        if (!over) acts--;
+        if (over) return;
         over = true;
+        acts--;
+        if (type !== "keydown" || e.defaultPrevented) typedAt = 0;
       };
       window.addEventListener(type, end, { once: true });
       setTimeout(end);
