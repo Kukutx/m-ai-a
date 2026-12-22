@@ -1752,3 +1752,16 @@ export function langSelect() {
     },
   }, Object.entries(LANGS).map(([v, name]) => h("option", { value: v, text: name, selected: v === LANG })));
 }
+
+/**
+ * A select of names people gave (assistants, sources): any length, so a long one is cut where the select is narrow
+ * (its open list shows it whole). The chosen name is also the select's tip, kept in step with the choice.
+ */
+export function namesSelect(sel) {
+  sel.dataset.names = "";
+  const tip = () => (sel.title = sel.selectedOptions[0]?.text ?? "");
+  for (const type of ["change", "focus", "pointerenter"]) sel.addEventListener(type, tip);
+  // After the caller sets the saved value.
+  queueMicrotask(tip);
+  return sel;
+}
