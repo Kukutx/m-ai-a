@@ -133,7 +133,7 @@ test.describe("the form pattern", () => {
         await page.getByRole("button", { name: "Connect a model" }).click();
         const dialog = page.locator("dialog[open]");
         await unfold(dialog);
-        for (const provider of ["openai", "ollama", "vllm", "other", "anthropic"]) {
+        for (const provider of ["openai", "ollama", "vllm", "other", "bedrock", "anthropic"]) {
           await dialog.getByLabel("Provider").selectOption(provider);
           expect(await audit(dialog), provider).toEqual([]);
         }
@@ -1137,11 +1137,11 @@ test.describe("the form pattern", () => {
   });
 
   test("the model list, loading by itself, never takes the place of the test's result", async ({ page }) => {
-    // The list answers late, and with an error; the test at once.
+    // The list answers late, and with an error (the provider refused the key, as the server says it: with its status); the test at once.
     allowConsoleError(page, /status of 400 .*\/model-connections\/models/);
     await page.route("**/v1/admin/model-connections/models", async (route) => {
       await new Promise((ok) => setTimeout(ok, 1500));
-      await route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "auth_failed" } } } });
+      await route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "refused", details: { reason: "auth_failed", status: 401 } } } });
     });
     await signIn(page);
     await openPage(page, "models");
@@ -1232,9 +1232,13 @@ test.describe("the form pattern", () => {
         await connection.getByRole("button", { name: "Close" }).first().click();
         await expect(connection).toHaveCount(0);
 
-        // Forms on a page: Settings (with the vendor, the console's name and look), Team, Hours, Quick replies.
+        // Forms on a page: Settings (with the vendor, the console's name, look and frame), Team, Hours, Quick replies.
         await goTo(page, "settings");
-        await holds(shownPage(page), "Settings", { folded: true });
+        // Settings is several forms: each one with «Advanced settings» has one, closed (the sign-in page's, the frame's).
+        const folding = shownPage(page).locator("form").filter({ has: page.locator("details.fm-more:visible") });
+        await expect(folding.first()).toBeVisible();
+        for (const form of await folding.all()) await expectFolded(form);
+        await holds(shownPage(page), "Settings");
         for (const view of ["team", "hours", "replies"]) {
           await goTo(page, view);
           await holds(shownPage(page), view);

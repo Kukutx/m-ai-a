@@ -2,6 +2,7 @@
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
+import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
@@ -41,6 +42,15 @@ export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: 
  * spaces, as «17/12/2026», does not break on its own).
  */
 export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
+/** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
+export function fmtShortWhen(s) {
+  if (!s) return "—";
+  const d = new Date(s);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(LANG, { day: "numeric", month: "short" });
+  return d.toLocaleDateString(LANG, { year: "numeric", month: "numeric", day: "numeric" });
+}
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -318,6 +328,8 @@ const CONFLICTS = () => ({
   not_simulator: tx("Only the simulator can play a message."),
   changed: tx("This item changed while you were reading it. Close this window to see the list as it is now."),
   already_running: tx("This is already running or waiting to run. Try again once it has finished."),
+  mail_not_configured: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail."),
+  no_addresses: tx("Save the addresses first: the test goes to the saved ones."),
 });
 /** Actions only an Owner may take (403 `owner_only`, by `details.action`); without one, the admin keys of 1.0.42. */
 const OWNER_ONLY = () => ({
@@ -389,6 +401,13 @@ const REASONS = {
   logo_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
   logo_size: (f) => tx("{0}: the image is too large.", f),
   logo_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  // The consoles' frame (1.0.55): its pictures, the band's colour and the logos' names.
+  image_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
+  image_size: (f) => tx("{0}: the image is too large.", f),
+  image_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  color: (f) => tx("{0}: write a colour such as #0a6a71.", f),
+  band_contrast: (f) => tx("{0}: white text on this colour is not readable enough (at least 4.5:1).", f),
+  logo_name: (f) => tx("{0}: a logo needs its name, which is read out in its place.", f),
   unknown_feed: (f) => tx("{0}: this feed no longer exists. Choose another, or None.", f),
   // Items a list names that were deleted meanwhile, by their names in the form (see errorParts), else their ids.
   unknown_source: goneText("unknown_source"),
@@ -407,6 +426,12 @@ const REASONS = {
   channel_access: () => tx("A channel is for everyone: nobody signs in on a messaging service."),
   channel_credentials: (f) => tx("{0}: write the address without a user name or password. Tokens and keys go in their own fields.", f),
   channel_host: (f) => tx("{0}: this server calls only the provider's own https:// address. Another address or port must first be allowed by whoever runs the server.", f),
+  // A model on AWS Bedrock (1.0.55).
+  region_outside_eu: (f) => tx("{0}: In the EU is not true for this AWS Region or inference profile. Use an AWS Region in the EU in the address with the model's eu. profile, or choose another value.", f),
+  bedrock_address_required: (f) => tx("{0}: this is an AWS Bedrock key or model, sent only to AWS Bedrock's own address in your AWS Region. Choose AWS Bedrock (Claude) as the provider, or correct the address.", f),
+  bedrock_address_path: (f) => tx("{0}: Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic.", f),
+  key_format: (f) => tx("{0}: paste only the key, without spaces or line breaks, quotes, «Bearer» or a variable's name.", f),
+  bedrock_address_https: (f) => tx("{0}: AWS Bedrock's address starts with https://, so that the key is never sent unencrypted.", f),
   secret_origin_changed: (f) => tx("{0}: what is saved is sent only to the address it was saved for. Enter it again to use this address.", f),
   placeholder_in_host: (f) => tx("{0}: write the site in the address. Only the path and the query may take values from the arguments.", f),
   country: (f) => tx("{0}: choose a country from the list.", f),
@@ -417,6 +442,7 @@ const REASONS = {
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
   hours_never_open: () => tx("Add at least one range, on a week day or a special day. To stop requests for a person altogether, turn off human handoff in the assistant."),
+  office_email: (f) => tx("{0}: write e-mail addresses such as office@example.org, one per line.", f),
   speaks_as_ai: (f) => tx("{0}: a person answers under this name: not a name for the AI assistant or a bot.", f),
   name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
@@ -768,13 +794,13 @@ function sayRefused() {
 // fires no input event on that control: after each input or change in a form, once the page has done its part, the
 // marks of the browser's refusals go from controls now valid. A submit that goes ahead takes them, and the line of the
 // last refused one, with it.
-const recheck = new Set();
+const marksToCheck = new Set();
 const recheckSoon = (e) => {
   const form = e.target instanceof Element ? (e.target.form ?? e.target.closest("form")) : null;
-  if (!form || recheck.has(form)) return;
-  recheck.add(form);
+  if (!form || marksToCheck.has(form)) return;
+  marksToCheck.add(form);
   setTimeout(() => {
-    recheck.delete(form);
+    marksToCheck.delete(form);
     clearValidMarks(form);
   });
 };
@@ -900,6 +926,17 @@ const drawn = new WeakMap();
 const touched = new WeakMap();
 /** Forms changed in a way no field's value shows (rows or languages added or removed, markUnsaved): changed until saved. */
 const reshaped = new WeakSet();
+/**
+ * The person's edits, counted per guarded form: the count at each field's last input or change, and at the form's last
+ * change of shape. A save sends the form as it is at its submit (`sent`: that count and each field's value); its done()
+ * takes as saved only what was not edited since, so what is typed while it runs stays unsaved.
+ */
+const edits = new WeakMap();
+const editedAt = new WeakMap();
+const reshapedAt = new WeakMap();
+const sent = new WeakMap();
+/** Per form, the save running now (busySubmit), until it ends: leaving waits for it, and a second submit adds nothing. */
+const running = new WeakMap();
 
 /** A field's value as the unsaved check compares it: on or off, the options chosen, else its text. */
 export function fieldValue(el) {
@@ -922,11 +959,69 @@ function differs(form) {
   for (const el of touched.get(form)) if (form.contains(el) && (!drawn.has(el) || fieldValue(el) !== drawn.get(el))) return true;
   return false;
 }
+/**
+ * Whether a field differs from what was drawn or saved, also when it sent no event: a browser's autofill or restore,
+ * or a script. Fields the person cannot change (read-only, off, hidden) and those of a one-off action are left out.
+ * The form is marked changed when one does.
+ */
+function recheck(form) {
+  if (differs(form)) return true;
+  for (const el of fieldsIn(form)) {
+    if (el.type === "file" || el.type === "hidden" || el.readOnly || el.disabled || !drawn.has(el) || el.closest('[data-unsaved="ignore"]')) continue;
+    if (fieldValue(el) === drawn.get(el)) continue;
+    touched.get(form).add(el);
+    form.dataset.dirty = "1";
+    return true;
+  }
+  return false;
+}
 function settle(form) {
   touched.get(form)?.clear();
   reshaped.delete(form);
+  sent.delete(form);
   delete form.dataset.dirty;
 }
+/** Whether the person changed `el` (or, without it, anything in the form) since the form was sent, to a value not sent. */
+function changedSince(form, at, el = null) {
+  for (const f of el ? [el] : fieldsIn(form)) if ((editedAt.get(f) ?? 0) > at.count && (!at.values.has(f) || fieldValue(f) !== at.values.get(f))) return true;
+  return !el && (reshapedAt.get(form) ?? 0) > at.count;
+}
+/**
+ * Whether the person changed `el`, or anything in `form`, while its save was running: a view that redraws the form or
+ * empties a field after the save does not then, and keeps what was typed (with its «Unsaved changes»).
+ */
+export function changedWhileSaving(form, el = null) {
+  const at = sent.get(form);
+  return !!at && changedSince(form, at, el);
+}
+/**
+ * Whether `form` submitted with `button` (else its first submit button) saves it: the button says «Save», or the save
+ * pattern draws it (lib/saving.js trackSave). A form that sends something (a reply, an invitation) is emptied after,
+ * as before: nothing of it stays unsaved.
+ */
+const savesWith = (form, button) => {
+  const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
+  return !!b && (b.dataset?.saves !== undefined || b.textContent.trim() === tx("Save"));
+};
+/**
+ * Whether `form` submitted with `button` sends a message it empties at once (a reply): leaving does not wait for it, as
+ * nothing of it is left to lose. Every other submit (a save, a Create, an Add, an Invite) is waited for.
+ */
+const sendsWith = (form, button) => {
+  const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
+  return !!b && b.textContent.trim() === tx("Send");
+};
+// A guarded form's save (its button, Enter, requestSubmit) sends it as it is now: noted before the view's handler
+// runs. One sent again while its save still runs sends nothing more (busySubmit).
+document.addEventListener(
+  "submit",
+  (e) => {
+    const form = e.target;
+    if (!touched.has(form) || running.has(form) || !savesWith(form, e.submitter)) return;
+    sent.set(form, { count: edits.get(form) ?? 0, values: new Map(fieldsIn(form).map((el) => [el, fieldValue(el)])) });
+  },
+  true,
+);
 
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
@@ -952,8 +1047,15 @@ export function guardUnsaved(form) {
     const update = (e) => {
       const t = e.target;
       if (t?.closest?.('[data-unsaved="ignore"]')) return;
-      if (t?.matches?.(FIELDS) && t.type !== "file") touched.get(form).add(t);
-      else reshaped.add(form);
+      const count = (edits.get(form) ?? 0) + 1;
+      edits.set(form, count);
+      if (t?.matches?.(FIELDS) && t.type !== "file") {
+        touched.get(form).add(t);
+        editedAt.set(t, count);
+      } else {
+        reshaped.add(form);
+        reshapedAt.set(form, count);
+      }
       if (differs(form)) form.dataset.dirty = "1";
       else delete form.dataset.dirty;
     };
@@ -962,8 +1064,28 @@ export function guardUnsaved(form) {
   }
   guarded.add(form);
   return () => {
-    remember(form, form, "all");
-    settle(form);
+    const at = sent.get(form);
+    if (!at) {
+      remember(form, form, "all");
+      settle(form);
+      return true;
+    }
+    // Saved as it was sent: a field the person changed since keeps what was sent as its saved value, so it stays
+    // unsaved; any other takes what it shows now (also a value the view set after the save, such as a secret emptied).
+    sent.delete(form);
+    const sentTouched = touched.get(form);
+    for (const el of fieldsIn(form)) {
+      if ((editedAt.get(el) ?? 0) > at.count) {
+        if (at.values.has(el)) drawn.set(el, at.values.get(el));
+        continue;
+      }
+      drawn.set(el, fieldValue(el));
+      sentTouched.delete(el);
+    }
+    if ((reshapedAt.get(form) ?? 0) <= at.count) reshaped.delete(form);
+    if (differs(form)) form.dataset.dirty = "1";
+    else delete form.dataset.dirty;
+    return !form.dataset.dirty;
   };
 }
 /**
@@ -974,8 +1096,17 @@ export function guardUnsaved(form) {
 const inClosedDialog = (el) => !!el.closest("dialog[data-modal]:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
+  // Fields compared one by one only in a form that saves (an autofill on Settings): a reply box or a search that a page
+  // fills itself is a change only once the person types.
+  return [...guarded].filter((f) => within.contains(f) && !inClosedDialog(f) && (f.dataset.dirty || (savesWith(f) && recheck(f))));
 }
+/** Whether `form` is watched for unsaved changes (guardUnsaved): only then can its save tell «no changes» (lib/saving.js). */
+export const isGuarded = (form) => touched.has(form);
+/**
+ * Whether guarded `form` has changes not saved, its fields compared one by one with what was drawn or saved (also a
+ * change that sent no event): what its button checks before it says «No changes» (lib/saving.js).
+ */
+export const hasChanges = (form) => !!form.dataset.dirty || recheck(form);
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
 /** Whether `el` is in a guarded form with nothing unsaved: its fields show what was drawn or saved, not a draft. */
@@ -984,7 +1115,10 @@ export const inSavedForm = (el) => [...guarded].some((f) => f.contains(el) && !f
 export function markUnsaved(el) {
   for (const f of guarded) {
     if (!f.contains(el)) continue;
+    const count = (edits.get(f) ?? 0) + 1;
+    edits.set(f, count);
     reshaped.add(f);
+    reshapedAt.set(f, count);
     f.dataset.dirty = "1";
   }
 }
@@ -993,10 +1127,125 @@ export function markUnsaved(el) {
  * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
  */
 const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
-/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
+/**
+ * The button that saves `form`: its first submit button that can be pressed, when it saves (it says «Save», or the save
+ * pattern draws it, lib/saving.js trackSave). None when the form cannot be saved from here, or when its button does
+ * something else (sends a reply or an invitation, imports, erases): leaving then offers no «Save», which would do that.
+ */
+const saveButtonOf = (form) => {
+  const button = [...form.querySelectorAll('button[type="submit"], button:not([type])')].find((b) => !b.disabled && b.form === form && b.getClientRects().length > 0);
+  return button && savesWith(form, button) ? button : null;
+};
+/**
+ * Saves `form` with its own button (its submit handler, as a press would) and resolves whether that worked: the form
+ * has no unsaved changes left, or it went away with its dialog or a page drawn again. A field the browser finds
+ * invalid, or a save that fails, keeps the form as it is, with the message in it. A save that takes long says so and
+ * can be left (savesEnd): true then too.
+ */
+async function saveBeforeLeaving(form, button) {
+  const settled = () => !form.isConnected || inClosedDialog(form) || !hasChanges(form);
+  // A save already running ends first (a failure shows in the form): what it saved is not sent again.
+  const wait = async (run) => {
+    const end = await savesEnd([run]);
+    return end === "ended" ? null : end === "leave";
+  };
+  if (running.has(form)) {
+    const left = await wait(running.get(form));
+    if (left !== null) return left;
+  }
+  if (settled()) return true;
+  form.requestSubmit(button);
+  // A save that does not go through busySubmit runs while its button is busy: its end is when the button is given back.
+  const run =
+    running.get(form) ??
+    (working.has(button)
+      ? new Promise((resolve) => {
+          const watch = new MutationObserver(() => {
+            if (working.has(button)) return;
+            watch.disconnect();
+            resolve();
+          });
+          watch.observe(button, { attributes: true, attributeFilter: ["aria-busy"] });
+        })
+      : null);
+  if (run) {
+    const left = await wait(run);
+    if (left !== null) return left;
+  }
+  return settled();
+}
+/** How long leaving waits for a save without a word: most end sooner, and a question that flashes helps nobody. */
+const LEAVE_QUIET_MS = 500;
+/** The saves running in `within`: leaving waits for them, so one that fails stays on the page with its reason. */
+const savesIn = (within) => [...guarded].filter((f) => running.has(f) && within.contains(f)).map((f) => running.get(f));
+/**
+ * Waits for `runs` to end: "ended" once they have. One still running after a moment says so («Still saving…») and goes
+ * on by itself when it ends; the person may also leave now ("leave", without waiting) or stay (null).
+ */
+async function savesEnd(runs) {
+  const ended = Promise.allSettled(runs).then(() => "ended");
+  let timer;
+  const quick = await Promise.race([ended, new Promise((resolve) => (timer = setTimeout(() => resolve(null), LEAVE_QUIET_MS)))]);
+  clearTimeout(timer);
+  if (quick) return quick;
+  return new Promise((resolve) => {
+    let choice = null;
+    const id = `dlg-msg-${++dialogMessages}`;
+    const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: () => ((choice = "leave"), dlg.close()) });
+    const stay = h("button", { class: "btn", type: "button", text: tx("Keep editing"), onclick: () => dlg.close() });
+    const dlg = modal(tx("Still saving…"), h("div", { class: "confirm" }, h("p", { id, text: tx("The page changes once it is saved. If you leave now, what is not saved yet may be lost.") }), h("div", { class: "row end" }, leave, stay)));
+    dlg.setAttribute("aria-describedby", id);
+    dlg.classList.add("narrow");
+    dlg.addEventListener("close", () => resolve(choice));
+    ended.then(() => {
+      if (!dlg.open) return;
+      choice = "ended";
+      dlg.close();
+    });
+    stay.focus();
+  });
+}
+/**
+ * Asks what to do with unsaved changes before leaving: «Save» (when one form has them and can be saved from here),
+ * «Leave without saving» or «Keep editing». Resolves "save", "leave" or null (stay).
+ */
+function leaveChoice(canSave) {
+  // «Keep editing», not «Cancel», which could be read as dropping the changes.
+  if (!canSave) return confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving"), { cancelLabel: tx("Keep editing") }).then((ok) => (ok ? "leave" : null));
+  return new Promise((resolve) => {
+    let choice = null;
+    const pick = (value) => () => {
+      choice = value;
+      dlg.close();
+    };
+    const id = `dlg-msg-${++dialogMessages}`;
+    const save = h("button", { class: "btn primary", type: "button", text: tx("Save"), onclick: pick("save") });
+    const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: pick("leave") });
+    const cancel = h("button", { class: "btn", type: "button", text: tx("Keep editing"), onclick: () => dlg.close() });
+    const { title, rest } = splitQuestion(tx("Save your changes before leaving? If you leave without saving, they are lost."));
+    const dlg = modal(title, h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, h("div", { class: "row end leave-choice" }, leave, h("span", { class: "leave-gap" }), cancel, save)));
+    if (rest) dlg.setAttribute("aria-describedby", id);
+    // Three buttons on one row: a little wider than a yes-or-no question.
+    dlg.classList.add("narrow", "leave-dialog");
+    dlg.addEventListener("close", () => resolve(choice));
+    // Saving loses nothing: it has the focus, so Enter saves and Escape stays.
+    save.focus();
+  });
+}
+/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
 export async function mayLeave(within = document) {
+  // Saved and left at once: the save ends first, and only what it did not save is asked about. One that takes long
+  // says so, and «Leave without saving» there leaves without waiting for it.
+  const runs = savesIn(within);
+  const during = runs.length ? await savesEnd(runs) : "ended";
+  if (!during) return false;
   const dirty = dirtyForms(within);
-  if (dirty.length && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return false;
+  if (dirty.length && during !== "leave") {
+    const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
+    const choice = await leaveChoice(!!button);
+    if (!choice) return false;
+    if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
+  }
   const secret = uncopiedSecret(within);
   if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
   for (const f of dirty) settle(f);
@@ -1137,6 +1386,20 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
  * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
  */
+/**
+ * On a phone, where a table is a list of cards (table.stacked), a row shows its name, its status and its actions; what
+ * it marks `data-detail` shows once this button opens the row (aria-expanded), as Gmail's and Linear's mobile lists
+ * open an item. Wider screens show every column and no button (admin.css).
+ */
+export function rowDetails(name) {
+  const button = h("button", { class: "btn small row-details", type: "button", "aria-expanded": "false", "aria-label": tx("Details of {0}", name) }, h("span", { text: tx("Details") }));
+  button.onclick = () => {
+    const open = button.closest("tr").classList.toggle("open");
+    button.setAttribute("aria-expanded", String(open));
+  };
+  return button;
+}
+
 export function rowMenu(label, items) {
   return menuButton(label, items);
 }
@@ -1161,11 +1424,24 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
   const firstDanger = list.findIndex((it) => it.danger);
   const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
   const menu = h("div", { class: "row-menu", id, role: "menu", popover: "auto", "aria-label": label }, head ? h("div", { class: "row-menu-head", "aria-hidden": "true", text: head }) : null, kids);
-  // Without scrolling: a scroll closes the menu (below).
-  const move = (to) => entries[(to + entries.length) % entries.length].focus({ preventScroll: true });
+  // The page does not scroll (that would close the menu, below); a menu taller than the screen scrolls itself so the
+  // entry focused shows.
+  const move = (to) => {
+    const el = entries[(to + entries.length) % entries.length];
+    el.focus({ preventScroll: true });
+    const box = menu.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.top < box.top) menu.scrollTop -= box.top - r.top + 4;
+    else if (r.bottom > box.bottom) menu.scrollTop += r.bottom - box.bottom + 4;
+  };
   const at = () => entries.indexOf(document.activeElement);
   let firstFocus = 0;
   const close = () => menu.hidePopover();
+  // The page scrolling moves the menu's button away: closed. The menu's own scroll keeps it open.
+  const pageScrolled = (e) => {
+    if (e.target instanceof Node && menu.contains(e.target)) return;
+    close();
+  };
   // Placed once it has its size (hidden until then, so it never shows in the wrong place): see place().
   menu.addEventListener("beforetoggle", (e) => {
     if (e.newState !== "open") return;
@@ -1180,10 +1456,10 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
       move(firstFocus);
       firstFocus = 0;
       // A page that scrolls or resizes would leave the menu away from its button.
-      addEventListener("scroll", close, { capture: true, passive: true, once: true });
+      addEventListener("scroll", pageScrolled, { capture: true, passive: true });
       addEventListener("resize", close, { once: true });
     } else {
-      removeEventListener("scroll", close, { capture: true });
+      removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
       if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
     }
@@ -1214,10 +1490,10 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
  * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
  */
-export function confirmAction(message, actionLabel, { danger = true, details = null } = {}) {
+export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel") } = {}) {
   return new Promise((resolve) => {
     let ok = false;
-    const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
+    const cancel = h("button", { class: "btn", type: "button", text: cancelLabel, onclick: () => dlg.close() });
     const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
     // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
@@ -1349,12 +1625,17 @@ export async function busy(button, action) {
   working.add(button);
   button.setAttribute("aria-disabled", "true");
   button.setAttribute("aria-busy", "true");
+  // A Save button says it is saving (Stripe, GitHub): a press seen to do nothing is pressed again.
+  const label = button.childElementCount === 0 && button.textContent === tx("Save") ? button.textContent : null;
+  if (label) button.textContent = tx("Saving…");
   try {
     return await action();
   } finally {
     working.delete(button);
     button.removeAttribute("aria-disabled");
     button.removeAttribute("aria-busy");
+    // Unless the save drew the button anew meanwhile (lib/saving.js: «No changes»).
+    if (label && button.textContent === tx("Saving…")) button.textContent = label;
   }
 }
 // Also the clicks its own handler does not pass through busy, such as Import CSV opening the file picker again.
@@ -1368,11 +1649,64 @@ document.addEventListener(
   true,
 );
 
+/** Text fields a dialog's form makes read-only while it saves; its other controls ignore clicks and keys then. */
+const TYPED = 'textarea, input:is([type=text],[type=url],[type=email],[type=number],[type=search],[type=tel],[type=password],:not([type]))';
+/** What can change a form, besides typing: what readOnly() turns off, as it lets tabs, help and Copy work. */
+const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [contenteditable=""], button:not([type=submit]):not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])';
+/**
+ * Holds off changes to a dialog's `form` while its save `run` runs: its text fields are read-only (the focus and the
+ * cursor stay, and text can be selected and copied) and its other controls ignore clicks and keys. A dialog closes once
+ * saved, so what would be changed meanwhile would be lost without a word. A page form, and a dialog's form that stays
+ * open after its save (saveBar's `staysOpen`, data-stays-open), stay open to changes: what is typed while it saves stays
+ * unsaved (guardUnsaved).
+ */
+const holding = new WeakSet();
+function holdWhileSaving(form, run) {
+  if (holding.has(form)) return;
+  holding.add(form);
+  const held = fieldsIn(form).filter((el) => el.matches(TYPED) && !el.readOnly && !el.disabled);
+  for (const el of held) el.readOnly = true;
+  const stop = (e) => {
+    const t = e.target instanceof Element ? e.target.closest(CHANGES) : null;
+    if (!t || !form.contains(t) || t.readOnly) return;
+    if (e.type === "keydown" && (e.key === "Tab" || e.key === "Escape")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const kinds = ["click", "keydown", "mousedown", "beforeinput", "paste", "drop"];
+  for (const k of kinds) form.addEventListener(k, stop, true);
+  form.setAttribute("aria-busy", "true");
+  const end = () => {
+    holding.delete(form);
+    for (const el of held) el.readOnly = false;
+    for (const k of kinds) form.removeEventListener(k, stop, true);
+    form.removeAttribute("aria-busy");
+  };
+  run.then(end, end);
+}
+
 /** The same for a form's submit event: the button that submitted it (or the first submit button) is busy. */
 export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
-  return busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  const isForm = typeof HTMLFormElement === "function" && form instanceof HTMLFormElement;
+  // Leaving waits for every submit but a Send, a reply emptied at once (busy() relabels only «Save», never «Send»).
+  const waits = isForm && !sendsWith(form, event.submitter);
+  const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  if (!isForm) return run;
+  // A dialog closes once its form is saved: what would be typed meanwhile is held off instead of lost.
+  if (form.closest("dialog[data-modal]") && !form.hasAttribute("data-stays-open")) holdWhileSaving(form, run);
+  // The form's save, Create or Add while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
+  if (waits && !running.has(form)) {
+    const at = sent.get(form);
+    running.set(form, run);
+    const end = () => {
+      if (running.get(form) === run) running.delete(form);
+      if (sent.get(form) === at) sent.delete(form);
+    };
+    run.then(end, end);
+  }
+  return run;
 }
 
 /**
@@ -1579,7 +1913,28 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
  */
 export function formActions(primary) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
-  return h("div", { class: "row end form-actions" }, cancel, primary);
+  // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
+  const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
+  return keepClear(h("div", { class: "row end form-actions" }, unsaved, cancel, primary));
+}
+/**
+ * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
+ * --sticky-foot-h, is the room that area keeps free when a field is scrolled into view (form.css scroll-padding-bottom),
+ * so a field reached with Tab is never left under it. An area with more than one bar (Team, Settings: one per card)
+ * keeps the tallest one's height free, whichever changed last. Returns `bar`.
+ */
+export function keepClear(bar) {
+  if (typeof ResizeObserver !== "function") return bar;
+  bar.dataset.keepClear = "";
+  const areaOf = (el) => el.closest(".dlg-body") ?? document.documentElement;
+  new ResizeObserver(() => {
+    if (!bar.isConnected) return;
+    const area = areaOf(bar);
+    const bars = [...area.querySelectorAll("[data-keep-clear]")].filter((b) => areaOf(b) === area);
+    const tallest = Math.max(...bars.map((b) => b.getBoundingClientRect().height));
+    area.style.setProperty("--sticky-foot-h", `${Math.ceil(tallest)}px`);
+  }).observe(bar);
+  return bar;
 }
 export const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
@@ -1635,6 +1990,7 @@ const ICONS = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
   hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  teams: "M3 21h18M5 21V7l7-4 7 4v14M10 21v-4h4v4M9 10h2M13 10h2M9 13.5h2M13 13.5h2",
   conversations: "M4 5h16v11H9.5L5 20v-4H4z",
   insights: "M5 20V11M12 20V4M19 20v-6",
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
@@ -1652,6 +2008,9 @@ const ICONS = {
   settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
+  // Alerts on this computer (1.0.55): on and off.
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
+  belloff: "M8.7 3A6 6 0 0 1 18 8c0 2.2.3 3.8.6 5M17 17H3s3-2 3-9c0-.6.1-1.2.3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20",
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   signout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
@@ -1708,11 +2067,32 @@ export function supportLine(b = currentBrand()) {
   );
 }
 
+/**
+ * The installation's frame around the signed-in console (#app's .layout), or none while it is off (lib/frame.js). The
+ * sign-in page never has it. Called after the console is drawn and when the brand changes.
+ */
+export function drawFrame(b = currentBrand()) {
+  const box = document.getElementById("app")?.querySelector(":scope > .layout");
+  if (!box) return;
+  const f = b.frame;
+  const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
+  mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
+  // On a phone the bar at the top is the band: the frame's first logo at its end.
+  const bar = box.querySelector(".mobilebar");
+  bar?.querySelector(".cf-bar-logo")?.remove();
+  if (bar && f?.bandLogo) {
+    const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    bar.append(img);
+  }
+}
+
 /** Uses a brand (from the server or the cache) and draws it again wherever the console shows it. */
 export function setBrand(b, slot) {
   useBrand(b, slot);
   for (const el of document.querySelectorAll(".side .brand, .mobilebar .brand")) el.replaceWith(brand(el.dataset.subtitle || undefined));
   for (const el of document.querySelectorAll(".account-menu [data-support], .login [data-support]")) el.replaceWith(supportLine());
+  drawFrame();
   // The sign-in page draws its own parts again (lib/signin.js).
   document.dispatchEvent(new Event("m-ai-a-brand"));
 }
@@ -1748,4 +2128,17 @@ export function langSelect() {
       else e.target.value = LANG;
     },
   }, Object.entries(LANGS).map(([v, name]) => h("option", { value: v, text: name, selected: v === LANG })));
+}
+
+/**
+ * A select of names people gave (assistants, sources): any length, so a long one is cut where the select is narrow
+ * (its open list shows it whole). The chosen name is also the select's tip, kept in step with the choice.
+ */
+export function namesSelect(sel) {
+  sel.dataset.names = "";
+  const tip = () => (sel.title = sel.selectedOptions[0]?.text ?? "");
+  for (const type of ["change", "focus", "pointerenter"]) sel.addEventListener(type, tip);
+  // After the caller sets the saved value.
+  queueMicrotask(tip);
+  return sel;
 }

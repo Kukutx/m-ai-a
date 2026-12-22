@@ -15,6 +15,7 @@ import { passwordRule } from "../../auth/password.js";
 import { qualifies, requestMeta, SignIns, type AccountRow } from "../../auth/signIn.js";
 import { inBackground } from "../../lib/background.js";
 import { ApiError, badRequest, conflictBecause, forbidden } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { trySend } from "../../lib/mail.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -104,11 +105,14 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/auth/forgot-password", tag: TAG, summary: "E-mail a link to set a new password",
       description:
         "Always `202`, at once: whether an account exists, and the e-mail, are dealt with after the answer. A link (30 minutes, single use) " +
-        "goes only to accounts that have a password, are enabled and whose organization allows passwords, at most 3 an hour each.",
+        "goes only to accounts that have a password, are enabled and whose organization allows passwords, at most 3 an hour each. " +
+        "`console: \"new\"` (1.0.55): the link opens the new console (`/console/#/set-password`) while its preview (CONSOLE_PREVIEW) is on; " +
+        "otherwise, and without it, the classic console (`/admin/#/set-password`).",
       auth: "none", body: ForgotPassword, response: { status: 202 },
     },
     async (c, { body }) => {
       const meta = requestMeta(c);
+      const opens = body.console === "new" && cfg.CONSOLE_PREVIEW ? "new" : "classic";
       // Per address before the answer (the same for every e-mail), so no address piles up work; 202 all the same.
       const allowed = await s.limiter.hit(`auth:forgot:${meta.ipKey}`, PER_IP.forgot.limit, PER_IP.forgot.seconds).then(
         () => true,
@@ -124,7 +128,8 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
             }
             const link = await issueLink(sql, a.id, "reset", "forgot-password");
             await accounts.audit(sql, a, "auth.password-reset-requested", null, meta).catch((err) => accounts.logAuditError(err));
-            const text = mailText({ kind: "reset", organisation: a.tenant_name, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token), minutes: LINK_SECONDS.reset / 60 });
+            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, !!cfg.PLATFORM_ADMIN_TOKEN);
+            const text = mailText({ kind: "reset", organisation, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token, opens), minutes: LINK_SECONDS.reset / 60 });
             await trySend(s.mailer, s.log, "reset", { to: a.email, ...text });
           }
         });

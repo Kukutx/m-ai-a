@@ -1,15 +1,17 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
-import { appearanceCard } from "./appearanceSettings.js";
+import { appearanceCards } from "./appearanceSettings.js";
+import { frameCard } from "./frameSettings.js";
 import { installation } from "../lib/languages.js";
-import { check, field, row, setHint } from "../lib/form.js";
+import { check, field, row, saveBar, setHint } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -19,12 +21,13 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
-  const [st, keys, vendor, theme, signInPage] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, frame] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
     api("GET", "/settings/console-theme"),
     api("GET", "/settings/sign-in-page"),
+    api("GET", "/settings/console-frame"),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
   ]);
@@ -80,7 +83,8 @@ export async function settings(main) {
               weeklyDigest: digest.checked,
             });
             saved();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dataForm));
           }
@@ -109,16 +113,18 @@ export async function settings(main) {
       tx("Every week, sends the main questions to your webhooks."),
       tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
     ),
-    msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).
+  const bar = saveBar(dataForm, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  dataForm.append(bar.el);
   const saved = guardUnsaved(dataForm);
 
   main.append(
     h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
     brandCard(st.brand),
-    appearanceCard(theme, signInPage),
+    ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
+    frameCard(frame),
     keysCard(keys),
     eraseCard(),
   );
@@ -167,7 +173,7 @@ function keysCard(keys) {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);
                     await reload();
-                    announce(tx("Key revoked."));
+                    toast(tx("Key revoked."));
                   }),
                 }),
           ),

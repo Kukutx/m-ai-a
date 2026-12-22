@@ -6,6 +6,8 @@
  * Tolerates incomplete input while an answer is still streaming.
  */
 
+import { LIST_GAP, cuedBy, isPhone, otherNumber, phoneColumn, phoneLike, telLabelHonest, telUrl } from "./phones.js";
+
 export interface RenderOptions {
   /** Build the element for a citation marker [n]; return null to render it as text. */
   citation?: (n: number) => Node | null;
@@ -15,9 +17,14 @@ export interface RenderOptions {
   labels?: { table?: string; code?: string };
   /** Heading level of the answer's top heading (default 3: under the panel's h2). */
   headingLevel?: number;
+  /** Bare phone numbers named as such become links to call: only in an answer written to its end (see phones.ts). */
+  phones?: boolean;
 }
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+/** An allowed address of a link in the text: a web or e-mail address, or a number to call (telUrl). */
+const linkUrl = (raw: string) => safeUrl(raw) ?? telUrl(raw);
 
 export function safeUrl(raw: string): string | null {
   try {
@@ -39,6 +46,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
 // Links and images: the address may hold one level of parentheses ("…/Foo_(bar)").
 const INLINE =
   /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000])/g;
+/** A bare number, maybe one to call (see isPhone): digits with single spaces, slashes or dashes between them. */
+const PHONE_NUMBER = String.raw`|(\+?\d(?:[ \u00a0/-]?\d){5,})`;
 /** One link with text, maybe bold, maybe followed by its citations and a period. */
 const LINK_ONLY = String.raw`(?<b>\*\*)?\[[^\]\n]+\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)\k<b>(?:\s*\[\d{1,2}\])*\.?`;
 /** A whole paragraph that is one link: the answer's action. */
@@ -139,11 +148,15 @@ function decoded(s: string): string | null {
   }
 }
 
-/** False when the text looks like an address (a URL, a domain, an e-mail) other than the real one. */
+/** False when the text looks like an address (a URL, a domain, an e-mail) or a phone number other than the real one. */
 function honestLabel(label: string, href: string): boolean {
   const claimed = claimedHost(label);
-  if (!claimed) return true;
   const u = new URL(href);
+  if (u.protocol === "tel:") return !claimed && telLabelHonest(label, href);
+  // A number shown on a page or an e-mail address: a tap on a number is taken to call it. A number in words and another
+  // one in the address ("Tel. 035 000000" opening a chat with another number) shows the address.
+  if (phoneLike(label) || otherNumber(label, href)) return false;
+  if (!claimed) return true;
   if (claimed.startsWith("mailto:")) return u.protocol === "mailto:" && decoded(u.pathname)?.toLowerCase() === claimed.slice(7);
   if (u.protocol === "mailto:") return false;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
@@ -160,6 +173,7 @@ const SHORT_PATH = 48;
 export function shortUrl(href: string): string {
   const u = new URL(href);
   if (u.protocol === "mailto:") return href.slice(7).split("?")[0]!;
+  if (u.protocol === "tel:") return href.slice(4);
   const host = u.host.replace(/^www\./, "");
   const parts = u.pathname.split("/").filter(Boolean);
   const path = parts.join("/");
@@ -169,47 +183,72 @@ export function shortUrl(href: string): string {
   return `${host}/…/${last.length > SHORT_PATH ? `${last.slice(0, SHORT_PATH - 1)}…` : last}`;
 }
 
+/** "Telefono: **035 000000**": emphasis that holds only a number, right after words that name it as a phone number. */
+const numberAfterCue = (inner: string, text: string, at: number) => /^\+?[\d\s/-]+$/.test(inner) && cuedBy(text.slice(0, at));
+
 function finishLink(a: HTMLAnchorElement, opts: RenderOptions): void {
   if (opts.link) return opts.link(a);
+  // Writing or calling opens no page.
+  if (/^(mailto|tel):/.test(a.href)) return;
   a.target = "_blank";
   a.rel = "noopener noreferrer nofollow";
 }
 
-export function renderInline(text: string, parent: Node, opts: RenderOptions): void {
+/**
+ * `cue`: the text is in a table column named by a phone word, so a number alone in it is one to call. `more`: what
+ * follows the text (the next line), so that a number cut there is never called in part.
+ */
+export function renderInline(text: string, parent: Node, opts: RenderOptions, cue = false, more = ""): void {
   const codes: string[] = [];
-  inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes);
+  inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes, cue, false, more);
 }
 
-function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]): void {
+/** `cue`, `more`: see renderInline. `inLink`: the text of a link, where nothing is a link of its own. */
+function inline(text: string, parent: Node, opts: RenderOptions, codes: string[], cue = false, inLink = false, more = ""): void {
   let last = 0;
-  const re = new RegExp(INLINE.source, "g");
+  // The last number to call and where it ended: the next one after "/", "," or "or" may be one too (see isPhone).
+  let called = -1;
+  let anchor = "";
+  const re = new RegExp(opts.phones && !inLink ? INLINE.source + PHONE_NUMBER : INLINE.source, "g");
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) appendText(text.slice(last, m.index), parent, codes);
     last = m.index + m[0].length;
-    if (m[1] !== undefined) {
+    if (m[8] !== undefined) {
+      // A number to call: its digits and leading + only, in place.
+      const prev = called >= 0 && LIST_GAP.test(text.slice(called, m.index)) ? anchor : null;
+      if (isPhone(text + more, m.index, last, cue, prev)) {
+        const a = el("a");
+        a.href = `tel:${m[8].replace(/[^\d+]/g, "")}`;
+        a.textContent = m[8];
+        finishLink(a, opts);
+        parent.appendChild(a);
+        called = last;
+        anchor = m[8];
+      } else parent.appendChild(document.createTextNode(m[8]));
+    } else if (m[1] !== undefined) {
       const b = el("strong");
-      inline(m[1], b, opts, codes);
+      inline(m[1], b, opts, codes, cue || numberAfterCue(m[1], text, m.index), inLink, text.slice(last) + more);
       parent.appendChild(b);
     } else if (m[2] !== undefined) {
       const i = el("em");
-      inline(m[2], i, opts, codes);
+      inline(m[2], i, opts, codes, cue || numberAfterCue(m[2], text, m.index), inLink, text.slice(last) + more);
       parent.appendChild(i);
     } else if (m[4] !== undefined && m[5] !== undefined) {
       // An image is never loaded (tracking, unknown hosts): it becomes a link named by its text.
-      const href = safeUrl(m[5]);
+      const href = linkUrl(m[5]);
       const text = m[4].trim();
       if (href) {
         const a = el("a");
         a.href = href;
         const label = text.replace(CODE_MARK, (_, n: string) => codes[Number(n)] ?? "");
-        // Text that names another address (or no text) shows the real one instead.
-        if (label && honestLabel(label, href)) inline(text, a, opts, codes);
+        // Text that names another address or number (or no text) shows the real one instead.
+        if (label && honestLabel(label, href)) inline(text, a, opts, codes, false, true);
         else a.textContent = shortUrl(href);
         finishLink(a, opts);
         parent.appendChild(a);
       } else {
-        // An address that is not allowed (data:, javascript:…): its text only.
-        inline(text, parent, opts, codes);
+        // An address that is not allowed (data:, javascript:, a tel: with more than a number…): its text only.
+        inline(text, parent, opts, codes, cue, inLink);
       }
     } else if (m[6] !== undefined) {
       const node = opts.citation?.(Number(m[6]));
@@ -351,6 +390,8 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       const table = el("table");
       const head = el("thead");
       const tr = el("tr");
+      // A column named by a phone word ("Telefono") holds numbers to call.
+      const cues = splitRow(line).map((c) => !!opts.phones && phoneColumn(c));
       for (const cell of splitRow(line)) {
         const th = el("th");
         th.scope = "col";
@@ -363,11 +404,11 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       i += 2;
       while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim()) {
         const row = el("tr");
-        for (const cell of splitRow(lines[i]!)) {
+        splitRow(lines[i]!).forEach((cell, k) => {
           const td = el("td");
-          renderInline(cell, td, opts);
+          renderInline(cell, td, opts, cues[k]);
           row.appendChild(td);
-        }
+        });
         tbody.appendChild(row);
         i++;
       }
@@ -446,9 +487,10 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
 
 function paragraph(text: string, opts: RenderOptions, action: boolean): HTMLParagraphElement {
   const p = el("p");
-  text.split("\n").forEach((l, idx) => {
+  const lines = text.split("\n");
+  lines.forEach((l, idx) => {
     if (idx > 0) p.appendChild(el("br"));
-    renderInline(l, p, opts);
+    renderInline(l, p, opts, false, lines[idx + 1] === undefined ? "" : `\n${lines[idx + 1]}`);
   });
   // A paragraph that is only a link with text (an action: book, apply, pay) shows it as a button.
   if (action && !text.includes("\n") && ACTION_LINK.test(text)) {
@@ -470,9 +512,12 @@ function paragraph(text: string, opts: RenderOptions, action: boolean): HTMLPara
 export function plainText(md: string, { urls = false }: { urls?: boolean } = {}): string {
   return tabbed(md)
     .replace(/\s?\[(\d{1,2})\](?!\()/g, "")
-    .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, text: string, url: string) =>
-      urls && safeUrl(url) && text.trim() !== url ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^mailto:/, "")})` : text,
-    )
+    .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, label: string, url: string) => {
+      // A link reads as it shows: one to call, or one whose text is a phone number, by where it goes when its text names another.
+      const href = linkUrl(url);
+      const text = href && label.trim() && (href.startsWith("tel:") || phoneLike(label) || otherNumber(label, href)) && !honestLabel(label, href) ? shortUrl(href) : label;
+      return urls && linkUrl(url) && ![url, url.replace(/^(mailto|tel):/, "")].includes(text.trim()) ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^(mailto|tel):/, "")})` : text;
+    })
     // Without `urls`, a bare address reads as it shows, without its parameters.
     .replace(BARE_URL, (u) => {
       const href = urls ? null : safeUrl(u);

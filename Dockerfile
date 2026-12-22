@@ -20,6 +20,8 @@ COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps apps
 COPY scripts/copy-patched.mjs scripts/copy-patched.mjs
+# The user guides: the console's help assistant answers from them and its update notice reads it/novita.md (GUIDE_DIR).
+COPY docs/guide docs/guide
 # pnpm also links each workspace package into node_modules/.pnpm/node_modules by its path here;
 # the server's own link points into /src, which the image does not have: drop links that leave /out.
 # `pnpm deploy` copies packages from the store without the fixes pnpm applied at install (patches/): each
@@ -32,13 +34,14 @@ RUN pnpm -r build \
  && node -e "const { parse } = require('/out/node_modules/node-html-parser'); const r = parse('<div><main><section><div><span>x</div><p>y</p></section></main></div>', { closeAllByClosing: true }); if (!r.querySelector('main p')) { console.error('node-html-parser is not patched: see patches/'); process.exit(1); } console.log('patched parser OK');" \
  && find /out -type l -exec sh -c 'case "$(readlink -f "$1")" in /out/*) ;; *) rm "$1" ;; esac' _ {} \; \
  && cp -r packages/widget/dist /out/widget \
+ && cp -r docs/guide /out/guide \
  && pnpm --filter @m-ai-a/react pack --out /out/widget/m-ai-a-react.tgz
 
 FROM node:26-bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kukutx/m-ai-a" \
       org.opencontainers.image.description="Embeddable, model-agnostic AI assistant" \
       org.opencontainers.image.licenses="Apache-2.0"
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 WIDGET_DIST_DIR=/app/widget
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 WIDGET_DIST_DIR=/app/widget GUIDE_DIR=/app/guide
 WORKDIR /app
 COPY --from=build --chown=node:node /out /app
 USER node

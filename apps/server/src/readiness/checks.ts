@@ -235,6 +235,12 @@ export interface ReadinessContext {
   /** The language models that may write its answers, first one first (empty with quotes only). */
   writers: ReadinessWriter[];
   /**
+   * Whether its search of official websites (1.0.50) can run, while it is on: `ready` when a model of its aliases has
+   * a web search, `no_search_model` when none has (AWS Bedrock, an OpenAI-compatible server: only Anthropic's API has
+   * one today), `private` for data kept private (search words never reach a search engine). Absent while it is off.
+   */
+  officialSearch?: "ready" | "no_search_model" | "private";
+  /**
    * modelKey of the language models configured to write its answers, sorted: as writers, but also those the
    * address guard refuses or that failed for now, so that a confirmation does not open again with them.
    */
@@ -622,6 +628,17 @@ export const CHECKS: CheckDef[] = [
       if (!open.length) return ok(null, { models });
       return todo(open.some((m) => m.marking !== null) ? "none" : "not_stated", { models: open }, { fixId: open.find((m) => m.connected)?.id ?? null });
     },
+  },
+  {
+    // Without a model that can search, the tool is not offered and the answers never check official websites: said here
+    // rather than left silent (a provider without a web search, such as AWS Bedrock, or an assistant kept private).
+    id: "official_sources",
+    severity: "advice",
+    page: "assistants",
+    fixId: assistantId,
+    // With quotes only the model check says it already.
+    applies: (ctx) => ctx.officialSearch !== undefined && ctx.languageModel,
+    evaluate: (ctx) => (ctx.officialSearch === "ready" ? ok() : todo(ctx.officialSearch!, { alias: ctx.assistant.modelAlias })),
   },
   {
     id: "quality_tests",

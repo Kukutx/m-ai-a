@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
-import { STRINGS } from "../src/i18n/index.js";
+import { STRINGS, type Strings } from "../src/i18n/index.js";
 import type { ToolRegistration } from "../src/shared.js";
 
 const T = STRINGS.en;
@@ -103,6 +103,8 @@ interface Setup {
   session?: boolean;
   /** The widget's settings, in English. */
   cfg?: PublicWidgetConfig;
+  /** The widget's texts (English when absent). */
+  t?: Strings;
 }
 
 function setup(o: Setup = {}) {
@@ -118,6 +120,7 @@ function setup(o: Setup = {}) {
     set: (k: string, v: string | null, w?: string) => void (v === null ? at(w).delete(k) : at(w).set(k, v)),
     sweep: vi.fn(),
     unkeep: vi.fn(),
+    gone: vi.fn(),
     newIdempotencyKey: () => "key_1",
     now: () => Date.now(),
     canStart: vi.fn(async () => true),
@@ -184,7 +187,7 @@ function setup(o: Setup = {}) {
     options: { pageContext: false, messageContent: o.messageContent ?? true },
     tools: new Map((o.tools ?? []).map((t) => [t.name, t])),
   } as unknown as ChatDeps["ctx"];
-  const chat = new ChatController({ client: client as unknown as Client, ctx, env: { t: T, ...(o.cfg ? { cfg: o.cfg, lang: "en" } : {}) }, ready: async () => {}, view }, {});
+  const chat = new ChatController({ client: client as unknown as Client, ctx, env: { t: o.t ?? T, ...(o.cfg ? { cfg: o.cfg, lang: "en" } : {}) }, ready: async () => {}, view }, {});
   return { chat, client, view, emitted, store, tab, stream, conversation };
 }
 
@@ -584,6 +587,40 @@ describe("asking", () => {
       { name: "search_knowledge", title: "Searching the knowledge base", state: "started" },
       { name: "search_knowledge", state: "completed" },
     ]);
+  });
+
+  it("shows every built-in step in the widget's language, whatever the language of the server's title", async () => {
+    // An Italian widget: the server titles its steps in the answer's language (English before 1.0.55, and for a
+    // question written in English), so none of them is shown as the server sent it.
+    const it = STRINGS.it;
+    const steps: [string, string, string][] = [
+      ["search_knowledge", "Searching the knowledge base", it.stepSearch],
+      ["read_source_page", "Reading a page", it.stepPage],
+      ["handoff_to_human", "Contacting the team", it.stepHandoff],
+      ["open_playbook", "Reading the playbook", it.stepPlaybook],
+      ["search_official_sources", "Checking official websites", it.stepOfficial],
+      ["read_law_article", "Reading the law", it.stepLaw],
+      ["remember", "Remembering", it.memoryUpdated],
+      ["forget", "Updating memory", it.memoryUpdated],
+    ];
+    const s = setup({
+      t: it,
+      events: [
+        ...steps.flatMap(([name, title], i) => [ev("tool.started", { callId: `c${i}`, name, title }), ev("tool.completed", { callId: `c${i}`, name, isError: false })]),
+        ...ANSWER,
+      ],
+    });
+    await s.chat.send("Q");
+    expect(s.chat.messages[1]!.tools.map((x) => x.title)).toEqual(steps.map(([, , shown]) => shown));
+    expect(it.stepOfficial).toBe("Consultazione dei siti istituzionali");
+    expect(it.stepSearch).toBe("Ricerca nelle informazioni del sito");
+    // Every language has its own text for each step (a missing one would fall back to the English file's).
+    for (const [code, t] of Object.entries(STRINGS)) {
+      for (const k of ["stepSearch", "stepHandoff", "stepPlaybook", "stepPage", "stepOfficial", "stepLaw"] as const) {
+        expect(t[k], `${code}.${k}`).toMatch(/\S/);
+        if (code !== "en") expect(t[k], `${code}.${k}`).not.toBe(STRINGS.en[k]);
+      }
+    }
   });
 });
 
@@ -1030,8 +1067,18 @@ describe("loading and leaving a conversation", () => {
     expect(s.store.has("conversation")).toBe(false);
     expect(s.view.cleared).toHaveBeenCalledWith(false);
     expect(s.view.refreshHistory).toHaveBeenCalledOnce();
-    // Kept on this device (1.0.49): forgotten there too.
-    expect(s.client.unkeep).toHaveBeenCalledWith("conv_old");
+    // Kept on this device (1.0.49), or the start screen's way back to it (1.0.55): forgotten there too.
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    // Opened by the visitor: said.
+    expect(s.view.banner).toHaveBeenCalledWith(T.conversationGone);
+  });
+
+  it("a conversation found gone while the chat restores it is not announced", async () => {
+    const s = setup({ stored: "conv_old" });
+    s.client.listMessages.mockRejectedValueOnce(new ApiError(404, "not_found", "gone"));
+    await s.chat.load("conv_old", () => true);
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    expect(s.view.banner).not.toHaveBeenCalled();
   });
 
   it("restores the handoff state: still waiting for a person, followed", async () => {
@@ -1168,7 +1215,7 @@ describe("a person on the team", () => {
   it("the visitor asks for a person", async () => {
     const s = setup();
     await s.chat.human.request();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
     expect(s.chat.messages).toMatchObject([{ role: "notice", handoff: { message: "A person will answer here.", url: null } }]);
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "visitor", message: "A person will answer here.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
@@ -1185,7 +1232,7 @@ describe("a person on the team", () => {
     created.resolve(conv());
     await Promise.all([asking, sending]);
     expect(s.client.createConversation).toHaveBeenCalledOnce();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
     expect(s.client.createRun.mock.calls[0]![0]).toBe("conv_1");
     expect(s.chat.conversationId).toBe("conv_1");
   });
@@ -1210,7 +1257,7 @@ describe("a person on the team", () => {
     await expect(s.chat.human.request()).rejects.toThrow();
     await s.chat.human.request();
     expect(s.client.createConversation).toHaveBeenCalledTimes(2);
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
   });
 
   it("a person joins, answers, and hands the conversation back", async () => {
@@ -1720,6 +1767,21 @@ describe("an answer still being written when the conversation loads (e.g. after 
       expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT, phase: null, citations: CITATIONS });
       expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The office is open Monday to Friday.`);
       expect(s.chat.running).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checked now and then until written: it takes the language it is written in (read aloud with its voice)", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, writing()], nextCursor: null });
+      await s.chat.load("conv_1");
+      expect(s.chat.messages[1]!.lang).toBeUndefined();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, { ...written, lang: "en" } as Message], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(s.chat.messages[1]).toMatchObject({ status: "complete", lang: "en" });
     } finally {
       vi.useRealTimers();
     }
@@ -2901,6 +2963,8 @@ describe("the limit on a wait for a person (1.0.47)", () => {
   it("the end at the limit while the chat is closed: one unread item, read out as the busy text", async () => {
     const s = await asked();
     s.conversation.push(cev("conversation.updated", { conversation: ended("expired") }));
+    // With the text of the notice, once the settings are read again (1.0.54: who is online then).
+    await vi.advanceTimersByTimeAsync(10);
     expect(s.view.unread).toHaveBeenCalledExactlyOnceWith(BUSY);
     // A cancel is the visitor's own doing: nothing unread.
     const c = await asked();
