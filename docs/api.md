@@ -5,7 +5,7 @@ The complete, machine-readable description is served at `GET /openapi.json`. Thi
 ## Chat flow
 
 1. `GET /v1/widgets/{widgetId}/config`: public settings (name, greeting, suggestions, theme, `access`: `everyone` or `signed-in`, and `paused`: absent or `null` while the widget runs, `{ mode }` while it is [paused](#pausing-a-widget)). Cacheable. `?preset=<name>` (1.0.55): the design the page asks for (the loader's `data-preset`), whose parts the server adds to the theme (the `mascot` preset's pictures, button and start, [theming](theming.md#presets)); an unknown name is ignored.
-2. `POST /v1/sessions` with `{ widgetId, anonymousId }` or `{ widgetId, userToken }` returns `{ token, expiresAt, subject }`. Send the token as `Authorization: Bearer …` below.
+2. `POST /v1/sessions` with `{ widgetId, anonymousId }` or `{ widgetId, userToken }` returns `{ token, expiresAt, subject }`. Send the token as `Authorization: Bearer …` below. Every answer on a session carries `Cache-Control: no-store` (1.0.55). For an anonymous id it also returns `closedTo` (1.0.55): the conversation the id is closed to, or `null` ([below](#an-anonymous-id-closed-to-one-conversation)).
 3. `POST /v1/conversations` returns a conversation.
 4. `POST /v1/conversations/{id}/runs` with `{ content, context?, attachmentIds?, idempotencyKey? }` returns `202 { run, userMessage }`. `content` may be empty when `attachmentIds` are sent (1.0.50): the message is stored without text and the model is asked to say briefly what the files are and how it can help.
 5. `GET /v1/runs/{runId}/events` streams Server-Sent Events until a terminal event.
@@ -85,7 +85,7 @@ The public config carries `privacyAck: { version, url, texts, reaskDays, version
 An assistant and a widget can hold their visitor texts in other languages (1.0.43), one version per language code, as `handoff.messages`: the language alone, lowercase (`it`, `en`, `pt`…; a key such as `pt-BR` is a `400` with `reason: language_code`), at most 30 (`reason: languages_max`), each field with the limits of its main field (errors name it: `texts.en.greeting`).
 
 - Assistant `texts`: `{ "<lang>": { name, greeting, placeholder, disclaimer, suggestions, handoffLabel, teamName, refusalMessage, supportMessage } }`, every field optional. `mainLanguage`: the language the main texts are written in, or `null` (they count as the language of the widget showing them, as before). The handoff message keeps its versions in `handoff.messages`.
-- Widget `texts`: `{ "<lang>": { subtitle, intro, notice, noticeUrl, links, suggestionsTitle, linksTitle, launcherLabel, teaser, privacyUrl, signInMessage, signInUrl } }`, every field optional.
+- Widget `texts`: `{ "<lang>": { subtitle, intro, notice, noticeUrl, links, suggestionsTitle, linksTitle, launcherLabel, teaser, privacyUrl, signInMessage, signInUrl, keepAskQuestion, keepAskText, keepAskYes, keepAskNo, keepAskReplaces } }`, every field optional (the `keepAsk…` texts since 1.0.55).
 - Responses always carry `texts` (`{}` without versions). `POST` without them saves none; `PATCH` without them keeps the saved ones, with them replaces the whole map; an empty version is dropped. They are part of the assistant's version history. A widget's `defaultLocale` is saved as its language alone (`pt-BR` as `pt`, and one saved before is read so).
 
 The public config (`GET /v1/widgets/{id}/config`) keeps the main texts in its single fields and adds, absent on older servers:
@@ -167,6 +167,44 @@ Rules:
 - Text with NUL characters or unpaired surrogates is refused anywhere (body, query, path) with `400` and `details[].reason: text_unstorable`.
 - Every public response carries `Vary: Origin`, and CORS headers for the request's `Origin` (errors and downloads too).
 - Every response carries `x-request-id` (send your own, up to 64 characters of `[A-Za-z0-9_.-]`, to correlate with your logs). Requests may carry a W3C `traceparent`; with tracing on, the server continues that trace.
+
+
+## An anonymous id closed to one conversation
+
+1.0.55, used by the widget's question at the first close (`features.keepAsk`, [privacy](privacy.md#opening-the-chat-again)).
+`POST /v1/conversations/{id}/close-identity` closes the session's anonymous id to conversation `id`, for the widget's
+days kept on the device (`features.keepDays`, 7 by default), and returns `{ conversationId, until }`. Only while the id
+owns that conversation and no other, whatever its state: otherwise `409 conflict` with `details.reason`
+`other_conversations`, and nothing changes. Asked again for the same conversation, it returns the end set the first
+time. A signed-in user gets `403`. From then on, for that id:
+
+- `POST /v1/conversations` answers `409 conflict` with `details.reason` `identity_closed`: start the new conversation
+  under a new anonymous id (the widget does so by itself).
+- Every visitor route reads only that conversation: the list holds it alone, any other answers `404`.
+- `POST /v1/sessions` returns `closedTo` with its id, and its sessions end with the closure's days at the latest
+  (`expiresAt`).
+
+`POST /v1/conversations/{id}/revoke-identity` (`204`) ends the session's anonymous id, closed to `id` or not: the
+visitor deleted the conversation from the device, or chose not to keep it. `404` when the id does not own `id`, `403`
+for a signed-in user. `POST /v1/sessions/end` does the same without a session, as a page is left: the body
+`{ widgetId, anonymousId, conversationId }` may be sent as `text/plain` (no preflight, so `fetch` with `keepalive`
+still delivers it), the widget's origin is checked as for a session, and it answers `204` when the id is ended, now or
+before, `404` when it does not own the conversation. An id past its closure's days, or ended so, never opens again:
+
+- `POST /v1/sessions` answers `409 conflict` with `details.reason` `identity_ended`.
+- Every route of a session it already has answers `401 unauthorized` with `details.reason` `identity_ended`, and an
+  open event stream ends before its next event; reconnecting gets the same answer.
+- The conversation stays on the server under the site's rules.
+
+The server keeps the record (the anonymous id, the conversation's id and its dates) while the id owns a conversation,
+and a closure still within its days also when its conversation is deleted. Then retention deletes it, and so does
+erasing the visitor's data (`DELETE /v1/admin/subjects/{subjectId}`). Answers on the visitor API's sessions and
+conversations carry `Cache-Control: no-store`, errors included.
+
+`POST /v1/sessions` takes `previousSession`, the session of the anonymous id the tab held before (the widget sends it
+when a conversation starts under a new id): the server links the new id to the first of that tab's ids, so that the
+visitors of a most used answer count a person once. It is used for nothing else; a session that is not valid, of
+another widget or of a signed-in user links nothing, and an id's first link holds.
 
 ## Admin API
 

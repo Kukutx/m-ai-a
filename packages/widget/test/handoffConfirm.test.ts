@@ -817,6 +817,25 @@ describe("the server's state and clock, the focus, the lines of an answered card
       });
     }
 
+    for (const status of [429, 500]) {
+      it(`Yes refused (${status}): past the limits of requests for a person, the banner says so with the site's contact page; another failure says it failed`, async () => {
+        const { s, release } = failing(status, [question]);
+        const w = tab();
+        await until(() => w.person()?.hidden === false && s.follows.length === 1);
+        w.person()!.click();
+        await until(() => w.button(HO.yes));
+        w.button(HO.yes)!.click();
+        await until(() => s.handoffs().length === 1);
+        release();
+        await until(() => w.$(".ga-banner"));
+        const text = w.$(".ga-banner-text")!;
+        const a = text.querySelector("a");
+        expect({ text: text.firstChild?.textContent, link: a && [a.textContent!.startsWith(IT.contactPage), new URL(a.getAttribute("href")!).href] }).toEqual(
+          status === 429 ? { text: IT.handoffLimited, link: [true, new URL(PAGE).href] } : { text: IT.handoffFailed, link: null },
+        );
+      });
+    }
+
     it("the person button's card, a question sent while Yes is sent: no line saying the visitor asked, also after a reload", async () => {
       const { s, release } = failing(500, [question]);
       let w = tab();
@@ -1572,6 +1591,18 @@ describe("operator hours (1.0.49)", () => {
       expect(form.querySelector<HTMLInputElement>("input[type=email]")!.value).toBe("mario.rossi@example.com");
       expect(form.querySelector<HTMLElement>(".ga-contact-error")!.hidden).toBe(true);
       expect(form.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(false);
+    });
+
+    it("past the limits of requests for a person (429): the form says so, not that it failed, and keeps what was typed", async () => {
+      const { w, sent } = await askOutside(true, (path, method) =>
+        path === CONTACT && method === "POST" ? json({ error: { code: "rate_limited", message: "slow down" } }, 429) : undefined,
+      );
+      fill(w);
+      const shown = () => w.$$(".ga-contact-error").find((e) => !e.hidden);
+      await until(() => shown());
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      expect(sent()).toHaveLength(1);
+      expect([shown()!.textContent, form.querySelector<HTMLInputElement>("input[type=email]")!.value]).toEqual([IT.handoffLimited, "mario.rossi@example.com"]);
     });
 
     it("a person joined meanwhile (409 handoff_taken): no thanks, the visitor is told to write to them", async () => {
