@@ -29,7 +29,7 @@ import { getAssistant, getMessage, insertMessage, toMessage, type ConversationRo
 import { operatorName, storedConversationLanguage } from "../../runs/handoff.js";
 import { mailReplyMail } from "../../runs/mailReplyTexts.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
-import { mailOutcome } from "../../lib/mail.js";
+import { mailOutcome, SEND_DEADLINE_MS } from "../../lib/mail.js";
 import { metrics } from "../../lib/metrics.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -41,6 +41,13 @@ export const MAIL_REPLY_LIMITS = { conversationPerHour: 10, personPerHour: 30, o
 export const MAIL_REPLY_REPEAT_MINUTES = 10;
 
 type Row = ConversationRow & { organisation: string; mail_reply: boolean };
+
+/**
+ * A reply still with the mail server: 'sending' and younger than a send can take (with a margin). Older, the server stopped
+ * during the send (a restart): it may have gone out, as one not confirmed.
+ */
+const stillSending = (state: string | null, createdAt: Date): boolean =>
+  state === "sending" && Date.now() - new Date(createdAt).getTime() < SEND_DEADLINE_MS + 15_000;
 type Tx = Sql | TransactionSql<{}>;
 
 export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
@@ -116,6 +123,10 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
             SELECT message_id, via_address, via_state FROM message_authors
             WHERE conversation_id = ${conv.id} AND author_id = ${actor.id} AND request_key = ${body.key}`;
           const row = first && (await getMessage(tx, conv.tenant_id, first.message_id));
+          // Still being sent, it may yet be refused (and removed): not said to be kept, nor to have gone.
+          if (row && stillSending(first.via_state, row.created_at)) {
+            throw conflictBecause("this reply is still being sent: check the conversation in a minute", "being_sent", { messageId: row.id, repeat: true });
+          }
           if (row) return { repeat: true as const, conv, row, to: first.via_address ?? "", uncertain: first.via_state !== null };
         }
         const why = reasonOf(conv);
@@ -129,15 +140,15 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
           throw conflictBecause(`${conv.assignee_name ?? "someone else"} is already handling this conversation`, "already_handled", { assignee: conv.assignee_name });
         }
         // The same text to the same address by the same person a few minutes ago (another tab or dialog): not again.
-        const [same] = await tx<{ id: string; via_state: string | null }[]>`
-          SELECT m.id, a.via_state FROM message_authors a JOIN messages m ON m.id = a.message_id AND m.tenant_id = a.tenant_id
+        const [same] = await tx<{ id: string; via_state: string | null; created_at: Date }[]>`
+          SELECT m.id, a.via_state, m.created_at FROM message_authors a JOIN messages m ON m.id = a.message_id AND m.tenant_id = a.tenant_id
           WHERE a.conversation_id = ${conv.id} AND a.author_id = ${actor.id} AND a.via = 'email' AND lower(a.via_address) = ${to.toLowerCase()}
             AND m.content = ${body.content} AND m.created_at > now() - make_interval(mins => ${MAIL_REPLY_REPEAT_MINUTES})
           LIMIT 1`;
         // Being sent (another window): it may still be refused, so not said to have gone; not confirmed: it may have gone.
-        if (same?.via_state === "sending") throw conflictBecause("the same text is being sent to this address from another window: check the conversation in a minute", "being_sent", { messageId: same.id });
+        if (same && stillSending(same.via_state, same.created_at)) throw conflictBecause("the same text is being sent to this address from another window: check the conversation in a minute", "being_sent", { messageId: same.id });
         if (same) {
-          const uncertain = same.via_state === "uncertain";
+          const uncertain = same.via_state !== null; // not confirmed, or left being sent by a stopped server
           throw conflictBecause(
             uncertain
               ? "the same text went to this address a few minutes ago, not confirmed by the mail server: it may have gone out; it is in the conversation"

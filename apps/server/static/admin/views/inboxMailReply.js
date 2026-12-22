@@ -17,6 +17,7 @@ const REASONS = () => ({
   already_sent: tx("The same text went to this address a few minutes ago; it is in the conversation."),
   already_sent_uncertain: tx("The same text went to this address a few minutes ago, but the mail server did not confirm it: it may have gone out. It is in the conversation."),
   being_sent: tx("The same text is being sent to this address from another window. Check the conversation in a minute."),
+  being_sent_repeat: tx("This reply is still being sent. Check the conversation in a minute."),
 });
 
 /**
@@ -101,7 +102,9 @@ function openDialog(path, shown, status, input) {
           try {
             sent = await api("POST", path, { content, to, key });
           } catch (err) {
-            const reason = err?.details?.reason === "already_sent" && err.details.state === "uncertain" ? "already_sent_uncertain" : err?.details?.reason;
+            const d = err?.details;
+            const reason =
+              d?.reason === "already_sent" && d.state === "uncertain" ? "already_sent_uncertain" : d?.reason === "being_sent" && d.repeat ? "being_sent_repeat" : d?.reason;
             if (reason === "contact_changed" && err.details.to) {
               // The person left another address after this was opened: shown, and sent only when asked again.
               to = err.details.to;

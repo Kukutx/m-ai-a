@@ -341,23 +341,81 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     }
   });
 
-  it("sends one e-mail for a retry of the same dialog (same key), also while the first is being sent", async () => {
+  /** The mail server holds the first send until `release`, then takes it or fails with `err`; the next sends go through. */
+  const holdFirst = (err?: Error) => {
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const inFirst = new Promise<void>((r) => (entered = r));
+    let calls = 0;
+    const send = mail.send;
+    mail.send = async (m: MailMessage) => {
+      if (calls++ === 0) {
+        entered();
+        await held;
+        if (err) throw err;
+      }
+      mail.sent.push(m);
+    };
+    return { inFirst, release: () => release(), restore: () => (release(), (mail.send = send)) };
+  };
+
+  it("sends one e-mail for a retry of the same dialog (same key); while the first is being sent, it says so", async () => {
     const conv = await visitor();
-    mail.holding = true;
-    const first = reply(conv, "Buongiorno.", 201, agentToken, { key: "dialog-key-0001" });
-    await new Promise((r) => setTimeout(r, 300));
-    const second = reply(conv, "Buongiorno.", 200, agentToken, { key: "dialog-key-0001" });
-    await new Promise((r) => setTimeout(r, 300));
-    mail.release();
-    const [a, b] = await Promise.all([first, second]);
-    expect(b.id).toBe(a.id);
-    expect(b).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL });
-    expect((await reply(conv, "Buongiorno.", 200, agentToken, { key: "dialog-key-0001" })).id).toBe(a.id);
+    const hold = holdFirst();
+    try {
+      const first = reply(conv, "Buongiorno.", 201, agentToken, { key: "dialog-key-0001" });
+      await hold.inFirst;
+      // Still with the mail server: neither "kept" nor "sent", as it may yet be refused.
+      const during = await reply(conv, "Buongiorno.", 409, agentToken, { key: "dialog-key-0001" });
+      expect(JSON.stringify(during)).toContain("being_sent");
+      hold.release();
+      const a = await first;
+      const b = await reply(conv, "Buongiorno.", 200, agentToken, { key: "dialog-key-0001" });
+      expect(b.id).toBe(a.id);
+      expect(b).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL });
+      expect(b.viaUncertain).toBeUndefined();
+    } finally {
+      hold.restore();
+    }
     expect(mail.sent).toHaveLength(1);
     expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(1);
     // Another reply (a new key) is another e-mail.
     await reply(conv, "Ancora.", 201, agentToken, { key: "dialog-key-0002" });
     expect(mail.sent).toHaveLength(2);
+  });
+
+  it("tells a retry of the same dialog the reply is being sent, and a refusal then keeps nothing", async () => {
+    const conv = await visitor();
+    const hold = holdFirst(Object.assign(new Error("550 no"), { responseCode: 550, code: "EENVELOPE" }));
+    try {
+      const first = reply(conv, "Testo.", 503, agentToken, { key: "retry-key-0001" });
+      await hold.inFirst;
+      const during = await reply(conv, "Testo.", 409, agentToken, { key: "retry-key-0001" });
+      expect(JSON.stringify(during)).toContain("being_sent");
+      expect(JSON.stringify(during)).not.toContain("viaUncertain");
+      hold.release();
+      await first;
+    } finally {
+      hold.restore();
+    }
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(0);
+    expect(mail.sent).toHaveLength(0);
+    // The same dialog sends it again now.
+    await reply(conv, "Testo.", 201, agentToken, { key: "retry-key-0001" });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("treats a reply left being sent by a stopped server as not confirmed", async () => {
+    const conv = await visitor();
+    const sent = await reply(conv, "Prima del riavvio.", 201, agentToken, { key: "stale-key-0001" });
+    await sql`UPDATE message_authors SET via_state = 'sending' WHERE message_id = ${sent.id}`;
+    await sql`UPDATE messages SET created_at = now() - interval '5 minutes' WHERE id = ${sent.id}`;
+    expect(await reply(conv, "Prima del riavvio.", 200, agentToken, { key: "stale-key-0001" })).toMatchObject({ id: sent.id, viaUncertain: true });
+    const other = await reply(conv, "Prima del riavvio.", 409, agentToken, { key: "stale-key-0002" });
+    expect(JSON.stringify(other)).toContain("already_sent");
+    expect(JSON.stringify(other)).toContain("uncertain");
+    expect(mail.sent).toHaveLength(1);
   });
 
   it("holds back no other reply of the organization while the mail server is slow", async () => {
@@ -425,7 +483,10 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
       req("POST", `/v1/admin/conversations/${conv}/reply/email`, { token: agentToken, body: { content, to: VISITOR_MAIL, key } });
     const sameKey = await Promise.all([post(one, "Uguale.", "race-key-0001"), post(one, "Uguale.", "race-key-0001"), post(one, "Uguale.", "race-key-0001")]);
     const sameText = await Promise.all([post(two, "Stesso testo.", "race-tab-0001"), post(two, "Stesso testo.", "race-tab-0002"), post(two, "Stesso testo.", "race-tab-0003")]);
-    expect(sameKey.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+    // One sends; a repeat during its send hears it is being sent (409), after it the first's message (200).
+    const keyStatuses = sameKey.map((r) => r.status).sort();
+    expect(keyStatuses.filter((x) => x === 201)).toHaveLength(1);
+    expect(keyStatuses.every((x) => x === 201 || x === 200 || x === 409)).toBe(true);
     expect(sameText.map((r) => r.status).sort()).toEqual([201, 409, 409]);
     expect(mail.sent).toHaveLength(2);
     expect((await sql`SELECT count(*)::int AS n FROM messages WHERE conversation_id IN (${one}, ${two}) AND role = 'assistant'`)[0]!.n).toBe(2);
