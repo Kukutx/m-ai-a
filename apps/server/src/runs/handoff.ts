@@ -15,7 +15,6 @@ import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause, identityEnded } from "../lib/errors.js";
 import { contactsOfTeam, heldTeam, hoursForTeam, logTeamEvent, mayOffer, offeredTeams, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
-import { passedOn } from "./hours.js";
 import { askCard, autoRoute, changeCard, handledBy, publicTeams, type AutoRoute, type CardWords } from "../inbox/autoTeam.js";
 import type { TeamFit } from "../inbox/teamFit.js";
 import { cachedSector } from "../lib/sector.js";
@@ -106,13 +105,13 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamR
     if (!hours) return null;
     const p = (await presenceByTeam(sql, tenantId, widgetId)).get(team.id) ?? { members: 0, online: 0 };
     const s = teamState(hours, p.members, p.online, p.members ? false : await operatorOnline(sql, tenantId, widgetId), now)!;
-    return { hours, scheduled: s.scheduled, status: s.status, recorded: passedOn(hours, s.scheduled) };
+    return { hours, scheduled: s.scheduled, status: s.status, recorded: s.scheduled.open || hours.outsideHours !== "contact" };
   }
   const hours = general;
   if (!hours) return null;
   const scheduled = hoursStatus(hours, now);
   const status = scheduled.open ? withPresence(scheduled, await operatorOnline(sql, tenantId, widgetId)) : scheduled;
-  return { hours, scheduled, status, recorded: passedOn(hours, scheduled) };
+  return { hours, scheduled, status, recorded: scheduled.open || hours.outsideHours !== "contact" };
 }
 
 /** What the visitor of a request moved to a group reads while nobody of it can answer (movedAway). */

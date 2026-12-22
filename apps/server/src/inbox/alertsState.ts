@@ -10,7 +10,7 @@ import { tenantOperatorHours } from "../db/store.js";
 import { mailWorks, type Mailer } from "../lib/mail.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
-import { hoursStatus, passedOn } from "../runs/hours.js";
+import { hoursStatus } from "../runs/hours.js";
 import { alertedOf, liveDevices, pushKeys, reachOf, type AlertDeps } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { wouldRemind } from "./reminders.js";
@@ -37,9 +37,9 @@ export async function peopleAlerts(deps: Deps, tenantId: string): Promise<Map<st
 }
 
 /**
- * Where a request made now would be taken: for each site or channel with requests on and not paused, the general queue
- * (`team` empty) and the groups its assistant offers or requests go to by themselves (`auto`), less those whose hours are
- * closed and only show the contacts.
+ * Where somebody should hear of a request made now: for each site or channel with requests on and not paused, the general
+ * queue (`team` empty) and the groups its assistant offers or requests go to by themselves (`auto`), less those outside
+ * their hours: there a message waits for the opening, or only the contacts are shown.
  */
 async function takingNow(sql: Deps["sql"], tenantId: string): Promise<{ site: string; team: string }[]> {
   const sites = await sql<{ id: string; handoff: HandoffConfig }[]>`
@@ -50,7 +50,7 @@ async function takingNow(sql: Deps["sql"], tenantId: string): Promise<{ site: st
   const now = new Date();
   const open = [null, ...teams].filter((team) => {
     const hours = hoursForTeam(team, general);
-    return !hours || passedOn(hours, hoursStatus(hours, now));
+    return !hours || hoursStatus(hours, now).open;
   });
   return sites.flatMap((w) => open.filter((team) => !team || mayOffer(w.handoff, team.id, choice === "auto")).map((team) => ({ site: w.id, team: team?.id ?? "" })));
 }
@@ -67,10 +67,10 @@ async function toldAt(sql: Deps["sql"], tenantId: string, places: { site: string
 
 /**
  * Whether a request for a person made now would be heard by nobody while the console is closed; null: this server sends
- * no alerts. The one rule, for the general queue and the groups alike. False while no request is taken anywhere
- * (takingNow), and while one is heard by a computer alerts reach, by a webhook that gets it (a helpdesk), or by e-mail
- * while the mail server works: the office's, or a person's own reminder. Who has the console open is not looked at:
- * whoever reads this has.
+ * no alerts. The one rule, for the general queue and the groups alike. False while requests are off or it is outside the
+ * hours everywhere (takingNow), and while one is heard by a computer alerts reach, by a webhook that gets it (a helpdesk),
+ * or by e-mail while the mail server works: the office's, or a person's own reminder. Who has the console open is not
+ * looked at: whoever reads this has.
  */
 export async function nobodyAlerted(deps: Deps & { mailer: Mailer; cfg: Pick<Config, "OPERATOR_REMINDER_MINUTES"> }, tenantId: string): Promise<boolean | null> {
   const { sql } = deps;

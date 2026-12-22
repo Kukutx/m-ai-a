@@ -4212,9 +4212,9 @@ export const Overview = z.object({
      */
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
     /**
-     * A request for a person made now would be taken and, with the console closed, heard by nobody (1.0.56): no alert on a
-     * computer, no webhook, no e-mail. Only for those who manage people, never through support access; absent for others
-     * and when the server sends no alerts.
+     * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
+     * (1.0.56): no alert on a computer, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
      */
     nobodyAlerted: z.boolean().optional(),
   }),

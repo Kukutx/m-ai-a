@@ -170,13 +170,12 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     expect(await nobody(owner.token)).toBe(true);
   });
 
-  it("says nothing outside the operator hours when these only show the contacts: no request is taken", async () => {
+  it("says nothing outside the operator hours: a message waits for the opening, or only the contacts are shown", async () => {
     const owner = await person("owner");
     await hours({ ...closed(), outsideHours: "contact" });
     expect(await nobody(owner.token)).toBe(false);
-    // A message is taken outside the hours too, and nobody is told of it.
     await hours({ ...closed(), outsideHours: "message" });
-    expect(await nobody(owner.token)).toBe(true);
+    expect(await nobody(owner.token)).toBe(false);
     // Open, with nobody told.
     await hours({ ...always, outsideHours: "contact" });
     expect(await nobody(owner.token)).toBe(true);
@@ -236,7 +235,11 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     await t.sql`UPDATE operator_reminders SET refused_at = now(), refusals = 1 WHERE user_id = ${agent.id}`;
     expect(await nobody(owner.token)).toBe(true);
     await t.sql`UPDATE operator_reminders SET refused_at = NULL, refusals = 0`;
+    // Reminders keep to the organization's hours, also for a group open longer.
     await hours({ ...closed(), outsideHours: "message" });
+    expect(await nobody(owner.token)).toBe(false);
+    expect((await t.admin("POST", "/teams", { name: "Tax", description: "", hours: always, contacts: null, memberIds: [agent.id] })).status).toBe(201);
+    await t.sql`UPDATE assistants SET handoff = jsonb_set(handoff, '{confirm}', 'true') WHERE tenant_id = ${t.tenantId}`;
     expect(await nobody(owner.token)).toBe(true);
   });
 
