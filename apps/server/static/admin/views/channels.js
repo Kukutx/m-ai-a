@@ -850,7 +850,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
             const saved = await save();
             if (!saved) return;
             // On, and the provider refused the new settings: said here, the dialog stays open.
-            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
+            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad", role: "alert" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
             changed = false;
             dlg.close();
             route();
@@ -884,8 +884,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     // other pages where they are fixed, not to Channels, where this dialog is.
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id, { here: "channels" }),
-    msg,
-    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
+    // What Save or a test answers goes in the dialog's foot (below), in sight wherever the dialog is scrolled.
+    write ? null : msg,
+    write ? resultFoot(msg, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
@@ -908,6 +909,21 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     heading.scrollIntoView({ block: "start" });
   }
   dlg.addEventListener("close", () => changed && route());
+}
+
+/**
+ * Cancel and Save at the foot of a dialog (formActions), with `msg` above them: what Save answers (an error, a refusal of
+ * the provider, a long one too) shows where the button was pressed, which stays in sight at the dialog's foot however far
+ * the form is scrolled; with nothing to say it takes no room.
+ */
+function resultFoot(msg, primary) {
+  const foot = formActions(primary);
+  msg.style.flexBasis = "100%";
+  const fit = () => (msg.hidden = !msg.childNodes.length);
+  if (typeof MutationObserver === "function") new MutationObserver(fit).observe(msg, { childList: true });
+  fit();
+  foot.prepend(msg);
+  return foot;
 }
 
 /**

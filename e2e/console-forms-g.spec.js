@@ -242,3 +242,43 @@ test("Channels: “typing…” in typographic quotes, Save at the dialog's foot
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }
 });
+
+test("Channels: what Save answers shows in the dialog's foot, in sight where Save was pressed, and is read out", async ({ page, request }) => {
+  const name = `Forms-g foot ${Date.now()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "whatsapp", settings: {} } })).status()).toBe(200);
+    // Saved, and the provider refused the new settings: the longest answer Save has, with the provider's own words.
+    await page.route(`**/v1/admin/widgets/${widget.id}/channel`, async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      const response = await route.fetch();
+      const detail = "The provider answered: (#100) Invalid parameter. The phone number ID does not belong to this business account. ".repeat(3);
+      await route.fulfill({ response, json: { ...(await response.json()), register: { ok: false, code: "refused", detail } } });
+    });
+    await signIn(page);
+    // Opened from the menu at a laptop's width (on a phone the menu folds away), then on a phone.
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await openPage(page, "channels");
+    for (const size of [{ width: 1366 }, { width: 390, phone: true }]) {
+      if (size.phone) await phone(page);
+      await shownPage(page).locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+      const dlg = page.locator("dialog[open]");
+      // Pressed from the top of the form, as after changing its first fields.
+      await dlg.locator(".dlg-body").evaluate((b) => b.scrollTo(0, 0));
+      await dlg.getByRole("button", { name: "Save", exact: true }).click();
+      const said = dlg.getByRole("alert");
+      await expect(said).toContainText("Saved, but the provider did not accept the new settings");
+      // Inside the dialog's foot with Save, and within what the dialog shows.
+      await expect(dlg.locator(".form-actions").getByRole("alert")).toHaveCount(1);
+      const [body, box, save] = await Promise.all([dlg.locator(".dlg-body").boundingBox(), said.boundingBox(), dlg.getByRole("button", { name: "Save", exact: true }).boundingBox()]);
+      expect(box.y, `${size.width} px`).toBeGreaterThanOrEqual(body.y - 1);
+      expect(box.y + box.height, `${size.width} px`).toBeLessThanOrEqual(body.y + body.height + 1);
+      expect(box.y + box.height, `${size.width} px: above Save`).toBeLessThanOrEqual(save.y + 1);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
