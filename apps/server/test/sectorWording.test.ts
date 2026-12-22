@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LANGUAGES } from "../src/i18n/languages/index.js";
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
-import { handoffResult, handoffToolDef, handoffToolFor, proposeToolDef } from "../src/runs/tools.js";
+import { handoffResult, handoffToolDef, handoffToolFor, proposalResult, proposeToolDef } from "../src/runs/tools.js";
 import { checkById, setPrivacyReviewMode } from "../src/readiness/checks.js";
 import { toSector } from "../src/lib/sector.js";
 import { DEFAULT_LAW_SOURCES, DEFAULT_OFFICIAL_SOURCES } from "@m-ai-a/protocol";
@@ -14,21 +14,21 @@ import { officialNote, officialSearch } from "../src/runs/officialSearch.js";
 import { lawReading } from "../src/runs/lawArticles.js";
 import { createLogger } from "../src/lib/log.js";
 
-/** The handoff card's line and the «nothing found» text of 1.0.54, in every language. */
+/** The handoff card's line and the «nothing found» text every organization read before the setting, in every language. */
 const BEFORE: Record<string, { line: string; nothing: string }> = {
   en: { line: "Your request goes to the office staff.", nothing: "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team." },
-  it: { line: "La richiesta arriva al personale dell'ufficio.", nothing: "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente." },
+  it: { line: "La richiesta arriva al personale dell'ufficio.", nothing: "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure rivolgersi all'ufficio competente." },
   zh: { line: "请求将发送给办公室工作人员。", nothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。" },
-  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Prueba a reformular la pregunta o contacta con el equipo de soporte." },
-  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Essayez de reformuler votre question ou contactez l'équipe d'assistance." },
-  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team." },
+  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte." },
+  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance." },
+  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen." },
   ja: { line: "リクエストは窓口の担当者に届きます。", nothing: "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。" },
-  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre isso na documentação que posso consultar. Tente reformular a pergunta ou entre em contato com a equipe de atendimento." },
-  sl: { line: "Zahteva bo posredovana osebju urada.", nothing: "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad." },
-  ro: { line: "Solicitarea ajunge la personalul biroului.", nothing: "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent." },
-  sq: { line: "Kërkesa i shkon stafit të zyrës.", nothing: "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse." },
+  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento." },
+  sl: { line: "Zahteva bo posredovana osebju urada.", nothing: "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad." },
+  ro: { line: "Solicitarea ajunge la personalul biroului.", nothing: "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta biroul competent." },
+  sq: { line: "Kërkesa i shkon stafit të zyrës.", nothing: "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose zyra përkatëse." },
   ar: { line: "يصل الطلب إلى موظفي المكتب.", nothing: "لم أجد أي معلومات عن هذا الموضوع في المصادر التي يمكنني الاطلاع عليها. يرجى إعادة صياغة السؤال أو التواصل مع المكتب المختص." },
-  uk: { line: "Запит буде передано працівникам установи.", nothing: "У джерелах, до яких я маю доступ, нічого не знайдено на цю тему. Спробуйте переформулювати запитання або зверніться до відповідного відділу." },
+  uk: { line: "Запит буде передано працівникам установи.", nothing: "У джерелах, до яких я маю доступ, нічого не знайдено на цю тему. Може допомогти інше формулювання запитання або звернення до відповідного відділу." },
 };
 
 /** Words of the public-administration wording that a general organization never reads in these two texts. */
@@ -134,14 +134,43 @@ describe("model rules by sector", () => {
 
   it("the handoff tool: public or absent as before, general in neutral words", () => {
     expect(handoffToolFor(true)).toBe(proposeToolDef);
-    expect(handoffToolFor(false, "public")).toBe(handoffToolDef);
-    const offer = handoffToolFor(true, "general").description;
-    const hand = handoffToolFor(false, "general").description;
+    expect(handoffToolFor(false, [], "public")).toBe(handoffToolDef);
+    const offer = handoffToolFor(true, [], "general").description;
+    const hand = handoffToolFor(false, [], "general").description;
     expect(offer).toContain("when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve");
     expect(hand).toContain("When they ask for the organization, or one of its offices or services, or you cannot solve");
     expect(offer).not.toContain("write to an office or");
     expect(hand).not.toContain("ask for an office,");
-    expect(handoffToolFor(true, "general").parameters).toEqual(proposeToolDef.parameters);
+    expect(handoffToolFor(true, [], "general").parameters).toEqual(proposeToolDef.parameters);
+  });
+
+  it("while nobody from the team can answer: general names the organization, public is as before", () => {
+    const tools = { search: true, handoff: true, actions: false };
+    const OFFICE = ["an office or service", "the official contacts", "its official contacts", "the office's contacts", "A question about an office"];
+    for (const handoffAway of [undefined, "recorded", "closed"] as const) {
+      for (const handoffConfirm of [false, true]) {
+        const p = { ...base, tools, handoffConfirm, handoffAway };
+        const general = buildSystemPrompt({ ...p, sector: "general" });
+        for (const w of OFFICE) expect(general, `${handoffAway} ${handoffConfirm} ${w}`).not.toContain(w);
+        expect(general).toContain("the organization, or one of its offices or services");
+        expect(buildSystemPrompt({ ...p, sector: "public" })).toBe(buildSystemPrompt(p));
+        expect(buildSystemPrompt(p)).toContain(handoffAway === "closed" ? "give the official contacts from the sources" : "official contacts");
+      }
+    }
+    expect(proposalResult("Italian", true, "public")).toBe(proposalResult("Italian", true));
+    expect(proposalResult("Italian", true)).toContain("with the office's contacts");
+    expect(proposalResult("Italian", true, "general")).toContain("with the organization's contacts");
+    expect(proposalResult("Italian", false, "general")).toBe(proposalResult("Italian", false));
+  });
+
+  it("the handoff tool with groups: the same groups, in the organization's words", () => {
+    const groups = [{ name: "Anagrafe", description: "certificati" }, { name: "Tributi", description: "" }];
+    expect(handoffToolFor(true, groups, "public")).toEqual(handoffToolFor(true, groups));
+    const general = handoffToolFor(true, groups, "general");
+    expect(general.parameters).toEqual(handoffToolFor(true, groups).parameters);
+    expect(general.description).toBe(handoffToolFor(true, [], "general").description);
+    for (const d of [general.description, handoffToolFor(false, [], "general").description]) expect(d).not.toContain("the office's contacts");
+    expect(handoffToolFor(false, groups, "general")).toBe(handoffToolFor(false, [], "general"));
   });
 
   it("the result of a request outside hours names the office for public, the organization for general", () => {

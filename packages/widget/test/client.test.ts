@@ -225,6 +225,68 @@ describe("client streams", () => {
     await streaming;
     expect(Date.now() - started).toBeLessThan(500);
   });
+
+  it("a stream that opens but cannot be read ends as an error after a few tries, not asked for again forever (1.0.55)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Every attempt opens (200) and then fails as it is read: what a missing TextDecoderStream did before 1.0.55.
+      const fetchMock = vi.fn(async (url: string) =>
+        new URL(url).pathname === "/v1/sessions"
+          ? new Response(JSON.stringify(session), { status: 200 })
+          : new Response("event: message.delta\ndata: {not json\n\n", { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      for (const follow of [false, true]) {
+        const c = new Client("https://a.example", "wgt_1", "it");
+        const signal = new AbortController().signal;
+        const stream = follow ? c.followConversation("conv_1", () => {}, signal) : c.streamRun("run_1", () => {}, signal);
+        const ended = expect(stream).rejects.toMatchObject({ code: "stream_unreadable" });
+        await vi.advanceTimersByTimeAsync(60_000);
+        await ended;
+      }
+      expect(calls(fetchMock, "/events")).toBe(6); // three each
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("network drops, before the stream opens or while it is read, are retried as before: they are not read faults (1.0.55)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const done = `id: 1\ndata: ${JSON.stringify({ seq: 1, runId: "run_1", ts: "2026-01-01T00:00:00Z", type: "run.completed", data: { usage: null } })}\n\n`;
+      // Seven drops in a row, then the answer: the fetch refused (TypeError), the body failing as it is read (TypeError,
+      // then AbortError as many times as the read faults that end a stream), the fetch refused again.
+      const opened = (error: Error) =>
+        ({ ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start: (c) => c.error(error) }) }) as unknown as Response;
+      const aborted = () => Promise.resolve(opened(new DOMException("aborted", "AbortError")));
+      const drops = [
+        () => Promise.reject(new TypeError("Failed to fetch")),
+        () => Promise.reject(new TypeError("Failed to fetch")),
+        () => Promise.resolve(opened(new TypeError("network error"))),
+        aborted,
+        aborted,
+        aborted,
+        () => Promise.reject(new TypeError("Failed to fetch")),
+      ];
+      let tries = 0;
+      const fetchMock = vi.fn(async (url: string) => {
+        if (new URL(url).pathname === "/v1/sessions") return new Response(JSON.stringify(session), { status: 200 });
+        const drop = drops[tries++];
+        return drop ? drop() : new Response(done, { status: 200, headers: { "content-type": "text/event-stream" } });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const c = new Client("https://a.example", "wgt_1", "it");
+      const events: string[] = [];
+      const stream = c.streamRun("run_1", (e) => events.push(e.type), new AbortController().signal);
+      const ended = expect(stream).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(120_000);
+      await ended;
+      expect(events).toEqual(["run.completed"]);
+      expect(calls(fetchMock, "/events")).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("a user token the server refuses", () => {

@@ -17,6 +17,12 @@ export interface Env {
   vars: Variants | null;
   /** How the last answer here was written (quotes only, or by a model); unset until one arrives after the config. */
   answers?: "quotes" | "model";
+  /**
+   * The widget's own texts in `lang`, and the language they are in (1.0.54: asking for a person goes on in the language
+   * of the answer that offered it): the interface's for its own language, none, one the widget does not ship, or one
+   * whose file is not here yet (fetched then, and what shows them is drawn again once it is).
+   */
+  in(lang?: string | null): [t: Strings, lang: string];
 }
 
 /**

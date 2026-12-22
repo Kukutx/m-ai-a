@@ -465,7 +465,7 @@ describe("languages", () => {
   it("has the Italian texts", () => {
     expect(messages("it").extractiveIntro).toBe("Ecco cosa ho trovato nelle fonti disponibili:");
     expect(messages("it").extractiveNothing).toMatch(/contattare direttamente l'organizzazione\.$/);
-    expect(messages("it", undefined, "public").extractiveNothing).toMatch(/rivolgiti all'ufficio competente\.$/);
+    expect(messages("it", undefined, "public").extractiveNothing).toMatch(/rivolgersi all'ufficio competente\.$/);
   });
 
   it("replaces the built-in English defaults, never a text the admin wrote", () => {
