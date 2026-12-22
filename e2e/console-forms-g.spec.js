@@ -208,12 +208,20 @@ test("Operator hours on a phone with larger text, in Italian: each range on one 
   const at390 = await hoursLayout(page);
   expect(at390.ranges).toBeGreaterThan(2);
   expect(at390).toMatchObject({ split: [], outside: [], cut: [] });
-  // 360 px: a range that has not the room wraps, its times still whole, nothing past the border.
-  await page.setViewportSize({ width: 360, height: 800 });
-  await expect.poll(async () => (await hoursLayout(page)).outside).toEqual([]);
-  expect((await hoursLayout(page)).cut).toEqual([]);
-  const over = await shownPage(page).evaluate((el) => [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
-  expect(over).toBe(0);
+  // Narrower, and with text twice as large: a range that has not the room wraps, each time's text still within its
+  // list's inner width, the week's and a special day's alike, and nothing past the border.
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, text] of [[375, 20], [360, 20], [390, 32]]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+    await page.setViewportSize({ width, height: 800 });
+    const size = `${width} px, text ${(text / 16) * 100} %`;
+    await expect.poll(async () => (await hoursLayout(page)).outside, size).toEqual([]);
+    const now = await hoursLayout(page);
+    expect(now.cut, size).toEqual([]);
+    expect(now.ranges, size).toBe(at390.ranges);
+    const over = await shownPage(page).evaluate((el) => [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
+    expect(over, size).toBe(0);
+  }
 });
 
 test("Channels: “typing…” in typographic quotes, Save at the dialog's foot, no link to Channels inside Channels", async ({ page, request }) => {
