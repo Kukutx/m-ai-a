@@ -54,7 +54,7 @@ import { ApiError, badRequest, conflictBecause, forbidden, notFound, widgetPause
 import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
-import { lostRunMessage, pausedRunMessage } from "../../runs/executor.js";
+import { lostRunMessage, pausedRunMessage, type EndedRun } from "../../runs/executor.js";
 import { postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
 import { RunEventInbox } from "../../runs/events.js";
 import { answerQuestion } from "../../runs/inputs.js";
@@ -794,17 +794,19 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     const ts = new Date().toISOString();
     // The answer was stored as complete before its final event was lost: it did complete.
     if (status === "completed") return { seq, runId, type: "run.completed", data: { usage: null }, ts } as RunEvent;
-    const [r] = await sql<{ error_code: string | null; question: string | null; locale: string | null; default_locale: string | null }[]>`
+    const [r] = await sql<({ error_code: string | null } & EndedRun)[]>`
       SELECT r.error_code, (SELECT content FROM messages WHERE id = r.user_message_id) AS question, r.context->>'locale' AS locale,
-        (SELECT default_locale FROM widgets WHERE id = r.widget_id) AS default_locale
+        (SELECT default_locale FROM widgets WHERE id = r.widget_id) AS default_locale,
+        (SELECT w.answer_languages FROM widgets w WHERE w.id = r.widget_id) AS answer_languages,
+        (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = r.widget_id) AS address
       FROM runs r WHERE r.id = ${runId}`;
     if (status === "cancelled") {
       // Cut off by a pause of the widget: said as its executor says it, so the widget shows the paused screen.
-      const data = r?.error_code === "widget_paused" ? { reason: "widget_paused", message: pausedRunMessage(r.question, r.locale, r.default_locale) } : {};
+      const data = r?.error_code === "widget_paused" ? { reason: "widget_paused", message: pausedRunMessage(r) } : {};
       return { seq, runId, type: "run.cancelled", data, ts } as RunEvent;
     }
     s.log.warn({ runId, status }, "run ended without a final event; the stream ends it as executor_lost");
-    return { seq, runId, type: "run.failed", data: { code: "executor_lost", message: lostRunMessage(r?.question ?? null, r?.locale, r?.default_locale) }, ts } as RunEvent;
+    return { seq, runId, type: "run.failed", data: { code: "executor_lost", message: lostRunMessage(r ?? { question: null, locale: null, default_locale: null }) }, ts } as RunEvent;
   }
 
   route(

@@ -96,7 +96,7 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     const visitor = await visitorContext.newPage();
     const { panel, person } = await openChat(visitor, w.widget.id);
     await person.click();
-    const card = panel.getByRole("group", { name: "Vuoi parlare con un operatore?" });
+    const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     await expect(card.getByText(PICK)).toBeVisible();
     await expect(card.getByRole("button", { name: /^Tributi/ })).toBeVisible();
     await expect(card.getByRole("button", { name: /^Anagrafe/ })).toBeVisible();

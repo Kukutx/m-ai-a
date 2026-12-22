@@ -66,6 +66,7 @@ export default {
     answersOnlyIn: "我只用{languages}回答。",
     languageInList: "{language}",
     officialIn: "{refs}的官方原文为{language}。",
+    pdfPage: "第{n}页",
     channel: {
       privacy: "隐私声明：{url}",
       failed: "抱歉，回答没能完成。请重新发送您的问题。",
