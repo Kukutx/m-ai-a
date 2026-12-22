@@ -33,6 +33,15 @@ const PNG_BYTES = Uint8Array.from(Buffer.from(PNG, "base64"));
 const NUL = String.fromCharCode(0);
 const LONE_SURROGATE = String.fromCharCode(0xd800);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What `look` finds, as soon as it finds it; undefined after 15 s: a busy machine may need many times what a free one does. */
+async function eventually<T>(look: () => T | undefined | false | Promise<T | undefined | false>): Promise<T | undefined> {
+  for (const end = Date.now() + 15_000; Date.now() < end; await sleep(20)) {
+    const found = await look();
+    if (found) return found;
+  }
+  return undefined;
+}
 const isSuggestion = (req: ChatRequest) => (req.system ?? "").startsWith("You suggest follow-up questions");
 
 /** Answers at once; follow-up suggestions take `suggestMs`. Every call reports 10 input and 20 output tokens. */
@@ -231,12 +240,12 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
       .map((l) => JSON.parse(l.slice(6)) as { type: string; data: Record<string, any> });
   };
   const settle = async (token: string, runId: string) => {
-    for (let i = 0; i < 200; i++) {
+    const ended = await eventually(async () => {
       const run = await json(req("GET", `/v1/runs/${runId}`, { token }));
-      if (run.status !== "queued" && run.status !== "running") return run;
-      await sleep(25);
-    }
-    throw new Error("run did not end");
+      return run.status !== "queued" && run.status !== "running" && run;
+    });
+    if (!ended) throw new Error("run did not end");
+    return ended;
   };
   const messagesOf = async (token: string, conv: string) => (await json(req("GET", `/v1/conversations/${conv}/messages`, { token }), 200)).items as Record<string, any>[];
   const userToken = (site: string, claims: Record<string, unknown>) =>
@@ -552,11 +561,7 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
         const token = await session("main");
         const conv = await conversation(token);
         const first = await ask(token, conv, "Come richiedo la carta d'identità?");
-        let answer: Record<string, any> | undefined;
-        for (let i = 0; i < 100 && answer?.status !== "complete"; i++) {
-          answer = (await messagesOf(token, conv)).find((m) => m.role === "assistant");
-          if (answer?.status !== "complete") await sleep(20);
-        }
+        const answer = await eventually(async () => (await messagesOf(token, conv)).find((m) => m.role === "assistant" && m.status === "complete"));
         expect(answer).toMatchObject({ status: "complete", runId: first });
         expect((await json(req("GET", `/v1/runs/${first}`, { token }))).status).toBe("running");
         const second = await ask(token, conv, "And how much does it cost?");
@@ -582,14 +587,10 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
         const conv = await conversation(token);
         const calls = model.suggestCalls;
         const runId = await ask(token, conv, "Come richiedo la carta d'identità?");
-        let before: Record<string, any> | undefined;
-        for (let i = 0; i < 100 && before?.status !== "complete"; i++) {
-          before = (await messagesOf(token, conv)).find((m) => m.role === "assistant");
-          if (before?.status !== "complete") await sleep(20);
-        }
+        const before = await eventually(async () => (await messagesOf(token, conv)).find((m) => m.role === "assistant" && m.status === "complete"));
         expect(before).toMatchObject({ status: "complete", content: "Answer to: Come richiedo la carta d'identità?" });
         // Stopped while the suggestions are being written (they take 3 s here).
-        for (let i = 0; i < 100 && model.suggestCalls === calls; i++) await sleep(20);
+        await eventually(() => model.suggestCalls !== calls);
         expect(model.suggestCalls).toBe(calls + 1);
         await json(req("POST", `/v1/runs/${runId}/cancel`, { token }), 202);
         await settle(token, runId);
@@ -604,11 +605,7 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
       const conv = await conversation(token);
       expect((await json(req("GET", `/v1/conversations/${conv}`, { token }), 200)).activeRunId).toBeNull();
       const runId = await ask(token, conv, "Tell me a long story");
-      let streaming: Record<string, any> | undefined;
-      for (let i = 0; i < 100 && !streaming; i++) {
-        streaming = (await messagesOf(token, conv)).find((m) => m.role === "assistant");
-        if (!streaming) await sleep(20);
-      }
+      const streaming = await eventually(async () => (await messagesOf(token, conv)).find((m) => m.role === "assistant"));
       expect(streaming).toMatchObject({ status: "streaming", runId });
       expect((await json(req("GET", `/v1/conversations/${conv}`, { token }), 200)).activeRunId).toBe(runId);
       const busy = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content: "Hello?" } }), 409);
