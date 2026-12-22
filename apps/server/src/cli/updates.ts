@@ -22,6 +22,8 @@ try {
     sql,
     version: serverVersion(),
     checking: cfg.UPDATE_CHECK,
+    allowed: cfg.NIGHT_UPDATE,
+    minAgeDays: cfg.NIGHT_UPDATE_MIN_AGE_DAYS,
     platformApi: !!cfg.PLATFORM_ADMIN_TOKEN,
     mailer: createMailer(cfg),
     log: createLogger(cfg.LOG_LEVEL === "info" ? "warn" : cfg.LOG_LEVEL),

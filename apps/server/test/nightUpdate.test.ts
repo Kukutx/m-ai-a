@@ -1,8 +1,9 @@
 /**
- * «Aggiorna automaticamente di notte» (1.0.55): off by default; the window read on its time zone's clock (also across
- * midnight); the host is told to update only to a newer version found by the check, once per version, never on a
- * shared installation; the outcome reaches owners and admins by e-mail, with versions and nothing of a log. The
- * database part (routes, the host's commands) needs TEST_DATABASE_URL.
+ * «Aggiorna automaticamente di notte» (1.0.55): off by default, and only when the host allows it (NIGHT_UPDATE); the
+ * window read on its time zone's clock (also across midnight; an empty one never); the host is told to update only to a
+ * newer version found by the check, published some days ago, whose notes ask nothing of a person, once per version
+ * (again after an interrupted run), never on a shared installation; the outcome reaches owners and admins by e-mail,
+ * with versions and nothing of a log. The database part (routes, the host's commands) needs TEST_DATABASE_URL.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
@@ -19,15 +20,44 @@ import type { UpdateCheck } from "../src/updates/releases.js";
 
 const at = (iso: string) => new Date(iso);
 const ON: NightSetting = { enabled: true, from: "02:00", to: "05:00", timeZone: "Europe/Rome" };
-const check = (latest: string | null, from = "1.0.55"): UpdateCheck => ({ checkedAt: "2026-12-22T00:00:00.000Z", latest, notes: [], from });
+const NEWS = (version: string) => ({ version, sections: [{ heading: "Novità", items: ["Una novità."] }] });
+const check = (latest: string | null, from = "1.0.55", over: Partial<UpdateCheck> = {}): UpdateCheck => ({
+  checkedAt: "2026-12-22T00:00:00.000Z",
+  latest,
+  notes: latest ? [NEWS(latest)] : [],
+  from,
+  publishedAt: "2026-12-15T10:00:00.000Z",
+  ...over,
+});
 const due = (over: Partial<Parameters<typeof nightDue>[0]> = {}) =>
-  nightDue({ setting: ON, shared: false, checking: true, check: check("1.0.56"), version: "1.0.55", lastRun: null, now: at("2026-12-22T02:30:00Z"), ...over });
+  nightDue({ allowed: true, minAgeDays: 2, setting: ON, shared: false, checking: true, check: check("1.0.56"), version: "1.0.55", lastRun: null, now: at("2026-12-22T02:30:00Z"), ...over });
 
 describe("the nightly update's window and decision", () => {
   it("is off until someone turns it on, whatever is stored", () => {
     expect(nightSetting(undefined)).toEqual({ enabled: false, from: "02:00", to: "05:00", timeZone: null });
     expect(nightSetting({ enabled: "yes", from: "25:00", to: "x", timeZone: "Mars/Olympus" })).toEqual({ enabled: false, from: "02:00", to: "05:00", timeZone: null });
     expect(due({ setting: { ...ON, enabled: false } })).toEqual({ due: false, reason: "off" });
+  });
+
+  it("never runs unless whoever runs the server allows it, whatever an organisation's admin turned on", () => {
+    expect(due({ allowed: false })).toEqual({ due: false, reason: "host_off" });
+    expect(due({ allowed: false, setting: { ...ON, enabled: false } })).toEqual({ due: false, reason: "host_off" });
+  });
+
+  it("waits until a release is some days old, and leaves to a person a version whose notes ask for steps or could not be read", () => {
+    // Published 14 hours before: too new for 2 days; at once with 0.
+    expect(due({ check: check("1.0.56", "1.0.55", { publishedAt: "2026-12-21T12:30:00.000Z" }) })).toEqual({ due: false, reason: "too_new" });
+    expect(due({ minAgeDays: 0, check: check("1.0.56", "1.0.55", { publishedAt: "2026-12-21T12:30:00.000Z" }) })).toEqual({ due: true, version: "1.0.56" });
+    // Exactly 2 days.
+    expect(due({ check: check("1.0.56", "1.0.55", { publishedAt: "2026-12-20T02:30:00.000Z" }) })).toEqual({ due: true, version: "1.0.56" });
+    // Of unknown age: it waits.
+    expect(due({ check: check("1.0.56", "1.0.55", { publishedAt: null }) })).toEqual({ due: false, reason: "too_new" });
+    expect(due({ check: check("1.0.56", "1.0.55", { publishedAt: "not a time" }) })).toEqual({ due: false, reason: "too_new" });
+    const before = { version: "1.0.56", sections: [{ heading: "Prima di aggiornare", items: ["Copiare la chiave."] }] };
+    expect(due({ check: check("1.0.57", "1.0.55", { notes: [NEWS("1.0.57"), before] }) })).toEqual({ due: false, reason: "needs_person" });
+    expect(due({ check: check("1.0.56", "1.0.55", { notes: [{ ...before, sections: [{ heading: "Prima di aggiornare", items: [] }] }] }) })).toEqual({ due: true, version: "1.0.56" });
+    expect(due({ check: check("1.0.56", "1.0.55", { notes: [], notesFailed: true }) })).toEqual({ due: false, reason: "needs_person" });
+    expect(due({ check: check("1.0.56", "1.0.55", { notes: [] }) })).toEqual({ due: false, reason: "needs_person" });
   });
 
   it("reads the window on its time zone's clock, start included and end not, also across midnight", () => {
@@ -44,6 +74,10 @@ describe("the nightly update's window and decision", () => {
     expect(inWindow(at("2026-12-22T00:30:00Z"), late)).toBe(true);
     expect(inWindow(at("2026-12-22T01:00:00Z"), late)).toBe(false);
     expect(inWindow(at("2026-12-22T12:00:00Z"), late)).toBe(false);
+    // A start equal to its end (a stored value the console refuses) is no window at all, not the whole day.
+    const none = { from: "03:00", to: "03:00", timeZone: "UTC" };
+    for (const t of ["03:00", "02:59", "12:00", "23:59"]) expect(inWindow(at(`2026-12-22T${t}:00Z`), none)).toBe(false);
+    expect(due({ setting: { ...ON, from: "03:30", to: "03:30" } })).toEqual({ due: false, reason: "outside_window" });
   });
 
   it("updates only to a newer version found by this version's check, once, and never on a shared installation", () => {
@@ -60,6 +94,8 @@ describe("the nightly update's window and decision", () => {
     expect(due({ lastRun: tried })).toEqual({ due: false, reason: "already_tried" });
     // An older run says nothing about a newer version.
     expect(due({ lastRun: { ...tried, version: "1.0.55", from: "1.0.54" } })).toEqual({ due: true, version: "1.0.56" });
+    // An interrupted run says nothing about the version: it is tried again.
+    expect(due({ lastRun: { ...tried, step: "interrupted" } })).toEqual({ due: true, version: "1.0.56" });
   });
 
   it("e-mails versions and the step that failed, in the installation's language", () => {
@@ -73,20 +109,26 @@ describe("the nightly update's window and decision", () => {
     const update = nightMail({ organisation: "Ente", run: { ...run, outcome: "failed", step: "update" }, running: "1.0.55" }, "zh");
     expect(update.subject).toBe("Ente：夜间自动更新未成功");
     expect(update.text).toContain("upgrade.sh");
+    const cut = nightMail({ organisation: "Ente", run: { ...run, outcome: "failed", step: "interrupted" }, running: "1.0.55" }, "it");
+    expect(cut.subject).toBe("Ente: aggiornamento notturno interrotto");
+    expect(cut.text).toContain("riprova questa versione");
   });
 });
 
 const DB = process.env.TEST_DATABASE_URL;
 const BASE = { SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" };
+// The host allows the nightly update here; the test of a host that does not builds its own app.
+const ALLOWED = { ...BASE, NIGHT_UPDATE: "true" };
 
 describe.skipIf(!DB)("the nightly update (postgres)", () => {
   let sql: Sql;
   let version: string;
   let next: string;
   let app: ReturnType<typeof createApp>;
+  let appNotAllowed: ReturnType<typeof createApp>;
   const tokens: Record<string, string> = {};
-  const call = async (method: string, token: string, body?: unknown) => {
-    const r = await app.request("/v1/admin/settings/updates", {
+  const call = async (method: string, token: string, body?: unknown, on = app) => {
+    const r = await on.request("/v1/admin/settings/updates", {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
@@ -96,11 +138,13 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
   const sent: MailMessage[] = [];
   const mailer: Mailer = { configured: true, send: async (m) => void sent.push(m) };
   const printed: string[] = [];
-  const host = (args: string[], o: { now?: string; running?: string; shared?: boolean } = {}) =>
+  const host = (args: string[], o: { now?: string; running?: string; shared?: boolean; allowed?: boolean } = {}) =>
     nightCommand(args, {
       sql,
       version: o.running ?? version,
       checking: true,
+      allowed: o.allowed ?? true,
+      minAgeDays: 2,
       platformApi: o.shared ?? false,
       mailer,
       log: createLogger("silent"),
@@ -108,14 +152,15 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
       now: o.now ? at(o.now) : undefined,
     });
   const storeCheck = (latest: string) =>
-    sql`INSERT INTO instance_settings (key, value) VALUES ('update-check', ${sql.json({ checkedAt: new Date().toISOString(), latest, notes: [], from: version } as never)})
+    sql`INSERT INTO instance_settings (key, value) VALUES ('update-check', ${sql.json({ checkedAt: new Date().toISOString(), latest, notes: [NEWS(latest)], from: version, publishedAt: "2026-12-01T10:00:00.000Z" } as never)})
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const s = createServices(loadConfig(BASE), { sql, log: createLogger("silent") });
+    const s = createServices(loadConfig(ALLOWED), { sql, log: createLogger("silent") });
+    appNotAllowed = createApp(createServices(loadConfig(BASE), { sql, log: createLogger("silent") }));
     version = s.version;
     const [a, b, c] = version.split(".").map(Number);
     next = `${a}.${b}.${c! + 1}`;
@@ -133,7 +178,7 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
 
   it("is off until an owner or admin turns it on with a window and a time zone", async () => {
     const first = await call("GET", tokens.owner!);
-    expect(first.body.night).toEqual({ enabled: false, from: "02:00", to: "05:00", timeZone: null, editable: true, lastRun: null, hostAskedAt: null });
+    expect(first.body.night).toEqual({ enabled: false, from: "02:00", to: "05:00", timeZone: null, editable: true, allowed: true, lastRun: null, hostAskedAt: null });
     const refused = async (body: unknown, reason: string) => {
       const r = await call("PATCH", tokens.owner!, body);
       expect(r.status).toBe(400);
@@ -203,6 +248,37 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(sent).toHaveLength(2);
     expect(await host(["report", "--outcome", "maybe"])).toBe(2);
     expect(await host(["due", "--when", "now"])).toBe(2);
+  });
+
+  it("cannot be turned on, nor run, unless whoever runs the server allows it", async () => {
+    const off = await call("GET", tokens.owner!, undefined, appNotAllowed);
+    expect(off.body.night.allowed).toBe(false);
+    const r = await call("PATCH", tokens.owner!, { enabled: true }, appNotAllowed);
+    expect(r.status).toBe(403);
+    expect(r.body.error.details).toMatchObject({ reason: "host_not_allowed" });
+    // Turning it off, and the window, are always accepted.
+    expect((await call("PATCH", tokens.admin!, { to: "05:00" }, appNotAllowed)).status).toBe(200);
+    expect(await host(["due", "--claim", "--now", "2026-12-24T01:00:00Z"], { allowed: false })).toBe(3);
+    expect(printed.at(-1)).toBe("not due: host_off");
+  });
+
+  it("counts a run that told no outcome within two hours as interrupted, e-mails it and tries the version again", async () => {
+    sent.length = 0;
+    const later = next.replace(/\d+$/, (n) => String(Number(n) + 5));
+    await storeCheck(later);
+    await sql`UPDATE instance_settings SET value = ${sql.json({ version: later, from: version, startedAt: "2026-12-25T00:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
+    // One hour on: still running.
+    expect(await host(["due", "--claim", "--now", "2026-12-25T01:00:00Z"], { now: "2026-12-25T01:00:00Z" })).toBe(3);
+    expect(printed.at(-1)).toBe("not due: already_tried");
+    expect(sent).toHaveLength(0);
+    // Two and a half hours on (03:30 in Rome, in the window): interrupted, e-mailed once, and claimed again.
+    expect(await host(["due", "--claim", "--now", "2026-12-25T02:30:00Z"], { now: "2026-12-25T02:30:00Z" })).toBe(0);
+    expect(printed.at(-1)).toBe(`version=${later}`);
+    expect(sent.map((m) => m.to).sort()).toEqual(["admin@example.com", "owner@example.com"]);
+    expect(sent[0]!.text).toContain(later);
+    expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: later, outcome: "running", startedAt: "2026-12-25T02:30:00.000Z" });
+    expect(await host(["due", "--claim", "--now", "2026-12-25T02:45:00Z"], { now: "2026-12-25T02:45:00Z" })).toBe(3);
+    expect(sent).toHaveLength(2);
   });
 
   it("is the operator's on a shared installation", async () => {

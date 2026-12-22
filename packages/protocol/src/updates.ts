@@ -28,8 +28,11 @@ export const NightUpdateRun = z.object({
   /** Null while it runs (or when the host stopped before it told the server). */
   finishedAt: z.string().nullable(),
   outcome: z.enum(["running", "ok", "failed"]),
-  /** The step that failed: the backup, or the update itself (which put the previous version back). */
-  step: z.enum(["backup", "update"]).nullable(),
+  /**
+   * The step that failed: the backup, the update itself (which put the previous version back), or `interrupted`: the
+   * run told no outcome within NIGHT_RUN_LIMIT (the host restarted, or a step hung), so the version is tried again.
+   */
+  step: z.enum(["backup", "update", "interrupted"]).nullable(),
 });
 export type NightUpdateRun = z.infer<typeof NightUpdateRun>;
 
@@ -46,6 +49,8 @@ export const NightUpdateView = z.object({
   timeZone: z.string().nullable(),
   /** Whether this person's organisation may change it (not on a shared installation). */
   editable: z.boolean(),
+  /** Whether whoever runs the server allows it (NIGHT_UPDATE=true); off, it cannot be turned on. */
+  allowed: z.boolean(),
   lastRun: NightUpdateRun.nullable(),
   /**
    * When the host's update script last asked whether to update (every quarter of an hour where it is set up); null

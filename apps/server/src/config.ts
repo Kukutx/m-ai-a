@@ -377,6 +377,13 @@ const EnvSchema = z.object({
    */
   UPDATE_COMMAND: z.string().trim().min(1).max(500).optional(),
   /**
+   * Whether whoever runs the server allows its organisation's owners and admins to turn on «Aggiorna automaticamente di
+   * notte» (1.0.55): the host's update script runs only then. Off by default: it is the host's decision, not theirs.
+   */
+  NIGHT_UPDATE: bool.default(false),
+  /** The nightly update installs a version only once it has been published this many days (0: at once). */
+  NIGHT_UPDATE_MIN_AGE_DAYS: z.coerce.number().int().min(0).max(60).default(2),
+  /**
    * The installation's mascot (1.0.55), which a widget with the mascot design shows where it sets no picture of its
    * own: the still picture on the button, its moving version (played once when a page opens), the mark in the header,
    * the mark beside the answers, the character above the greeting. Each optional; unset = that place shows the

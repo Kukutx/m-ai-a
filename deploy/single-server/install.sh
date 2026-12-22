@@ -191,9 +191,10 @@ echo "30 3 * * * root $DIR/backup.sh >> /var/log/m-ai-a-backup.log 2>&1" > /etc/
 chmod 644 /etc/cron.d/m-ai-a-backup
 # The cron file of installs before 1.0.45 would back up a second time.
 rm -f /etc/cron.d/embed-assistant-backup  # alias until 1.0.48
-# The nightly update (1.0.55): asks the server every quarter of an hour and does nothing unless «Aggiorna
-# automaticamente di notte» is on in the console and the time is within its window.
-echo "*/15 * * * * root $DIR/night-upgrade.sh >> /var/log/m-ai-a-night-upgrade.log 2>&1" > /etc/cron.d/m-ai-a-night-upgrade
+# The nightly update (1.0.55): asks the server every quarter of an hour, off the minutes other jobs start at (the
+# backup's 03:30 included), and does nothing unless NIGHT_UPDATE=true in .env, «Aggiorna automaticamente di notte» is
+# on in the console and the time is within its window.
+echo "5,20,35,50 * * * * root $DIR/night-upgrade.sh >> /var/log/m-ai-a-night-upgrade.log 2>&1" > /etc/cron.d/m-ai-a-night-upgrade
 chmod 644 /etc/cron.d/m-ai-a-night-upgrade
 
 # Deploy-gate actions (../ssh-deploy), where they were set up: m-ai-a, -status and -backup run this

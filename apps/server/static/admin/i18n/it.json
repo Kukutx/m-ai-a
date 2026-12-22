@@ -3192,7 +3192,6 @@
 "This server does not look for newer versions.": "Questo server non cerca versioni nuove.",
 "The operator of this server updates it.": "Lo aggiorna il gestore di questo server.",
 "Update automatically at night": "Aggiorna automaticamente di notte",
-"When a newer version is out, the server updates itself within the hours below, after a backup of the database.": "Quando esce una versione nuova, il server si aggiorna da solo negli orari qui sotto, dopo una copia di sicurezza del database.",
 "If the new version does not start, the server goes back to the previous one and tries it no more. Owners and admins receive the outcome by e-mail.": "Se la versione nuova non parte, il server torna alla precedente e non la riprova più. Proprietari e amministratori ricevono l'esito per e-mail.",
 "Window start": "Dalle ore",
 "Window end": "Alle ore",
@@ -3204,5 +3203,8 @@
 "Before updating, read the notes of version {0}.": "Prima di aggiornare, leggi le note della versione {0}.",
 "Notes of version {0}": "Note della versione {0}",
 "The nightly update needs the check for newer versions: whoever manages the server turns it on with UPDATE_CHECK=true in its settings (.env).": "L'aggiornamento notturno ha bisogno del controllo delle versioni nuove: chi gestisce il server lo attiva con UPDATE_CHECK=true nelle sue impostazioni (.env).",
-"To be told here and on the Overview when one is out, whoever manages the server adds UPDATE_CHECK=true to its settings (.env): once a day the server then asks the product's release page, which sees the server's address.": "Per saperlo qui e nella Panoramica quando ne esce una, chi gestisce il server aggiunge UPDATE_CHECK=true alle sue impostazioni (.env): il server chiede allora una volta al giorno alla pagina delle versioni del prodotto, che vede l'indirizzo del server."
+"To be told here and on the Overview when one is out, whoever manages the server adds UPDATE_CHECK=true to its settings (.env): once a day the server then asks the product's release page, which sees the server's address.": "Per saperlo qui e nella Panoramica quando ne esce una, chi gestisce il server aggiunge UPDATE_CHECK=true alle sue impostazioni (.env): il server chiede allora una volta al giorno alla pagina delle versioni del prodotto, che vede l'indirizzo del server.",
+"The nightly update to version {0} started on {1} was interrupted before it told how it went: the server tries this version again in the next window.": "L'aggiornamento notturno alla versione {0} iniziato il {1} si è interrotto prima di dire com'è andato: il server riprova questa versione nella prossima finestra.",
+"Whoever manages the server allows the nightly update with NIGHT_UPDATE=true in its settings (.env): until then it cannot be turned on.": "Chi gestisce il server permette l'aggiornamento notturno con NIGHT_UPDATE=true nelle sue impostazioni (.env): fino ad allora non si può attivare.",
+"When a newer version has been out for a few days, the server updates itself within the hours below, after a backup of the database. A version whose notes list steps to take before updating is left to a person.": "Quando una versione nuova è uscita da qualche giorno, il server si aggiorna da solo negli orari qui sotto, dopo una copia di sicurezza del database. Una versione le cui note indicano passi da fare prima di aggiornare resta a una persona."
 }

@@ -6,10 +6,14 @@ import { timeSelect, zoneSelect } from "./hours.js";
 
 /** A host script that asks every quarter of an hour counts as set up while it asked within the last hour. */
 const HOST_QUIET_MS = 3_600_000;
+/** A run still going after this long told no outcome: the server counts it as interrupted (NIGHT_RUN_LIMIT_MS). */
+const RUN_LIMIT_MS = 2 * 3_600_000;
 
 /** The last nightly update in one sentence; null before the first. */
-function lastRunText(run) {
+function lastRunText(run, now = Date.now()) {
   if (!run) return null;
+  const interrupted = run.step === "interrupted" || (run.outcome === "running" && now - Date.parse(run.startedAt) >= RUN_LIMIT_MS);
+  if (interrupted) return tx("The nightly update to version {0} started on {1} was interrupted before it told how it went: the server tries this version again in the next window.", run.version, fmtDate(run.startedAt));
   if (run.outcome === "running") return tx("Nightly update to version {0} started on {1}.", run.version, fmtDate(run.startedAt));
   if (run.outcome === "ok") return tx("Last nightly update: from version {0} to {1}, on {2}.", run.from, run.version, fmtDate(run.finishedAt ?? run.startedAt));
   return run.step === "backup"
@@ -29,7 +33,11 @@ export function updatesCard(view) {
   const ro = !night.editable;
   // Until one is saved: the browser's, which is most often the office's.
   const zone = zoneSelect(night.timeZone ?? viewerZone(), { name: "nightTimeZone", required: true });
-  const enabled = h("input", { type: "checkbox", name: "nightEnabled", checked: night.enabled, disabled: ro });
+  // Turned on only where whoever runs the server allows it; once on, it can always be turned off.
+  const enabled = h("input", { type: "checkbox", name: "nightEnabled", checked: night.enabled, disabled: ro || (!night.allowed && !night.enabled) });
+  const hostOff = night.allowed
+    ? null
+    : h("p", { class: "notice small", text: tx("Whoever manages the server allows the nightly update with NIGHT_UPDATE=true in its settings (.env): until then it cannot be turned on.") });
   // On the 24-hour clock in quarter hours, as the operators' hours (a time field would show AM/PM in some browsers).
   const from = timeSelect(night.from, false, { name: "nightFrom", required: true });
   const to = timeSelect(night.to, true, { name: "nightTo", required: true });
@@ -72,9 +80,10 @@ export function updatesCard(view) {
     check(
       enabled,
       tx("Update automatically at night"),
-      tx("When a newer version is out, the server updates itself within the hours below, after a backup of the database."),
+      tx("When a newer version has been out for a few days, the server updates itself within the hours below, after a backup of the database. A version whose notes list steps to take before updating is left to a person."),
       tx("If the new version does not start, the server goes back to the previous one and tries it no more. Owners and admins receive the outcome by e-mail."),
     ),
+    hostOff,
     checkWarning,
     // The window and the clock it is read on, in one row (one under the other on a phone).
     row(field(tx("Window start"), from), field(tx("Window end"), to), field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),

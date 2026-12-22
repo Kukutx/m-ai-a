@@ -27,7 +27,7 @@ export function updatesRoutes(app: Hono<AppEnv>, s: Services): void {
       checkedAt: check?.checkedAt ?? null,
       available: found && { ...found, command: updateCommand(cfg.UPDATE_COMMAND, found.version) },
       shared,
-      night: { ...(await readNightSetting(sql)), editable: !shared, lastRun: await readNightRun(sql), hostAskedAt: await hostAskedAt(sql) },
+      night: { ...(await readNightSetting(sql)), editable: !shared, allowed: cfg.NIGHT_UPDATE, lastRun: await readNightRun(sql), hostAskedAt: await hostAskedAt(sql) },
     };
     c.header("Cache-Control", "no-store");
     return c.json(body);
@@ -50,16 +50,21 @@ export function updatesRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "patch", path: "/v1/admin/settings/updates", tag: "Admin", summary: "Change the nightly update",
       description:
-        "«Aggiorna automaticamente di notte», off by default: `enabled`, and the window `from`–`to` (HH:MM; a start later " +
+        "«Aggiorna automaticamente di notte», off by default and allowed only when whoever runs the server set " +
+        "NIGHT_UPDATE=true (`night.allowed`): `enabled`, and the window `from`–`to` (HH:MM; a start later " +
         "than the end crosses midnight) on the clock of `timeZone` (IANA, needed to turn it on). The server only records " +
         "them: the host's update script (deploy/single-server/night-upgrade.sh, run by cron) reads them and updates in the " +
         "window to a newer version found by the daily check, with a backup first, and the owners and admins receive the " +
         "outcome by e-mail. 400 with `reason` `time_zone_unknown`, `time_zone_missing` or `window_empty`; 403 with " +
-        "`reason: \"platform_operator\"` or `\"shared_installation\"` as for the console's theme.",
+        "`reason: \"host_not_allowed\"` when turning it on without NIGHT_UPDATE (turning it off and the window are always " +
+        "accepted), or `\"platform_operator\"` or `\"shared_installation\"` as for the console's theme.",
       auth: "admin", body: NightUpdatePatch, response: { status: 200, schema: UpdatesView },
     },
     async (c, { body }) => {
       if (platformApi) throw forbidden("the platform operator updates this installation", { reason: "platform_operator" });
+      if (body.enabled === true && !cfg.NIGHT_UPDATE) {
+        throw forbidden("whoever runs the server allows the nightly update with NIGHT_UPDATE=true", { reason: "host_not_allowed" });
+      }
       const saved = await writeNightSetting(sql, body, { name: actorName(c), tenantId: c.get("tenantId") });
       if (!saved) throw forbidden("this installation is shared by several organisations: its operator updates it", { reason: "shared_installation" });
       return view(c);

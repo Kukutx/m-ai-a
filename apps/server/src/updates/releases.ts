@@ -28,7 +28,7 @@ const MAX_ITEMS = 40;
 const MAX_NOTES_BYTES = 64 * 1024;
 /** Notes that could not be read are asked again after this long, not after a day. */
 export const NOTES_RETRY_MS = 3_600_000;
-const BEFORE = "Prima di aggiornare";
+export const BEFORE = "Prima di aggiornare";
 const VERSION = /^\d+\.\d+\.\d+$/;
 
 /** What the last check found, as stored. */
@@ -42,6 +42,8 @@ export interface UpdateCheck {
   from: string;
   /** The release's page (https), where its notes can be read when they could not be read here. */
   releaseUrl?: string | null;
+  /** When the newest version was published (the release's `published_at`); the nightly update waits on it. */
+  publishedAt?: string | null;
   /** The notes of a newer version could not be read: asked again within the hour (`notesTriedAt`). */
   notesFailed?: boolean;
   notesTriedAt?: string | null;
@@ -77,6 +79,13 @@ export function notesBetween(all: VersionNotes[], from: string, to: string): Ver
   out = out.filter((v) => v.sections.length > 0);
   while (out.length > 1 && size() > MAX_NOTES_BYTES) out.pop();
   return out;
+}
+
+/** A time as ISO 8601 (UTC), or null. */
+function isoTime(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 40) return null;
+  const t = Date.parse(raw);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
 
 /** An https address of at most 500 characters, or null. */
@@ -117,9 +126,9 @@ async function readCapped(res: Response): Promise<string> {
 }
 
 /**
- * One answer. At most one redirect, to an https address that is no private or reserved network (a renamed repository
- * still answers; nobody on the way can send the server elsewhere). The configured address itself is the operator's
- * choice (an internal mirror is fine).
+ * One answer. At most one redirect, to an https address that is no literal private or reserved IP address (a renamed
+ * repository still answers). A host name is not resolved here: https makes a name that points elsewhere fail its
+ * certificate. The configured address itself is the operator's choice (an internal mirror is fine).
  */
 async function get(f: typeof fetch, url: string, version: string, accept: string): Promise<string> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
@@ -166,15 +175,17 @@ export async function checkReleases(o: CheckOptions, log?: Pick<Logger, "debug">
   const checkedAt = (o.now ?? new Date()).toISOString();
   let latest: string | null = null;
   let releaseUrl: string | null = null;
+  let publishedAt: string | null = null;
   try {
-    const body = JSON.parse(await get(f, o.url, o.version, "application/vnd.github+json, application/json")) as { tag_name?: unknown; version?: unknown; html_url?: unknown };
+    const body = JSON.parse(await get(f, o.url, o.version, "application/vnd.github+json, application/json")) as { tag_name?: unknown; version?: unknown; html_url?: unknown; published_at?: unknown };
     latest = releaseVersion(body.tag_name) ?? releaseVersion(body.version);
     releaseUrl = httpsUrl(body.html_url);
+    publishedAt = isoTime(body.published_at);
   } catch (err) {
     log?.debug({ err: (err as Error).message }, "update check: the releases could not be read");
   }
   // Every field, as readUpdateCheck gives them back.
-  const base = { checkedAt, from: o.version, releaseUrl, notesFailed: false, notesTriedAt: null, failedAt: null };
+  const base = { checkedAt, from: o.version, releaseUrl, publishedAt, notesFailed: false, notesTriedAt: null, failedAt: null };
   if (!latest) return { ...base, latest: null, notes: [], failedAt: checkedAt };
   if (compareVersions(latest, o.version) <= 0) return { ...base, latest, notes: [] };
   const notes = await readNotes(f, o, latest, log);
@@ -192,6 +203,7 @@ export async function readUpdateCheck(sql: Tx): Promise<UpdateCheck | null> {
     notes: Array.isArray(v.notes) ? v.notes : [],
     from: v.from,
     releaseUrl: httpsUrl(v.releaseUrl),
+    publishedAt: isoTime(v.publishedAt),
     notesFailed: v.notesFailed === true,
     notesTriedAt: typeof v.notesTriedAt === "string" ? v.notesTriedAt : null,
     failedAt: typeof v.failedAt === "string" ? v.failedAt : null,

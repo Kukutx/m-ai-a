@@ -56,11 +56,12 @@ describe("the check for a newer version", () => {
 
   it("asks with nothing but its version, and keeps the notes of every version in between", async () => {
     const { f, calls } = fake({
-      [RELEASES]: () => Response.json({ tag_name: "v1.0.57", name: "1.0.57" }),
+      [RELEASES]: () => Response.json({ tag_name: "v1.0.57", name: "1.0.57", published_at: "2026-12-20T09:15:00Z" }),
       "https://files.example.com/v1.0.57/novita.md": () => new Response(NOTES),
     });
     const c = await checkReleases({ url: RELEASES, notesUrl: NOTES_URL, version: "1.0.55", fetch: f, now: new Date("2026-12-22T03:00:00Z") });
-    expect(c).toMatchObject({ checkedAt: "2026-12-22T03:00:00.000Z", latest: "1.0.57", from: "1.0.55" });
+    // When it was published: the nightly update waits some days after it.
+    expect(c).toMatchObject({ checkedAt: "2026-12-22T03:00:00.000Z", latest: "1.0.57", from: "1.0.55", publishedAt: "2026-12-20T09:15:00.000Z" });
     expect(c.notes.map((v) => v.version)).toEqual(["1.0.57", "1.0.56"]);
     // What to do before updating is kept: this update is still to make.
     expect(c.notes[1]!.sections.map((s) => s.heading)).toEqual(["Prima di aggiornare", "Correzioni"]);
