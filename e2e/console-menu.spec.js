@@ -169,7 +169,8 @@ test("in the account's menu everything starts on one line down its side, and not
     const past = [...el.querySelectorAll("label, .btn")].filter((e) => (range.selectNodeContents(e), range.getBoundingClientRect().right > right + 0.5));
     return { apart: Math.max(...starts) - Math.min(...starts), past: past.map((e) => e.textContent) };
   });
-  expect(seen.apart).toBeLessThanOrEqual(1);
+  // An icon stands 2 px further out than the words, so that its drawing, not its empty edge, starts under them.
+  expect(seen.apart).toBeLessThanOrEqual(2);
   expect(seen.past).toEqual([]);
   await expectAccessible(page, { include: ".side" });
 });
