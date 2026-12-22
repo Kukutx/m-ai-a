@@ -213,7 +213,7 @@ test.describe("a landscape phone with its keyboard open, at 200 % text, with eve
     test(`${preset}: the privacy question, files, a request waiting for a person and an error leave the message box usable at 160-240 px`, async ({ page, request }) => {
       test.setTimeout(120_000);
       const notice = `http://localhost:${process.env.E2E_PORT ?? 8788}/privacy-notice`;
-      const w = await handoffWidget(request, {}, { preset, privacyUrl: notice, privacyAck: { enabled: true } });
+      const w = await handoffWidget(request, {}, { theme: { preset, privacyUrl: notice, privacyAck: { enabled: true } } });
       try {
         await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { attachments: true } });
         // The built-in answers read no files: the chat is told they are taken, so it offers to attach one.
