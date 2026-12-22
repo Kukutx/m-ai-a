@@ -151,7 +151,12 @@ export function messages(language: string | null | undefined, address?: AddressF
   const key = `${l}:${formed ?? "default"}:${pub ? "public" : "general"}`;
   let texts = ADDRESSED.get(key);
   if (!texts) {
-    texts = formed ? { ...MESSAGES[l], ...forms[formed] } : MESSAGES[l];
+    const base = MESSAGES[l];
+    const own = formed ? forms[formed]! : null;
+    // A channel's lines change one by one (1.0.55): the others stay the language's usual ones.
+    texts = own
+      ? { ...base, ...own, channel: { ...base.channel, ...own.channel, unread: { ...base.channel.unread, ...own.channel?.unread }, more: { ...base.channel.more, ...own.channel?.more } } }
+      : base;
     // The wording for a public administration (1.0.55): its texts as every organization read them before.
     if (pub) {
       texts = {

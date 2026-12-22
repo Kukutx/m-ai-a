@@ -350,7 +350,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const offer = (vm.proposal?.open || vm.proposal?.said) && done ? proposalCard(d, vm, kept) : null;
   const answered = offer && !vm.proposal!.open ? offer : null;
   const busyTool = vm.tools.some((x) => x.state === "running" || x.state === "waiting");
-  const content = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto" });
+  const content = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto", lang: vm.lang });
   const byIndex = new Map(vm.citations.map((c) => [c.index, c]));
   // One marker per source in a paragraph or list, numbered in the order they show (1.0.50).
   const md = collapseCitations(vm.content);
