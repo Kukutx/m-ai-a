@@ -71,6 +71,7 @@ import { consoleFrameView, EMPTY_FRAME, frameShownTo, readConsoleFrame, readyFra
 import {
   createWebhook,
   deleteWebhook,
+  emitSubjectErased,
   getWebhook,
   listWebhooks,
   newWebhookSecret,
@@ -602,7 +603,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
         "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too; " +
-        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back.",
+        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back. " +
+        "1.0.55: the erasure queues the `subject.erased` webhook in its own transaction (delivered only once committed) and drops the deliveries, waiting or being sent, that name the subject or one of its conversations (one being sent goes out once, never again).",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {
@@ -624,6 +626,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         // Its links to the other ids of its tab (1.0.55), either way.
         await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
+        const [conversations, memories, threads] = erased;
+        await emitSubjectErased(tx, tid(c), {
+          subjectId,
+          conversationIds: conversations.map((r) => r.id as string),
+          deletedMemories: memories.length,
+          ...(thread ? { deletedChannelThreads: threads.length } : {}),
+          by: "admin",
+        });
         return erased;
       });
       return c.json({ deletedConversations: rows.length, deletedMemories: memories.length, ...(thread ? { deletedChannelThreads: threads.length } : {}) });
