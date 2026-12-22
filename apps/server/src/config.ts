@@ -187,6 +187,13 @@ const EnvSchema = z.object({
   RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: z.coerce.number().int().min(1).default(600),
   /** Default daily model-token budget per widget (0 = unlimited). */
   DEFAULT_DAILY_TOKEN_BUDGET: z.coerce.number().int().min(0).default(2_000_000),
+  /**
+   * Platform API (1.0.55): days between scheduling an organization's deletion and carrying it out, cancellable until
+   * then; and hours between starting a recovery of access (or a second operator approving one for a new address) and
+   * sending its link. Each may only be made longer than its default.
+   */
+  TENANT_DELETION_DAYS: z.coerce.number().int().min(7).max(365).default(7),
+  TENANT_RECOVERY_WAIT_HOURS: z.coerce.number().int().min(24).max(720).default(24),
   /** Answers generated at once in this process; more wait in a queue of RUN_QUEUE_MAX, then get 429. */
   MAX_CONCURRENT_RUNS: z.coerce.number().int().min(1).max(10_000).default(100),
   RUN_QUEUE_MAX: z.coerce.number().int().min(0).max(100_000).default(100),
@@ -354,6 +361,22 @@ const EnvSchema = z.object({
   DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   /** Keep audit log entries this many days (0 = forever). */
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(400),
+  /**
+   * Support access (1.0.55): the provider's operators enter a customer's console through a grant an owner of the
+   * customer approved. Off until its security review has passed: its routes answer 404 and support sessions are refused,
+   * except for the customers that entrusted their management to the provider (`tenants.management = 'managed'`).
+   */
+  SUPPORT_ACCESS: bool.default(false),
+  /** Hours a support grant lasts, and the most one request or one extension may ask for. */
+  SUPPORT_GRANT_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  /** The longest a support grant lasts in all, extensions included (hours; 168 = 7 days). */
+  SUPPORT_GRANT_MAX_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
+  /** A support request nobody answered ends after this many hours. */
+  SUPPORT_REQUEST_HOURS: z.coerce.number().int().min(1).max(720).default(72),
+  /** A support session unused this many minutes ends (a tab closed without leaving); the grant stays, entering again opens a new one. */
+  SUPPORT_IDLE_MINUTES: z.coerce.number().int().min(5).max(720).default(30),
+  /** Support access to a suspended organization (off: refused, as its people cannot sign in to approve or watch it). */
+  SUPPORT_WHEN_SUSPENDED: bool.default(false),
   /** Days before a model connection's "available until" date when the console, the overview and the readiness check start warning. */
   MODEL_EXPIRY_WARNING_DAYS: z.coerce.number().int().min(0).max(3650).default(60),
   /** Share of cases (percent) the last quality-test run must pass for the readiness check to count it as passed. */
@@ -385,16 +408,26 @@ const EnvSchema = z.object({
   WIDGET_MASCOT_MESSAGE: MascotPicture,
   WIDGET_MASCOT_WELCOME: MascotPicture,
   /**
-   * Enables the platform API (`/v1/platform/*`: create, suspend and delete
-   * tenants) for this bearer token. Unset = the platform API does not exist.
+   * The shared bearer token of the platform API (`/v1/platform/*`), for scripts. Unset with PLATFORM_API unset: the
+   * platform API does not exist.
    */
   PLATFORM_ADMIN_TOKEN: z.string().min(32, "PLATFORM_ADMIN_TOKEN must be at least 32 characters").optional(),
+  /**
+   * The platform API (1.0.55): `on` or `off`. Unset: on exactly when PLATFORM_ADMIN_TOKEN is set, as before. On, the
+   * provider's operators use it with their console sessions, automation with platform keys, scripts with the token.
+   */
+  PLATFORM_API: z.enum(["on", "off"]).optional(),
   /** If set, GET /metrics requires `Authorization: Bearer <METRICS_TOKEN>`. */
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
-  /** Serve the new console (React, preview) at /console/ as well. Off: the path does not exist. Needs SERVE_CONSOLE. */
-  CONSOLE_PREVIEW: bool.default(false),
+  /**
+   * Serve the new console (React, preview) at /console/ as well. Needs SERVE_CONSOLE. `true`: for everyone, with its
+   * session in the browser's cookie. `platform`: for the provider's operators and the support sessions they open
+   * only; anyone else who signs in there is sent to the classic console, and the session in the cookie stays off, as
+   * with `false`. `false`: the path does not exist. Read as two flags below.
+   */
+  CONSOLE_PREVIEW: z.enum(["true", "false", "1", "0", "yes", "no", "platform"]).default("false"),
   /** Directory holding the new console's built files (default: apps/console/dist). */
   CONSOLE_NEXT_DIST_DIR: z.string().optional(),
   /** Run the background job worker in this process. */
@@ -406,7 +439,13 @@ const EnvSchema = z.object({
    * within what a timer can wait.
    */
   JOB_MAX_RUN_MS: z.coerce.number().int().min(60_000).max(7 * 24 * 3_600_000).default(JOB_MAX_RUN_MS_DEFAULT),
-});
+}).transform(({ CONSOLE_PREVIEW: preview, ...cfg }) => ({
+  ...cfg,
+  /** The new console for everyone, with its session in the browser's cookie (`CONSOLE_PREVIEW=true`). */
+  CONSOLE_PREVIEW: preview === "true" || preview === "1" || preview === "yes",
+  /** The new console for the provider's operators and their support sessions only (`CONSOLE_PREVIEW=platform`). */
+  CONSOLE_PREVIEW_PLATFORM: preview === "platform",
+}));
 
 export type Config = z.infer<typeof EnvSchema>;
 

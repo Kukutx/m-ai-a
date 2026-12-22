@@ -60,6 +60,7 @@ import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { handlerRoute } from "../handlerRoute.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
 import { clearSessionCookie } from "../consoleSession.js";
@@ -102,7 +103,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       actor_name: actor.name,
       action,
       method: c.req.method,
-      route: c.req.routePath,
+      route: handlerRoute(c),
       target_type: "users",
       target_id: actor.id,
       status: 200,
@@ -122,7 +123,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const afterOwnerSignIn = async (c: Context<AppEnv>, tenantId: string, issuer: string, revision: Date) => {
     try {
       if (await sql.begin((tx) => ownerSignedIn(tx, tenantId, issuer, revision))) {
-        await passwordsTurnedOff(s, tenantId, c.req.routePath, {
+        await passwordsTurnedOff(s, tenantId, handlerRoute(c), {
           ip: c.get("clientAddress") ?? null,
           userAgent: c.req.header("user-agent") ?? null,
           requestId: c.get("requestId") ?? null,
@@ -318,8 +319,9 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
           SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count`,
       ]);
       return c.json({
-        type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
-        tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, !!cfg.PLATFORM_ADMIN_TOKEN) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
+        // An operator in the platform organization's own console says so (its platform role: GET /v1/platform/me).
+        type: a.platformRole ? "operator" : a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: [...a.permissions], tenantId: a.tenantId,
+        tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, cfg) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
         teams: { label: g?.label ?? "groups", count: g?.count ?? 0 },
       });
@@ -374,7 +376,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ConsoleUserInput, response: { status: 201, schema: ConsoleUser },
     },
     async (c, { body }) => {
-      if (!canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can add owners");
+      if (!canManageRole(c.get("actor"), body.role)) throw forbidden("only owners can add owners");
       if (body.widgetScope && !scopable(body.role)) throw scopeRefused(body.role);
       const widgetScope = await knownSites(c.get("tenantId"), body.widgetScope);
       const u = await createUser(sql, c.get("tenantId"), { ...body, widgetScope });
@@ -408,7 +410,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const u = await manageable(c, sql);
-      if (body.role && !canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can grant the owner role");
+      if (body.role && !canManageRole(c.get("actor"), body.role)) throw forbidden("only owners can grant the owner role");
       const tenantId = c.get("tenantId");
       const widgetScope = await knownSites(tenantId, body.widgetScope);
       const updated = await sql.begin(async (tx) => {
@@ -417,7 +419,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         const now = await getUser(tx, tenantId, u.id);
         if (!now) throw notFound("user");
         // The role read before the lock may have changed meanwhile (promoted to owner).
-        if (!canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
+        if (!canManageRole(c.get("actor"), now.role)) throw forbidden("only owners can manage owners");
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
         // A site limit only for roles that change no settings. One already stored stays, unused while the role reaches
         // every site anyway: a person made admin for a while and then agent again keeps their sites, not every site.
@@ -446,7 +448,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       await sql.begin(async (tx) => {
         await lockTenantUsers(tx, tenantId);
         const now = await getUser(tx, tenantId, u.id);
-        if (now && !canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
+        if (now && !canManageRole(c.get("actor"), now.role)) throw forbidden("only owners can manage owners");
         if (now && (await wouldRemoveLastOwner(tx, now, null))) throw conflictBecause(LAST_OWNER, "last_owner");
         if (now && (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, null))) throw lastSsoOwnerRefusal();
         await deleteUser(tx, tenantId, u.id);
@@ -481,7 +483,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       // Checked before the provider is called, and again under the lock when saving.
       const ownerChanges = async (tx: Parameters<typeof getSso>[0]) => {
         const [action] = ssoChanges(await getSso(tx, tenantId), { ...body, issuer });
-        if (action) requireOwner(c.get("actor").role, action);
+        if (action) requireOwner(c.get("actor"), action);
       };
       await ownerChanges(sql);
       try {

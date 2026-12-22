@@ -68,7 +68,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       const [rows, country] = await Promise.all([listConnections(sql, tid(c)), hostingCountry(sql)]);
-      const whole = seesWholeAddress(c.get("actor").role);
+      const whole = seesWholeAddress(c.get("actor"));
       return c.json(rows.map((r) => toModelConnection(r, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, query.tz, country, whole)));
     });
 

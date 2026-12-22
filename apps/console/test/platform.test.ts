@@ -1,0 +1,297 @@
+// The provider console's menu per platform role, its addresses, the filters read from an address, what an operator is
+// asked to look at, the vendor details sent on save, the customers' board, and how a support session's token reaches
+// the tab opened for it.
+import { describe, expect, it, vi } from "vitest";
+import { PLATFORM_ROLE_PERMISSIONS, PlatformPermission, PlatformRole, type TenantHealth } from "@m-ai-a/protocol";
+import { PLATFORM_GROUPS, platformPageOf } from "../src/shell/nav";
+import { signals } from "../src/platform/health";
+import { boardColumns, enterRefusal, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_TOKEN } from "../src/platform/management";
+import { ApiError } from "../src/session/api";
+import { awaitToken, tokenFrom, type TokenHost } from "../src/platform/SupportEntry";
+import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
+import { vendorPatch } from "../src/platform/SettingsPage";
+import { LOG_ACTION } from "../src/platform/words";
+
+const menuOf = (role: PlatformRole) =>
+  PLATFORM_GROUPS.flatMap((g) => g.pages)
+    .filter((p) => PLATFORM_ROLE_PERMISSIONS[role].includes(p.perm))
+    .map((p) => p.id);
+
+describe("the provider console's menu", () => {
+  it("shows each role the pages its permissions read, and nothing else", () => {
+    expect(menuOf("platform_owner")).toEqual(["customers", "access", "operators", "log", "settings"]);
+    expect(menuOf("operations")).toEqual(["customers", "access", "operators", "log", "settings"]);
+    expect(menuOf("support")).toEqual(["customers", "access", "operators", "settings"]);
+    expect(menuOf("billing")).toEqual(["customers", "operators", "settings"]);
+    expect(menuOf("viewer")).toEqual(["customers", "operators", "settings"]);
+  });
+
+  it("names only permissions the server knows, each page once", () => {
+    const pages = PLATFORM_GROUPS.flatMap((g) => g.pages);
+    for (const p of pages) expect(PlatformPermission.options).toContain(p.perm);
+    expect(new Set(pages.map((p) => p.id)).size).toBe(pages.length);
+    expect(new Set(pages.map((p) => p.to)).size).toBe(pages.length);
+  });
+
+  it("finds the page of an address, a customer's page under Customers", () => {
+    expect(platformPageOf("/console/platform")?.page.id).toBe("customers");
+    expect(platformPageOf("/console/platform/customers/ten_1/sites")?.page.id).toBe("customers");
+    expect(platformPageOf("/platform/log")?.page.id).toBe("log");
+    expect(platformPageOf("/console/platform/access")?.group.label).toBe("Access");
+    expect(platformPageOf("/console/platform/nothing")).toBeNull();
+  });
+});
+
+describe("filters read from an address", () => {
+  it("keep known values only", () => {
+    expect(customersSearch({ q: "  Comune  ", status: "suspended" })).toEqual({ q: "Comune", status: "suspended" });
+    expect(customersSearch({ q: "   ", status: "deleted" })).toEqual({});
+    expect(customersSearch({ q: "x".repeat(300) }).q).toHaveLength(200);
+    expect(customersSearch({ management: "managed", view: "list" })).toEqual({ management: "managed", view: "list" });
+    expect(customersSearch({ management: "status_only", view: "board" })).toEqual({ management: "status_only", view: "board" });
+    expect(customersSearch({ management: "everything", view: "grid" })).toEqual({});
+    expect(grantsSearch({ status: "active" })).toEqual({ status: "active" });
+    expect(grantsSearch({ status: "approved" })).toEqual({});
+    expect(logSearch({ tenantId: "ten_abc", action: "operators." })).toEqual({ tenantId: "ten_abc", action: "operators." });
+    expect(logSearch({ tenantId: "ten/../x", action: "users." })).toEqual({});
+  });
+
+  it("group the log by the prefixes of the actions it labels", () => {
+    for (const kind of LOG_KINDS) expect(Object.keys(LOG_ACTION).some((a) => a.startsWith(kind)), kind).toBe(true);
+  });
+});
+
+const health = (over: Partial<TenantHealth> = {}): TenantHealth => ({
+  lastConversationAt: null,
+  lastSignInAt: null,
+  people: { active: 3, owners: 1, ownersWithoutSecondFactor: 0 },
+  sites: { total: 1, paused: 0, notReady: 0, blockingSteps: 0 },
+  tokensToday: 0,
+  budgetUsedToday: null,
+  sitesOverBudget: 0,
+  failingSources: { count: 0, since: null },
+  handoffsWaiting: 0,
+  computedAt: "2026-12-17T10:00:00.000Z",
+  ...over,
+});
+const words = {
+  t: (s: string, ...a: unknown[]) => s.replace(/\{(\d)\}/g, (_, i) => String(a[Number(i)])),
+  plural: (n: number, one: string, other: string) => (n === 1 ? one : other).replace("{0}", String(n)),
+};
+
+describe("what an operator is asked to look at", () => {
+  it("nothing when all is in order", () => {
+    expect(signals(words, health())).toEqual([]);
+  });
+
+  it("each problem once, with the tab that shows it", () => {
+    const s = signals(words, health({
+      people: { active: 2, owners: 0, ownersWithoutSecondFactor: 0 },
+      sites: { total: 3, paused: 0, notReady: 2, blockingSteps: 5 },
+      sitesOverBudget: 1,
+      failingSources: { count: 1, since: "2026-12-01T00:00:00.000Z" },
+      handoffsWaiting: 4,
+    }));
+    expect(s.map((x) => [x.tone, x.tab, x.text])).toEqual([
+      ["attention", "people", "No owner"],
+      ["attention", "sites", "2 sites not ready"],
+      ["attention", "usage", "1 site over its daily budget"],
+      ["attention", "overview", "1 source failing"],
+      ["warning", "overview", "4 visitors waiting for a person"],
+    ]);
+  });
+
+  it("an unknown readiness is a warning, never read as ready", () => {
+    const s = signals(words, health({ sites: { total: 2, paused: 0, notReady: null, blockingSteps: null } }));
+    expect(s).toEqual([{ tone: "warning", tab: "sites", text: "Readiness unknown" }]);
+    expect(signals(words, health({ people: { active: 1, owners: 1, ownersWithoutSecondFactor: 1 } }))[0]!.text).toBe("1 owner without two-step verification");
+  });
+});
+
+describe("the vendor details sent on save", () => {
+  const before = { legalName: "Esempio S.r.l.", address: "Via Roma 1", privacyContact: "", securityContact: "security@example.org", supportPeriodMonths: "24", hostingProvider: "", hostingCountry: "IT" };
+
+  it("only what changed; an emptied field is cleared, the support period is a number", () => {
+    expect(vendorPatch(before, { ...before })).toEqual({});
+    expect(vendorPatch(before, { ...before, legalName: " Esempio S.p.A. ", securityContact: "", supportPeriodMonths: "36" })).toEqual({
+      legalName: "Esempio S.p.A.",
+      securityContact: null,
+      supportPeriodMonths: 36,
+    });
+    expect(vendorPatch(before, { ...before, address: "Via Roma 1 " })).toEqual({});
+  });
+});
+
+describe("the customers' board", () => {
+  const rows = [
+    { id: "a", management: "status_only" as const },
+    { id: "b", management: "managed" as const },
+    { id: "c", management: "status_only" as const },
+  ];
+
+  it("puts those we manage first, then the others, each in the list's order", () => {
+    expect(boardColumns(rows)).toEqual([
+      { management: "managed", items: [rows[1]] },
+      { management: "status_only", items: [rows[0], rows[2]] },
+    ]);
+  });
+
+  it("shows one column under a filter, and empty columns as such", () => {
+    expect(boardColumns(rows, "managed")).toEqual([{ management: "managed", items: [rows[1]] }]);
+    expect(boardColumns([], undefined).map((c) => c.items)).toEqual([[], []]);
+  });
+});
+
+describe("a support session's token between the two tabs", () => {
+  const ORIGIN = "https://console.example.org";
+
+  function host() {
+    const listeners = new Set<(e: MessageEvent) => void>();
+    const h: HandOverHost = {
+      location: { origin: ORIGIN },
+      addEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.add(l)) as HandOverHost["addEventListener"],
+      removeEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.delete(l)) as HandOverHost["removeEventListener"],
+    };
+    const send = (source: unknown, origin: string, data: unknown) => {
+      for (const l of [...listeners]) l({ source, origin, data } as MessageEvent);
+    };
+    return { h, send, listening: () => listeners.size };
+  }
+
+  it("goes to the tab opened for it, once, when that tab says it is ready", () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    handOver(tab, h).give({ token: "ga_sp_example" });
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    expect(tab.postMessage).toHaveBeenCalledTimes(1);
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_example" }, ORIGIN);
+    expect(listening()).toBe(0);
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    expect(tab.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("reaches a tab that was ready before the server answered (listening from the moment the tab opens)", async () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    const waiting = handOver(tab, h);
+    // The tab loads first (scripts cached), the server answers later.
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    expect(tab.postMessage).not.toHaveBeenCalled();
+    const answer = new Promise<{ token: string }>((resolve) => setTimeout(() => resolve({ token: "ga_sp_late" }), 30));
+    waiting.give(await answer);
+    expect(tab.postMessage).toHaveBeenCalledTimes(1);
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_late" }, ORIGIN);
+    expect(listening()).toBe(0);
+  });
+
+  it("stops listening, with nothing sent, when the call fails or the tab is gone", () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    const waiting = handOver(tab, h);
+    send(tab, ORIGIN, { type: SUPPORT_READY });
+    waiting.cancel();
+    expect(listening()).toBe(0);
+    waiting.give({ token: "ga_sp_example" });
+    expect(tab.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("goes to nobody else: another window, another origin, another message", () => {
+    const { h, send, listening } = host();
+    const tab = { postMessage: vi.fn() };
+    const other = { postMessage: vi.fn() };
+    handOver(tab, h).give({ token: "ga_sp_example" });
+    send(other, ORIGIN, { type: SUPPORT_READY });
+    send(tab, "https://elsewhere.example.org", { type: SUPPORT_READY });
+    send(tab, ORIGIN, { type: "something-else" });
+    send(tab, ORIGIN, null);
+    expect(tab.postMessage).not.toHaveBeenCalled();
+    expect(other.postMessage).not.toHaveBeenCalled();
+    expect(listening()).toBe(1);
+  });
+
+  it("is forgotten after two minutes if the tab never says it is ready", () => {
+    vi.useFakeTimers();
+    try {
+      const { h, send, listening } = host();
+      const tab = { postMessage: vi.fn() };
+      const waiting = handOver(tab, h);
+      waiting.give({ token: "ga_sp_example" });
+      vi.advanceTimersByTime(120_000);
+      expect(listening()).toBe(0);
+      send(tab, ORIGIN, { type: SUPPORT_READY });
+      expect(tab.postMessage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  function tabHost(opener: unknown) {
+    const listeners = new Set<(e: MessageEvent) => void>();
+    const h: TokenHost = {
+      opener,
+      location: { origin: ORIGIN },
+      addEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.add(l)) as TokenHost["addEventListener"],
+      removeEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.delete(l)) as TokenHost["removeEventListener"],
+    };
+    const send = (source: unknown, data: unknown) => {
+      for (const l of [...listeners]) l({ source, origin: ORIGIN, data } as MessageEvent);
+    };
+    return { h, send, listening: () => listeners.size };
+  }
+
+  it("is asked for by the new tab until it comes, then the tab lets go of the provider console's tab", () => {
+    vi.useFakeTimers();
+    try {
+      const opener = { postMessage: vi.fn() };
+      const { h, send, listening } = tabHost(opener);
+      const got = vi.fn();
+      awaitToken(h, got);
+      expect(opener.postMessage).toHaveBeenCalledTimes(1);
+      expect(opener.postMessage).toHaveBeenCalledWith({ type: SUPPORT_READY }, ORIGIN);
+      // The provider console was not listening yet: the tab says it again.
+      vi.advanceTimersByTime(1_000);
+      expect(opener.postMessage).toHaveBeenCalledTimes(3);
+      send(opener, { type: SUPPORT_TOKEN, token: "ga_sp_example" });
+      expect(got).toHaveBeenCalledWith("ga_sp_example");
+      expect(h.opener).toBeNull();
+      expect(listening()).toBe(0);
+      vi.advanceTimersByTime(5_000);
+      expect(opener.postMessage).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for nothing in a tab opened on its own", () => {
+    const { h } = tabHost(null);
+    expect(awaitToken(h, vi.fn())).toBeNull();
+  });
+
+  it("is taken by the new tab only from the page that opened it, on the same origin", () => {
+    const opener = {};
+    const token = { type: SUPPORT_TOKEN, token: "ga_sp_example" };
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: token }, opener, ORIGIN)).toBe("ga_sp_example");
+    expect(tokenFrom({ source: {} as MessageEventSource, origin: ORIGIN, data: token }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: "https://elsewhere.example.org", data: token }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_READY, token: "x" } }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_TOKEN, token: "" } }, opener, ORIGIN)).toBeNull();
+    expect(tokenFrom({ source: null, origin: ORIGIN, data: token }, null, ORIGIN)).toBeNull();
+  });
+});
+
+describe("why entering a customer's console was refused", () => {
+  const refused = (status: number, reason: string | undefined) => new ApiError(status, status === 409 ? "conflict" : "forbidden", reason, reason ? { reason } : undefined, "refused");
+
+  it("says it in the operator's words for each reason the server gives", () => {
+    expect(enterRefusal(refused(409, "management_paused"))).toMatch(/only an owner can allow them again/);
+    expect(enterRefusal(refused(403, "support_off"))).toMatch(/turned support access off/);
+    expect(enterRefusal(refused(409, "tenant_suspended"))).toMatch(/suspended/);
+    expect(enterRefusal(refused(409, "not_managed"))).toMatch(/no longer manage/);
+  });
+
+  it("leaves any other error to the usual notice", () => {
+    expect(enterRefusal(refused(403, "confirm_required"))).toBeNull();
+    expect(enterRefusal(refused(500, undefined))).toBeNull();
+    expect(enterRefusal(new Error("network"))).toBeNull();
+  });
+});

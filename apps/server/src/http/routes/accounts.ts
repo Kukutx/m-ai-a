@@ -26,7 +26,7 @@ export async function manageable(c: Context<AppEnv>, sql: Services["sql"]): Prom
   const u = await getUser(sql, c.get("tenantId"), param(c, "id"));
   if (!u) throw notFound("user");
   if (actor.type === "user" && u.id === actor.id) throw badRequest("you cannot change or remove yourself; ask another administrator");
-  if (!canManageRole(actor.role, u.role)) throw forbidden("only owners can manage owners");
+  if (!canManageRole(actor, u.role)) throw forbidden("only owners can manage owners");
   return u;
 }
 
@@ -38,7 +38,7 @@ export async function manageable(c: Context<AppEnv>, sql: Services["sql"]): Prom
 export const signInResetAllowed =
   (c: Context<AppEnv>) =>
   (role: Role): void => {
-    if (role === "owner" || role === "admin") requireOwner(c.get("actor").role, "users.sign-in-reset");
+    if (role === "owner" || role === "admin") requireOwner(c.get("actor"), "users.sign-in-reset");
   };
 
 export function accountRoutes(app: Hono<AppEnv>, s: Services): void {
@@ -74,7 +74,7 @@ export function accountRoutes(app: Hono<AppEnv>, s: Services): void {
         return issueLink(tx, u.id, body.purpose, `${actor.type}:${actor.id}`);
       });
       const url = linkUrl(cfg.PUBLIC_BASE_URL, link.token);
-      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, !!cfg.PLATFORM_ADMIN_TOKEN);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, cfg);
       const text =
         body.purpose === "invite"
           ? mailText({ kind: "invite", organisation, inviter: actor.type === "user" ? actorName(c) : null, url, hours: LINK_SECONDS.invite / 3600 })

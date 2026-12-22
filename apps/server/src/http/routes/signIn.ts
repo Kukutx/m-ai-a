@@ -67,7 +67,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
         "`sso`: single sign-on is set up (`tenantRequired`: for several organizations, so the organization id is asked). " +
         "`password`: some organization allows its own passwords; `forgotPassword`: the server can e-mail reset links. " +
         "`keyFirst`: no console account has a password and no single sign-on is set up (a new installation): the admin key comes first. " +
-        "`consolePreview`: present (true) when the new console and its session in the browser are on (CONSOLE_PREVIEW). " +
+        "`consolePreview`: present (true) when the new console and its session in the browser are on for everyone (`CONSOLE_PREVIEW=true`; not with `platform`). " +
         "`429`: too many requests from this address.",
       auth: "none", response: { status: 200, schema: AuthMethods },
     },
@@ -128,7 +128,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
             }
             const link = await issueLink(sql, a.id, "reset", "forgot-password");
             await accounts.audit(sql, a, "auth.password-reset-requested", null, meta).catch((err) => accounts.logAuditError(err));
-            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, !!cfg.PLATFORM_ADMIN_TOKEN);
+            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, cfg);
             const text = mailText({ kind: "reset", organisation, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token, opens), minutes: LINK_SECONDS.reset / 60 });
             await trySend(s.mailer, s.log, "reset", { to: a.email, ...text });
           }
@@ -153,7 +153,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const link = await usableLink(body.token, requestMeta(c).ipKey);
-      const [tenants] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
+      const [tenants] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants WHERE kind = 'customer' LIMIT 2) t`;
       const info: PasswordLinkInfo = {
         email: link.account.email,
         organisation: link.account.tenant_name,

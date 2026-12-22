@@ -168,7 +168,7 @@ function refuseAnswerLanguages(widget: Parameters<typeof answerLanguagesProblem>
 }
 
 /** Whether the caller sees a source's whole address: an api or suggestions source's may carry a key (seesWholeAddress). */
-const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWithHeaders(type) || seesWholeAddress(c.get("actor").role);
+const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWithHeaders(type) || seesWholeAddress(c.get("actor"));
 
 const AttachSource = z.object({ sourceId: z.string().min(1).max(64), changeNote: z.string().trim().max(300).optional() });
 const CreatedWidget = z.object({ widget: Widget, identitySecret: z.string(), embedSnippet: z.string() });
@@ -191,7 +191,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   const A = "Admin";
 
   /** Who saves a source, for the rules in knowledge/sources.ts. */
-  const writer = (c: Context<AppEnv>): SourceWriter => ({ tenantId: tid(c), role: c.get("actor").role, secretsKey: s.secretsKey });
+  const writer = (c: Context<AppEnv>): SourceWriter => ({ tenantId: tid(c), actor: c.get("actor"), secretsKey: s.secretsKey });
 
   const newSecret = () => `ga_whs_${randomToken(32)}`;
   const snippet = (widgetId: string) =>
@@ -1107,7 +1107,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
-        contact: can(actor.role, "conversations:reply"), teams: await teamsFilter(c, query.team),
+        contact: can(actor, "conversations:reply"), teams: await teamsFilter(c, query.team),
       });
       const items = rows.slice(0, query.limit);
       // Waiting requests, for a console user (1.0.55): whether the server alerts them about each, by the push alerts' rule.
@@ -1157,7 +1157,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       });
       const corrections = await correctedReplies(sql, tid(c), replies);
       // The address a reply went to by e-mail, as the visitor's contact: only for those who reply to visitors.
-      const contact = can(c.get("actor").role, "conversations:reply");
+      const contact = can(c.get("actor"), "conversations:reply");
       const list = items.map((r) => ({
         ...toMessage(r),
         ...(contact && r.via === "email" && r.via_address ? { viaAddress: r.via_address } : {}),

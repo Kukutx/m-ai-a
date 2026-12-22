@@ -97,12 +97,14 @@ export class JobWorker {
     for (const job of reset) if (job.status === "failed") await this.gaveUp(job);
     // Tenants take turns: the ready job of the tenant whose last job of that type was claimed longest ago (or never),
     // the oldest first within a tenant, so one tenant's backlog never holds another's jobs back. Each type keeps its
-    // own turns, so neither type of a shared lane waits behind the other's backlog.
+    // own turns, so neither type of a shared lane waits behind the other's backlog. A suspended organisation's jobs
+    // wait in the queue until it is reactivated.
     const rows = await this.sql<JobRow[]>`
       WITH next AS (
         SELECT j.id FROM jobs j
         LEFT JOIN job_turns t ON t.type = j.type AND t.tenant_id = j.tenant_id
         WHERE j.status = 'queued' AND j.run_after <= now() AND j.type = ANY(${types})
+          AND NOT EXISTS (SELECT 1 FROM tenants s WHERE s.id = j.tenant_id AND s.status = 'suspended')
         ORDER BY t.claimed_at NULLS FIRST, j.created_at
         FOR UPDATE OF j SKIP LOCKED LIMIT 1
       ), claimed AS (
