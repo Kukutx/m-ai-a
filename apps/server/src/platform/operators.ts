@@ -122,8 +122,10 @@ export async function removeOperator(tx: Tx, platformId: string, id: string): Pr
 }
 
 async function endOperator(tx: Tx, id: string, reason: "disabled" | "role"): Promise<void> {
+  // Support access first, as removeOperator does: its grants, then their support sessions, in the order a revoke takes
+  // them. Deleting the sign-ins first would take those sessions (they go with their sign-in) before the grants.
+  await operatorEnded(tx, id, reason);
   await tx`DELETE FROM console_login_codes WHERE user_id = ${id}`;
   await tx`DELETE FROM console_sessions WHERE user_id = ${id}`;
   await tx`DELETE FROM console_pending_sign_ins WHERE user_id = ${id}`;
-  await operatorEnded(tx, id, reason);
 }

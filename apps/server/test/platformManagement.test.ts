@@ -19,7 +19,7 @@ import { createTenant } from "../src/db/store.js";
 import { routeRegistry } from "../src/http/define.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createPlatformKey } from "../src/platform/keys.js";
-import { createOperator } from "../src/platform/operators.js";
+import { createOperator, lockOperators, updateOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -388,7 +388,7 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect(grantFree).toBe(true);
   });
 
-  it("takes a revoke's grants in id order, as disabling an operator does, so the two never wait on each other", async () => {
+  it("takes a revoke's grants in id order, as disabling an operator does, so neither holds a grant the other waits for", async () => {
     const ops = await operator("operations");
     const customer = await createTenant(t.sql, "Customer revoked while its operator is disabled");
     const own = await t.user("owner", "owner-order@customer.example.org", customer);
@@ -427,6 +427,46 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect(higherFree).toBe(true);
     const ended = await t.sql<{ id: string; status: string }[]>`SELECT id, status FROM support_grants WHERE id IN ${t.sql([lo!, hi!])} ORDER BY id`;
     expect(ended.map((g) => g.status)).toEqual(["ended", "revoked"]);
+  });
+
+  it("ends a disabled operator's grants before their support sessions, as a revoke does, so the two never deadlock", async () => {
+    const ops = await operator("operations");
+    const customer = await createTenant(t.sql, "Customer revoked while its operator is disabled, entered");
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    const entered = await enter(ops, customer);
+    const grantId = entered.body.grant.id as string;
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(200);
+    // A revoke holds the customer and the grant, then closes the grant's support sessions (closeSessions).
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const holding = new Promise<void>((r) => (taken = r));
+    const revoking = t.sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM tenants WHERE id = ${customer} FOR NO KEY UPDATE`;
+      await tx`SELECT 1 FROM support_grants WHERE id = ${grantId} FOR UPDATE`;
+      taken();
+      await held;
+      await tx`DELETE FROM support_sessions WHERE grant_id = ${grantId}`;
+    });
+    await holding;
+    // Disabling the operator meanwhile: it waits for the grant, holding none of its support sessions.
+    const disabling = t.sql.begin(async (tx) => {
+      await lockOperators(tx, platformId);
+      return updateOperator(tx, platformId, ops.id, { disabled: true });
+    });
+    await vi.waitFor(async () => {
+      const [w] = await t.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%support_grants%' AND pid <> pg_backend_pid()`;
+      expect(w!.n).toBeGreaterThan(0);
+    });
+    release();
+    // Without that order the revoke's delete waits for the sessions the disable took, and one of them is aborted.
+    const [r, d] = await Promise.allSettled([revoking, disabling]);
+    expect([r.status, d.status]).toEqual(["fulfilled", "fulfilled"]);
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(401);
+    const [g] = await t.sql<{ status: string; end_reason: string }[]>`SELECT status, end_reason FROM support_grants WHERE id = ${grantId}`;
+    expect(g).toEqual({ status: "ended", end_reason: "operator_disabled" });
   });
 
   it("ends a support session left unused for SUPPORT_IDLE_MINUTES, and no longer counts it as open; the grant stays", async () => {
