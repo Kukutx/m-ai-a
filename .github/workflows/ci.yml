@@ -151,8 +151,13 @@ jobs:
         with:
           context: .
           push: false
+          # Into Docker on this machine, for the check below.
+          load: true
+          tags: m-ai-a:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: The image starts and serves the new console when its preview is on
+        run: scripts/check-image.sh m-ai-a:ci
       - name: CI tests the database image the compose files pin
         run: |
           # Dependabot updates the compose files only: an update that leaves CI on the old image fails here.
