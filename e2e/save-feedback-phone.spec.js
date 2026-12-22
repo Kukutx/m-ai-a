@@ -51,6 +51,8 @@ test("a Team row on a phone: the name opens it, and every control is big enough 
 test("a long page form on a phone keeps Save at the bottom of the screen once it has a change", async ({ page }) => {
   await signIn(page);
   await goTo(page, "settings");
+  // The cards are closed at first (settings-phone.spec.js).
+  for (const head of await shown(page).locator('.card-head[aria-expanded="false"]').all()) await head.click();
   const forms = shown(page).locator("form:has(.save-bar.sticky)");
   const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   const longest = forms.nth(heights.indexOf(Math.max(...heights)));

@@ -1270,6 +1270,33 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   .row-head-link{display:block;padding:3px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
 }
 @media (prefers-reduced-motion:reduce){button.row-head::after{transition:none}}
+/* A page of cards on a phone (lib/foldCards.js): a closed card is its title and one line, pressed as a whole. */
+@media (max-width:760px){
+  .card.card-fold{margin-bottom:var(--space-3);padding:12px var(--space-5) var(--space-5)}
+  .card.card-fold:not(.open){padding-bottom:12px;overflow:hidden}
+  .card-fold:not(.open):active{background:var(--hover)}
+  .card.card-fold>h2{margin:0}
+  .card.card-fold.open>h2{position:relative;margin-bottom:var(--space-3)}
+  .card-head{display:block;width:100%;margin:0;padding:0 28px 0 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation}
+  /* Its area: the whole card while closed, the title's row to the card's edges once open. */
+  .card-head::before{content:"";position:absolute;inset:0;border-radius:var(--radius)}
+  .open>h2>.card-head::before{inset:-12px calc(-1*var(--space-5))}
+  .card-head::after{content:"";position:absolute;inset-inline-end:calc(var(--space-5) + 6px);top:calc(12px + .75em - 6px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+  .open>h2>.card-head::after{inset-inline-end:6px;top:calc(.75em - 6px);transform:translateY(4px) rotate(-135deg)}
+  .card-head[aria-disabled=true]{cursor:default}
+  .card-head[aria-disabled=true]::after{content:none}
+  .card-head:focus-visible{outline:none}
+  .card-head:focus-visible::before{outline:2px solid var(--accent);outline-offset:-2px}
+  .card-state{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden;margin:2px 28px 0 0;color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}
+  .card-state:is(.bad,.warn,.named){-webkit-line-clamp:2;line-clamp:2}
+  .card-state.warn{color:var(--warn)}
+  .card-state.bad{color:var(--danger)}
+  /* Closed parts take no room; the browser's «Find in page» still reads them, and opens the card. */
+  @supports (content-visibility:hidden){
+    .card-fold>[hidden=until-found]{display:block!important;content-visibility:hidden;height:0;min-height:0;margin:0!important;padding:0;border:0}
+  }
+}
+@media (prefers-reduced-motion:reduce){.card-head::after{transition:none}}
 /* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}
