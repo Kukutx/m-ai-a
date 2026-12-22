@@ -117,7 +117,7 @@ export interface ComposerDeps {
   chooseFirst(): boolean;
 }
 
-/** A notice longer than this (about one line of the footer on a phone at 125 % text) folds after the first answer. */
+/** The widget's own notice longer than this (about one line of the footer on a phone at 125 % text) folds after the first answer. */
 export const FOLD_CHARS = 60;
 
 export class Composer {
@@ -298,26 +298,28 @@ export class Composer {
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
    * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). In full on the start screen and until
-   * the first answer is complete; then CSS folds one longer than a line (FOLD_CHARS) into one short line of the widget's
-   * own (1.0.55): «AI answers: check them · Privacy notice», whose press shows the full text again, with the focus on it.
-   * The customer's text is never cut.
+   * the first answer is complete; then CSS folds the widget's own notice, where longer than a line (FOLD_CHARS), into one
+   * short line (1.0.55): «AI answers: check them · Privacy notice», whose press shows the full text again, with the focus
+   * on it. A notice the site wrote in the console is never folded (it may be one it must show).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    const own = cfg?.assistant.disclaimer?.trim() || "";
+    const text = this.d.chat.human.mode === "human" ? "" : own || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     const d = this.disclaimer;
     d.classList.remove("ga-full");
-    // One line already (the widget's own default, a short text): it stays as the site wrote it.
-    d.classList.toggle("ga-foldable", text.length > FOLD_CHARS);
+    // Only the widget's own notice, longer than a line: the site's stays whole, a line already stays as it is.
+    d.classList.toggle("ga-foldable", !own && text.length > FOLD_CHARS);
     d.replaceChildren();
     if (text) {
-      const full = h("span", { class: "ga-disclaimer-text", tabindex: "-1", text });
-      // Its words drawn by CSS from its name, so the notice's own text stays the customer's alone.
-      const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": t.disclaimerShort, html: I.info });
+      const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", text });
+      // Its words drawn by CSS from its name; it opens the full text, which it names.
+      const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": t.disclaimerShort, "aria-expanded": "false", "aria-controls": "ga-notice-full", html: I.info });
       short.addEventListener("click", () => {
         d.classList.add("ga-full");
+        short.setAttribute("aria-expanded", "true");
         full.focus({ preventScroll: true });
       });
       d.append(short, full);

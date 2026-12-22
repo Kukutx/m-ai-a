@@ -5605,26 +5605,59 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$$(".ga-msg-assistant")).toHaveLength(1);
   });
 
-  it("the AI notice longer than a line: whole until the first answer; then a short line of the widget's own, which shows the whole text again with the focus", async () => {
-    const LONG = "Le risposte sono generate da un sistema automatico e possono contenere errori: per gli atti ufficiali vale il sito.";
-    const w = mount(undefined, { privacyUrl: "https://www.comune.example.com/privacy" }, (path, method, body, init) =>
-      path.endsWith("/config") ? json({ ...config({ privacyUrl: "https://www.comune.example.com/privacy" }), assistant: { ...(config().assistant as Json), disclaimer: LONG } }) : answeredAt(Date.now())(path, method, body, init),
+  /** The widget with the AI notice `disclaimer` set in the console (null: none, the widget's own) and a privacy page. */
+  const noticed = (disclaimer: string | null) =>
+    mount(undefined, { privacyUrl: "https://www.comune.example.com/privacy" }, (path, method, body, init) =>
+      path.endsWith("/config") ? json({ ...config({ privacyUrl: "https://www.comune.example.com/privacy" }), assistant: { ...(config().assistant as Json), disclaimer } }) : answeredAt(Date.now())(path, method, body, init),
     );
+
+  it("the widget's own AI notice: whole until the first answer; then a short line, which opens the whole text with the focus", async () => {
+    expect(IT.disclaimerDefault.length).toBeGreaterThan(60);
+    const w = noticed(null);
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     const d = w.$(".ga-disclaimer")!;
     expect(d.classList.contains("ga-foldable")).toBe(true);
     const short = d.querySelector<HTMLButtonElement>(".ga-disclaimer-short")!;
     expect(short.getAttribute("aria-label")).toBe(IT.disclaimerShort);
-    expect(d.querySelector(".ga-disclaimer-text")!.textContent).toBe(LONG);
+    expect(short.getAttribute("aria-expanded")).toBe("false");
+    expect(w.root.getElementById(short.getAttribute("aria-controls")!)).toBe(d.querySelector(".ga-disclaimer-text"));
+    expect(d.querySelector(".ga-disclaimer-text")!.textContent).toBe(IT.disclaimerDefault);
     expect(d.querySelector(".ga-disclaimer-dot")!.getAttribute("aria-hidden")).toBe("true");
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     w.$<HTMLButtonElement>(".ga-disclaimer-short")!.click();
     expect(w.$(".ga-disclaimer")!.classList.contains("ga-full")).toBe(true);
+    expect(w.$(".ga-disclaimer-short")!.getAttribute("aria-expanded")).toBe("true");
     expect(w.root.activeElement).toBe(w.$(".ga-disclaimer-text"));
-    // Folded by CSS once an answer has its actions, where :has() is understood; the whole text otherwise.
+    // Folded by CSS once an answer has its actions, where :has() is understood; the whole text otherwise. 44 px to touch.
     expect(STYLES).toContain(".ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-text{display:none}");
+    expect(STYLES).toMatch(/@media \(pointer:coarse\)\{\.ga-disclaimer-short\{min-height:44px\}/);
+  });
+
+  it("no row while a person has the conversation, even under an answer the visitor said helped", async () => {
+    const OLD_AT = new Date(Date.now() - 60_000).toISOString();
+    const item = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: OLD_AT, ...m });
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1", "m-ai-a:wgt_1:active": `${Date.now() - 60_000}c` }));
+    const w = mount(undefined, {}, (path) => {
+      if (path === "/v1/conversations/conv_1/messages") return json({ items: [item({ id: "msg_u", role: "user", content: "Orari?" }), item({ id: "msg_a", role: "assistant", content: ANSWER, feedback: "up" })], nextCursor: null });
+      if (path === "/v1/conversations/conv_1") return json({ id: "conv_1", title: null, createdAt: OLD_AT, updatedAt: OLD_AT, mode: "human", agentName: "Maria Rossi" });
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    await until(() => w.$<HTMLTextAreaElement>(".ga-input")!.placeholder === IT.messagePerson);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-end")).toBeNull();
+  });
+
+  it("an AI notice the site wrote stays whole after the first answer, however long", async () => {
+    const LONG = "Servizio sperimentale basato su intelligenza artificiale: le risposte non sostituiscono gli atti ufficiali del sito.";
+    const w = noticed(LONG);
+    await ask(w);
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    expect(w.$(".ga-disclaimer-text")!.textContent).toBe(LONG);
+    expect(w.$(".ga-disclaimer")!.classList.contains("ga-foldable")).toBe(false);
   });
 
   it("a notice of one line stays as the site wrote it", async () => {
