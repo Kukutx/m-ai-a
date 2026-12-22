@@ -7,11 +7,12 @@ export const PICTURE_MAX = 2048;
 
 /**
  * The address of a picture on another site the preview can frame: a whole https address without a username or password,
- * not on the console's own server, else null.
+ * not on the console's own server, else null. Null too in a console that is not a secure context (plain http on a host
+ * name): browsers send it no Fetch Metadata, so the server refuses every frame there.
  */
-export function otherSiteImage(raw, origin = location.origin) {
+export function otherSiteImage(raw, origin = location.origin, secure = globalThis.isSecureContext === true) {
   const text = String(raw ?? "").trim();
-  if (!text || text.length > PICTURE_MAX) return null;
+  if (!secure || !text || text.length > PICTURE_MAX) return null;
   try {
     const u = new URL(text);
     if (u.protocol !== "https:" || u.username || u.password || u.origin === origin || u.href.length > PICTURE_MAX) return null;

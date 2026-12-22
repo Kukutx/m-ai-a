@@ -787,6 +787,8 @@ const shownImage = (raw) => !!(ownImage(raw) || otherSiteImage(raw));
  */
 const addressImage = (raw, cls, failed, frame) => {
   const other = otherSiteImage(raw);
+  // An address still being typed is not framed: no site is asked for a picture at half an address.
+  if (other && frame.typing) return glyph(cls);
   // The welcome page's picture (a height of its own) is as wide as the page, the picture centred in it.
   if (other) return h("span", { class: `${cls} pic`, style: frame.width === "100%" ? "justify-self:stretch" : null }, pictureFrame(other, frame.caption, frame));
   const src = ownImage(raw);
@@ -876,6 +878,25 @@ function widgetLook(f, t, assistantsList, mascot = null) {
   const shownIn = h("p", { class: "small muted", hidden: true });
   let previewLanguage = { code: () => null, text: () => undefined };
   let look = null;
+  // The picture addresses the preview may frame from their sites: those the form opened with, then each one 600 ms after
+  // its last key, or when its field is left. Until then the preview shows the picture frame there.
+  const addressFields = [f.iconUrl, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl];
+  const settled = new Map(addressFields.map((el) => [el, el.value.trim()]));
+  const typing = (el) => !!el.value.trim() && el.value.trim() !== settled.get(el);
+  let settleTimer = 0;
+  const settle = (el) => {
+    clearTimeout(settleTimer);
+    if (settled.get(el) === el.value.trim()) return;
+    settled.set(el, el.value.trim());
+    update();
+  };
+  for (const el of addressFields) {
+    el.addEventListener("input", () => {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => settle(el), 600);
+    });
+    el.addEventListener("change", () => settle(el));
+  }
 
   function update() {
     const choice = f.icon.value;
@@ -952,6 +973,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     const picture = (size, slot) => {
       const url = mascotButton ? m.button : choice === "url" ? f.iconUrl.value : "";
       const other = url && otherSiteImage(url);
+      if (other && !mascotButton && typing(f.iconUrl)) return glyph("wl-icon");
       if (other) return pictureFrame(other, tx("Icon"), { size, radius: "var(--radius-small)", ...slot });
       // The logo, or an image at an address on the console's own server; any other is a frame (below).
       const src = mascotButton ? ownImage(m.button) : choice === "brand" ? logo : choice === "url" ? ownImage(f.iconUrl.value) : null;
@@ -1019,7 +1041,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${solid ? " solid" : ""}` },
         header
-          ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), size: 34, radius: "var(--radius-small)", bg: headBg })
+          ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), size: 34, radius: "var(--radius-small)", bg: headBg, typing: typing(f.headerIconUrl) })
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18, { bg: headBg })),
         // The name on up to two lines, as the chat's own header shows it.
         h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
@@ -1035,7 +1057,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
       return f.messageAvatar.value === "hide"
         ? null
         : answers
-          ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), size: 28, radius: "50%", bg: chatBg })
+          ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), size: 28, radius: "50%", bg: chatBg, typing: typing(f.messageIconUrl) })
           : h("span", { class: "wl-answer-icon" }, picture(16, { bg: chatBg }));
     }
     function bubbleStart() {
@@ -1053,7 +1075,9 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         h(
           "div",
           { class: "wl-hero" },
-          greeting ? addressImage(welcomeUrl, "wl-welcome", framed, { caption: tx("Picture in the welcome message"), width: "100%", height: "48px", bg: chatBg }) : null,
+          greeting
+            ? addressImage(welcomeUrl, "wl-welcome", framed, { caption: tx("Picture in the welcome message"), width: "100%", height: "48px", bg: chatBg, typing: typing(f.welcomeImageUrl) })
+            : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
         ),

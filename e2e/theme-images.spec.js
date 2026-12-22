@@ -187,6 +187,7 @@ test("the preview draws a picture on the console's own server or framed from an 
   const own = new URL("/admin/icon.svg", baseURL).href;
   const missing = new URL("/admin/no-such-picture.svg", baseURL).href;
   allowConsoleError(page, /status of 404 .*no-such-picture/);
+  await pictures(page);
   await signIn(page);
   await openPage(page, "widgets");
   await page.locator("tr", { hasText: "Pictures own e2e" }).getByRole("button", { name: "Edit" }).click();
@@ -208,6 +209,17 @@ test("the preview draws a picture on the console's own server or framed from an 
   await expect(preview.locator(".wl-answer-icon img, .wl-answer-icon iframe")).toHaveCount(0);
   await expect(caption).toBeVisible();
   await form.getByLabel("Image beside the answers (optional)").fill("");
+  await expect(caption).toBeHidden();
+  // An address being typed is framed only once typing stops: no site is asked for a picture at half an address.
+  const asked = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/admin/preview-picture?")) asked.push(new URL(req.url()).searchParams.get("src"));
+  });
+  const typed = "https://images.example.test/typed.svg";
+  await form.getByLabel("Header image (optional)").fill("");
+  await form.getByLabel("Header image (optional)").pressSequentially(typed, { delay: 40 });
+  await expect(preview.locator(".wl-avatar.own iframe")).toHaveCount(1);
+  expect([...new Set(asked)]).toEqual([typed]);
   await expect(caption).toBeHidden();
   // On the console's server but not there: the frame once it fails, and the line.
   await form.getByLabel("Picture in the welcome message (optional)").fill(missing);

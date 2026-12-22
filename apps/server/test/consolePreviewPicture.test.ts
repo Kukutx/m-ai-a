@@ -21,8 +21,8 @@ const CONSOLE = "https://console.example.com";
 
 describe("the pictures the preview frames", () => {
   it("frames a whole https address on another site, without a username or password, at most 2048 characters", () => {
-    expect(lib.otherSiteImage(" https://images.example.test/mark.svg ", CONSOLE)).toBe("https://images.example.test/mark.svg");
-    expect(lib.otherSiteImage("https://IMAGES.example.test/a b.png", CONSOLE)).toBe("https://images.example.test/a%20b.png");
+    expect(lib.otherSiteImage(" https://images.example.test/mark.svg ", CONSOLE, true)).toBe("https://images.example.test/mark.svg");
+    expect(lib.otherSiteImage("https://IMAGES.example.test/a b.png", CONSOLE, true)).toBe("https://images.example.test/a%20b.png");
     for (const raw of [
       "",
       "https://console.example.com/admin/icon.svg",
@@ -34,10 +34,21 @@ describe("the pictures the preview frames", () => {
       "https://user:secret@images.example.test/mark.svg",
       "https://user@images.example.test/mark.svg",
       `https://images.example.test/${"a".repeat(2048)}`,
+      // 728 characters typed, about 4,228 once percent-encoded.
+      `https://images.example.test/${"é".repeat(700)}`,
     ])
-      expect(lib.otherSiteImage(raw, CONSOLE), raw).toBeNull();
+      expect(lib.otherSiteImage(raw, CONSOLE, true), raw).toBeNull();
     const longest = `https://images.example.test/${"a".repeat(lib.PICTURE_MAX - "https://images.example.test/".length)}`;
-    expect(lib.otherSiteImage(longest, CONSOLE)).toBe(longest);
+    expect(lib.otherSiteImage(longest, CONSOLE, true)).toBe(longest);
+  });
+
+  it("frames nothing in a console that is not a secure context, which gets no Fetch Metadata (plain http on a host name)", () => {
+    expect(lib.otherSiteImage("https://images.example.test/mark.svg", "http://assistant.intranet:8787", false)).toBeNull();
+    // By default, as the page is: a secure context or not.
+    Object.defineProperty(globalThis, "isSecureContext", { value: false, configurable: true });
+    expect(lib.otherSiteImage("https://images.example.test/mark.svg", CONSOLE)).toBeNull();
+    Object.defineProperty(globalThis, "isSecureContext", { value: true, configurable: true });
+    expect(lib.otherSiteImage("https://images.example.test/mark.svg", CONSOLE)).toBe("https://images.example.test/mark.svg");
   });
 
   it("draws it in a sandboxed frame of /admin/preview-picture, the size of its slot", () => {

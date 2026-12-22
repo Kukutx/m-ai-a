@@ -82,6 +82,8 @@ describe("the preview's picture frame", () => {
       "https://user@images.example.test/mark.png",
       "https://:secret@images.example.test/mark.png",
       `${base}${"a".repeat(2049 - base.length)}`,
+      // 728 characters typed, about 4,228 once the parser percent-encodes them: the address written is capped too.
+      `${base}${"é".repeat(700)}`,
       // Read whole only up to the cap: the URL parser drops tabs, so this one's address would be short.
       `${PIC}${"\t".repeat(2048)}`,
     ]) {
