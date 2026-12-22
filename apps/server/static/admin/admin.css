@@ -1040,6 +1040,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 td.row .btn.row-more{padding:4px 6px}
+/* The icon is a little taller than a line of text: it does not make its button taller than the ones beside it. */
+td.row .btn.row-more>.icon{margin-block:-1px}
 .row-more::after{content:"\200b"}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
