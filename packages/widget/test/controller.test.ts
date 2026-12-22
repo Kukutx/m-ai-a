@@ -194,6 +194,22 @@ function setup(o: Setup = {}) {
 
 const events = (s: ReturnType<typeof setup>, name: string) => s.emitted.filter(([e]) => e === name).map(([, d]) => d);
 
+describe("what another tab said of a conversation (1.0.56)", () => {
+  it("goes when the visitor opens another one: back in it, the server's answer says how it stands", async () => {
+    const s = setup();
+    await s.chat.load("conv_1");
+    s.chat.human.heard("conv_1");
+    expect(s.chat.human.elsewhere).toBe("conv_1");
+    // The same one read again: not left.
+    await s.chat.load("conv_1");
+    expect(s.chat.human.elsewhere).toBe("conv_1");
+    await s.chat.load("conv_2");
+    await s.chat.load("conv_1");
+    expect(s.chat.human.elsewhere).toBeNull();
+    s.chat.destroy();
+  });
+});
+
 describe("held behind the question whether to continue (1.0.50)", () => {
   type Pending = Parameters<ReturnType<typeof setup>["chat"]["preupload"]>[0];
 

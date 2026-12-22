@@ -25,6 +25,12 @@ export const EXPIRY_CHECK_MS = 6000;
 /** How long after another tab asked for a person the server is asked how that stands, when no word of it came (1.0.56). */
 export const TAB_ASK_MS = 15_000;
 
+/** While a request for a person is on its way, its tab says so again this often: silent, it was closed. */
+export const TAB_SAYS_MS = 3000;
+
+/** How long after a request failed in another tab the server is asked: longer than one more tab asking keeps silent. */
+export const TAB_FAILED_MS = 5000;
+
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;
 
@@ -78,13 +84,16 @@ export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: stri
 
 /**
  * Whether someone from the team answers now, as the settings last read say (1.0.49), with its text in the language in
- * use (`lang`: the one it is in): when they are back, or until when they are there. Null without operator hours, without handoff or without a text.
+ * use (`lang`: the one it is in): when they are back, or until when they are there. A site without texts in the visitor's
+ * language: when they are back in it all the same, as the server sends that line with the same return (1.0.56). Null
+ * without operator hours, without handoff or without a text.
  */
 export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: string }): { open: boolean; text: string; lang?: string } | null {
   const a = env.cfg?.handoff?.enabled ? env.cfg.handoff.availability : undefined;
   const [lang, l] = language(env);
   const text = a && l?.availability?.trim();
-  return a && text ? { open: a.open, text, lang } : null;
+  const own = a?.open === false && lang !== env.lang && env.cfg!.handoff.returns?.find((r) => r.at === a.opensAt)?.texts[env.lang!];
+  return a && text ? { open: a.open, text: own || text, lang: own ? env.lang : lang } : null;
 }
 
 /**
@@ -179,7 +188,7 @@ export class Human {
    * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
    */
   began = 0;
-  /** The conversation another tab asks for a person in (1.0.56), until the server says here how that stands. */
+  /** The open conversation, while another tab asks for a person in it (1.0.56), until the server says here how that stands. */
   elsewhere: unknown;
   private tabTimer?: number;
   /** Requests for a person on their way to the server. */
@@ -190,40 +199,44 @@ export class Human {
     return this.sending > 0;
   }
 
-  private begin() {
+  /** A request for a person begins in conversation `id`: counted, and the other tabs hear it. */
+  private begin(id: string | null) {
     this.began++;
-    this.d.view.asks();
+    this.d.view.asks(id);
   }
 
-  /** Sends a request for a person (`send`), counted from now (began, requesting). */
-  async sent<T>(send: () => Promise<T>): Promise<T> {
-    this.begin();
+  /** Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting); said again to the other tabs until it is answered. */
+  async sent<T>(id: string, send: () => Promise<T>): Promise<T> {
+    this.begin(id);
     this.sending++;
+    const again = setInterval(() => this.d.view.asks(id), TAB_SAYS_MS);
     try {
       return await send();
     } catch (err) {
       // Whatever became of it, the others ask the server.
-      this.d.view.asks(true);
+      this.d.view.asks(id, true);
       throw err;
     } finally {
+      clearInterval(again);
       this.sending--;
     }
   }
 
   /**
-   * Another tab asks for a person in conversation `id`, or could not (`failed`). Whether a request is there is the
-   * server's to say: asked now when it failed, else later when no word of it came (that tab was closed meanwhile), again
-   * while it does not answer.
+   * Another tab asks for a person in conversation `id`, or could not (`failed`); one in another conversation changes
+   * nothing here. Whether a request is there is the server's to say: asked soon when it failed, unless one more tab
+   * asking says so meanwhile, else later when no word of it came (that tab was closed), again while it does not answer.
    */
   heard(id: unknown, failed?: boolean) {
+    if (id !== this.chat.conversationId) return;
     this.elsewhere = id;
     // An answer of the server still on its way is older than this.
     this.seen++;
     this.d.view.syncHandoff();
     clearTimeout(this.tabTimer);
     this.tabTimer = setTimeout(() => {
-      if (this.elsewhere === this.chat.conversationId && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
-    }, failed ? 0 : TAB_ASK_MS);
+      if (this.elsewhere === id && id === this.chat.conversationId && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
+    }, failed ? TAB_FAILED_MS : TAB_ASK_MS);
   }
 
   /**
@@ -231,7 +244,7 @@ export class Human {
    * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
-    this.begin();
+    this.begin(this.chat.conversationId);
     if (this.mode === "human") return;
     if (!this.waiting) this.contactGiven = this.away = false;
     if (r?.available !== undefined) this.away = r.available === false;
@@ -801,7 +814,7 @@ export class Human {
     if (left()) return false;
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team))));
+      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(conversationId, () => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team))));
     } catch (err) {
       // The group chosen is no longer offered (1.0.55): nobody was asked; the card asks again with the groups of now.
       if (!teamGone(err)) throw err;

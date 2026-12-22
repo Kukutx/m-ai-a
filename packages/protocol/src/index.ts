@@ -402,7 +402,7 @@ export const PublicWidgetConfig = z.object({
        * When someone is back for an open request, by where it went (1.0.56): each entry's `teams` are the groups offered (by
        * name; null: the general queue) nobody of which can answer now, with the same return. `at`: the opening by their own
        * hours (null: within them, or not within 400 days); `texts`: that as a line, in every language the server has texts
-       * in, also those the site has none in. Only with operator hours; absent on older servers and while each can answer.
+       * in, also those the site has none in (a client says none once `at` has passed). Only with operator hours; absent on older servers and while each can answer.
        */
       returns: z
         .array(z.object({ teams: z.array(z.string().nullable()), at: Timestamp.nullable(), texts: z.record(z.string(), z.string()) }))

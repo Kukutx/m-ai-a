@@ -1444,6 +1444,32 @@ describe("operator hours (1.0.49)", () => {
     expect([state.textContent, state.getAttribute("lang")]).toEqual([BACK, "it"]);
   });
 
+  it("an English visitor there while the settings have that line in English too, with the same return: read in English, on the person button too (1.0.56)", async () => {
+    const EN = "The team is back on Monday at 9:00.";
+    const at = iso(3600_000);
+    const cfg = config({ availability: { open: false, opensAt: at } }, { availability: BACK });
+    (cfg.handoff as Json).returns = [
+      { teams: ["Tributi"], at: iso(7200_000), texts: { it: "no", en: "no" } },
+      { teams: [null], at, texts: { it: BACK, en: EN } },
+    ];
+    server({ config: cfg });
+    const w = tab("en");
+    await until(() => row(w));
+    const state = w.$(".ga-team-text > span")!;
+    await until(() => state.textContent === EN);
+    expect(state.getAttribute("lang")).toBe("en");
+    expect(w.$(`.ga-icon-btn[aria-label$="${EN}"]`)!.getAttribute("lang")).toBe("en");
+    unmount();
+    // Someone answers now: the settings have only the Italian line, marked as such.
+    const open = config({ availability: { open: true, opensAt: null, closesAt: iso(3600_000) } }, { availability: OPEN });
+    (open.handoff as Json).returns = [{ teams: ["Tributi"], at: null, texts: { it: "no", en: "no" } }];
+    server({ config: open });
+    const v = tab("en");
+    await until(() => row(v));
+    const now = v.$(".ga-team-text > span")!;
+    expect([now.textContent, now.getAttribute("lang")]).toEqual([OPEN, "it"]);
+  });
+
   it("the start screen's row asks for a person as the header's button does, and goes while the request is open", async () => {
     // Asked first: the card in the conversation.
     server({ config: closed() });
@@ -3129,6 +3155,28 @@ describe("groups to write to (1.0.55)", () => {
         expect(strip(w)).toEqual([IT.requestLeft, !line]);
         expect(w.$(".ga-wait-more")!.textContent).toBe(line);
         for (const handle of mounted.splice(0)) handle.destroy();
+      }
+    });
+
+    it("the chat left open past the return the line says: it says it no more", async () => {
+      const s = server({ config: withBack(), conversation: conv(waiting({ handoffTeam: "Tributi" })), messages: [question] });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      const more = w.$(".ga-wait-more")!;
+      await until(() => !w.waitBar().hidden && s.follows.length === 1);
+      expect(more.textContent).toBe(THURSDAY.it);
+      // Tributi is back in 7200 s, the general queue in 9000.
+      const now = Date.now;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 7_300_000);
+      try {
+        s.update(waiting({ handoffTeam: "Tributi" }));
+        await until(() => more.hidden);
+        expect([more.textContent, ...strip(w)]).toEqual(["", LEFT_TO("Tributi"), true]);
+        s.update(waiting({ handoffTeam: null }));
+        await until(() => !more.hidden);
+        expect(more.textContent).toBe(FRIDAY.it);
+      } finally {
+        clock.mockRestore();
       }
     });
 

@@ -453,7 +453,7 @@ class App {
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
       syncHandoff: () => this.syncHandoff(),
-      asks: (failed) => this.tabs?.asks(this.chat.conversationId, failed),
+      asks: (id, failed) => this.tabs?.asks(id, failed),
       modeChanged: () => {
         if (!this.built) return;
         this.composer.syncPlaceholder();
@@ -1654,9 +1654,10 @@ class App {
     Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
     // When someone is back where the request went, by its own hours and in its language (1.0.56): the server's line; no
-    // other one's. For a request left only with an opening known: its notice says the rest.
+    // other one's, and not once that time has passed with the chat open. For a request left only with an opening known: its
+    // notice says the rest.
     const back = this.env.cfg?.handoff?.returns?.find((r) => r.teams.includes(human.team ?? null));
-    const more = (back && (back.at || !left) && back.texts[l]) || (left ? "" : t.handoffMeanwhile);
+    const more = (back && (back.at ? Date.parse(back.at) > this.client.now() : !left) && back.texts[l]) || (left ? "" : t.handoffMeanwhile);
     this.waitMore.textContent = more;
     this.waitMore.hidden = !more || this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;

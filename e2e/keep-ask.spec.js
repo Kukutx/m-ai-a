@@ -443,7 +443,8 @@ for (const how of ["told", "cut", "failed"])
         // On its way: the card says so. Refused: no more, and the conversation ends as asked.
         await expect(stays).toBeVisible();
         refuse();
-        await expect(stays).toHaveCount(0);
+        // A few seconds: one more tab may be asking.
+        await expect(stays).toHaveCount(0, { timeout: 15_000 });
         await card(panel).getByRole("button", { name: "No", exact: true }).click();
         await expect(panel).not.toHaveClass(/ga-open/);
         await expect.poll(() => conversation(page, wid)).toBeNull();
