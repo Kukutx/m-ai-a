@@ -2,7 +2,6 @@
 
 - **A request to an office names it.** After a visitor picks a group on the card, the confirmation says «I've passed your request to: Registry Office» instead of «the team», with the time that group is back by its own hours, and the line above the message box says «Request left for: Registry Office». In every built-in language, and in the chat channels too. The line above the box follows a request moved to another group, and leaves out the general hours, which may not be that group's. A confirmation text written in the console stays as written while someone can answer.
 - **The suggested office is a filled button only while someone of it can answer.** While nobody can, it looks like the others, with its «Suggested» and «Not available now» marks: filled, it looked open, or already chosen.
-
 - **Closing the chat while a request left for the team waits asks whether to keep the conversation.** With the question at the close on (`features.keepAsk`) and the conversation kept only in the open tab, a request left while nobody could answer promised its reply «here», and the close asked nothing: once the tab was closed, the reply reached nobody. The card now says that the request stays active either way, and that without keeping the conversation its reply can be read only while the tab is open. «No» leaves the request and the conversation as they are. While a person is waited for or answers, nothing is asked, as before.
 
 ### Fixes
