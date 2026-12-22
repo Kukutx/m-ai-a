@@ -10,6 +10,7 @@ import { GROUPS, VIEWS } from "./lib/pages.js";
 import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
+import { resumeAlerts } from "./lib/alerts.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -299,6 +300,8 @@ function render(error) {
   if (bar && typeof ResizeObserver === "function")
     new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
+  // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
+  void resumeAlerts();
   route();
 }
 

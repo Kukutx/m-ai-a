@@ -50,6 +50,9 @@ const NAMED = {
   "auth.key-session": tx("Console opened with an admin key"),
   "auth.console-handover": tx("Opened the new console"),
   "auth.console-handover-denied": tx("Opening the new console refused"),
+  "alerts.device-on": tx("Alerts turned on for a computer"),
+  "alerts.device-off": tx("Alerts turned off for a computer"),
+  "alerts.test-sent": tx("Test alert sent"),
   "tenant.create": tx("Organization created"),
   "search-glossary.upsert": tx("Search glossary saved"),
   // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.

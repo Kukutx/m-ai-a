@@ -233,6 +233,8 @@ export class Client {
     readonly widgetId: string,
     private locale: string | undefined,
     private readonly storageOption?: StorageKind,
+    /** The design the page asks for (data-preset), which the server resolves too (the mascot's pictures, 1.0.55). */
+    private readonly preset?: string,
   ) {
     if (storageOption) this.setStorage(storageOption);
   }
@@ -498,7 +500,8 @@ export class Client {
    * `fresh`: from the server, not a copy the browser keeps (they may be cached for a minute).
    */
   async config(fresh = false): Promise<PublicWidgetConfig> {
-    const cfg = await this.request<PublicWidgetConfig>("GET", `/v1/widgets/${encodeURIComponent(this.widgetId)}/config`, undefined, false, false, "json", fresh ? "no-cache" : undefined);
+    const path = `/v1/widgets/${encodeURIComponent(this.widgetId)}/config${this.preset ? `?preset=${encodeURIComponent(this.preset)}` : ""}`;
+    const cfg = await this.request<PublicWidgetConfig>("GET", path, undefined, false, false, "json", fresh ? "no-cache" : undefined);
     if (!this.storageOption) this.setStorage(cfg.features?.storage === "session" ? "session" : "local");
     this.signedInOnly = cfg.access === "signed-in";
     // A stored anonymous session would be refused.
@@ -868,7 +871,8 @@ export class Client {
     from: string | null = null,
     onPosition?: (id: string) => void,
   ): Promise<void> {
-    let lastId: string | null = from && /^\d+$/.test(from) ? from : null;
+    // A position the server sent (opaque since 1.0.55, a number before), only in a shape safe to send back as a header.
+    let lastId: string | null = from && /^[\w-]{1,64}$/.test(from) ? from : null;
     let attempt = 0;
     while (!signal.aborted) {
       try {

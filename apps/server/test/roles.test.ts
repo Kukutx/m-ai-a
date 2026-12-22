@@ -73,6 +73,8 @@ const VIEWER_ROUTES = [
   // Which tools are approved, as listed and as approved: tool definitions, no visitor text.
   "GET /v1/admin/mcp-servers/{id}/tools",
   "GET /v1/admin/me",
+  // Whether alerts on this computer apply (1.0.55): `answers` false for a viewer; turning them on needs the reply right.
+  "GET /v1/admin/me/alerts",
   "GET /v1/admin/me/security",
   // Each person's own sign-in (password, second factor, sessions): every role, viewers included.
   "PUT /v1/admin/me/password",
