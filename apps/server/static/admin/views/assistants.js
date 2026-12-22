@@ -49,6 +49,9 @@ export async function assistants(main) {
   ]);
   /** One dialog at a time on this page as shown: Edit, New, Quick setup and the link that opens an assistant (see opener). */
   const forms = { opening: false };
+  // Whether this server knows the groups an assistant offers (handoff.teamIds, 1.0.56, in every assistant it returns):
+  // for a new assistant, as its list says; with none listed yet, yes.
+  const teamsKnown = !list.length || list.some((x) => Object.hasOwn(x.handoff ?? {}, "teamIds"));
   // The form opens with the assistant, and what it offers, as saved now: another administrator may have saved them
   // since this page loaded (a source attached since then shows, so a save keeps it). Not once the opener gave it up
   // (the person left the page, say): the form belongs to the page it was asked on.
@@ -59,7 +62,7 @@ export async function assistants(main) {
       serverDefaultsOf(),
       teamsOf(),
     ]);
-    if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section, { serverDefaults, teams });
+    if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section, { serverDefaults, teams, teamsKnown });
   };
   // Read-only roles see the settings but get no buttons that would be refused.
   const canWrite = allowed("config:write");
@@ -153,7 +156,7 @@ const sameItems = (x = [], y = []) => {
   return a.size === b.size && [...a].every((id) => b.has(id));
 };
 
-function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null, { serverDefaults = null, teams = null } = {}) {
+function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null, { serverDefaults = null, teams = null, teamsKnown = true } = {}) {
   const canWrite = allowed("config:write");
   // A new assistant's texts are in the installation's language, whatever the console's.
   const starting = newAssistantTexts();
@@ -213,7 +216,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   f.address.value = a?.style?.address ?? "default";
   // The visitor texts as the form first showed them: left so, the stored text is sent back as it is.
   const opened = { handoff: f.handoffMessage.value, refusal: f.refusalMessage.value };
-  const offered = offeredTeams(a, teams, f.handoffConfirm);
+  const offered = offeredTeams(a, teams, f.handoffConfirm, teamsKnown);
   // Named by their place in the API's body, so a refused save marks the field at fault.
   const PATHS = {
     name: "name", instructions: "instructions", modelAlias: "modelAlias", greeting: "greeting", suggestions: "suggestions", placeholder: "placeholder", disclaimer: "disclaimer", mainLanguage: "mainLanguage",
@@ -1025,12 +1028,13 @@ const offerWords = (label = me?.teams?.label) =>
  * later too (null), or only those ticked; none ticked sends requests to the general queue. Two choices, then the ticks
  * (GitHub's «All repositories / Only select repositories»), in the organization's words. Shown with at least one group
  * and the confirmation card on, where a visitor chooses; hidden, the saved value is sent as it is. A server that leaves
- * the field out of its answers (older than 1.0.56) gets none. `teams`: GET /teams, or null.
+ * the field out of its answers (older than 1.0.56) gets none: an assistant's own answer says so, a new one's `known`
+ * (the list's). `teams`: GET /teams, or null.
  */
 let offers = 0;
-function offeredTeams(a, teams, confirm) {
+function offeredTeams(a, teams, confirm, serverKnows = true) {
   const words = offerWords(teams?.label);
-  const known = !a || Object.hasOwn(a.handoff ?? {}, "teamIds");
+  const known = a ? Object.hasOwn(a.handoff ?? {}, "teamIds") : serverKnows;
   const saved = a ? a.handoff?.teamIds : undefined;
   const groups = teams?.teams ?? [];
   const all = h("input", { type: "radio", name: "handoff.teamIds", value: "all", checked: saved == null });
@@ -1084,12 +1088,15 @@ function offeredTeams(a, teams, confirm) {
   };
 }
 
-/** The groups offered, as the version comparison reads them: all, their names one a line (a deleted one by its id, as the lists), or none. */
+/**
+ * The groups offered, as the version comparison reads them: all, their names one a line (a deleted one by its id, as the
+ * lists), or none. Groups that could not be read: their ids, none called deleted.
+ */
 const offeredText = (v, refs) =>
   v == null
     ? tx("All")
     : v.length
-      ? v.map((id) => refs?.teams?.teams?.find((t) => t.id === id)?.name ?? tx("{0} (deleted)", id)).join("\n")
+      ? v.map((id) => (refs?.teams ? (refs.teams.teams.find((t) => t.id === id)?.name ?? tx("{0} (deleted)", id)) : id)).join("\n")
       : tx("None (general queue)");
 
 /** The settings grouped in one field of the configuration: each part's label and how its value reads. */

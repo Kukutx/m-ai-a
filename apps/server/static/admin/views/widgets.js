@@ -5,7 +5,7 @@ import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
-import { clock, toast } from "../lib/saving.js";
+import { clock, toast, toastText } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -136,7 +136,7 @@ export async function widgets(main) {
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
-  else if (check) modal(tx("Readiness check"), readinessBox(check.id, { here: "widgets" }), { wide: true, subtitle: check.name });
+  else if (check) modal(tx("Readiness check"), readinessBox(check.id), { wide: true, subtitle: check.name });
 }
 
 /**
@@ -417,7 +417,7 @@ async function showSnippet(w, signal) {
       h("pre", { text: html }),
       copyButton(html),
       h("h3", { class: "rd-heading", text: tx("Readiness check") }),
-      readinessBox(w.id, { here: "widgets" }),
+      readinessBox(w.id),
       h(
         "div",
         { style: "margin-top:14px" },
@@ -436,8 +436,7 @@ async function showSnippet(w, signal) {
  * top layer before it): said again, quietly, while it is still shown, so it is drawn in that dialog, above it.
  */
 export function toastAboveDialog(text) {
-  const shown = document.querySelector(".toast-host:popover-open .toast-text");
-  if (text && shown?.textContent === text && document.querySelector("dialog[open]")) toast(text, { quiet: true });
+  if (text && toastText() === text && document.querySelector("dialog[open]")) toast(text, { quiet: true });
 }
 
 /**
@@ -1789,7 +1788,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             const copySnippet = copyButton(r.embedSnippet);
             modal(
               tx("Widget created"),
-              h("div", {}, h("p", { text: tx("Embed snippet:") }), h("pre", { text: r.embedSnippet }), copySnippet, secretBox(r.identitySecret, { close: null }), h("h3", { class: "rd-heading", text: tx("Readiness check") }), readinessBox(r.widget.id, { here: "widgets" })),
+              h("div", {}, h("p", { text: tx("Embed snippet:") }), h("pre", { text: r.embedSnippet }), copySnippet, secretBox(r.identitySecret, { close: null }), h("h3", { class: "rd-heading", text: tx("Readiness check") }), readinessBox(r.widget.id)),
               { wide: true },
             );
             copySnippet.focus();

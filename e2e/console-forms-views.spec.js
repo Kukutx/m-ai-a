@@ -466,9 +466,13 @@ test("the marks of «What visitors see now» stay inside a phone's width", async
     const seen = dialog.locator("details", { has: page.locator(":scope > summary", { hasText: "Cosa vedono ora i visitatori" }) });
     await seen.locator(":scope > summary").click();
     await expect(seen.locator(".badge").first()).toBeVisible();
+    // Against the dialog's edge and the screen's, whichever is nearer: the part itself may be what grew too wide.
     const past = await seen.evaluate((d) => {
-      const edge = d.getBoundingClientRect().right;
-      return [...d.querySelectorAll(".badge, button")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > edge + 1).map((el) => el.textContent.trim());
+      const edge = Math.min(d.closest("dialog").getBoundingClientRect().right, document.documentElement.clientWidth);
+      const wide = [...d.querySelectorAll("*")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > edge + 1);
+      const scrolled = [];
+      for (let el = d; el && el.tagName !== "DIALOG"; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1) scrolled.push(el.className || el.tagName);
+      return [...wide.map((el) => `${el.tagName.toLowerCase()} «${el.textContent.trim().slice(0, 40)}»`), ...scrolled.map((c) => `scrolls sideways: ${c}`)];
     });
     expect(past).toEqual([]);
   } finally {
@@ -542,36 +546,48 @@ test("Italian: the masking tick «Oscura i dati personali», the link icon's def
   await expect(dialog.getByRole("combobox", { name: "Icona", exact: true }).last().locator("option").first()).toHaveText("Predefinita");
 });
 
-// «(z-index)» never breaks at its hyphen («also seen» in #260): the term on one line, at every width.
-for (const width of [312, 768, 1366, 2576])
-  test(`«(z-index)» stays on one line in its labels, at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await signIn(page);
-    await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
-    await openCategory(page, "Button and hint");
-    const panel = page.locator("dialog[open] .sf-panel:visible");
-    const lines = await panel.evaluate((root) => {
-      root.querySelectorAll("details").forEach((d) => (d.open = true));
-      return [...root.querySelectorAll(".fm-label")]
-        .filter((label) => label.textContent.includes("(z-index)"))
-        .map((label) => {
-          const at = label.textContent.indexOf("(z-index)");
-          const range = document.createRange();
-          const walk = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-          let pos = 0;
-          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-            if (at >= pos && at < pos + n.data.length) range.setStart(n, at - pos);
-            if (at + 9 <= pos + n.data.length) {
-              range.setEnd(n, at + 9 - pos);
-              break;
-            }
-            pos += n.data.length;
-          }
-          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
-        });
-    });
-    expect(lines).toEqual([1, 1]);
+// «(z-index)» never breaks at its hyphen («also seen» in #260): the term stays on one line whatever room its label has,
+// in Italian, whose labels are longer; each label is narrowed step by step in the page.
+test("«(z-index)» never breaks at its hyphen, whatever the room of its label", async ({ page }) => {
+  await signIn(page, { lang: "it" });
+  await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+  const dialog = page.locator("dialog[open]");
+  await tabOf(dialog, "Pulsante e invito").click();
+  const seen = await dialog.locator(".sf-panel:visible").evaluate((root) => {
+    root.querySelectorAll("details").forEach((d) => (d.open = true));
+    /** On how many lines the term lies. */
+    const lines = (label) => {
+      const at = label.textContent.indexOf("(z-index)");
+      const range = document.createRange();
+      const walk = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      let pos = 0;
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (at >= pos && at < pos + n.data.length) range.setStart(n, at - pos);
+        if (at + 9 <= pos + n.data.length) {
+          range.setEnd(n, at + 9 - pos);
+          break;
+        }
+        pos += n.data.length;
+      }
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    };
+    const labels = [...root.querySelectorAll(".fm-label")].filter((l) => l.textContent.includes("(z-index)") && l.getClientRects().length);
+    const broken = [];
+    for (const label of labels) {
+      for (let w = 600; w >= 60; w -= 2) {
+        label.style.width = `${w}px`;
+        if (lines(label) !== 1) {
+          broken.push(`«${label.textContent.trim().split("(z-index)")[0].trim()}» at ${w} px`);
+          break;
+        }
+      }
+      label.style.width = "";
+    }
+    return { labels: labels.length, broken };
   });
+  expect(seen.labels).toBe(2);
+  expect(seen.broken).toEqual([]);
+});
 
 /** Whether the saved toast with this text is in view and on top: the element at its middle is part of it. */
 async function toastOnTop(page, text) {
@@ -840,7 +856,7 @@ test("the groups an assistant offers, against the server: only the ones ticked a
   const teamIds = [];
   try {
     test.skip(!Object.hasOwn(a.handoff ?? {}, "teamIds"), "this server does not have handoff.teamIds yet");
-    for (const n of ["Tributi e2e", "Anagrafe e2e"]) teamIds.push((await made(request, "teams", { name: `${n} ${Date.now() % 100000}`, description: "e2e", memberIds: [] })).id);
+    for (const n of ["Sportello prova e2e", "Archivio prova e2e"]) teamIds.push((await made(request, "teams", { name: `${n} ${Date.now() % 100000}`, description: "e2e", memberIds: [] })).id);
     await request.patch(`/v1/admin/assistants/${a.id}`, { headers: auth(), data: { handoff: { ...a.handoff, enabled: true, confirm: true } } });
     await signIn(page);
     await openPage(page, "assistants");
