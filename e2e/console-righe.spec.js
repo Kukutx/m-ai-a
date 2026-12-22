@@ -3,6 +3,7 @@
 // «Show all». The operator-set cards and the topics are answered here (page.route): nothing on the server changes for
 // them.
 import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openCards, openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -62,7 +63,7 @@ test("row actions: icons with their words as names, at every width", async ({ pa
 
 test("API keys: Rename and Revoke on one line at every width", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/keys", { headers: auth(), data: { name: `Agent checks ${stamp()}` } })).json();
-  const id = made.id ?? made.key?.id;
+  const { id } = made.apiKey;
   try {
     await signIn(page);
     // Opened from the menu at a laptop's width (on a phone the menu folds away), then each width.
@@ -70,14 +71,16 @@ test("API keys: Rename and Revoke on one line at every width", async ({ page, re
     await openPage(page, "settings");
     for (const [width, height] of [[2576, 1300], [1366, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
+      await openCards(page);
       const row = shownPage(page).locator(".set-keys tr", { hasText: "Agent checks" });
+      await openRow(row);
       const rename = row.getByRole("button", { name: "Rename" });
       const revoke = row.getByRole("button", { name: "Revoke" });
       const [a, b] = [await rename.boundingBox(), await revoke.boundingBox()];
       expect(Math.abs(a.y - b.y), `${width}: ${JSON.stringify([a, b])}`).toBeLessThanOrEqual(1);
     }
   } finally {
-    if (id) await request.delete(`/v1/admin/keys/${id}`, { headers: auth() });
+    await request.delete(`/v1/admin/keys/${id}`, { headers: auth() });
   }
 });
 
@@ -481,7 +484,8 @@ test("Insights on a phone: a long question whole, not cut after three lines", as
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.evaluate(() => (location.hash = "#/insights"));
-  const q = shownPage(page).locator(".clamp", { hasText: "registry office" }).first();
+  const row = await openRow(shownPage(page).locator("tr", { hasText: "registry office" }).first());
+  const q = row.locator(".row-head-name");
   await expect(q).toBeVisible();
   expect(await q.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeLessThanOrEqual(1);
   // More than three lines of it in view.
@@ -738,7 +742,8 @@ test("Channels at 360 px: no word of a hint takes a field of the channel's windo
     await openPage(page, "channels");
     await page.setViewportSize({ width: 360, height: 740 });
     for (const widget of made) {
-      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Set up" }).click();
+      const row = await openRow(shownPage(page).locator("tr", { hasText: widget.name }));
+      await row.getByRole("button", { name: "Set up" }).click();
       const body = page.locator("dialog[open] .dlg-body");
       await expect(body).toBeVisible();
       const past = await body.evaluate((el) => {
@@ -830,6 +835,7 @@ test("Times: every list holds its longest time at 390 and 360 px, text 100 and 1
     await page.evaluate(() => (location.hash = "#/settings"));
     await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/settings/);
     await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+    await openCards(page);
     m = await measure(shownPage(page));
     expect(m.count, `settings, ${size}`).toBe(2);
     expect(m.cut, `settings, ${size}`).toEqual([]);
@@ -855,6 +861,7 @@ test("Actions on a phone: a name of 64 characters wraps inside its card", async 
     for (const [width, text] of [[390, 20], [360, 20], [390, 16]]) {
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
       await page.setViewportSize({ width, height: 844 });
+      await openRow(shownPage(page).locator("tr", { hasText: name.slice(0, 20) }));
       const code = shownPage(page).locator("tr", { hasText: name.slice(0, 20) }).locator("code", { hasText: name.slice(0, 20) });
       await expect(code).toBeVisible();
       const past = await code.evaluate((el) => Math.round(el.getBoundingClientRect().right - el.closest(".card").getBoundingClientRect().right));
@@ -908,6 +915,7 @@ test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letter
       await page.evaluate((v) => (location.hash = `#/${v}`), view);
       await expect(shownPage(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
       await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      await openRow(shownPage(page).locator("tr", { has: page.locator("code", { hasText: name }) }));
       const code = shownPage(page).locator("code", { hasText: name });
       await expect(code).toBeVisible();
       expect(await code.evaluate((el) => Math.round(Math.max(...[...el.getClientRects()].map((r) => r.right)) - el.closest(".card").getBoundingClientRect().right)), `${view} at 390 px`).toBeLessThanOrEqual(0);

@@ -2,6 +2,546 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.56
+
+### Before you upgrade
+
+- **Going back to 1.0.55 while people chat.** A page opened before going back keeps this version's chat until it is reloaded; «Stop keeping» there makes the next question start a new conversation.
+- **Going back to 1.0.55 on a Docker installation with `CONSOLE_PREVIEW=true`: set it to `false` first.** The image of 1.0.55 does not contain the new console, so whoever chose it in this version lands on a bare 404 after signing in at `/admin/` (opening `/admin/` again works).
+- **A file of the console changed by hand on the server no longer has an effect.** The console at `/admin/` is now served
+  from the files the build makes (`apps/server/dist/admin/`), not from `apps/server/static/admin/`. To keep a change made
+  there (a rule added to `look.css`, say), make it in the sources and build again (`pnpm build`, or a new image), or set
+  `CONSOLE_BUNDLE=false`: the source files are then served as before, one request each. Nothing to migrate; going back to
+  1.0.55 loses nothing.
+- **Migration 108: topics on groups, and who chooses a request's group.** It adds `teams.topics`, `team_settings.choice` (`visitor` for every organization, so nothing changes until someone chooses `auto`) and `handoff_proposals.team_id`, one more kind (`assigned`) to the history of a request's group, and an index. Additive: 1.0.55 runs on the changed schema. After going back to 1.0.55 the visitor chooses again; the topics, the setting and the history stay stored and hold again after the next upgrade. The 1.0.55 console shows an automatic assignment in a request's history as a move.
+- **Going back to 1.0.55 offers every group again.** No migration: the choice of groups is a new field in the assistant's handoff settings (`handoff.teamIds`), and assistants saved before read as «every group». 1.0.55 ignores the field, so after going back an assistant limited to some groups offers all of them. The choice is there again after the next upgrade, except for an assistant saved in the console on 1.0.55 meanwhile (each save sends all its settings): choose its groups again.
+- **Quality tests score some cases differently.** Suites whose cases have checks, and answers that are answers, keep their grades: run a suite once after the update to see where these cases stand.
+  - A case with no checks (a plain question, imported one per line) passes only when the assistant answered it, as Insights count a question with an answer. It no longer passes with any text. A refusal or a handoff does not count. Nor, for an assistant with knowledge sources, does an answer whose search found nothing and that cites nothing, or one that, answering only from its sources, looked in them again and still cites none. A greeting or a thank-you asks nothing, so any answer to it counts. The console's results say why such a case failed.
+  - An expected answer too short to have key terms («No.») is compared by all its words when no judge model scores it; before, it matched any answer. One without a letter or a digit («?») matches no answer, and the judge model is not asked.
+  - When the judge's reply names more than one score, the lowest counts; before, the first one did.
+- **Migration 107 adds checks to the database and changes no row.** If something was being deleted at that moment (an organization, a widget, an assistant), the update may stop and ask to be started again; nothing was changed. Going back to 1.0.55 loses nothing: the checks stay, and 1.0.55 runs with them. A finished job can no longer be put back in the queue by hand in SQL: create a new job instead.
+- **Migration 099** adds `sso_configs.omits_email_verified_issuer` (no default: no row is rewritten; the lock is waited for at most 5 s). Going back to 1.0.55 keeps the column, which 1.0.55 ignores, and loses the sign-in checks below: a provider's missing verification flag counts as verified again and the issuer of its answer is not checked. The owner's setting stays saved and applies again after the next upgrade, unless the provider was changed in the meantime.
+- **Single sign-on with a provider that does not say whether an e-mail address is verified** (Microsoft Entra ID without its optional `xms_edov` claim, for example): a person who has not signed in yet is refused until the provider says their address is verified, both one who was invited and, where accounts are created on first sign-in, every new colleague. Before the upgrade, ask your IT to send the claim; or, right after it, have an owner tick **The provider never marks e-mail addresses as verified** for a provider that never says it. People who already signed in with single sign-on are not affected.
+- **Each instance keeps one more database connection** (`DATABASE_POOL_MAX + 4` in all), for `/readyz`. The statement limit is sent as `statement_timeout` when a connection opens: behind PgBouncer, which refuses a parameter it does not know, the server stops at start and says so. Set `DATABASE_STATEMENT_TIMEOUT_MS=0` there, or list the parameter in PgBouncer's `ignore_startup_parameters` (either leaves statements without the limit). Going back to 1.0.55 loses nothing: it ignores the new settings.
+
+### New
+
+- **Administrators see who gets notifications of requests.** In **Team and sign-in** each person who may answer and has signed in has a line, alerts with the console closed on or off, and nothing of the computers themselves; a computer where what was sent never arrived counts as off. In the API, `alertsOn` in `GET /v1/admin/users`; owners, admins and the organization's admin keys only, never through support access.
+- **The Overview says when a request would reach nobody.** **Needs attention** has a line while a request for a person made now, within the operator hours, would reach nobody with the console closed: no computer that gets alerts, no webhook for `handoff.requested`, no e-mail to the office or as a reminder, or a mail server that does not work (`attention.nobodyAlerted` in `GET /v1/admin/overview`, for the same people). Both are left out with `WEB_PUSH=false`.
+- **Widgets: choose where the AI notice shows.** *Widget → Texts for visitors → AI notice* (`theme.aiNotice`): **At the start of the conversation** (`start`), once, under the greeting, or as the first line of a chat that opens on a conversation, and nothing under the input box; **Always, under the input box** (`always`); **Not shown** (`off`), the default of a new widget: a small "AI" tag stands beside the assistant's name at the top of the chat instead, before the first answer too, and no setting or text removes it; it leaves only while a person answers. The preview beside the form follows the choice. Widgets saved before 1.0.56 keep the notice under the input box; over the API, a theme sent without `aiNotice` keeps the widget's. The check before publication reads the words of a notice, and asks for its translations, only where the widget shows it; the assistant's form counts the texts missing in a language by the same rule. The "AI" tag under each answer and the line shown while a person answers are as before.
+- **Requests for a person can go to the right group by themselves.** On the groups page, **Who chooses the group**: the person who writes (the default, as in 1.0.55) or automatic, by topic (`PUT /v1/admin/team-settings` with `choice: "auto"`). The request goes to the group one of whose topics the visitor's newest message names, or whose office they ask for by name; they read which one before anyone is told, and can choose another one there and until someone answers. When no group clearly fits, or two do, when the newest subject is one no group has, when the visitor says what it is not about (in any of the server's languages, also in the short forms of a chat: «nn», "dnt", «nich»), and when the model is unsure, the card asks, as before. Words are looked up on the server with no model call, in a time that does not grow with what is written times what is configured; an assistant's own limit (`handoff.teamIds`) holds first. The same on the messaging channels, with numbered choices. In the public API: `handoff.auto` in the settings; `ask` on `POST /v1/conversations/{id}/handoff` with the 409 `handoff_ask` that carries the card, which has limits of its own and uses up none of the visitor's requests; `change` and `changeLabel` on a card that names a group; `team` and `change` in the result and in `handoff.requested`; `change: true` with a `teamId`, which moves only a request that waits (409 `handoff_not_waiting`). Clients that do not know them show the list of groups, as before.
+- **Topics on a group.** Beside its sentence, a list of what it handles, one per line («identity card», «local taxes»), at most 100 of 60 characters (`topics` on `/v1/admin/teams`; a topic that names no subject is a 400 `team_topic`). None is needed. They also help the suggestion while the visitor chooses. A longer topic is safer («change of residence» rather than «residence»), and one that holds a word of denial («nulla osta», «PAS») works like any other.
+- **How many requests stayed where they were first sent.** Each group shows it for the last 7, 30 or 90 days (`requests` on `GET /v1/admin/teams?days=`), and a request's history says when it went to a group by itself, for which topic, and when the visitor changed it.
+- **An assistant can offer only some groups.** `handoff.teamIds` on `/v1/admin/assistants`: `null` (the default) offers every group, those added later too; a list, only those; an empty list, none, and requests go to the general queue. The limit holds in the widget, on every messaging channel, for the group the visitor's words or the model suggest, and for a group id sent by hand to the public API (409 `team_not_offered`, nothing recorded). An open request whose group is no longer offered stays in that group, and a person can still transfer a request to any group. A deleted group leaves the lists that hold it, as a new version of the assistant; with none left the assistant offers none, never all of them. An id that is no group of the organization is a 400 with `reason: "unknown_team"`; one already saved that has since gone is left out when the settings are saved again. Deleting a group says that an assistant that offers only that one will offer none.
+- **An assistant offers only the groups chosen for it.** In the assistant's «Human handoff», under the confirmation
+  tick, «Offices to choose from» (or «Groups to choose from», as the organization names them): all of them, those
+  added later too, or only those ticked; none ticked sends requests to the general queue. It shows when the
+  organization has groups and the confirmation is on or the group is chosen automatically; the version comparison names the groups. A group ticked and
+  deleted meanwhile is named in the answer to Save and in «Try it», to untick it there and save again. Needs a server
+  with `handoff.teamIds`; an older one shows nothing new.
+- **The server's settings name the floor of answers that only quote passages.** `GET /v1/admin/settings` returns
+  `serverDefaults.quotesMinRelevance`; an assistant that leaves the floor to the server («Server setting») says under
+  it what that is now, such as «Lenient», and that the assistant follows it if it changes, to roles that may read the
+  settings.
+
+### Changed
+
+- **The browser tests of a pull request run in three parts at once.** For who works on the code: the `e2e` check keeps its name and is green only when all three parts are; each part that fails keeps its own report.
+- **An AI notice the product wrote is short**, from the start, in the widget's 13 languages: «AI can make mistakes», with the privacy notice link after it under the input box (on a narrow screen the longer languages take a second line); a press shows the whole text. So for the widget's own notice, and for a new assistant's or a template's saved unchanged (new in the public config: `stockNotices`). The public services template's Italian notice keeps its caution in the short line too: «L'IA può sbagliare. Non inserire dati personali.» A notice you wrote is shown word for word, also one the page gives (`strings.disclaimerDefault`).
+- **The privacy notice is in the chat's menu**, so that it can be reached at every moment, wherever the AI notice shows.
+- **Widgets created from the *Public services* template ask at the close whether to keep the conversation.** They keep it only in the open tab, as before, and now also set *Visitors can keep a conversation on their device* (7 days) and *Ask when the chat is closed*. Widgets that exist stay as they are, and the other templates ask nothing.
+- **Keeping a conversation on the device works the same with and without the question at the close.** With `features.keep` on, each conversation has an anonymous id of its own. The server closes the id to the conversation before the browser writes it, and ends it after its days, or when the visitor stops keeping the conversation or deletes it. One conversation is kept at a time, and the notice says when it replaces another. A conversation already kept on a device stays until its day if its id has no other; otherwise it is no longer kept.
+- **«Stop keeping» ends the kept copy on the server too.** The conversation goes on in the open tab under a new id (`nextAnonymousId` of `POST /v1/sessions/end`). A data access or erasure request that names the earlier id still finds the conversation.
+- **A choice in one tab never takes the team's reply from another.** While a request for a person waits, or a person answers, the server does not end the conversation's id at once, whichever tab asked (`409` `request_waiting`), and a tab with the request open keeps the conversation. After *No*, *Delete conversation* or *Stop keeping* the id ends with the days set for keeping, or on the day the visitor was told if the conversation was kept.
+- **History in the tab lists the last 6 conversations used in it**, where visitors can keep one: with the question at the close on, those before the last one left were missing.
+- **The new console (preview), Conversations and Insights after their look review.** The two pages share one filter bar:
+  Insights' period is a select («Ultimi 30 giorni») like the site and the assistant, one height and one width for all,
+  on one row from a tablet up; on a phone the period stays in sight and an icon button folds out the other two, as in
+  Conversations. On a wide screen the search stops at a comfortable length.
+- **The new console (preview): the export of the conversations covers the period you choose.** The window has
+  **Periodo** (the last 24 hours, 7, 30, 90 or 365 days), which starts at the period the list shows, and says that the
+  file has every site and assistant the person can see, whatever the list is filtered by; it always took the last 30
+  days.
+- **The new console (preview): Insights' cards are as tall as what they hold.** They stand in two even columns, so a
+  short list no longer leaves an empty card beside a long one. Among the top questions, the tools and the guardrails the
+  bar, the count and the button follow the name on one row. How «Risolte dall'assistente» is counted is behind «?» on
+  its tile, in place of a sentence that repeated the figure. A suggested article shows its first two points, the rest
+  behind **Mostra tutto**, and no word of the topics' table breaks inside. The analysis shown is the one of the period
+  chosen; when only another period's exists, the card says so, as the classic console does.
+- **The console at `/admin/` asks for 8 files instead of 83.** The build packs its scripts and its
+  stylesheets into one file each and gives the translation the same treatment: compressed (Brotli or gzip), with a name
+  made from the content, kept by the browser until the next version. Measured on the sign-in page in Italian, everything
+  the page asks for included (fonts, the ways to sign in): a first visit went from 86 requests and 2,226 KB to
+  11 requests and 383 KB, the next one from 81 and 40 KB to 4 and 1.6 KB. On shared hosting, which
+  takes few requests at once, a few people opening the console together could get an error `508` and a blank page. A tab
+  open during an upgrade goes on with the console it loaded, says that a newer version is available, and its **Reload**
+  asks first about unsaved changes. A built server that finds no bundle, or one with a file missing or damaged, serves
+  the source files and says so in a warning at start that names the file; `CONSOLE_BUNDLE=false` asks for them.
+- **A server too busy for a moment no longer leaves the console blank, without its look or with a page in error.** A
+  script or a stylesheet that did not come whole (the host refused it with `503` or `508`, the connection was lost, the
+  file was cut on its way) is asked for again up to three times, by code written in the page itself, which the host
+  cannot refuse apart from the page. A file cut on its way is recognised in every browser by the hash its tag carries
+  (`integrity`): a proxy may compress the console's script and stylesheet but not rewrite them (one that does needs
+  `CONSOLE_BUNDLE=false`). From the second refusal the page says «The server is very busy and the page did not load
+  completely.» in the reader's language, with **Try again**, until both are there; from the keyboard the button keeps
+  the focus, and a try that fails is said again to screen readers. The translation, the sign-in page's name and look and
+  a page's data are asked for again up to three times too, also when the connection was lost. Without its translation
+  the console opens in English; without its data a page says «The server is busy. Try again in a moment.», with **Try
+  again**, or that the server cannot be reached. What saves or changes something is never sent twice: its form says so
+  and keeps what was typed. The page's Content-Security-Policy allows the scripts written in it by their hashes;
+  `script-src` still has no `'unsafe-inline'`.
+- **The new console (preview): Insights' windows, a readiness confirmation and Conversations' filters on one form pattern.** «Aggiungi a un set di test» and «Aggiungi alle domande suggerite» opened on the first test set and the first assistant even with Insights filtered by another; they now choose the assistant the page is filtered by. Every field has its label with «?» right after it and one line under it that says what the placeholder or the step does not («La risposta deve contenere (facoltativo)», «Una frase per riga»); the assistant and its language share a row, and «Aggiungi alle domande suggerite» says first where the question shows, speaking of «la lingua scelta» only when there is a language to choose; a readiness confirmation, titled «Conferma «Un modello di IA risponde»», says who decided under its note, and that the name and the date are recorded in a line above **Conferma**, read with it (it was behind «?»). Conversations' filters: on a tablet the search fills the first row and the site, the assistant and the period share the second in equal parts, both rows ending at the same edge (they took three rows, the search alone on the first); on a computer they are one row, the search taking the room left; on a phone the search and, beside it, a filter button that shows how many are on (named «Filtri (2)», as the classic console's) and is filled while open, with each folded filter's name above it; **Azzera filtri** is on the line under the filters, after what is shown (as GitHub's issue list), in sight also with the filters folded; a field with nothing under it leaves no gap there.
+- **The new console (preview): a window opens on its first field, and fits a phone with large text.** A readiness confirmation opened over «Widget non pronti» put the focus on the «?» beside «Nota (facoltativa)», not on the note; every window now opens on its first field (also when its form arrives after loading, as «Aggiungi a una serie di test»), never on a «?», and on a phone or tablet on its title unless it is opened to type, so the keyboard does not rise over its buttons; a window opened on a list (the verified answers, a source's documents) opens on its title, so a phone's keyboard does not rise over the list. On a phone the fields of a form sit 16 px apart instead of 24, so «Aggiungi a una serie di test» keeps «Una frase per riga» above its buttons at 125 % text; every window's title and description read from the start of each line (centred on a phone, they changed with the length of the text); «Impostazioni avanzate» opened just above a window's buttons now brings its first setting into view instead of opening under them. The phone's filter button says how many filters are on in a neutral counter inside the button, not in the red of people waiting at its corner.
+- **The new console (preview), Conversations: the filters after their review.** With one site and one assistant (a single office), the period took a whole row of its own on a tablet; it now stays beside the search, as wide as it needs (GitHub's and Linear's single filter). On a phone with the text at 125 %, the filter button with its count dropped onto a row of its own; it stays beside the search, and the search's hint is whole (a search field's hidden clear button kept its room and cut it: «Titolo o visitator»). Open, the button is on its light tone and flat, quieter than **Esporta**; the first filter's name sits a step further from the search than from its own field (it read as the search's); folded, the filters on show as chips under the search («Oggi ×») that take them off; on a touch screen **Azzera filtri** answers a finger in a 2.75rem band (44 px) at the same look.
+- **The new console (preview): Knowledge's forms on the same form pattern.** Adding an API source showed some twenty fields at once, the number of pages and the sync interval sat in a different place per type, «(obbligatorio)» and «facoltativo» were said in three ways and four hints repeated their placeholders. A source now shows what it needs (address, name, description, who can read it; for an API also its headers, where the items are and what makes a document) and folds the rest under **Impostazioni avanzate**, which starts with **Numero massimo di pagine** and **Aggiornamento automatico** for every type; optional fields say «(facoltativo)» in their label, long explanations are behind «?», **Prova** says «Prima scrivi l'URL.» while it cannot run, and changing who can read a saved source says in the warning colour that it applies to its documents at once. **Carica** says on the field when no file was chosen instead of staying off, **Prova la ricerca** ties its no-sources notice to its button, and «Usata da» says why an assistant's box cannot be cleared.
+- **The new console (preview), Knowledge: the windows after their look review.** The documents window works as the
+  answers window: named by its source with one line on what it holds, the list (search, «Aggiungi un documento»,
+  «Chiudi») and the document being written («Annulla», «Salva»; unsaved text asks first) each with its buttons in the
+  footer, where before it had a form under the list and buttons in two places. Each field has one hint line, with how
+  it works behind «?», and «?» only after a field's label. Who can read a source uses the glossary's words, the
+  paging fields are named as the fields they are, the documents' search works as every list's, «Prova» is never off
+  (it says what is missing), saving a verified answer fits a 1366x768 screen, and on a phone with large text the URL
+  examples, kinds and paging are shown whole.
+- **The new console (preview): readiness and Knowledge's words after their review.** The readiness list names each check
+  as what it looks at («Modello di IA», «Avviso sull'IA», «Stato della chat»), so a row reads right under «Da fare» and
+  «Fatto» alike; confirming one asks the classic console's question («Confermi le risposte solo con citazioni?») and
+  says what visitors get once it is confirmed, where it repeated the row; the alias every assistant starts with is no
+  longer named. Every example in Knowledge's forms starts with «ad es.», the URL's example fits a phone with large
+  text, «Aggiungi una fonte» takes the whole screen on a phone and keeps one width for every type, hints say «Se lo
+  lasci vuoto, …» in one way, the read test is «Prova l'API» or «Prova il feed» as in the classic console, a test
+  case's expected phrases are «Frasi attese nella risposta (facoltative)», «Una frase per riga.», as there too, and
+  the figures read «Manuale / aggiornamento».
+- **The new console (preview): a window's title stays in view while its fields scroll.** On a screen tall enough
+  (30rem, so not a phone at 200 % text) a window's header stays at the top as its buttons stay at the foot, with a
+  hairline once something is scrolled under it, and its close button sits on the title's line, where it covered long
+  titles in the corner; a window keeps 16 px at each side of a 768 px screen, and the readiness list scrolls with its
+  window instead of inside a box of its own.
+- **The new console (preview): windows on a phone, at large text and on a touch screen.** On a phone every window
+  with a form or a list takes the whole screen («Documenti», «Risposte» and «Prova la ricerca» too); a confirmation
+  and the upload stay cards in the middle. From 640 px up the buttons sit as far below a form as its groups sit from
+  each other. At 200 % text Knowledge fits a phone's screen: its header buttons wrap their words, its figures stand
+  one under the other and a hint breaks a long address, where the page and the windows over it were wider than the
+  screen and «Annulla» fell below it. A file field's own button looks like a button in every theme. A window without
+  fields opens on its first button, not on its close button. On a touch screen a row's icon keeps its larger area
+  clear of the button beside it, and tick boxes sit on their text's first line. Why a save, a delete, an upload, an
+  import or a test failed, and what a test or a search found, comes into view as it appears, where on a phone it lay
+  under the window's pinned footer and the press seemed to do nothing.
+- **The product's icon and logo** are the M-AI-A mark, in the browser's tab, beside the name in the menu and on the sign-in
+  page of both consoles, wherever the organization or the installation set no logo of its own. It is one picture
+  (`icon.svg`) with its own colours; it replaces the speech bubble. The name and the mark are not
+  covered by the product's open licence (README).
+- **«My account» in the provider console** opens the account page of the classic console directly, in a new tab, instead
+  of a page that only led there.
+- **The default colour is M-AI-A's teal, not blue.** What has no colour of its own now shows `#0b7f86`, the accent of
+  the console's M-AI-A theme, where it showed the blue `#2563eb`: a new widget, the first widget a new installation
+  makes, the demo page and the tab icon of both consoles. White on it reads at 4.78:1, and links take a shade of it that
+  reads at 4.5:1 or more, light and dark.
+  - **Widgets you already have keep their colour, the blue too.** A widget made in the console or through the API has
+    always been saved with its colour, so the blue of a widget made before stays as it is, on the site and in the
+    editor. To give it the teal, set **Accent color** to `#0b7f86` in the widget's editor.
+  - **It changes by itself only for a theme with no colour in it**: one written straight into the database, or one sent
+    to `POST` or `PATCH /v1/admin/widgets` without `accentColor` (a `PATCH` replaces the whole theme). To keep the blue
+    there, send `"accentColor": "#2563eb"`, or put `data-accent-color="#2563eb"` on the page's script tag.
+  - The `institutional` preset, the console's Institutional theme and the example companies of the demo gallery keep
+    their own colours.
+- **The card marks a group as suggested only when it clearly fits.** One word of a group's sentence, or the model's choice alone, was enough in 1.0.55, and the mark was at times on the wrong group. Now nothing is marked unless one group clearly fits, by the rule the automatic choice uses; the groups some word points to are listed first, unmarked. A sentence alone marks no group any more: add topics to get the marks back. The model's tool can now answer «None of them» for the group; with that, or with no group named, the visitor is asked. The names on the card stand in the middle of their buttons.
+- **A request moved to a group where nobody can answer now says when that group is back.** The visitor read where the request went and the group's contacts, not when to expect an answer. The line now also says when that group is back, by its own hours, also for a request a person had already taken, in the conversation's language, in the widget and on the messaging channels, which now send the group's contacts too. On a channel with a reply window, a line that waits for the person's next message is written again as it goes out, so what it says still holds, and is left out once they no longer wait. The move's `conversation.updated` event carries the line as `handoffTransfer.message` and `lang`; a widget page loaded before the upgrade keeps showing the line it knew.
+- **Settings on a phone is a list of its cards.** Each card shows its title and one line on how it stands: its first values, or what is wrong or waits for someone. A tap on the title opens it; several may be open. A card in which something waits for the person (a request to open the console, the recovery of an account, an operator at work in it with the right to make changes) is open and says in one line what happens and when; the page opens at the first of them. A card with changes not saved or an error is open too, and says why when a tap would close it. The card a person is in stays open when the phone is turned, and the browser's «Find in page» opens the card that holds the words. The bar with Save keeps its height while it saves. By keyboard and for screen readers the title is the button that opens the card. Tablets and computers show the cards whole, as before.
+- **The side menu moves as one piece, in both consoles.** The pages, Help and the account card follow one another; nothing is held over the entries any more, and on a computer nothing in the menu scrolls by itself. Beside a long page the menu reaches the window's bottom, with the installation's frame on or off: no empty strip under the account card, and its parts keep their distances while the frame's band goes and comes back. In a window shorter than the menu it moves with the page: scrolling down, until the account card is at the window's bottom; scrolling up, until the first entry is at its top. A page shorter than the menu becomes as tall as the menu.
+- **Inbox (classic console): it stays where it is while the menu goes by.** The list, the conversation, «Take over» and the reply box stay in the window at every place of the page's scroll bar; in the frame the footer comes after the menu's end.
+- **Going from page to page nothing in the menu moves,** nor in the frame's band. The entry of the page open now is as tall as the others, the Inbox's entry as tall with a number as without (the number says «99+» at most; the tab's title keeps the full one), and the frame's box reaches the window's bottom on every page.
+- **One menu in both consoles.** The new console's menu has the classic one's rows, gaps, text sizes and account card, so the same page is in the same place; its ground, the entry under the pointer and the entry of the page open now have the same colours, tokens of the theme. The same page has the same icon, drawn once for both (`packages/tokens/src/icons.ts`): Widgets is a browser window, Groups an office block, Assistants a robot, Audit log a written scroll and Settings a gear in both.
+- **The account card shows the whole name, role and organization.** It grows with them instead of cutting them, in both consoles. In the new console it names the organization too, and for a sign-in with an admin key the key's name.
+- **Away, on the role's line.** While a person is away the account card says so after their role («Agent · Away»), in the new console too, and the organization has a line of its own: switching between available and away no longer changes the card's height, so the menu above it stays still.
+- **New console: an entry whose page is not there yet opens the classic console's page at once**, with a small sign beside it, instead of a page that says where to go. A page that is built takes its entry over by itself (`apps/console/README.md`). On the browser's own session, which both consoles share, the classic menu has «New console» beside Help: the way back.
+- **New console: Help is in the menu,** and on a phone at the end of the bar at the top: the same questions, guide and answers as in the classic console, in a panel beside the page.
+- **New console: the product's mark beside its name** when the installation has no logo of its own, as in the classic menu. On a phone the bar at the top shows the name alone, as the classic one: its second line was cut there, and is whole in the menu.
+- **Phone, both consoles: a long name takes two lines in the bar at the top** instead of being cut after its first words.
+- **Widgets and Assistants: one set of row actions at every width.** Both lists begin with Edit (or View); then Embed
+  and Pause or Resume (Widgets) or History (Assistants), each an icon named by its word,
+  as in the console's other lists. Delete is last in the assistant's row; in the widget's «⋯», after the test page and a line, Rotate secret and Delete. Pause and Resume still ask first; a
+  paused widget says so under its name, and the focus stays on the toggle. The actions of every row stand in line; each allowed website keeps together,
+  the line breaking between them. Pause reads the widget again first: paused meanwhile with a notice, the question
+  says so and keeps the notice, where it used to turn it into hiding the chat.
+- **«Privacy and features» says what each choice does.** The section opens with what it holds and one reminder to
+  state in the privacy notice what is turned on; «Voice input» says in sight that Chrome and Edge send the audio to
+  their maker; «Files to the team», the leave-a-contact form and the acknowledgement's «Also ask before» say what the
+  visitor can do or what waits, instead of sending the administrator to the data protection officer. Keeping a
+  conversation on the device advises, for shared computers, the question at the close (each person decides) instead
+  of leaving keeping off, and on a kiosk to leave it off; the question's details say what No does there, that it is
+  asked with a request left for the team, when No deletes nothing, and that History shows the tab's last 6
+  conversations and the one kept (with the keeping change of 1.0.56). No default changes.
+- **Widget and assistant editors: clearer words.** The hints of «Who can use the assistant» and «Font» describe the
+  option chosen; «When the chat is opened again» says under it whether the choice follows the default if that changes
+  («New conversation») or stays («New conversation, always»); the assistant's time zone is picked from a list; a
+  knowledge source's access reads «Everyone» or «Anyone signed in», not «public»; the change note is «Note for the
+  history (optional)», on one line beside Save from a tablet up, and is not offered on a new assistant. Italian: the icon's default «Predefinita», the
+  masking tick «Oscura i dati personali», examples starting «ad es.», as everywhere in the console.
+- **The readiness check opened from a widget's «Embed code» fixes in place.** An item of that widget («Allowed
+  websites», «Privacy notice») opens its category and field in the same editor: the check closes and nothing typed is
+  lost.
+- **The version comparison names the national laws and the official websites**, part by part, so two versions that
+  differ only there are told apart; a value taller than its cell is reached with Tab and named.
+- **Classic console: the search glossary saves as every page form does.** Its Save is in the save bar, with «Unsaved
+  changes», «Saved at …» and «No changes» beside it, in view at the bottom of the window while there is something to
+  save; «Saved. The next question uses it.» and the notes on crowded terms stay above it.
+- **A source's verified answers: the list's buttons break evenly.** «Import CSV» and «Export CSV» always stand side by
+  side; «Add an answer» comes after them, or by itself under them when the three do not fit (a phone, a tablet upright).
+- **Channels on a 360 px phone at the usual text size: a long word in a hint no longer takes the fields of a channel's
+  window past its box.** With larger text some fields still pass it by a few pixels.
+- **Classic console lists: a row's actions as icons, the same in every row.** The
+  rows of Knowledge, Analytics, API keys, Channels, Actions, MCP servers, Playbooks, Models, Quality tests and a
+  source's verified answers, and each day of Operator hours, show their actions as icons (see «A row's actions are
+  icons»). A channel's «Switch on» keeps its word. API keys
+  keep Rename and Revoke on one line. Delete in Knowledge and Remove in MCP servers are under «⋯». On a tablet
+  Knowledge's «Documents» (or «Answers») is a button again beside Edit, no longer in «⋯», where Upload, Sync and
+  Delete stay; the date of the last update stands under the status there, so the list never scrolls sideways.
+  Analytics' «Add to suggested questions» has one line under «Top questions» saying what
+  it does and no heading over the buttons; on a phone its questions show whole. An action without rules shows nothing
+  under «Rules», and chips no longer touch each other or the name before them.
+- **What a page says and shows, in a few places.** A connected MCP server says «Connected» in its chip, its protocol
+  version on a grey line (the version read as an old date there). A channel's «Set up» has the sliders of Settings
+  (the wrench is MCP's «Tools»); its «Switch on» is a quiet button until the fields it needs are filled, and the line
+  above names them. Operator hours: a range that overlaps another is refused with its day and number, and the focus
+  goes to it; a range that ends before it starts says to end the day at 24:00; the hours and the special days in
+  columns on a wide screen, each range on one line on a phone; the radios the same size. The readiness checks' titles
+  name their subject («Quality tests», «Chat status»…), not the good result, and every Italian example starts «ad
+  es.». Upload files lists the files' results in the dialog and says in its foot how many were read; the other dialogs
+  say what Save answers above their buttons, in sight however far they are scrolled.
+- **Settings set by the server's operator read as text.** Where the operator of a shared server sets the theme, the
+  sign-in page, the console frame, the language and organization or the vendor details, their cards show each
+  setting's name and value (pictures as pictures, a colour as its swatch and code), the empty ones left out, instead
+  of a greyed-out form. Those who can change them still get the form.
+- **Analytics: a topic's suggested article shows its first two points**, the rest behind «Show all», so one long
+  article no longer makes its row many times taller than the others.
+- **Actions: a new action made in the console that writes asks the visitor first**; the box follows the method until a
+  person touches it, and a saved action keeps its own setting unless a read is changed into a write.
+- **A row's actions are icons, on every screen, in every list of the classic console.** Edit, History, Embed, Documents, Test, Deliveries, Delete and the others were words on a large screen, and a list's rows were mostly buttons. Now each is an icon, the same one for the same action on every page, and its name shows over it after a moment under the pointer, at once on the next icon and with the keyboard; screen readers read it as before. What deletes or revokes turns red when pointed at and still asks first. What an icon does not say by itself keeps its word («Switch on», «Unlock», «Erase this person's data»), or stands in the row's «⋯» menu, whose items now have the same icons beside their words. On a touch screen each is at least 44 px, as before, and a finger that stays on one shows its name without pressing it.
+- **The name over an icon and a row's menu are light surfaces that let the page through, blurred,** in place of the browser's own tooltip. Their text keeps a contrast of 4.5:1 over anything, in both themes, light and dark. With the system set to less transparency, to more contrast or to contrast colours they are solid.
+- **On a phone, a row of a list is its name, its state and one value.** In every list of the classic console a row shows who or what it is, what is wrong or how it stands, and the one value people look for there (when, how many); a tap anywhere on it opens the other values, with their names, and what can be done with it. A row whose only action is one icon keeps it beside the name, a row with nothing more to say is not folded, and the rows a person opened stay open when the list refreshes, is filtered or the phone is turned. A date or a time says what it is («Updated: 14:49», in the audit log «Today, 14:33» or the day), and a figure over its limit is in the warning colour (on a computer too). In a dialog a row opens under its title: the dialog keeps its place. By keyboard and for screen readers the row's name is the button that opens it. The «Details» button of «Team and sign-in» and «Knowledge» is gone. Tablets and computers show the tables as before.
+- **The new console's lists do the same on a phone, and stay tables on a tablet.** Between a phone and a small laptop they were tall cards, one label under the other; now they are tables with the columns that fit, the others in a line under the row. The row's menu («⋯») stands at the end of its row in every list, without a heading in sight. In Conversations a row on a phone is three lines at most: the title, the site, and when, with a mark where an operator is asked for. In Knowledge a row is the source's name, its state and when it was last read; a tap opens why a sync failed, what it holds and what can be done with it.
+- **On a computer a table of the new console changes only where it did not fit.** One that fits its place is drawn as before. One that does not (the provider's customers at 1366 px, Knowledge and most tables there with larger text) used to break names letter by letter, scroll sideways or turn into tall cards; now the values that do not fit stand in a line under their row, each beside its name and at the same place in every row, and what needs a look has a line of its own.
+- **Conversations on a very wide screen: the room left over goes between all its columns,** so a title and its values read as one line, instead of a wide gap after the title.
+- **A slow push service no longer holds back the other operators' notifications.** The browsers' push services are sent to side by side, and one that is slow or answers nothing makes neither the other computers nor the next notifications wait. A computer it takes nothing for now (429, or 503 with `Retry-After`) is left alone until then and sent to once more, and is never forgotten for it; an outage counts one failure a minute at most towards the ten after which a computer is forgotten. A notification not sent within 20 seconds is dropped; the log counts the computers left out.
+- **A click on a notification brings the open console tab to the front, on the request.** With several tabs open it takes the one of the person the notification is for, the one in front first; a new tab opens only when there is none.
+- **A reminder about a request that came more than an hour ago says «Request still waiting»** instead of «New request», such as one that came on a Friday evening and is due on Monday morning.
+- **The inbox's stream names the message**: a `changed` event of kind `message` has its `messageId`. A conversation in the admin API says when the team was last told of its request (`handoffNotifiedAt`).
+- **What can be done with a row of a list looks the same in every row and every list of the classic console.** They are icons (see «A row's actions are icons» below). All stand on one line, equally tall, however long the row's other texts are, unless large text in a small window leaves no room for the columns beside them, in Offices, Quick replies and the passkeys of My account too, and pointing at a row no longer draws its buttons as boxes while the other rows show none. On a touch screen each is at least 44 px.
+- **Settings on a wide screen: its cards fill two or three columns that end together.** No column goes on beside empty ones, each card keeps its place when it is opened or grows, and the Tab key follows the columns, one after the other.
+- **A long form's save bar stays at the bottom of the window only while there are changes to save.** With nothing changed it rests at the end of its form, over no field. After a save it stays five seconds to say when it was saved. On a phone it is one row, the state and Save; «Restore the default look» and «Remove single sign-on» stand at the end of their form, and an error takes a third of the screen at most, then it scrolls. The type of organization has the same bar.
+- **The Inbox opens on one's own groups.** Someone who belongs to at least one group (or office) sees its requests and
+  the general queue; «All groups» is one press away and says how many wait in all. The last choice is kept in that
+  browser. Someone without a group sees everything, as before, and a request of another group still opens from its
+  address or an alert. `GET /v1/admin/me` gives `teams.mine`, how many groups the caller belongs to.
+- **«My groups» leaves out nothing one would miss.** `team=mine` (the list, the counts and `waitingBySite`) also has the
+  requests the caller handles, whatever their group, and those of a group where nobody may answer, which already
+  alerted everybody; never one of a site the person does not work on. When nobody waits for one's groups, or nobody for
+  long enough to be in «Unanswered», the page says so of one's groups and offers «All groups» with their number.
+- **The Inbox fits the window and stays in it.** With the installation's frame on or off, only the list and the open
+  conversation scroll, each with a thin bar that takes no room from the text. The menu, the frame's band and its footer
+  are where they are on every other page: a menu taller than the window goes by with the page, the footer comes after it,
+  and the reply box stays in sight, also under the line about a newer console.
+  In a window up to 760 px high (950 with text at 125 %) the page's title gives its room to the conversation (the menu and
+  the list say where one is; screen readers still read it).
+- **The Inbox's column of views always shows whole**, with Available, Alerts, Unanswered after and Quick replies at its
+  bottom. Where the channels do not all fit, the one chosen and as many of those with requests waiting as there is room for
+  stay in sight; the others are under «More channels», with how many wait there, and its list opens beside it.
+- **In a window narrower than 1280 px (1500 px with the browser's text at 125 %) and on a phone the list's title opens the
+  views in a panel**, in place of a bar cut at the screen's edge. «My groups» and the channel chosen are named above the
+  list, with × to remove them. The second press of a double click on the title chooses no view.
+- **«My groups» says that requests without a group are there too**, under its name; what else it holds is in its tip.
+- **On a laptop the conversation has a short header**: the title, the buttons, and the wait and the reason on one line;
+  «Show all», at the title's end, opens the rest, which only informs, so more messages are in sight. The buttons are always
+  in sight. Wider conversations keep their header.
+- **Available, Alerts, Unanswered after and Quick replies are four rows of one kind**, with their icon, the text of the
+  views above them and their value at the end: Alerts says whether they are on for this computer.
+- **A request's title takes two lines in the Inbox before «…».** It was cut after one, so requests that start with the
+  same words looked alike. The rows of a list keep one height whatever their titles' length and with or without a group,
+  which is named beside the channel, and a list of short titles stays compact. A row with something more to say (a contact
+  left, written outside hours) has a line for it.
+- **The server limits how long a database statement may run and how long a request waits for a database connection, and `/readyz` asks the database on a connection of its own.** A statement of a request or a background job that runs longer than `DATABASE_STATEMENT_TIMEOUT_MS` (60 s, the time a reverse proxy commonly waits for an answer) is stopped by PostgreSQL, and a request that finds every connection of the pool busy, held by work or behind slow queries, waits at most `DATABASE_POOL_WAIT_MS` (10 s) for the pool to answer again before it starts; either way it gets the server's usual 503 `busy` with `Retry-After: 5` and is counted in `ga_rejected_total` (`database_statement`, `database_wait`). Work already started (a request past that point, a job, an alert, an e-mail) waits for its connection and is never refused halfway, so a full pool neither loses an alert or an e-mail nor sends one twice. Migrations, vector index builds, maintenance tasks (retention, clean-ups, scheduled crawls), the conversations export and what takes longer the more there is (deleting a knowledge source, an assistant, a channel or an organization, erasing a person, changing who may see a source, removing the pages a sync no longer finds) run without the statement limit; maintenance tasks now run their statements on the connection that holds their lock, so they never wait for the pool. `/readyz` answers within `READYZ_TIMEOUT_MS` (2 s) whatever the pool is doing, and says not ready when the database does not answer in that time. `0` turns the statement or the wait limit off. During a rolling update, instances of both versions still run each maintenance task one at a time. The API's codes are unchanged.
+- **A new key for a model connection is held to the connection it was sent to.** `PATCH /v1/admin/model-connections/{id}` with an `apiKey` and without `expectedProvider` and `expectedBaseUrl` is saved only while the connection has the provider and address it had when the request arrived. If another save moves it while the request is being served, the answer is a 409 with `reason: "destination_changed"` and the current provider and address, and nothing is saved. A client that sends only the key keeps working as it does. A move saved before the request arrives is seen only by a client that sends the two fields as it read them, as the console does.
+- **On a messaging channel, the message that asks a person to write again waits while the organization is suspended.** It goes once after the reactivation, or not at all when the person has been silent for longer than a reply is kept (`CHANNEL_KEPT_DAYS`).
+- **The provider's operators reach their own account through a list of routes.** `/v1/admin/me/…` routes answer a person of the platform organization when they are on that list; the ones both consoles call today are. A route added later is refused (403 `platform_route`) until it is listed.
+- **A request to an office names it.** After a visitor picks a group on the card, the confirmation says «I've passed your request to: Registry Office» instead of «the team», with the time that group is back by its own hours, and the line above the message box says «Request left for: Registry Office». In every built-in language, and in the chat channels too. The line above the box follows a request moved to another group and says when that group is back by its own hours, never the general ones; both also after the tab is closed and opened again, as the conversation names the group while the visitor waits (`handoffTeam`), and in the visitor's other tabs. A confirmation text written in the console stays as written while someone can answer.
+- **The suggested office is a filled button only while someone of it can answer.** While nobody can, it looks like the others, with its «Suggested» and «Not available now» marks: filled, it looked open, or already chosen.
+- **Closing the chat while a request left for the team waits asks whether to keep the conversation.** With the question at the close on (`features.keepAsk`) and the conversation kept only in the open tab, a request left while nobody could answer promised its reply «here», and the close asked nothing: once the tab was closed, the reply reached nobody. The card now says that the request stays active either way and, unless the visitor left a contact with it, that without keeping the conversation its reply can be read only while the tab is open. «No» leaves the request and the conversation as they are, also when the request was left in another tab of the same conversation, even while the card is on screen: a «No» there would otherwise have taken the reply from the tab that asked. While a person is waited for or answers, nothing is asked, as before.
+- **An action that may or may not have gone through is not shown as failed.** Where the server cannot tell (`outcome: "unknown"` on the run event `tool.completed`), its step in the chat says «Outcome not confirmed», without the red mark of a failure or the tick of a step done.
+- **A browser test watches every page of the console over time.** `e2e/console-steady.spec.js` opens each page of the
+  menu, an assistant, a widget, a conversation and an open request in every tab of the Inbox, and reads the box of every
+  element on every frame (`e2e/steady.js`): at window widths from 700 to 2576 px, in small steps where a page measures
+  its own layout, and then left alone while the page reads again. A page that keeps moving fails the test with its
+  widths, the element and its boxes. The Inbox and the other pages are tests of their own, so none is long. In Italian
+  and English, with the installation's frame on and off, with scroll bars shown and hidden. Tests only: nothing changes
+  in the product.
+- **Every script the widget ships is checked for the oldest supported browsers.** The build read a list of its files
+  that left out the one with larger text and answers read aloud; it now reads every script in `packages/widget/dist`,
+  and CI does the same as a step of its own (`pnpm --filter @m-ai-a/widget check:bundles`). A lookbehind (`(?<=…)`,
+  `(?<!…)`) counts in any text a script holds too, since the text may become a regular expression when the script runs.
+
+### Fixes
+
+- **The Docker image contains the new console.** With `CONSOLE_PREVIEW=platform` (or `true`) `/console/` answered 404 on an installation from the image, because the image was built without it. Its built files are now in the image, in `/app/console`, and the server finds them with no other setting; an installation that has set `CONSOLE_NEXT_DIST_DIR` keeps its own folder. With the preview off nothing changes: `/console/` answers 404. CI starts the image of every pull request and checks both (`scripts/check-image.sh`).
+- **No stray dot in the footer.** Where the short notice and the privacy notice link did not fit on one line, the «·» between them stood alone at the end of the first.
+- **Downloading the kept conversation from History works also while another conversation is on screen.**
+- **Keeping a conversation in one tab no longer closes the one kept before in another tab.** It stays open there, kept no more.
+- **The new console (preview): Insights knows what was already answered.** A gap, or an answer rated not helpful, that
+  got a verified answer still offered «Scrivi la risposta» or «Correggi questa risposta» once the page was opened
+  again. Those gaps are now folded under «Risolte (3)» with the date their answer was written, as in the classic
+  console, and the card says how many open gaps it does not list; the rating says «Corretta il 22/12/2026, 10:30».
+  A site or an assistant chosen in a shared address shows in the filters even when it was deleted since or is the only
+  one, so it can be taken off; the page said «Tutti i siti» while it was filtered.
+- **The new console (preview): an answer written for a question counts for that question.** «Scrivi la risposta» and
+  «Correggi questa risposta» now save what the answer is for, as the classic console does: a gap goes to «Risolte» and
+  a reply reads «Corretta il 22/12/2026, 10:30» even when the question was rewritten, which the window asks for. The
+  assistants the question was asked in (or the one that gave the reply) are ticked, and the window says what happens
+  when one is left out. Everyone who reads a conversation or Insights sees that a reply was corrected, and **Vedi la
+  risposta** opens the answer.
+- **The new console (preview): a verified answer is never replaced unseen.** When the question already had one, the
+  window opened on the assistant's reply, or empty, and saving put that text in its place. It now opens on the answer
+  that is there, and asks, its text in view, before it replaces one it did not show; one that someone else changed
+  meanwhile is not overwritten. A visitor's message of several lines is one question, no longer the one of its first
+  line («Buongiorno»).
+- **The new console (preview): a request for a person says how it stands.** A request the team closed or took over
+  still read «Operatore richiesto» in the warning colour; it is now «Richiesta risolta» or «In carico a Maria», the
+  conversation says when and by whom, and an open request links to its page. «Correggi questa risposta» is only on
+  replies the assistant wrote, not on fixed lines such as the one that says the request was passed on. A title cut in
+  the list is whole on hover.
+- **The new console (preview): small things in Conversations and Insights.** A share of 0 has no ring (it read as an
+  empty radio button); an anonymous visitor is said to be so once; a title takes three lines on a phone; the count of
+  the filtered list reads «2 conversazioni su 2»; a test case's phrases are «Frasi attese nella risposta (facoltativo)»;
+  the warning on a visitor's words is the same in every window.
+- **The new console (preview): Insights and the filters on a phone and a tablet.** With large text a figure's name, its
+  «?» and its ring no longer run past the tile, and the figures of a row have one size; a question has the width of its
+  row, with its count beside it and its buttons under it; «Aggiungi alle domande suggerite» is an icon on a phone; a
+  filter with a long name is cut inside its chip, whose × stays in sight. When a save or a download fails, the window
+  scrolls to the reason: on a phone it lay under the buttons, and nothing seemed to happen.
+- **The administrators' guide names the knowledge settings as the console shows them.** The API and feed
+  settings are quoted with «(optional)» where the console says it and without «(required)», and the manual
+  source by the name the console gives it.
+- **After a site is given another assistant, conversations already open follow it at once.** A request for a person, a contact left with the form, a message to the person who answers and an uploaded file still went by the assistant the conversation started with: whether a person can be asked for, the contacts, the limit on the wait, the files accepted and its other settings. They now go by the assistant the site has now, as the answers do. The conversation keeps the assistant it started with in the Inbox, the statistics and the webhooks; `handoff.requested` names that one also for a request made in an answer or on a channel.
+- **Phone, classic console: «Help» stands at the end of the bar at the top,** no longer right after the name.
+- **Classic console: an address that a person may not open, or that does not exist, opens their first page whole,** with that page's own address, entry in the menu and heading.
+- **Phone, the button that opens the menu:** three lines in both consoles, and as large as a finger needs in the new one too.
+- **Phone and narrow window, classic console: the open menu keeps the keyboard.** Tab no longer goes on into the page behind it and scrolls it. In a window made wider the menu closes by itself.
+- **Phone, both consoles: Back closes the open menu** instead of leaving the page, where the browser tells the page of it (Chrome and the browsers built on it, on Android). Elsewhere Back changes the page, and the menu closes with it in the new console too.
+- **Contrast themes, classic console:** the entry of the page open now is filled with the theme's highlight colour, as in the new console; its tint is not painted there.
+- **Classic console, larger text:** the line under the name in the menu goes on to a second line instead of being cut, and with text beyond 125 % the menu widens with it: no word of the account card breaks. The entries' icons and the number of requests grow with the text, so the number is whole and stays in the menu.
+- **New console, accessibility of the menu.** It is a landmark of its own that holds the account card, each list has its group's name for screen readers, a long name (or one with a person's own text spacing) goes on to a second line instead of being cut, and on a phone the menu opens with the focus on the page open now.
+- **Tab while the page still moves,** after End, Page Down or the wheel: the page stops, and the entry with the focus is whole in sight, in both consoles.
+- **Opening a page never scrolls it to show its entry in the menu.** Only the phone's drawer, which scrolls by itself, brings the entry into sight.
+- **The start-screen links and the privacy acknowledgement on laptops, tablets and phones.** Four fields of a link
+  stand in a line only where each text field gets 200 px; narrower, two a line, each with its own label and «×»
+  level with the boxes, while each field keeps about 195 px; one a line on an upright iPad and a phone. Before, column
+  headings ran into each other on an upright iPad and were hidden on a phone.
+- **A long knowledge source name stays beside its tick box on a phone**, and an assistant's lists of tick boxes
+  (sources, actions, playbooks, MCP servers) have their boxes on the same edge as the editor's other ticks.
+- **What a tick opens under it** (the privacy acknowledgement's languages and options) starts where the tick's text does,
+  a little apart from its hint; on a phone it takes the whole width.
+- **The answer to Save in the widget and assistant editors** takes at most about a third of the window and scrolls,
+  with the keyboard too, as in the console's other dialogs.
+- **Nothing past a phone's width in «What visitors see now»**, and «(z-index)» no longer breaks at its hyphen.
+- **The categories of the widget and assistant editors on a phone** fade where the row goes on, on both sides, with
+  the console's one rule for such rows (as the Inbox's views), and the chosen category stays in sight (RF-18).
+- **The «… saved at …» notice stays above the readiness check** that opens after saving a widget or an assistant,
+  instead of half hidden under it.
+- **Classic console forms: what the form review still found in Actions, Vendor details, Knowledge, Operator hours and
+  Channels.** An action's tool name says its format under the field (letters, digits, _ and -, starting with a
+  letter), not only once it is typed wrong. Vendor details says in sight, above its fields, that every field may stay
+  empty. Adding and editing a knowledge source open at the same size whatever the type, where adding opened narrower
+  than editing an API source. The examples of Test search and Test sets start «ad es.» in Italian, as all the others.
+  Operator hours says once what the hours are (the first group's name) and, above it, what they apply to; each time
+  range keeps its two times and its remove button (a ×, named for the range) on one line on a phone with larger text;
+  «Rimuovi il giorno» is named for the day it removes, starting with its own words. A channel's dialog shows
+  «sta scrivendo…» in typographic quotes, has Save at its foot after the readiness check, and no longer offers
+  «Apri Canali» inside Canali. The time zone list is one shared piece (`lib/timezones.js`), for every page that asks
+  for a zone.
+- With a dialog open, the page darkens up to its right edge: the room kept for the scroll bar stayed lit.
+- The account card at the menu's foot says «Key · Owner» for who signed in with an admin key, on one line; on a laptop's short window the menu ends inside it again, without a few pixels to scroll on every page.
+- Overview says why a knowledge source or an MCP server fails in the console's language, with what to do; the server's own text stays on their pages.
+- **Filters above a list fit a phone.** In the audit log, Conversations, the Inbox, Insights, Usage and performance, the run of a test set, and the documents and verified answers of a source, a filter's name was squeezed beside its field or missing, fields had different widths, and with larger text some went past the screen's edge or cut their own words. Now each name stands over its field, every field is as wide as the list below, and the audit log's two days share a line where both show whole. On a tablet and a computer the audit log keeps its two days on one line.
+- **A Messenger or an Instagram channel has its name** in Channels and in the Inbox, instead of its code in small letters.
+- **A request left for the team says when that team is back, not the first office to open.** With offices that have their own hours, a request sent without choosing one («Not sure») read two different times: the message the team's own, the line above the message box the earliest of all. The line now goes by where the request went, the team or an office, also while the visitor waits (`handoff.returns` in the widget's settings).
+- **That line is in the visitor's language.** An English visitor of a site with Italian texts only read it in Italian, marked as English for screen readers. It is now in the request's language, like the message above it, in every language the chat has. The state of the team on the start screen is marked with the language it is in, and the name of the button that asks for a person leaves it out when it is in another one.
+- **After a request for a person that failed in another tab, «No» at the close deletes the conversation again.** The other tab said that a person was being asked for, and nothing said it had failed: «No» left the conversation there without a word. A tab now says that it asks only while its request is on its way: 8 seconds after its last word, also when it was closed meanwhile, the others ask the server. Until it is known, the card says that the request stays, and «No» deletes nothing.
+- **A request moved to another office while the page was closed is told when it opens again.** Until now only a visitor who had the page open read it. Once per move.
+- **«No» at the close never deletes a conversation while another tab says it is asking for a person in it.** A request that took longer than 15 seconds to be answered, or one of two made at the same moment and refused, made the first tab believe that nobody was asking. The tab that asks now says so again every 3 seconds until it is answered, always for the conversation it asks in, and the others ask the server only 8 seconds after the last such word of any tab. What a third tab asks in another conversation changes nothing here.
+- **A chat left open past the return it announces says it no more.** With the team back at 14:00, the line above the message box still said so at 15:00. It goes when that time has passed.
+- **An English visitor of a site with Italian texts only reads on the start screen when the team is back in English**, also in the name of the button that asks for a person: the server already sent that line in every language with `handoff.returns`. While someone can answer («Il team risponde fino alle 18:00.») it stays in the site's language, marked as such.
+- **A new `SECRET_KEY` no longer ends operators' notifications.** `rotateSecrets` re-encrypts the key pair and the registered computers together, all of them or none. A server that cannot read them (a rotation half done, the former key missing from `SECRET_KEY_PREVIOUS`) keeps them instead of deleting them, says so once in the log, and reaches the computers again once it has the former key.
+- **A server that cannot read the key pair in use says so.** An instance still on the former `SECRET_KEY` after a rotation ended each notification as sent to nobody, without a line in the log; now it logs what to set and the job fails.
+- **A computer whose keys no notification can be encrypted with is refused** (400 `push_keys`) instead of being registered, and one registered before costs nobody else a notification.
+- **An inbox event that shows late in the database is sent once on a stream.** It could come twice in a row on the same stream; the console already dropped the second one.
+- **«Sign in again» stays closed after Esc** until the person sends, saves or opens something, whatever they type or click meanwhile, instead of coming back with each refresh; it does not open in the middle of what they are writing but at their first pause, on any page, and nothing of it ends up in the password field. An export, or a file a visitor sent, asks too instead of failing. After signing in again the console goes on to the page they were opening, a notification's request included, the live updates of the Inbox go on by themselves, without a reload, and the computer keeps its notifications.
+- **A click on a notification of the request already open** no longer asks whether to leave without saving the reply being written: it only brings the tab forward.
+- **A mistyped code while adding an authenticator app says so at the field.** The console took it for the end of the session and asked to sign in again.
+- **Registering a computer while its sign-in ends in another tab** answers 401 instead of 500.
+- **A notification to the operators, or a reminder to the administrators, is tried again after a failure** instead of being lost: 30 seconds after it failed and a minute after that, for the computers not told yet. It works through a restart of the database too: the server keeps trying to save that the attempt failed until the database answers, where before the job stayed as if it were running for 15 minutes. A notification older than five minutes is given up. A server stopped while the database is still away loses the notification it was working on, as before; a reminder then goes about 15 minutes late.
+- **A notification's job can run again without telling anyone twice.** It notes the computers it is about to tell (their ids only), so another attempt after a failure tells only the others.
+- **A push of a notification still on screen makes no second sound, however late it comes**; before, one more than 20 seconds after the tab's own did. A request moved to another group and back, or asked again, sounds as the new one it is, unless the person's own console tab is in front. A notification the person closed is shown again if its push comes later: told twice rather than lost.
+- **A push is left to the console's tab only when that tab is its person's.** Before, any console tab in front kept it silent, also one where someone else was signed in or the sign-in page.
+- **A computer whose push service refused the notification for now (429, 503) is sent to once more**, half a minute later or when the service says. One that gave no answer is not: it may have been told.
+- **A server that cannot read the key pair in use leaves the notification to another one**, without using up its attempts.
+- **A reminder no longer goes out more than an hour of the group's opening time late**, such as after a server was stopped for a day.
+- **A notification given up is one line in the log, with the reason**, and a failed job's line says which attempt it was, of how many (`attempt`, `of`).
+- **Overview's figures keep their words whole with larger text.** With the browser's text at 125 % on a 1366 px screen the five figures cut words and ran under their icons; they now stand as three and two.
+- **One conversation, one question and one page more are said as one**, in Overview, in Insights and where a model or a server says what uses it.
+- **Team in the provider's own organization shows each operator's platform role, and so does their account card.** Every operator was shown as Viewer, in a menu whose choices the server refuses. The role is now read there and still changed in the provider's console. The row offers no limit to some sites either: the server never applies one to an operator. The card no longer adds the organization's name, which was cut there. `GET /v1/admin/users` and `GET /v1/admin/me` carry it as `platformRole`, for that organization's people only.
+- **Search glossary: «Remove» stands in its group's row,** beside the group's language, instead of on a line of its own above «Add group».
+- **API keys: Rename and Revoke stand on one line,** each under the same action of the row above.
+- **Overview's figures are level.** Every number stands on one line whatever the length of its label, in «Health and forecast» too, where the tiles are wider and no longer end in a row of one. «Who answered» is a figure like the others: the share of the most used kind, with the other kinds below.
+- **Single sign-on: the example of the issuer's address stands under its box, where it wraps.** Inside the box it was cut on a phone.
+- **The message of a save no longer covers Save.** On every screen but a phone it stood for five seconds over the save bar's button and over «Saved at …», or «Unsaved changes» for whoever went on typing. It now stands above the bar, or above any other bar it would cover, does not move when the bar comes or goes, and leaves at the next change or with its page, so «Saved» never stands over a form changed again or over another page's.
+- **Overview's figures leave no number or short word alone on a line,** and the lines under a number use the whole tile. On a phone a figure with nothing to compare with keeps no empty line.
+- **Closing a person's sites (Team) with a choice not saved asks first,** as the other dialogs do. The choice was lost without a word.
+- **My account tells a provider's operator where their own sign-in is.** It said they had signed in with an admin key.
+- **What Save answers in a dialog shows above Save, wherever the form is scrolled.** An error that names no field (no network, a refusal by the server) was written at the end of the form, out of sight. A long one scrolls in a third of the dialog, so the field it speaks of stays in view, on a phone held sideways too.
+- **New console (preview): the keyboard's place shows in Windows contrast themes.** With a contrast theme on, a field, a
+  list or a text area looked the same with and without the focus, and every entry of the side menu and of an open menu
+  had the outline that marks the focus, so which one had it could not be told. Now every control has an outline in the
+  theme's highlight colour while it has the focus, and none without it. Without a contrast theme nothing changes.
+- **New console (preview): Windows contrast themes no longer hide what is on, a button's shape or a chart's legend.** A
+  switch looked the same on and off, the selected tab, the pressed button and the current page differed from the others
+  only by bolder text, main buttons were bare words, and the marks beside the names of a chart's lines were missing. Now
+  what is on or selected is filled with the theme's highlight colour, a switch shows its knob, buttons have a border, and
+  the chart's second line is dashed, as is its mark in the legend. The bars beside a figure, which were not drawn at
+  all, show their share, and tooltips and the box with a day's figures have an edge. Without a contrast theme nothing
+  changes.
+- **Tables of the console**: the values, pills, choices and actions of a row stand on one line; no vertical line before the
+  actions where nothing scrolls under them, and the line under the column names is the same from end to end; every table
+  starts and ends at the same place in its card; two pills never touch, side by side or one above the other.
+- **The focus ring** shows for who moves with the keys only: it no longer appears on the last thing clicked when a key that
+  moves nothing goes down (Shift, the keys of a screenshot). Tab, the arrows, Enter, Space, Escape and a letter that chooses in a list bring it back.
+  In a contrast theme fields and rows with the focus have a ring too (they had none, only a shadow the theme removes).
+- **Groups** are a table like the other lists (state, with when it opens again under it, people, hours; «Edit» and the
+  other actions under «⋯») that never scrolls sideways on a small laptop, and the word
+  the console uses for them is chosen beside the main button instead of in a card of its own.
+- **Insights**: the sentence that explains «Resolved» is right under the figures, the cards stand in two columns that end
+  together on a wide screen, and the date of a question is under it, so the actions stay on one line.
+  In the topics' table the suggested article has its room and no word is broken in two; an analysis that failed is said
+  before the earlier one, not under its last row; on a phone the two filters are as wide as the page.
+- **Users**: a person without a name shows the address once; on a wide screen the single sign-on card has its texts beside
+  its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
+- **Conversations**: the state of a request stands on the line of the title (it hung lower), and the rows with and without
+  one have one height. «Clear filters» has its place whether or not a filter is on, so the list no longer moves down when
+  one is chosen; between a phone and a laptop the title, the channel and the date start on one line.
+- **Long lists in a row** (an assistant's sources, a widget's sites, the people of a group) show the first two names and how
+  many more («+10»), so a row stays a row; a press on the number shows them all, and hides them again, without moving the
+  columns.
+- **While an answer is on its way**: in the audit log «Load more» right after a change of the filter no longer puts the new
+  entries under the old ones, nor does a filter that fails leave the button of the old one; in Conversations a search still waiting does not bring back who left the page.
+- **What the provider can see**: an approval in advance can be renewed for the same number of months, and a number changed
+  while the last one is saved stays.
+- **Large text on a phone**: the periods, the lists to choose from, the fields, the opening hours and the long buttons stay
+  inside the page, and the words of a tick box or a choice on two lines no longer print over each other.
+- **Browsers**: the console needs Chrome or Edge 117, Firefox 128 or Safari 17, or later (the guides now say so), and tells
+  who opens it with an older one on the sign-in page.
+- **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of
+  «Needs attention» stand in a column of their own.
+- **The title of every page** stands at one place (Overview, My account and Quick replies had it 18 pixels higher).
+- **Groups**: after another word is chosen for them, the page's title and the browser's tab have it too; a long address stays
+  inside the window that chooses the people.
+- **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
+- **Nothing moves sideways** when a page becomes longer than the window, nor from one page to another: the scroll bar keeps
+  its room. The mark of a
+  changed section no longer makes its tab taller.
+  Conversations and the activity log are drawn once, with their first rows (while they loaded the page jumped up by the
+  height of «Loading…» and the columns moved).
+- **Settings**: every card saves from the same bar, at the end of the card, with «No changes» until something changes and
+  the time of the last save (type of organization, language and organization, nightly updates, support access had a button
+  of their own on the other side). On a wide screen the cards no longer change column a moment after the page shows: what
+  each card reads is waited for. MCP servers: the folded part is a card like the others. The list of themes has short names,
+  with what the chosen one looks like under it; a value longer than its list ends in «…» before the arrow.
+- **Rows with buttons** have the same space over and under their text (they had more under it).
+- **Fields, lists and buttons side by side have one height** (they differed by one or two pixels), a form's bar ends its
+  card with the card's own space, and a picture's button stands level with the field beside it.
+- **The Overview's chart** has whole numbers on its lines and each date under its own bar (it showed two dates at the two
+  ends and lines without a number). It is as tall as the list beside it, up to a height that is easy to read; a longer
+  list goes across the page, under the chart, and without conversations the card is as short as its sentence. What needs
+  attention says in words what is wrong with a source or a connected tool.
+- **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
+  line of their text; a page's introduction does not wrap sooner on a wider window.
+  On a phone it is big enough for a finger, a title of two lines starts both at the same place, and a conversation's
+  title and its «⋯» stand on one line.
+- **Lists on a phone**: each card starts with the name of its row, without a label over it (some lists had one), with the
+  same space over, under and beside it. A channel not connected says only that. With a larger text the figures of Insights
+  take fewer to a row, so no name is cut.
+- **Windows**: the first line stands as far under the title in every window (some had more), «Alerts» and «Unanswered
+  after» of the Inbox start where their title starts, tick boxes and choices start where the text over them starts, a
+  choice under the pointer no longer has a second ring, the two buttons of a reply in a conversation have one height, and
+  who may read a source is said in words where an assistant's sources are chosen (it read «public»).
+  On a phone the title of an editor's window, its parts and its fields start together, and a long explanation no longer
+  squeezes the circle of its choice.
+- **A fault of the console itself** says so in a plain sentence, with what broke under «Technical details» and in the
+  browser's log (it showed the browser's own words, such as «Cannot read properties of undefined»).
+- **The chat on a phone**: after sending with the keyboard's Enter one ring shows, the message box's; Send, where the focus
+  goes, had a second one beside it. A key pressed on it brings its ring back.
+- **Quality tests: when the judge's reply names more than one score, the lowest counts.** A higher one may be quoted from the answer it grades; before, the first one in the reply counted. Scores are read wherever they stand and in more forms than before (`"score": 1`, `[SCORE] 1`, `Score (1-5): 1`, «a score of 1»). A reply of exactly the form asked for (the score, then its reason on one line) keeps its own score, whatever the reason quotes. The score and the reason shown are the ones used.
+- **Quality tests: the texts the judge reads stay in their places.** The question, the expected answer and the answer under test are given to the judge between tags of their own. The same tags written inside a text, also with invisible characters or in full width, are given as plain text, so a text cannot end its part of the prompt or start another. A text without them is given exactly as before.
+- **A finished state never turns back.** A quality test run cancelled just as it started ran all the same, model calls included: it stays cancelled now, and asks nothing. Migration 107 has the database check the same for runs, messages, quality test runs, topic reports, background jobs and the channels' texts, whatever query writes the row: a text sent by one server is no longer marked «not delivered» by the late failure of another, after which «Try again» sent it a second time. A text the provider took is always marked sent, also one marked «not delivered» meanwhile. When the database keeps a channel's text as sent, only its own log says so (a warning that names `channel_outbound`). The migration reads and rewrites no table, leaves the rows already there as they are, and a 1.0.55 server runs with it (during the update, or after going back).
+- **A migration ended by a deadlock says what to do,** as one that waited too long for a table does: nothing was changed, start the server again.
+- **Opening the Inbox no longer moves the page one leaves.** It went down by 12 px for a moment while the Inbox was read.
+- **An open request in the Inbox no longer shakes.** At some window widths a reason just too long for its line made the
+  head of the conversation change height on every frame, and the messages under it with it. «Show all» now keeps its room
+  while it is not needed.
+- **Ticking a request no longer moves the list.** The actions for the requests ticked take the place of the list's title
+  and search (on a phone, the bottom of the screen) and of nothing else, so a second tick hits the request it is on and a
+  notice under them stays readable. Requests can be ticked
+  only in the views where something can be done to several: in Resolved the bar said «nullnull».
+- **The column of views holds still when a request is opened or the view changes.** «Available» went away and came back
+  each time, and the channels were laid out again under the eyes.
+- **Quick replies open at the height they keep**, not in two steps, and inside the conversation in a low window too; and **«Show all» stays where it was pressed**.
+- **The bar of channels no longer jumps between 901 and 1180 px.** At some widths it measured itself with the numbers it
+  had before and was laid out again on every frame. The panel of views replaces it.
+- **The knob of «Available» is in the middle of its switch**, and turning it off moves nothing: what «away» means shows
+  over the rows, and screen readers read it with the switch.
+- **«Available» always says what is stored.** Pressed again while the first press was being saved, the second was lost:
+  the last one counts now. A change that could not be saved left the switch as pressed: it goes back. While the state
+  could not be read the switch showed as off, as if one were away: the row says so, without a switch.
+- **The keyboard's focus stays on a view of the Inbox when the list updates.** It was lost every 8 seconds.
+- **A request opened by its address is in its place at once.** With a slow answer the Inbox stood 68 px lower, under
+  «Loading…», and jumped up when the messages came.
+- **Taking over a request leaves the conversation where it was being read.** On a slow connection the greeting that a
+  take-over sends moved it to its end. A new message of the person, and the reply one sends, are still brought in sight,
+  the reply now also when it was sent from further up and the page was drawn again before it was read.
+- **No word of the column of views is broken in two** with larger text in the browser.
+- **On a touch screen the «?» of a help text answers on 44 × 44 px** (it was 42 × 34) and takes no tap from the field,
+  button or link beside it: its circle looks as before. Between two fields with the text at 100 %, where they leave less
+  than 44 px, the target is as tall as the space (41 px).
+- **Single sign-on: a provider's missing verification flag no longer counts as verified.** A first sign-in links an invitation, or creates an account, only through an e-mail address the provider says is verified (`email_verified`, or Microsoft Entra ID's optional `xms_edov`). For a provider that never says it, an owner ticks **The provider never marks e-mail addresses as verified** in the single sign-on settings (`providerOmitsEmailVerified` in `PUT /v1/admin/sso`, off by default, and only for the provider it was said of: another issuer starts with it off; an address the provider says is not verified still never counts).
+- **Single sign-on: a sign-in finishes with the provider and the settings it started with.** When an owner saves the single sign-on settings while someone is signing in, that sign-in says *the single sign-on settings changed while you were signing in; try again* instead of finishing with the new ones. The provider's answer is taken only from the provider the sign-in was sent to: its `iss` (RFC 9207) must name it, and a provider that says it always sends one must have sent it.
+- **On a messaging channel, what was kept for a person goes out as soon as they write, also when their message arrives while the server is already working on their chat.** After the reply window, a colleague's reply, or the line that a colleague has taken the request, waits for the person's next message. The window counts from the latest message read in the same step, for everything that step sends. A request to write again that has not gone yet is withdrawn. A message the provider delivers after its window still opens nothing.
+- **Citation markers after a dash or a parenthesis show while the answer is written as they are stored.** In an answer with a run of markers joined by dashes that starts with a number naming no source («… [21] - [10] - [9] - … - [20]»), or with a group in parentheses next to another group («… ([9]) [2]», «… [1] ([13], [14], …)»), the text shown while it was written could show other numbers for those markers than the answer stored and shown once complete. For these runs the two now agree; the stored answer is unchanged. One known case remains: a group read as a link's label («[25, 20][11-13]») can still show other numbers while it is written.
+- **A server process that stops, or another one that takes the chat over, no longer loses an erasure a person confirmed by chat command.** The process that holds the chat erases, records and confirms it once. Until then the person's Yes keeps waiting for the next one, also when the ten minutes it could be given in have passed meanwhile. The person's last word counts, and a doubt keeps the data: nothing is erased when a No may have followed the Yes. That No can be the option, also of an earlier question about erasing, a no in the chat's language, alone or as the first word («No, thank you»), or a request not to delete anywhere in the message («Wait, don't delete»). The person reads that nothing was deleted and can ask again.
+- **On a messaging channel, a text goes out once, from the pass that holds the chat.** After the wait for its turn to send, a server process checks in one step that it still holds the chat and that the organization is active. When another process has taken the chat over, it sends nothing and leaves the chat as that process has it. The same holds for the message that asks a person to write again, for a file passed on to the team and for what is saved about the chat.
+- **The message that asks a person to write again goes only while a reply is kept for them.** With every kept reply withdrawn, the request is withdrawn too. A reply kept later in the same closed window asks with a request of its own.
+- **A channel's text that was sent stays sent.** A try that fails changes a text only while it still waits. When another server process has taken the chat over and sent the text meanwhile, the text keeps its state, the console offers no **Try again** for it, and the log does not say that it could not be sent.
+- **An e-mail address in an answer is a link.** An address written without a link opens the visitor's mail program, as a phone number calls, and breaks over lines only after a dot, «@» or a dash, never inside a word. Where it is not clearly an address, or only a part of one could be read, it stays text.
+- **A landscape phone with large text and the keyboard open keeps the waiting line.** With text at 200 % and 170 px of visible height, «Request left for the team» and its cancel button were cut to a sliver; at 200 px the card that offers a person showed only its top edge. On a window under 480 px high that is short of room, the header now takes one line (the subtitle beside the name where it fits whole) and the message box less padding. The round button to the newest content no longer lies under the header there, showing through behind Close: it is left out while the conversation is lower than the button.
+- **The nightly backup of a single server follows a database on a newer PostgreSQL.** With `DATABASE_URL` on
+  PostgreSQL 17 or later, `backup.sh` failed every night: the bundled image's `pg_dump` (16) does not dump a newer
+  server. It now pulls `postgres:<that version>-alpine` once and dumps with it; `BACKUP_CLIENT_IMAGE` in `.env` names
+  the image to use instead, which an address with `sslmode=verify-full` needs (the bundled image has no certificate
+  authorities). **On a server already installed, run `install.sh` again**: `upgrade.sh` and the nightly update do not
+  replace `backup.sh`.
+- **A backup that fails for the address in `DATABASE_URL` says why.** PostgreSQL's tools refuse a few parameters that the
+  server reads (`ssl=false`, say), and the backup stopped with a message about versions; the last line of the log now
+  names the parameter, or says that the database's certificate could not be checked and what to set
+  (`deploy/single-server/README.md`, "Moving later").
+- **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads
+  on its own in the moment an organization had just ended, and two channel tests revoked a bot's token before the
+  answer already on its way had gone out. In the tests of a session that ends elsewhere, the Inbox count answers as
+  before; the one of a person whose role or sites were lowered still fails now and then, as it meets a fault of the
+  console corrected on its own in this version. The passkey sign-out test compared the order of two answers; it now
+  reads the order from the database. The tests of pausing a widget and of the channel's reveal took their starting
+  time to the millisecond, so an audit entry the test before wrote in that same millisecond counted too; they now keep
+  the database's whole time.
+- **The widget's unit tests send nothing to the network.** A widget removed at the end of a test asked the server to stop
+  its answer after the test's own replies were gone, and the machine looked up `api.example`; such a request is now
+  answered on the spot as by a server that is down.
+- **The widget's test of the focus ring has its own time limit.** It works through every preset with 221 colours, light
+  and dark: seconds on an idle machine, more than the usual 5 when the server's tests run beside it.
+
 ## 1.0.55
 
 ### Before you upgrade

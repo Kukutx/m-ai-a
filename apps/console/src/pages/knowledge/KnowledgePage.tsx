@@ -2,7 +2,7 @@
  * Knowledge: the sources assistants answer from, their state and their last sync, and everything the classic page
  * does with them (views/knowledge.js): add and change each kind of source, sync it and follow the sync, accept a
  * much shorter list, read and delete its documents, upload files, open its verified answers, try a search. The
- * designer's look (her knowledge-sources screen): figures on top, a table on computers, a card per source on phones.
+ * designer's look (her knowledge-sources screen): figures on top, then the sources (a table, a list on phones).
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +15,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { BookOpen, Check, Ellipsis, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
@@ -23,6 +22,7 @@ import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
+import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
@@ -198,94 +198,53 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
 type Show = (next: Open, from?: HTMLElement | null) => void;
 
 /**
- * The sources: a table where the page has room for one, a card each where it has not (phones, tablets, beside the side
- * menu on a narrow screen). The page's own width decides (a container query), not the screen's: the table needs about
- * 48rem at its narrowest (Italian, 100 % text) and reads without squeezing from 56rem (@4xl).
+ * The sources, by the room they have (shell/DataTable.tsx). On a phone a row says the source's name, its state and when it
+ * was last read; a tap opens the rest: what its last sync did not do and why, how much it holds, its actions.
  */
 function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show }) {
   const { t } = useI18n();
   return (
-    <div className="@container/sources">
-      <ul className="flex flex-col gap-3 @4xl/sources:hidden" aria-label={t("Knowledge sources")}>
-        {sources.map((s) => (
-          <li key={s.id} className="rounded-lg border bg-card p-4 text-card-foreground">
-            {/* The actions go under the name when both do not fit (large text on a phone). */}
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 grow basis-48">
-                <SourceName source={s} />
-              </div>
-              <RowActions source={s} show={show} />
-            </div>
-            <dl className="mt-3 grid gap-2 text-sm">
-              <div className="flex flex-col gap-1">
-                <dt className="sr-only">{t("Status")}</dt>
-                <dd>
-                  <StatusCell source={s} show={show} />
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-4">
-                <dt className="text-muted-foreground">{t("Documents")}</dt>
-                <dd className="text-right">
-                  <DocumentCount source={s} />
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-4">
-                <dt className="text-muted-foreground">{t("Last update")}</dt>
-                <dd>
-                  <LastUpdate source={s} />
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-4">
-                <dt className="text-muted-foreground">{t("Frequency")}</dt>
-                <dd>
-                  <Frequency source={s} />
-                </dd>
-              </div>
-            </dl>
-          </li>
-        ))}
-      </ul>
-      <div className="hidden rounded-lg border bg-card @4xl/sources:block">
-        <Table aria-label={t("Knowledge sources")}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("Source")}</TableHead>
-              <TableHead>{t("Status")}</TableHead>
-              <TableHead>{t("Documents")}</TableHead>
-              <TableHead>{t("Last update")}</TableHead>
-              <TableHead>{t("Frequency")}</TableHead>
-              <TableHead>
-                <span className="sr-only">{t("Actions")}</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sources.map((s) => (
-              <TableRow key={s.id}>
-                <TableCell className="max-w-80">
-                  <SourceName source={s} />
-                </TableCell>
-                <TableCell className="max-w-96">
-                  <StatusCell source={s} show={show} />
-                </TableCell>
-                <TableCell>
-                  <DocumentCount source={s} />
-                </TableCell>
-                <TableCell>
-                  <LastUpdate source={s} />
-                </TableCell>
-                <TableCell>
-                  <Frequency source={s} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <RowActions source={s} show={show} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
+    <DataTable
+      label={t("Knowledge sources")}
+      fill
+      rows={sources}
+      rowKey={(s) => s.id}
+      columns={[
+        {
+          head: t("Source"),
+          cell: (s) => <SourceName source={s} />,
+          // The one warning of the name's own lines.
+          glance: (s) => (headersUnreadable(s) ? <HeadersUnreadable /> : null),
+        },
+        {
+          head: t("Status"),
+          stack: true,
+          line: true,
+          glance: (s) => (
+            <>
+              <span className="sr-only">{t("Status")}: </span>
+              <StatusBadge source={s} />
+            </>
+          ),
+          cell: (s) => <StatusCell source={s} show={show} />,
+        },
+        { head: t("Documents"), cell: (s) => <DocumentCount source={s} /> },
+        {
+          head: t("Last update"),
+          // Beside «up to date» the time says itself; beside a sync that failed it is the last one that did not.
+          glance: (s) =>
+            s.lastIngestedAt && !busy(s) ? (
+              <>
+                <span className={s.status === "succeeded" ? "sr-only" : undefined}>{t("Last update")}: </span>
+                <LastUpdate source={s} />
+              </>
+            ) : null,
+          cell: (s) => <LastUpdate source={s} />,
+        },
+        { head: t("Frequency"), cell: (s) => <Frequency source={s} /> },
+        { head: t("Actions"), corner: true, cell: (s) => <RowActions source={s} show={show} /> },
+      ]}
+    />
   );
 }
 
@@ -296,7 +255,6 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
   const { t } = useI18n();
   const rights = useKnowledgeRights();
   const access = accessChoice(s.access);
-  const settings = s.config ?? s.feed;
   return (
     // The name is the address until someone writes one: a long word breaks anywhere, so it never sets the table's width.
     <div className="flex min-w-0 flex-col gap-0.5">
@@ -313,9 +271,16 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
         </span>
       )}
       {readsWithHeaders(s.type) && rights.edit && !rights.editApi ? <span className="text-sm text-muted-foreground">{t("Only the Owner and Admin roles can change it.")}</span> : null}
-      {settings?.headersUnreadable ? <span className="text-sm text-destructive">{t("Headers not readable: enter them again.")}</span> : null}
+      {headersUnreadable(s) ? <HeadersUnreadable /> : null}
     </div>
   );
+}
+
+const headersUnreadable = (s: KnowledgeSource) => Boolean((s.config ?? s.feed)?.headersUnreadable);
+
+function HeadersUnreadable() {
+  const { t } = useI18n();
+  return <span className="text-sm text-destructive">{t("Headers not readable: enter them again.")}</span>;
 }
 
 function DocumentCount({ source: s }: { source: KnowledgeSource }) {
@@ -323,7 +288,7 @@ function DocumentCount({ source: s }: { source: KnowledgeSource }) {
   return (
     <span className="font-semibold text-heading tabular-nums">
       {formats(lang).num(s.documentCount)}
-      {isFeed(s.type) ? <span className="block text-sm text-muted-foreground">{t("suggested questions")}</span> : null}
+      {isFeed(s.type) ? <span className="block text-sm whitespace-normal text-muted-foreground">{t("suggested questions")}</span> : null}
     </span>
   );
 }
@@ -338,11 +303,21 @@ function Frequency({ source: s }: { source: KnowledgeSource }) {
   return <>{isPushed(s.type) ? t("Manual") : syncInterval({ t, lang }, s.syncIntervalHours)}</>;
 }
 
+function StatusBadge({ source: s }: { source: KnowledgeSource }) {
+  const { t } = useI18n();
+  const badge = statusBadge(t, s);
+  return (
+    <Badge variant={badge.tone}>
+      {busy(s) ? <Spinner aria-hidden="true" /> : <BadgeDot />}
+      {badge.text}
+    </Badge>
+  );
+}
+
 /** The state of a source and, under it, what its last sync did not do and why, in words, with what to do. */
 function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }) {
   const { t, lang } = useI18n();
   const rights = useKnowledgeRights();
-  const badge = statusBadge(t, s);
   const problem = s.status === "failed" ? syncProblem({ t, lang }, s.syncError, s.type) : null;
   const notes = s.syncNotes ?? [];
   const goneRemoved = notes.some((n) => n.code === "gone_removed");
@@ -350,10 +325,7 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
   const list = s.shorterList && !busy(s) ? s.shorterList : null;
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <Badge variant={badge.tone}>
-        {busy(s) ? <Spinner aria-hidden="true" /> : <BadgeDot />}
-        {badge.text}
-      </Badge>
+      <StatusBadge source={s} />
       {s.status === "failed" ? (
         <div className="text-sm">
           {problem ? <p>{sentences(lang, problem.said, problem.todo)}</p> : null}
@@ -461,7 +433,7 @@ function RowActions({ source: s, show }: { source: KnowledgeSource; show: Show }
         ) : null}
       </div>
       {sync.isError ? (
-        <div className="max-w-72 text-left">
+        <div className="max-w-72 text-left whitespace-normal">
           <ErrorNotice error={sync.error} />
         </div>
       ) : null}

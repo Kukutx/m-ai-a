@@ -9,6 +9,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
@@ -437,6 +438,7 @@ registerShell({ route, render });
 startTips();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
+foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
 /** The page an address names, without its filters. */

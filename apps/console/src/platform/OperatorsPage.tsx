@@ -80,10 +80,17 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
         </div>
       ),
     },
-    { head: t("Role"), cell: (o) => t(PLATFORM_ROLE[o.role]) },
+    { head: t("Role"), glance: true, cell: (o) => t(PLATFORM_ROLE[o.role]) },
     {
       head: t("Two-step verification"),
       stack: true,
+      glance: (o) =>
+        o.secondFactors.length ? null : (
+          <Badge variant="attention">
+            <BadgeDot />
+            {t("Two-step verification")}: {t("Not set up")}
+          </Badge>
+        ),
       cell: (o) =>
         o.secondFactors.length ? (
           <Badge variant="success">
@@ -105,6 +112,7 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
     {
       head: t("Last sign-in"),
       stack: true,
+      glance: (o) => (o.disabled ? <Badge variant="neutral">{t("Disabled")}</Badge> : o.lastLoginAt ? null : <Badge variant="warning">{t("Invitation pending")}</Badge>),
       cell: (o) =>
         o.disabled ? (
           <Badge variant="neutral">{t("Disabled")}</Badge>
@@ -115,5 +123,5 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
         ),
     },
   ];
-  return <DataTable label={t("Operators")} rows={rows} rowKey={(o) => o.id} columns={columns} wide fill />;
+  return <DataTable label={t("Operators")} rows={rows} rowKey={(o) => o.id} columns={columns} />;
 }

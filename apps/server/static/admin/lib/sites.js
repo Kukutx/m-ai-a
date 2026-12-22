@@ -2,6 +2,7 @@
 // as a name and a small mark of its own, and the filters by site and assistant of the Inbox, Conversations and Insights.
 // People limited to some sites get only those from the server.
 import { allowed } from "./auth.js";
+import { filterField } from "./filters.js";
 import { tx } from "./i18n.js";
 import { api, h } from "./ui.js";
 
@@ -64,19 +65,25 @@ export function channelRail(widgets, waitingBy = {}, current = "", shown = 8, or
 export function sourceSelects(src, current, onChange, { channels = false } = {}) {
   return [
     src.widgets.length > 1
-      ? h(
-          "select",
-          { "aria-label": channels ? tx("Channel") : tx("Site"), style: "width:auto;max-width:16em", onchange: (e) => onChange({ site: e.target.value }) },
-          h("option", { value: "", text: channels ? tx("All channels") : tx("All sites") }),
-          src.widgets.map((w) => h("option", { value: w.id, text: w.name, selected: w.id === current.site })),
+      ? filterField(
+          channels ? tx("Channel") : tx("Site"),
+          h(
+            "select",
+            { onchange: (e) => onChange({ site: e.target.value }) },
+            h("option", { value: "", text: channels ? tx("All channels") : tx("All sites") }),
+            src.widgets.map((w) => h("option", { value: w.id, text: w.name, selected: w.id === current.site })),
+          ),
         )
       : null,
     src.assistants.length > 1
-      ? h(
-          "select",
-          { "aria-label": tx("Assistant"), style: "width:auto;max-width:16em", onchange: (e) => onChange({ assistant: e.target.value }) },
-          h("option", { value: "", text: tx("All assistants") }),
-          src.assistants.map((a) => h("option", { value: a.id, text: a.name, selected: a.id === current.assistant })),
+      ? filterField(
+          tx("Assistant"),
+          h(
+            "select",
+            { onchange: (e) => onChange({ assistant: e.target.value }) },
+            h("option", { value: "", text: tx("All assistants") }),
+            src.assistants.map((a) => h("option", { value: a.id, text: a.name, selected: a.id === current.assistant })),
+          ),
         )
       : null,
   ].filter(Boolean);

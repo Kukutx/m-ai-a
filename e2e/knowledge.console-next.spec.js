@@ -70,8 +70,14 @@ async function expectScreenOk(page) {
   expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
 }
 
-/** The row of a source in the table (computer) or its card (phone), whichever shows. */
+/** The row of a source in the table (computer) or in the list (phone), whichever shows. */
 const sourceRow = (page, name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
+/** On a phone a tap on the row opens what it holds, its actions too. */
+async function openedRow(page, name) {
+  const row = sourceRow(page, name);
+  await row.locator("button[aria-labelledby][aria-expanded=false]").click();
+  return row;
+}
 
 const LAPTOP = { viewport: { width: 1440, height: 900 }, locale: "en-US", colorScheme: "light" };
 
@@ -519,7 +525,7 @@ test.describe("Knowledge, computer", () => {
 test.describe("Knowledge, phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "it-IT", colorScheme: "light" });
 
-  test("in Italian, text at 125 %: a card per source, its menu, the source form; no sideways scrolling", async ({ page }) => {
+  test("in Italian, text at 125 %: a row per source that a tap opens, its menu, the source form; no sideways scrolling", async ({ page }) => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await openKnowledge(page, { lang: "it" });
@@ -527,6 +533,8 @@ test.describe("Knowledge, phone", () => {
     await expect(page.getByRole("table")).toBeHidden();
     const card = sourceRow(page, "Getting started (demo)");
     await expect(card.getByText("aggiornata")).toBeVisible();
+    await expectScreenOk(page);
+    await openedRow(page, "Getting started (demo)");
     await expectScreenOk(page);
     await card.getByRole("button", { name: "Altre azioni per Getting started (demo)" }).click();
     await expect(page.getByRole("menuitem", { name: "Carica file" })).toBeVisible();
@@ -583,7 +591,7 @@ test.describe("Knowledge, phone", () => {
 
       try {
         await openKnowledge(page);
-        const demo = sourceRow(page, "Getting started (demo)");
+        const demo = await openedRow(page, "Getting started (demo)");
         const more = () => demo.getByRole("button", { name: "More actions for Getting started (demo)" }).click();
 
         // The source form, its save refused.
@@ -624,7 +632,7 @@ test.describe("Knowledge, phone", () => {
         await expect(dialog).toBeHidden();
 
         // Answers: an import refused, then an answer's save.
-        await sourceRow(page, s.name).getByRole("button", { name: "Answers", exact: true }).click();
+        await (await openedRow(page, s.name)).getByRole("button", { name: "Answers", exact: true }).click();
         dialog = page.getByRole("dialog", { name: s.name, exact: true });
         await dialog.locator("input[type=file]").setInputFiles([{ name: "e2e-answers.csv", mimeType: "text/csv", buffer: Buffer.from("question,answer\nWhere is the office?,In the square.\n") }]);
         await inSight(dialog.getByRole("alert").last(), "answers' import");
