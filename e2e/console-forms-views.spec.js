@@ -488,7 +488,8 @@ for (const [name, size] of [
     expect(seen.problems).toEqual([]);
     expect(seen.names).toEqual(["Label", "Address", "Short description (optional)", "Icon", "Language", "Text (optional)"]);
     expect(await audit(panel, { only: "fields" })).toEqual([]);
-    // Four in a line only where each text field has 200 px; otherwise two a line, «×» at the end of the first.
+    // Four in a line only where each text field has 200 px; two a line, «×» at the end of the first, only where each keeps
+    // 195 px («Prenota un appuntamento» whole: an upright iPad has one a line); otherwise one a line.
     // Everywhere «×» stands level with the Label's box, and the Label's name sits just over its box.
     const link = await panel.locator(".link-row:not(.link-head)").first().evaluate((row) => {
       const at = (sel) => row.querySelector(sel).querySelector("input, select").getBoundingClientRect();
@@ -500,11 +501,11 @@ for (const [name, size] of [
     expect(Math.abs(link.removeTop - link.labelTop), "«×» level with the Label's box").toBeLessThanOrEqual(1);
     expect(link.nameGap, "the Label's name just over its box").toBeLessThanOrEqual(8);
     if (link.one) expect(link.narrowest, "a text field of a link in one line").toBeGreaterThanOrEqual(200);
-    else if (size.width > 430) {
-      expect(link.lines[0]).toBe(link.lines[1]);
+    else if (link.lines[0] === link.lines[1]) {
+      expect(link.narrowest, "a text field of a link two a line").toBeGreaterThanOrEqual(195);
       expect(link.lines[2]).toBe(link.lines[3]);
       expect(link.lines[2]).toBeGreaterThan(link.lines[0]);
-    }
+    } else for (let i = 1; i < 4; i++) expect(link.lines[i], "one field a line").toBeGreaterThan(link.lines[i - 1]);
   });
 
 // «What visitors see now»: its marks wrap inside a phone's width, in Italian, whose words are longer (#260, point 2).

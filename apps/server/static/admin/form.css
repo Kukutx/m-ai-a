@@ -197,7 +197,8 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
    any error under it. The links stay one row each under column headings only where each text field gets 200 px or more
    (57rem, GitHub's and Stripe's repeating rows); narrower (a laptop, a tablet, a phone, a larger text size) each link
    becomes a block with a label over each field (GOV.UK's «add another»): two fields a line, Label and Address with «×»
-   at the end, then Description and Icon; one a line on a phone. In rem, so they follow the text size. */
+   at the end, then Description and Icon, while each text field keeps about 195 px («Prenota un appuntamento» whole); one a
+   line below 28rem (a phone, an upright iPad). In rem, so they follow the text size. */
 .link-box,.link-rows{container-type:inline-size}
 .link-box{display:grid;gap:8px}
 .link-cell{display:grid;gap:5px;min-width:0;align-content:start}
@@ -214,7 +215,7 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
   .link-row>.link-cell{grid-template-rows:subgrid;grid-row-end:span 3}
   .link-label{grid-area:1/1}.link-url{grid-area:1/2}.link-desc{grid-area:4/1}.link-icon{grid-area:4/2}.link-row>.link-remove{grid-area:1/3/span 3}
 }
-@container (max-width:26rem){
+@container (max-width:28rem){
   .link-row{grid-template-columns:minmax(0,1fr) auto}
   .link-label{grid-area:1/1}.link-row>.link-remove{grid-area:1/2/span 3}.link-url,.link-desc,.link-icon{grid-area:auto/1/auto/-1}
 }
