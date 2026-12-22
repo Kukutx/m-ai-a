@@ -323,7 +323,8 @@ export const PublicWidgetConfig = z.object({
     storage: WidgetStorage.optional(),
     /**
      * With `storage: "session"` (1.0.49): the visitor may keep a conversation on their device for `keepDays` days from
-     * when they choose it (localStorage), so it reopens after the browser is closed. Absent before 1.0.49 = false.
+     * when they choose it (localStorage), so it reopens after the browser is closed. One at a time; since 1.0.56 each
+     * conversation has an anonymous id of its own, which the server closes to it before it is kept. Absent before 1.0.49 = false.
      */
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),

@@ -163,7 +163,7 @@ const addDays = (ms: number, days: number) => {
 interface Kept extends Held {
   t: number;
   u: number;
-  /** 2: the server closed the anonymous id to conversation `c` (close-identity); absent before 1.0.56 with the close question off. */
+  /** 2: the server closed the anonymous id to conversation `c` (close-identity); absent: an earlier version's record (restoreKept). */
   v?: number;
 }
 
@@ -774,9 +774,9 @@ export class Client {
   /**
    * After the config: the kept conversation past its days goes, as does any while keeping is off (the setting, or another
    * storage). A tab with nothing of its own yet takes it up: its anonymous id and identity, so the session reads it again.
-   * A record written before 1.0.56 with the close question off, whose id the server has not closed: the one kept last is
-   * closed now, and stays for the days it was kept for, where its id owns that conversation alone; the others go (one is
-   * kept at a time). When the server cannot tell now, it is looked at again on the next page.
+   * An earlier version's record, without the server's closure: the one kept last is closed now, and stays for the days it
+   * was kept for, where its id owns that conversation alone; the others go (one is kept at a time). When the server cannot
+   * tell now, it is looked at again on the next page.
    */
   private async restoreKept() {
     const last = this.kept(true).pop();

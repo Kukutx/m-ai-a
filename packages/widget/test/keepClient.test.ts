@@ -131,7 +131,7 @@ async function tab(features: object = KEEP, id: string | null = "conv_1", storag
 }
 
 const kept = () => JSON.parse(local.getItem(KEY("kept")) ?? "null") as { c: string; a: string; w: string; t: number; u: number; v?: number }[] | null;
-/** A kept record as the widget writes it, kept at `t` for 7 days; `v` undefined: as before 1.0.56 with the question off. */
+/** A kept record as the widget writes it, kept at `t` for 7 days; `v` undefined: an earlier version's, without the closure. */
 const record = (c: string, t = Date.now(), a = ANON, v?: number) => ({ c, a, w: whoOf(a), t, u: t + 7 * DAY, ...(v ? { v } : {}) });
 
 describe("conversations kept on this device", () => {
@@ -446,7 +446,7 @@ describe("conversations kept on this device", () => {
     expect(only.get("conversation")).toBeNull();
   });
 
-  describe("a record from before 1.0.56, its id not closed by the server", () => {
+  describe("an earlier version's record, without the server's closure", () => {
     const old = (...list: object[]) => local.setItem(KEY("kept"), JSON.stringify(list));
 
     it("its id has that conversation only: closed now, and kept until the day it said", async () => {
