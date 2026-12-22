@@ -10,7 +10,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import type { SendResult } from "../src/channels/adapter.js";
 import { adapterOf } from "../src/channels/adapters/index.js";
 import { simulatorLog } from "../src/channels/adapters/simulator.js";
-import { ChannelService, saysNo } from "../src/channels/core.js";
+import { ChannelService, isEraseWord, isExportWord, isStopWord, saysNo } from "../src/channels/core.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
@@ -66,6 +66,46 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false> | T | 
   }
 }
 
+/** A no that names the deletion, after other words: what it is said in, and the words. */
+const DONT: [Language, string][] = [
+  ["en", "Please don\u2019t delete"],
+  ["en", "Wait, don't delete"],
+  ["it", "Per favore non cancellare"],
+  ["it", "Aspetta, non cancellare"],
+  ["es", "Por favor, no borrar"],
+  ["pt", "Por favor não apague"],
+  ["fr", "S'il vous plaît ne supprimez pas"],
+  ["ro", "Vă rog nu ștergeți"],
+  ["sl", "Prosim ne brišite"],
+  ["sq", "Ju lutem mos fshini"],
+  ["uk", "Будь ласка, не видаляйте"],
+  ["ar", "من فضلك لا تحذف"],
+  ["zh", "请不要删除"],
+  ["zh", "先别删"],
+  ["ja", "お願いします、消さないで"],
+];
+/** The opposite: words of a deletion that is wanted, one plain «delete everything» in each language among them. */
+const DO: [Language, string][] = [
+  ["de", "Bitte alles löschen"],
+  ["ja", "消してください"],
+  ["zh", "请删除"],
+  ["es", "Por favor, borrar todo"],
+  ["en", "I cannot delete it myself, please do"],
+  ["it", "Cancella tutto"],
+  ["en", "Delete everything"],
+  ["de", "Alles löschen"],
+  ["fr", "Supprimez tout"],
+  ["es", "Borra todo"],
+  ["pt", "Apague tudo"],
+  ["ro", "Șterge tot"],
+  ["sl", "Izbriši vse"],
+  ["sq", "Fshi gjithçka"],
+  ["uk", "Видаліть усе"],
+  ["ja", "全部削除してください"],
+  ["zh", "全部删除"],
+  ["ar", "احذف كل شيء"],
+];
+
 describe("a no to the question whether to erase", () => {
   /** In each language: what is a no, and what is not. */
   const SAID: Record<Language, [no: string[], other: string[]]> = {
@@ -90,6 +130,22 @@ describe("a no to the question whether to erase", () => {
     for (const text of [eraseYes, ...other, "", "2", "OK"]) expect(saysNo(text, lang), text).toBeNull();
     // Alone it is a no whatever language the chat is thought to be in.
     for (const l of LANGUAGES) expect(saysNo(no[0]!, l), l).toEqual({ more: false });
+  });
+  it("counts anywhere in the message when it names the deletion, whatever language the chat is thought to be in", () => {
+    for (const [, text] of DONT) for (const l of LANGUAGES) expect(saysNo(text, l), `${text} (${l})`).toEqual({ more: false });
+    for (const [, text] of DO) for (const l of LANGUAGES) expect(saysNo(text, l), `${text} (${l})`).toBeNull();
+    // Written without accents or apostrophes; and with a question of its own.
+    for (const text of ["please dont delete", "va rog nu stergeti", "por favor nao apague", "I don\u2019t want to delete them"]) expect(saysNo(text, "de"), text).toEqual({ more: false });
+    expect(saysNo("Wait, don't delete: when is the office open?", "en")).toEqual({ more: true });
+    // Every wording of every language's list.
+    for (const l of LANGUAGES) for (const w of messages(l).channel.more.dontErase) expect(saysNo(`OK, ${w}!`, "en"), `${w} (${l})`).toEqual({ more: false });
+  });
+  it("is no part of a command or of the option that erases, in any language", () => {
+    for (const l of LANGUAGES) {
+      const { stopWords, more } = messages(l).channel;
+      for (const text of [...stopWords, ...more.exportWords, ...more.eraseWords, more.eraseYes]) for (const chat of LANGUAGES) expect(saysNo(text, chat), `${text} (${l}, in ${chat})`).toBeNull();
+      for (const text of [...more.noWords, ...more.dontErase]) expect([isStopWord(text), isExportWord(text), isEraseWord(text)], text).toEqual([false, false, false]);
+    }
   });
   it("is also a sentence that begins with it, where no and not are one word", () => {
     const thanks: Partial<Record<Language, string>> = {
@@ -1635,6 +1691,19 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     } finally {
       delete adapter.pressesUntimed;
     }
+  }, 120_000);
+
+  it("keeps a person's data when a message after the Yes asks anywhere not to delete them, and erases them otherwise", async () => {
+    const w = await channelWidget("Second thoughts desk", { dataCommands: true });
+    const said = [...DONT.map(([, text]) => ({ text, keeps: true })), ...DO.map(([, text]) => ({ text, keeps: false }))].map((x, i) => ({ ...x, address: `+3912${10 + i}` }));
+    const one = async ({ text, keeps, address }: (typeof said)[number]) => {
+      const { t, yes } = await askToErase(w, address);
+      await play(w, [msg(address, yes, { kind: "choice", ...ago(2) }), msg(address, text, ago(1))]);
+      await waitFor(() => sentTo(w, address).length > 2, 10_000, `a line after ${text}`);
+      expect([sentTo(w, address)[2], await conversationsOf(t.id), await erasuresOf(t.id)], text).toEqual(keeps ? [T.more.eraseKept, 1, 0] : [T.more.erased, 0, 1]);
+    };
+    // A few chats at a time.
+    for (let i = 0; i < said.length; i += 4) await Promise.all(said.slice(i, i + 4).map(one));
   }, 120_000);
 
   it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
