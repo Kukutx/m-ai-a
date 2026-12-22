@@ -656,7 +656,7 @@ describe("focus", () => {
   });
 
   /** A question whose answer streams until the test ends it: `push` writes the next event. */
-  function streaming(route?: Route) {
+  function streaming(route?: Route, opts: Json = {}) {
     const s: { push?: (type: string, data: Json) => void; end?: () => void } = {};
     const w = mount(undefined, {}, (path, method, body, init) => {
       if (path !== "/v1/runs/run_1/events") return route?.(path, method, body, init);
@@ -669,7 +669,7 @@ describe("focus", () => {
         },
       });
       return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
-    });
+    }, opts);
     return { w, s };
   }
 
@@ -889,6 +889,57 @@ describe("focus", () => {
     return { w, allow: allow!, deny: deny! };
   }
   const decided = (w: ReturnType<typeof mount>) => w.sent.filter((r) => r.path === "/v1/runs/run_1/tool-results").map((r) => r.body);
+
+  /** The confirmation card's rows for these arguments, for a visitor in the widget's language or `locale`. */
+  const cardRows = async (input: Json, labels: Record<string, string> | undefined, opts: Json = {}) => {
+    const { w, s } = streaming(undefined, opts);
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("tool.input_required", { callId: "c1", name: "book_slot", title: "Prenota l'appuntamento", kind: "confirmation", input, ...(labels ? { labels } : {}), timeoutMs: 60000 });
+    await until(() => w.$(".ga-confirm"));
+    const rows = [...w.$$(".ga-confirm dt")].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
+    w.handle.destroy();
+    return rows;
+  };
+
+  it("names each argument as the tool's schema titles it, with yes and no in the visitor's language (1.0.55)", async () => {
+    const rows = await cardRows(
+      { officeID: "A-3", urgent: true, reminder: false, days: ["lun", "mar"], note: "", phone: null, extra: { a: 1 }, constructor: "x", people: ["Rossi, Mario", "Bianchi, Anna"], slots: [1, null, 2] },
+      { officeID: "Ufficio (ID)", urgent: "Urgente" },
+    );
+    // Titles as written (case kept); names without a title as they are; an empty value as a dash, so a field to be
+    // emptied shows; a list's items apart by a middle dot, which a comma inside one does not blur, its empty items kept.
+    expect(rows).toEqual([
+      ["Ufficio (ID)", "A-3"],
+      ["Urgente", "S\u00ec"],
+      ["reminder", "No"],
+      ["days", "lun \u00b7 mar"],
+      ["note", "\u2014"],
+      ["phone", "\u2014"],
+      ["extra", '{"a":1}'],
+      ["constructor", "x"],
+      ["people", "Rossi, Mario \u00b7 Bianchi, Anna"],
+      ["slots", "1 \u00b7 \u2014 \u00b7 2"],
+    ]);
+  });
+
+  it("shows an empty list as a dash too, as an empty text: a list to be emptied shows", async () => {
+    expect(await cardRows({ id: 12, tags: [] }, undefined)).toEqual([
+      ["id", "12"],
+      ["tags", "\u2014"],
+    ]);
+  });
+
+  it("says yes and no as values, not as the answers to the feedback question (Chinese: shi and fou, not you and meiyou)", async () => {
+    expect(await cardRows({ urgent: true, reminder: false }, undefined, { locale: "zh" })).toEqual([
+      ["urgent", "\u662f"],
+      ["reminder", "\u5426"],
+    ]);
+    expect(STRINGS.zh.yes).toBe("\u6709");
+  });
 
   for (const [name, which, approved] of [["Allow", "allow", true], ["Don't allow", "deny", false]] as const) {
     it(`${name} from the keyboard: the card goes away and the focus moves on to the input box, the page not scrolled`, async () => {
@@ -1509,6 +1560,89 @@ describe("texts in more than one language (1.0.43)", () => {
     await until(() => w.$(".ga-suggestion"));
     expect(w.$(".ga-panel")!.lang).toBe("de");
     expect(languageFiles(w)).toEqual([]);
+  });
+
+  /** Versions in Chinese and English, for an assistant in the polite form: Chinese has its 您 texts (zh.formal.json). */
+  const politeZh = () =>
+    versions({ mainLocale: "zh", languages: { zh: { name: "中文" }, en: { name: "English" } }, assistant: { ...(config().assistant as Json), address: "formal" } });
+  const ZH_POLITE = "输入您的问题…";
+
+  it("an assistant in the polite form (1.0.47): the interface in that form, from its own file; the page's wording still wins", async () => {
+    const w = mount(undefined, {}, politeZh(), { locale: "zh" });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(placeholder(w)).toBe(ZH_POLITE);
+    expect(placeholder(w)).not.toBe(STRINGS.zh.placeholder);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/zh.formal.json"]);
+    // English has one form: its texts are in the chat UI.
+    menu(w).click();
+    radios(w)[1]!.click();
+    await until(() => placeholder(w) === STRINGS.en.placeholder);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/zh.formal.json"]);
+    w.handle.destroy();
+    const own = mount(undefined, {}, politeZh(), { locale: "zh", strings: { placeholder: "您的问题" } });
+    own.handle.open();
+    await until(() => own.$(".ga-suggestion"));
+    expect(placeholder(own)).toBe("您的问题");
+  });
+
+  it("Italian in the polite form (1.0.55): the usual Italian texts, which address nobody, never «Lei»", async () => {
+    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
+    const w = mount(undefined, {}, formal, { locale: "it" });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    await until(() => languageFiles(w).length > 0);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    expect(placeholder(w)).toBe(IT.placeholder);
+    expect(placeholder(w)).not.toBe("Scriva la sua domanda…");
+  });
+
+  it("texts the loader fetched before it knew the form: the assistant's form shows once the settings say it, on screen at once", async () => {
+    const w = mount(undefined, {}, politeZh(), { locale: "zh", prefetched: ["zh", STRINGS.zh] });
+    w.handle.open();
+    expect(placeholder(w)).toBe(STRINGS.zh.placeholder);
+    await until(() => placeholder(w) === ZH_POLITE);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/zh.formal.json"]);
+    w.handle.destroy();
+    // A language without texts of its own in that form: its usual texts, from a file that is there.
+    const de = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), defaultLocale: "de", assistant: { ...(config().assistant as Json), address: "formal" } }) : undefined), { locale: "de" });
+    de.handle.open();
+    await until(() => de.$(".ga-suggestion"));
+    expect(placeholder(de)).toBe(STRINGS.de.placeholder);
+    expect(languageFiles(de)).toEqual(["/widget/i18n/de.formal.json"]);
+  });
+
+  it("the polite form's file cannot be read: the language's usual texts, not English", async () => {
+    const polite = politeZh();
+    const blocked = (path: string) => (path === "/widget/i18n/zh.formal.json" ? json({ error: { code: "not_found", message: "no" } }, 404) : polite(path));
+    // The loader fetched the usual texts already.
+    const w = mount(undefined, {}, blocked, { locale: "zh", prefetched: ["zh", STRINGS.zh] });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    await until(() => languageFiles(w).length > 0);
+    expect(placeholder(w)).toBe(STRINGS.zh.placeholder);
+    expect(w.$(".ga-panel")!.lang).toBe("zh");
+    w.handle.destroy();
+    // Nothing fetched before: the usual file is read instead.
+    const fresh = mount(undefined, {}, blocked, { locale: "zh" });
+    fresh.handle.open();
+    await until(() => fresh.$(".ga-suggestion"));
+    await until(() => languageFiles(fresh).length > 1);
+    expect(languageFiles(fresh)).toEqual(["/widget/i18n/zh.formal.json", "/widget/i18n/zh.json"]);
+    expect(placeholder(fresh)).toBe(STRINGS.zh.placeholder);
+  });
+
+  it("answer languages set (1.0.47): the interface stays in them, also when data-locale or the page names another", async () => {
+    document.documentElement.lang = "en";
+    // As the server sends it in list mode: texts only in the listed languages.
+    const listed = versions({ texts: {}, languages: { it: { name: "Italiano" } }, answerLanguages: ["it"] });
+    const w = mount(undefined, {}, listed, { locale: "en" });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(placeholder(w)).toBe(IT.placeholder);
+    expect(w.$(".ga-panel")!.lang).toBe("it");
+    menu(w).click();
+    expect(radios(w)).toEqual([]);
   });
 
   it("a language file that cannot be read: the interface in English, the texts of the language chosen", async () => {

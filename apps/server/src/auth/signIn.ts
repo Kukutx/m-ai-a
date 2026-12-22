@@ -34,6 +34,7 @@ import { randomToken } from "../lib/ids.js";
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
+import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
 import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
@@ -518,8 +519,10 @@ export class SignIns {
         WHERE id = ${account.id} AND (${sql(column)} IS NULL OR ${sql(column)} < now() - make_interval(secs => ${NOTICE_EVERY_SECONDS}))
         RETURNING email`;
       if (!r) return;
+      const at = new Date();
+      const zone = await teamTimeZone(sql, account.tenant_id);
       const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, !!this.s.cfg.PLATFORM_ADMIN_TOKEN);
-      const text = mailText({ kind, organisation, email: r.email, at: new Date(), address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
+      const text = mailText({ kind, organisation, email: r.email, at, zone, address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
       await trySend(mailer, log, kind, { to: r.email, ...text });
     });
   }

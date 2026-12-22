@@ -129,14 +129,14 @@ export function foldWidth(text: string): number {
 }
 
 export class Composer {
-  /** What syncNotice last drew. */
-  private noticeShown = "";
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
   /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
   private rtl = false;
+  /** What the footer notice was last drawn from (syncNotice). */
+  private noticeKey = "";
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -335,23 +335,25 @@ export class Composer {
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
    * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
-   * answers; the notice comes back when the assistant does (1.0.54). In full on the start screen and until the first
-   * answer is complete; then CSS folds the widget's own notice, where longer than a line (FOLD_CHARS), into one short
-   * line (1.0.55): «AI answers: check them · Privacy notice», whose press shows the full text again, with the focus on
-   * it. A notice the site wrote in the console is never folded (it may be one it must show).
+   * answers, in the widget's own words when it has them (`theme.humanNotice`, 1.0.55); the notice comes back when the
+   * assistant does (1.0.54). In full on the start screen and until the first answer is complete; then CSS folds the
+   * widget's own notice, where longer than a line (FOLD_CHARS), into one short line (1.0.55): «AI answers: check them ·
+   * Privacy notice», whose press shows the full text again, with the focus on it. A notice the site wrote in the console
+   * is never folded (it may be one it must show).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
     const person = this.d.chat.human.mode === "human";
-    // Not set in the console: the widget's own notice, in the visitor's language.
+    // Not set in the console: the widget's own line or notice, in the visitor's language.
     const set = cfg?.assistant.disclaimer?.trim() || "";
-    const text = person ? t.personFooter : set || (cfg ? t.disclaimerDefault : "");
+    const text = person ? cfg?.theme?.humanNotice?.trim() || t.personFooter : set || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     const d = this.disclaimer;
-    // The same notice again (each event of the conversation looks): as it is, opened or not, the focus where it was.
-    const shown = `${person}\n${text}\n${privacy ?? ""}\n${t.disclaimerShort}\n${t.privacy}`;
-    if (shown === this.noticeShown) return;
-    this.noticeShown = shown;
+    // Unchanged, nothing is redrawn: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
+    // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
+    const key = [person, text, privacy, t.privacy, t.newTab, t.disclaimerShort].join("\n");
+    if (key === this.noticeKey) return;
+    this.noticeKey = key;
     d.classList.remove("ga-full");
     // Only the widget's own AI notice (none set, or the stock text saved as it is), longer than a line: a text the site
     // wrote stays whole, a line already stays as it is, and so does the line that a person answers.

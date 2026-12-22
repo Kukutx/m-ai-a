@@ -84,9 +84,15 @@ export interface Strings {
   answerReady: string;
   poweredBy: string;
   talkToHuman: string;
+  /** The start screen's card while nobody can answer (1.0.55): a tap leaves a request for the team, or shows only the office's contacts. */
+  teamLeave: string;
+  teamContacts: string;
   approvalNeeded: string;
   allow: string;
   deny: string;
+  /** A yes-or-no value of an action the visitor is asked to allow (not the answers to the feedback question). */
+  valueYes: string;
+  valueNo: string;
   declined: string;
   approved: string;
   related: string;

@@ -28,7 +28,7 @@ import { errorText } from "./format.js";
 import { webUrl } from "./links.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
-import { StringsStore } from "./i18n/load.js";
+import { answerShips, StringsStore, textsFile } from "./i18n/load.js";
 import type { Locale } from "./i18n/index.js";
 import type { Strings } from "./i18n/types.js";
 import { localized } from "./i18n/versions.js";
@@ -54,6 +54,7 @@ import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
 import { fitViewport, watchRoom } from "./viewport-fit.js";
+import { syncTeamRows } from "./views/availability.js";
 import { endRow, lookAgainIn, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
@@ -106,6 +107,8 @@ class App {
   private readonly nav = new Nav();
   private readonly chat: ChatController;
   private opened = false;
+  /** The start screen's team row read again (teamClock). */
+  private teamTimer?: ReturnType<typeof setTimeout>;
   private expanded = false;
   private built = false;
   private configPromise: Promise<void> | null = null;
@@ -141,6 +144,8 @@ class App {
   private readonly langs: StringsStore;
   /** The language in use (shared.ts chooseLanguage), a code the widget ships. */
   private lang = "en";
+  /** The form of address of the texts in use: "", or the assistant's when not the usual one (".formal", ".informal"). */
+  private form = "";
   /** The visitor's choice from the menu on this page (also kept in the browser: "lang"). */
   private choice: string | null = null;
   /** Replies not seen yet, in the tab's title (1.0.55). */
@@ -252,6 +257,7 @@ class App {
     const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage, o.preset));
     this.langs = new StringsStore(`${HOME ?? `${o.apiBase}/widget/`}i18n/`);
     // The language the loader chose with the settings, its texts fetched meanwhile; else the page's, until the settings arrive.
+    // Those are in the language's usual form of address: the assistant's own form, when the settings say another, follows.
     const [first, data] = ctx.strings ?? [chooseLanguage(o.locale, undefined, null, ships)];
     this.langs.put(first, data);
     const t = this.langs.now(first);
@@ -283,14 +289,23 @@ class App {
     return languages(this.ctx.options.locale, this.raw?.defaultLocale).find((l): l is string => !!l?.trim())?.trim();
   }
 
-  /** The languages the visitor can choose (one or none: no choice). */
+  /** The languages the visitor can choose (one or none: no choice), among the answer languages when they are set. */
   private offered(): string[] {
-    return offeredLanguages(this.raw ?? {}, ships);
+    return offeredLanguages(this.raw ?? {}, answerShips(this.raw?.answerLanguages, ships));
   }
 
-  /** The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts). */
+  /**
+   * The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts), among
+   * the answer languages when they are set; English when none of them ships.
+   */
   private language(): string {
-    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), ships);
+    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), answerShips(this.raw?.answerLanguages, ships)) || "en";
+  }
+
+  /** The assistant's form of address when not the usual one, as the texts' files name it (".formal"); "" otherwise. */
+  private addressed(): string {
+    const a = this.raw?.assistant.address;
+    return a ? `.${a}` : "";
   }
 
   /** The visitor's own choice from the menu, while it is one of the languages offered. */
@@ -306,10 +321,14 @@ class App {
    */
   private async relang(draw: boolean): Promise<void> {
     const lang = this.language();
-    const t = await this.langs.get(lang);
+    const form = this.addressed();
+    const file = textsFile(lang, form);
+    // The form's file not read (blocked, slow): the language's usual texts, which the loader has often fetched already.
+    const t = (await this.langs.get(file)) ?? (file !== lang ? await this.langs.get(lang) : null);
     // Chosen again meanwhile: the later call applies its own.
-    if (lang !== this.language()) return;
+    if (lang !== this.language() || form !== this.addressed()) return;
     this.lang = lang;
+    this.form = form;
     // The button's name and the host's language follow (the loader set them in the language it chose).
     this.ctx.host.lang = lang;
     this.ctx.launcher?.setAttribute("data-ga-name", LAUNCHER_TEXTS[lang as Locale][0]);
@@ -397,6 +416,9 @@ class App {
       window.removeEventListener("pagehide", this.onPageHide);
       window.removeEventListener("resize", this.fitMenu);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // Closed for good: a read still on its way arms no clock on the widget taken off the page (teamClock).
+      this.opened = false;
+      clearTimeout(this.teamTimer);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
       this.mediaFull?.removeEventListener?.("change", this.onFull);
@@ -582,8 +604,10 @@ class App {
         delete this.env.answers;
         // The widget's storage setting (session or local) applies from here: the conversation is read again.
         this.chat.reread();
-        // Its texts and the session in the language for the visitor (the settings may now decide it).
-        await this.relang(false);
+        // Its texts and the session in the language for the visitor (the settings may now decide it), in the
+        // assistant's form of address; a form changed since the panel was drawn shows at once.
+        const form = this.form;
+        await this.relang(this.built && form !== this.addressed());
         if (this.built) this.applyConfig();
       });
   }
@@ -602,6 +626,7 @@ class App {
     // Desktop opens from the visitor take focus into the view (see focusView).
     const desktop = !this.ctx.options.inline && !auto && !this.mediaFull?.matches && !this.mediaCoarse?.matches;
     this.opened = true;
+    this.teamClock();
     chat.human.look(!document.hidden);
     // The host page may have changed its colours since the last time.
     this.applyTheme();
@@ -735,6 +760,7 @@ class App {
   private close() {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
+    clearTimeout(this.teamTimer);
     this.resumed = false;
     this.gateSeq++;
     this.decided();
@@ -806,6 +832,8 @@ class App {
     if (!this.opened) return;
     if (!document.hidden) this.note.clear();
     this.chat.human.look(!document.hidden);
+    // Back on the page: the start screen's team row read again at once; hidden, it is not read.
+    this.teamClock(true);
     // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
     if (document.hidden) this.markActive(false);
   };
@@ -1171,6 +1199,8 @@ class App {
         if (still) void chat.load(id);
         else this.syncPrevious();
       },
+      askPerson: () => void this.requestHandoff(),
+      personAsked: () => chat.human.pending || chat.human.mode === "human",
     });
     this.list = new MessageView(body, {
       env,
@@ -1547,6 +1577,19 @@ class App {
     this.syncLauncher();
   }
 
+  /**
+   * While the panel is open on a visible page with operator hours and nothing asked (1.0.55): the settings read again at
+   * the next whole minute (`now`: at once), whatever the view, so the start screen's row and the person button follow who
+   * is online and their times and days stay right; midnight and the hours' opening and closing fall on a whole minute in
+   * any time zone. Closed, hidden or asked: nothing is read.
+   */
+  private teamClock(now = false) {
+    clearTimeout(this.teamTimer);
+    const { human } = this.chat;
+    const shown = () => this.opened && !document.hidden && !human.pending && human.mode !== "human" && !!availability(this.env);
+    if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
+  }
+
   /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
@@ -1565,6 +1608,9 @@ class App {
       this.handoffBtn.setAttribute("aria-disabled", "true");
       this.failed?.remove();
     } else this.handoffBtn.removeAttribute("aria-disabled");
+    // The start screen's row says the same (1.0.55), from the settings last read.
+    syncTeamRows(this.body, this.env, requested);
+    this.teamClock();
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();

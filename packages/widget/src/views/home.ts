@@ -4,6 +4,7 @@ import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
 import { plainText } from "../markdown.js";
 import { quotesNow, tabsOn, type Env } from "../state.js";
+import { teamRow } from "./availability.js";
 import { searchForm } from "./help.js";
 
 /** How long after the start screen is drawn a picture that fails is still unseen (the panel opens in .18 s), in ms. */
@@ -22,6 +23,10 @@ export interface HomeDeps {
   previous(): string | null;
   /** Back to it, as History opens it. */
   openPrevious(id: string): void;
+  /** Asks for a person, as the header's person button (1.0.55: the start screen's row with whether someone answers now). */
+  askPerson(): void;
+  /** A request for a person is open, or a person answers: the start screen has no row of the team's state then. */
+  personAsked(): boolean;
 }
 
 /**
@@ -50,8 +55,8 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   // An announcement (service status, holiday hours…) comes first, so nobody asks about it in vain.
   const notice = full ? noticeCard(env) : null;
   if (notice) box.appendChild(notice);
-  // Whether someone from the team answers now (operator hours) is the header's person button: its dot, and its name and
-  // tooltip with the text (1.0.50: no line here too, it repeated the button).
+  // Whether someone from the team answers now (operator hours): the header's person button has its dot, and the start
+  // screen the way to a person with its state in words (1.0.55; views/availability.ts), under the greeting.
   const greeting = cfg?.assistant.greeting ?? "";
   const intro = theme?.intro?.trim();
   if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
@@ -79,6 +84,10 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     back.addEventListener("click", () => d.openPrevious(prev));
     box.appendChild(back);
   }
+  // On Home (tabs) after the way into the chat, else under the greeting: read before the questions. With tabs, an empty
+  // chat leaves it to Home, as the notice.
+  const team = full ? teamRow(env, d.personAsked(), () => d.askPerson()) : null;
+  if (team && !home) box.appendChild(team);
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
     const ask = h(
@@ -89,6 +98,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     );
     ask.addEventListener("click", () => d.showChat());
     box.appendChild(ask);
+    if (team) box.appendChild(team);
     box.appendChild(
       searchForm(t, "", (q) => {
         if (q) d.search(q);

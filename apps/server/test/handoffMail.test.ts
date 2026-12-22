@@ -19,7 +19,7 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { eventOf, GAP_SECONDS, GATHER_SECONDS, mailWaiting, requestLink } from "../src/runs/handoffMail.js";
-import { noticeMail } from "../src/runs/handoffMailTexts.js";
+import { noticeMail, testMail } from "../src/runs/handoffMailTexts.js";
 import { createServices } from "../src/services.js";
 import { TestMailer } from "./fixtures/consoleApp.js";
 
@@ -70,6 +70,15 @@ describe("e-mail to the office: rules and texts (no database)", () => {
     const two = noticeMail({ organisation: "Ufficio", items: [items[0]!, { ...items[0]!, kind: "contact" }], timeZone: null }, "it");
     expect(two.subject).toBe("Ufficio: 2 richieste di un operatore");
     expect(two.text).toContain("Lasciato alle");
+  });
+
+  it("a wait is mailed while nobody who answers is online and available: the texts say so, not that the console is closed (1.0.55)", () => {
+    const items = [{ kind: "waiting" as const, channel: "Sportello", at: new Date("2026-12-17T09:02:00Z"), link: requestLink(BASE, "conv_1") }];
+    const said = (["it", "en", "zh"] as const).map((l) => [noticeMail({ organisation: "Ufficio", items, timeZone: null }, l).text, testMail("Ufficio", l).text].join("\n"));
+    expect(said[0]).toContain("nessuno che può rispondere è collegato e disponibile");
+    expect(said[1]).toContain("nobody who answers is online and available");
+    expect(said[2]).toContain("没有能回复的人在线并可用");
+    for (const text of said) expect(text).not.toMatch(/console aperta|console open|打开控制台/);
   });
 });
 

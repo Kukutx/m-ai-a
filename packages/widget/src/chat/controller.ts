@@ -1138,7 +1138,7 @@ export class ChatController {
           }
         } else {
           vm.tools.push({ callId: e.data.callId, title: e.data.title, state: "waiting" });
-          vm.confirm = { runId: e.runId, callId: e.data.callId, title: e.data.title, input: e.data.input, busy: false };
+          vm.confirm = { runId: e.runId, callId: e.data.callId, title: e.data.title, input: e.data.input, labels: e.data.labels, busy: false };
           if (!replay) view.announce(`${this.d.env.t.approvalNeeded} ${e.data.title}`);
         }
         break;
