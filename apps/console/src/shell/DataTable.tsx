@@ -2,8 +2,8 @@
  * Rows of facts, by the room they have: the width of the table's own box (a container query), not the screen's, so the
  * side menu, a dialog and the text size all count.
  *
- * - From 32rem, a table. The columns that do not fit beside the name stand on one line under it instead (the ones not
- *   marked `glance` first), so no table scrolls sideways and no row becomes a tall card on a tablet.
+ * - From 32rem, a table. The columns that do not fit beside the name stand in a line under the row instead, as wide as the
+ *   table (the ones not marked `glance` first), so no table scrolls sideways and no row becomes a tall card on a tablet.
  * - Below, on a phone, a list: each row says its name and the one or two values people look for (`glance`), and a tap
  *   anywhere on that head opens the others under it, as the classic console's lists (static/admin/lib/foldRows.js). A row
  *   whose values all show, or with only one, has nothing to open.
@@ -39,6 +39,8 @@ export interface Column<T> {
 
 /** Without a heading in sight, a corner column's cells end where the row does. */
 const CORNER = "w-px text-end";
+/** Where a value has a line of its own, under its row or on a phone, a long badge wraps instead of leaving its card. */
+const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:whitespace-normal";
 
 /**
  * How many columns do not fit beside the name, and in a `fill` table the room to add after each column (px), measured
@@ -99,25 +101,12 @@ export function DataTable<T>({
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));
   const short = (c: Column<T>) => c !== first && !c.stack;
-  /** A cell's content: short ones on one line; the name and `stack` ones wrap from a reading width. */
+  /** A cell's content: short ones on one line; the name and `stack` ones wrap from a reading width, and never narrower
+   *  than a few words (rather a column less beside the name). */
   const content = (c: Column<T>, r: T) => {
     if (short(c)) return <div className="whitespace-nowrap">{c.cell(r)}</div>;
-    if (c !== first) return <div className="max-w-96 @max-4xl/rows:min-w-28">{c.cell(r)}</div>;
-    return (
-      <div className={cn("@max-4xl/rows:min-w-56", fill ? "max-w-4xl" : "max-w-96")}>
-        {c.cell(r)}
-        {moved.size ? (
-          <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {facts.filter((f) => moved.has(f)).map((f) => (
-              <div key={f.head} className="flex min-w-0 gap-1.5">
-                <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
-                <dd className="min-w-0">{f.cell(r)}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-      </div>
-    );
+    if (c !== first) return <div className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96")}>{c.cell(r)}</div>;
+    return <div className={fill ? "max-w-4xl min-w-56" : "max-w-96 @max-4xl/rows:min-w-56 @4xl/rows:w-max"}>{c.cell(r)}</div>;
   };
   return (
     <div ref={box} className="@container/rows text-card-foreground tabular-nums">
@@ -144,13 +133,30 @@ export function DataTable<T>({
             </TableHeader>
             <TableBody>
               {rows.map((r) => (
-                <TableRow key={rowKey(r)}>
-                  {beside.map((c) => (
-                    <TableCell key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
-                      {content(c, r)}
-                    </TableCell>
-                  ))}
-                </TableRow>
+                <React.Fragment key={rowKey(r)}>
+                  <TableRow className={cn(moved.size && "border-0 has-[+tr:hover]:bg-muted/50")}>
+                    {beside.map((c) => (
+                      <TableCell key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
+                        {content(c, r)}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                  {moved.size ? (
+                    <TableRow className="[tr:hover+&]:bg-muted/50">
+                      <TableCell colSpan={beside.length} className="pt-0">
+                        {/* Its own words never widen the columns above it (contain). */}
+                        <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
+                          {facts.filter((f) => moved.has(f)).map((f) => (
+                            <div key={f.head} className="flex min-w-0 gap-1.5">
+                              <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
+                              <dd className="min-w-0">{f.cell(r)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </React.Fragment>
               ))}
             </TableBody>
           </Table>
@@ -181,8 +187,9 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
   const [open, setOpen] = React.useState(false);
   const inside = facts.filter((c) => !c.glance || typeof c.glance === "function");
   const folds = facts.length > 1 && inside.length > 0;
-  // With nothing to open, a value shows whole.
+  // With nothing to open, a value shows whole; once open, what stood for a value makes room for the value itself.
   const glances = [...facts, first]
+    .filter((c) => !open || typeof c.glance !== "function")
     .map((c) => ({ c, node: glanceOf(folds || c === first || typeof c.glance !== "function" ? c : { ...c, glance: true }, row) }))
     .filter(({ node }) => node !== null && node !== undefined && node !== false);
   const shown = folds ? inside : facts.filter((c) => !c.glance);
@@ -206,7 +213,7 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
             {first.cell(row)}
           </div>
           {glances.length ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground [&_:is(a,button)]:relative [&_:is(a,button)]:z-10">
+            <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground [&_:is(a,button)]:relative [&_:is(a,button)]:z-10", WRAPS)}>
               {glances.map(({ c, node }) => (
                 <div key={c.head} className="min-w-0">
                   {node}
@@ -231,7 +238,7 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
       </div>
       {(folds && open) || (!folds && shown.length) ? (
         <div className={cn("px-4 pb-4", folds && "animate-in duration-150 fade-in motion-reduce:animate-none")}>
-          <dl className="flex flex-col gap-1.5 text-sm">
+          <dl className={cn("flex flex-col gap-1.5 text-sm", WRAPS)}>
             {/* Label left, value right; a long value moves under its label instead of squeezing it. */}
             {shown.map((c) => (
               <div key={c.head} className={c.stack ? "flex flex-col gap-1" : "flex flex-wrap justify-between gap-x-4"}>
