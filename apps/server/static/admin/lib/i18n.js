@@ -1,6 +1,8 @@
 // ------------------------------------------------------------------ language
 // English is written in the code; i18n/<lang>.json maps each English text to its translation.
 // Missing entries fall back to English, so a partial translation never breaks the console.
+import { fetchRead } from "./busy.js";
+
 export const LANGS = { en: "English", it: "Italiano", zh: "中文" };
 const LANG_KEY = "m-ai-a-admin-lang";
 /** The installation's language as /auth/brand last said it, so a later visit does not wait for it. */
@@ -21,7 +23,7 @@ const stored = (key) => {
 let brandRequest = null;
 /** GET /auth/brand (the sign-in page's look and the installation's language); the installation's language is remembered. */
 const requestBrand = () =>
-  fetch("/auth/brand", { cache: "no-cache" })
+  fetchRead("/auth/brand", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)
     .then((b) => {
@@ -56,7 +58,10 @@ export const LANG = await (async () => {
   const brand = await Promise.race([brandRequest, new Promise((r) => setTimeout(r, BRAND_WAIT_MS, null))]);
   return consoleLanguage(brand?.language) ?? "en";
 })();
-const CATALOG = LANG === "en" ? {} : await fetch(`./i18n/${LANG}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+// The build names each translation by its content and writes the names here (scripts/bundleConsole.mjs), each with the hash
+// by which fetch() refuses one cut on its way, so it is asked for again.
+const [CATALOG_FILE, integrity] = import.meta.catalogs?.[LANG] ?? [`i18n/${LANG}.json`];
+const CATALOG = LANG === "en" ? {} : await fetchRead(`./${CATALOG_FILE}`, { integrity }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 document.documentElement.lang = LANG;
 /** Translate an English UI text; {0}, {1}… are replaced by the arguments. */
 export function tx(text, ...args) {

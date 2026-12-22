@@ -3,7 +3,7 @@
 // nothing new, a redraw); a value typed and put back asks nothing either; a real edit still asks. A form saved in a
 // dialog asks nothing once the dialog closed. A service's secret is no sign-in: password managers are told not to fill
 // the person's login there.
-import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
+import { expect, fromSources, menuViews, openPage, signIn, test } from "./helpers.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
 /** The question before leaving: with Save when one form has the changes and can be saved from here (1.0.55), else without. */
@@ -136,6 +136,7 @@ test("a form in a dialog (a model to connect) closes without a question when not
 });
 
 test("a form in a dialog saved, then another page at once: nothing asks, though the closed dialog is still in the page", async ({ page }) => {
+  await fromSources(page);
   // The dialog leaves the page at its close event, which the browser fires a moment after it closes. Here that event is
   // held until the test lets it go, so the next page is opened in that moment.
   await page.addInitScript(() => {
