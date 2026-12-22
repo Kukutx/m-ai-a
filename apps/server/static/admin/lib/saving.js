@@ -150,6 +150,13 @@ function hide() {
   if (focused && cameFrom?.isConnected) cameFrom.focus();
   cameFrom = null;
 }
+/**
+ * The person goes to another page: a message of the page they leave goes with it, as «Saved.» would read as the next
+ * page's. One with a button names what it is about, and stays.
+ */
+export function leaveToast() {
+  if (host && !host.hidden && !host.querySelector(".toast-action")) hide();
+}
 /** The message shown now, if any (tests). */
 export const toastText = () => (host && !host.hidden ? (host.querySelector(".toast-text")?.textContent ?? "") : "");
 

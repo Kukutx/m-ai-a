@@ -167,6 +167,26 @@ test("the type of organization is saved as the other forms of Settings are, with
   await expect(toast(page)).toHaveText("Saved.");
 });
 
+test("a message goes with its page, not with the page's filters; one with a button stays", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "insights");
+  /** What the message says right after the address changes to `hash`. */
+  const after = (hash, action = false) =>
+    page.evaluate(async ([hash, action]) => {
+      const { toast, toastText } = await import("/admin/lib/saving.js");
+      toast("Saved.", action ? { action: { label: "See the answer", run: () => {} } } : {});
+      await new Promise((changed) => {
+        addEventListener("hashchange", () => setTimeout(changed), { once: true });
+        location.hash = hash;
+      });
+      return toastText();
+    }, [hash, action]);
+  expect(await after("#/insights?days=30")).toBe("Saved.");
+  expect(await after("#/hours")).toBe("");
+  await expect(shown(page)).toHaveAttribute("data-route", /^#\/hours/);
+  expect(await after("#/settings", true)).toBe("Saved.");
+});
+
 test("leaving a changed form offers Save: a refused save stays on the page with the reason, Save saves and leaves", async ({ page }) => {
   const before = await adminApi(page, "GET", "/settings");
   const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
@@ -209,6 +229,8 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     answer();
     await expect(wait).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    // Said on the next page: the message belongs to the save made on the way out.
+    await expect(toast(page)).toHaveText("Saved.");
     await expect(page).toHaveURL(/#\/overview$/);
     expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
   } finally {

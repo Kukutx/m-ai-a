@@ -125,6 +125,26 @@ it("moves the columns that do not fit into a line under the row, those not worth
   expect(screen.getByRole("table", { name: "Rows" }).querySelector("dl")).toBeNull();
 });
 
+it("keeps what is open in a value under its row when the same rows are read again, and starts over with other rows", () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.querySelectorAll("th").length * 100;
+  });
+  const columns = [...COLUMNS.slice(0, 2), { head: "Why", stack: true, cell: (r: Row) => <details><summary>{r.place}</summary></details> }, COLUMNS[4]!];
+  const table = (rows: Row[]) => <DataTable label="Rows" rows={rows} rowKey={(r) => r.id} columns={columns} />;
+  const { rerender } = render(table(ROWS));
+  const why = () => screen.getByRole("table", { name: "Rows" }).querySelector("dl details") as HTMLDetailsElement;
+  const first = why();
+  first.open = true;
+  // A sync under way read again: new values, the same rows.
+  rerender(table(ROWS.map((r) => ({ ...r, place: `${r.place} 2` }))));
+  expect(why()).toBe(first);
+  expect(why().open).toBe(true);
+  expect(why().textContent).toBe("Hall 2");
+  rerender(table([{ ...ROWS[0]!, id: "c" }]));
+  expect(why()).not.toBe(first);
+});
+
 it("shares the room left in a table of long titles among its columns", () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1000);
