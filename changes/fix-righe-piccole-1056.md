@@ -8,7 +8,10 @@
   without naming a field and Telegram showed a code name under an error's title. Nothing is saved or switched on.
 - **Channels: «Switch on» in the window is the main action only when it can work.** It counts every field the provider
   always needs, also one emptied after saving (a saved secret's empty box keeps it), and follows the choice of how calls
-  are checked: with the header check the app secret is not needed. Pressed, it still checks by itself.
+  are checked: with the header check the app secret is not needed. Pressed, it still checks by itself. The line «To
+  fill in before switching on» above it names only what is missing now, and goes when nothing is.
+- **Dialogs: a field focused after a refused save stops with its name above it**, not right under the dialog's head with
+  its name hidden.
 - **Playbooks: who may only read cannot type in a playbook** and is not asked about leaving without saving, as in
   Actions, MCP servers and Channels.
 - **Small looks:** an MCP server's protocol version is never broken inside its date on a tablet; «disabled» on its own
@@ -24,7 +27,10 @@
   cambia.
 - **Canali:** «Accendi» nella riga di un canale a cui mancano dati apre la finestra del canale sul primo campo da
   compilare, già segnalato; nulla viene salvato né acceso. Nella finestra «Accendi» diventa il pulsante principale solo
-  quando il canale può funzionare, anche secondo il modo scelto per verificare le chiamate.
+  quando il canale può funzionare, anche secondo il modo scelto per verificare le chiamate; la riga «Da compilare prima
+  di accendere» indica solo ciò che manca in quel momento.
+- **Finestre:** dopo un salvataggio rifiutato il campo da correggere compare con il suo nome sopra, non nascosto sotto
+  il titolo della finestra.
 - **Procedure:** chi ha solo accesso in lettura non può scrivere nei campi e non riceve la domanda sull'uscita senza
   salvare.
 - **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria
