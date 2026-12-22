@@ -275,4 +275,6 @@ export interface ServerLanguage {
   newAssistant: { greeting: string; disclaimer: string };
   /** The first assistant `seed` creates (each text can be replaced with an option or a SEED_* variable). */
   seed: { assistantName: string; greeting: string; suggestions: string[]; disclaimer: string };
+  /** The names `seed` gives the organization, the demo widget and the demo source (1.0.55); the console's first run asks the organization's own. */
+  seedNames: { organization: string; widget: string; source: string };
 }

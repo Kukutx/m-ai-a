@@ -132,4 +132,5 @@ export default {
     suggestions: ["Wie binde ich den Assistenten in eine Website ein?", "Wie funktionieren angemeldete Benutzer?", "Welche KI-Modelle werden unterstützt?"],
     disclaimer: "KI-Antworten können Fehler enthalten. Prüfen Sie wichtige Informationen.",
   },
+  seedNames: { organization: "Meine Organisation", widget: "Demo-Widget", source: "Erste Schritte (Demo)" },
 } satisfies ServerLanguage;

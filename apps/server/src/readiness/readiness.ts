@@ -3,6 +3,7 @@ import { KEEP_DAYS_DEFAULT, ROLE_PERMISSIONS, TOPIC_REPORT_MAX_DAYS, type Assist
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import {
+  answerLanguagesOf,
   assistantTextsOf,
   guardrailsOf,
   listAssistants,
@@ -411,6 +412,7 @@ function contextOf(
       interfaces: LANGUAGES,
       assistantVersions: assistantVersions(a, suggests),
       widgetVersions: widgetVersions(w),
+      answer: answerLanguagesOf(w),
     },
     suggestions: { lists, feed: x.feed },
     installation: x.installation,
@@ -513,6 +515,7 @@ const WIDGET_TEXTS = [
   "linksTitle",
   "notice",
   "links",
+  "humanNotice",
   "signInMessage",
   "keepAskQuestion",
   "keepAskText",
@@ -539,6 +542,7 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     linksTitle: filled(t.linksTitle),
     notice: filled(t.notice),
     links: (t.links?.length ?? 0) > 0,
+    humanNotice: filled(t.humanNotice),
     signInMessage: w.access === "signed-in" && filled(w.sign_in_message),
     keepAskQuestion: asks && filled(t.keepAskQuestion),
     keepAskText: asks && filled(t.keepAskText),

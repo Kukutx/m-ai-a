@@ -71,7 +71,7 @@ class El {
 }
 
 type View = { hours: Record<string, unknown> | null; status: { open: boolean; opensAt: string | null; closesAt: string | null } | null };
-let statusText: (status: View["status"], timeZone: string, now?: Date) => string | null;
+let statusText: (status: View["status"], timeZone: string, now?: Date, visitors?: View["status"]) => string | null;
 let whenText: (iso: string, timeZone: string, now?: Date) => string;
 let stateOf: (hours: Record<string, unknown> | null) => Record<string, unknown> & { weekly: Record<string, { from: string; to: string }[]>; timeZone: string; always: boolean };
 let inputOf: (state: unknown) => { hours: Record<string, unknown> | null };
@@ -146,6 +146,15 @@ describe("console: operator hours in words", () => {
     expect(statusText({ open: true, opensAt: null, closesAt: null }, ROME, NOW)).toBe("Now: someone from the team is available.");
     expect(statusText({ open: false, opensAt: "2026-12-14T13:00:00Z", closesAt: null }, ROME, NOW)).toBe("Now: outside hours. Next opening: today at 14:00.");
     expect(statusText({ open: false, opensAt: null, closesAt: null }, ROME, NOW)).toBe("Now: outside hours, with no opening in the next 400 days.");
+  });
+
+  it("within the hours, says what visitors are told when nobody who answers is online and available (1.0.55)", () => {
+    const open = { open: true, opensAt: null, closesAt: "2026-12-14T16:30:00Z" };
+    const nobody = { open: false, opensAt: null, closesAt: null };
+    expect(statusText(open, ROME, NOW, nobody)).toBe("Now: within the hours, but no operator is online and available: visitors read that nobody is available right now.");
+    expect(statusText(open, ROME, NOW, open)).toBe("Now: someone from the team is available until 17:30.");
+    // Outside the hours, the hours say it.
+    expect(statusText({ open: false, opensAt: "2026-12-14T13:00:00Z", closesAt: null }, ROME, NOW, nobody)).toBe("Now: outside hours. Next opening: today at 14:00.");
   });
 
   it("names today and tomorrow by the schedule's calendar, and later days by their date", () => {
