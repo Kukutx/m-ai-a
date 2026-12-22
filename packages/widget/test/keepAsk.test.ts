@@ -581,7 +581,7 @@ describe("the question at the first close whether to keep the conversation (keep
   });
 
   for (const [name, conv] of [
-    ["a request for a person waits", { handoffRequestedAt: OLD, handoffWaitingSince: OLD, mode: "assistant" }],
+    ["a request for a person waits", { handoffRequestedAt: OLD, handoffWaitingSince: OLD, handoffExpiresAt: new Date(Date.now() + 600_000).toISOString(), mode: "assistant" }],
     ["a person answers", { handoffRequestedAt: OLD, handoffWaitingSince: null, mode: "human", agentName: "Laura" }],
   ] as const)
     it(`never while ${name}: the visitor must find the reply again`, async () => {
@@ -595,6 +595,60 @@ describe("the question at the first close whether to keep the conversation (keep
       expect(card(w)).toBeNull();
       expect(opened(w)).toBe(false);
     });
+
+  describe("a request left while nobody could answer (1.0.56)", () => {
+    const LEFT = { handoffRequestedAt: OLD, handoffWaitingSince: OLD, handoffExpiresAt: null, mode: "assistant" };
+    const waits = async (conv: Json) => {
+      const sent = server(ASK, conv);
+      window.sessionStorage.setItem("m-ai-a:wgt_1:anon", "a".repeat(24));
+      window.sessionStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+      const w = mount();
+      w.handle.open();
+      await until(() => w.$(".ga-msg-assistant") && !w.$(".ga-wait")!.hidden);
+      expect(w.$(".ga-wait-text")!.textContent).toBe(IT.requestLeft);
+      return { w, sent };
+    };
+    const cancelled = (sent: { method: string; path: string }[]) => sent.filter((r) => r.method === "DELETE" || /\/(end|cancel)$/.test(r.path));
+
+    it("the close asks, as the reply comes into this conversation, and says that neither answer cancels the request; Yes keeps it", async () => {
+      const { w, sent } = await waits(LEFT);
+      await closeAsks(w);
+      expect(w.$("#ga-keep-d")!.textContent).toBe(`${IT.keepAskLeft} ${IT.keepAskWho} ${IT.keepAskOwn} ${IT.keepServer}`);
+      yes(w).click();
+      await closed(w);
+      expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+      expect(cancelled(sent)).toEqual([]);
+    });
+
+    it("No closes and leaves the request and the conversation as they are: the reply still comes here in this tab", async () => {
+      const { w, sent } = await waits(LEFT);
+      await closeAsks(w);
+      no(w).click();
+      await closed(w);
+      expect(kept()).toEqual([]);
+      expect(cancelled(sent)).toEqual([]);
+      expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+      w.handle.open();
+      await until(() => w.$(".ga-msg-assistant"));
+      expect(card(w)).toBeNull();
+      expect(w.$(".ga-wait")!.hidden).toBe(false);
+      // Asked once.
+      closeBtn(w).click();
+      expect(card(w)).toBeNull();
+      expect(opened(w)).toBe(false);
+    });
+
+    it("New conversation, No: a new one, and the request stays with the team", async () => {
+      const { w, sent } = await waits(LEFT);
+      menuItem(w, IT.newChat).click();
+      await until(() => card(w));
+      no(w).click();
+      await until(() => !w.$(".ga-msg-assistant"));
+      expect(card(w)).toBeNull();
+      expect(opened(w)).toBe(true);
+      expect(cancelled(sent)).toEqual([]);
+    });
+  });
 
   it("a signed-in user is not asked: keeping is not offered, the conversations follow the account", async () => {
     server(ASK);

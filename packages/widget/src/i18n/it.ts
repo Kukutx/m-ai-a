@@ -232,5 +232,6 @@ export default {
   keepAskNo: "No",
   keepAskOwn: "Scegliere «Sì» solo su un dispositivo personale, non su un computer pubblico.",
   keepAskReplaces: "Sostituisce la conversazione conservata prima su questo dispositivo.",
+  keepAskLeft: "La richiesta resta attiva in ogni caso. Se la conversazione non viene conservata, la risposta si potrà leggere solo finché questa scheda è aperta.",
   conversationGone: "Questa conversazione non è più disponibile.",
 } satisfies Strings;
