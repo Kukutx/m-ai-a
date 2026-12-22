@@ -287,8 +287,24 @@ export const PHRASE_OPENERS: readonly string[] = [
   "os", "um", "uma", "dos", "das", "na", "nos", "nas", "ao", "aos", "pelo", "pela", "com", "em",
 ];
 
-/** Prepositions of absence: what follows states a condition on the earlier request ("¿Y sin cita previa?"), never a thing. */
-export const PRIVATIVE_PREPOSITIONS: readonly string[] = ["senza", "without", "sin", "sans", "ohne", "sem"];
+/**
+ * Words that open a condition on the earlier request: comitative and privative prepositions. What is named after them
+ * never names another service ("¿Y sin cita previa?", "And with no appointment?", "Et avec un ISEE bas ?").
+ */
+export const CONDITION_PREPOSITIONS: readonly string[] = ["con", "with", "mit", "avec", "com", "senza", "without", "sin", "sans", "ohne", "sem"];
+
+/** Relative "who" pronouns: after a preposition they open a qualifier ("per chi ha l'ISEE basso", "for those who work"). */
+export const QUALIFIER_PRONOUNS: readonly string[] = ["chi", "who", "whom", "quien", "quienes", "qui", "wer", "quem"];
+
+/** Conditional conjunctions, by language ("E se non ho lo SPID?", "¿Y si no tengo cita previa?"): "si" is a pronoun in Italian, "se" in Spanish. */
+export const CONDITIONAL_CONJUNCTIONS: Readonly<Record<string, readonly string[]>> = {
+  it: ["se"],
+  en: ["if"],
+  de: ["wenn", "falls"],
+  es: ["si"],
+  fr: ["si"],
+  pt: ["se"],
+};
 
 /** Of those, the ones that open a phrase also in a question of no language detected ("Si paga il bollo?"). */
 export const UNDETECTED_OPENERS: readonly string[] = ["il"];
