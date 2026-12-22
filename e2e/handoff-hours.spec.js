@@ -127,9 +127,9 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     const phone = form.getByRole("textbox", { name: "Telefono" });
     await phone.fill("chiamatemi");
     await form.getByRole("button", { name: "Invia" }).click();
-    await expect(form.getByRole("alert")).toHaveText("Controllare il numero di telefono.");
+    await expect(form.getByRole("alert")).toHaveText("Verificare il numero di telefono.");
     await expect(phone).toBeFocused();
-    await expect(phone).toHaveAccessibleDescription("Controllare il numero di telefono.");
+    await expect(phone).toHaveAccessibleDescription("Verificare il numero di telefono.");
     const below = await form.evaluate((f) => {
       const alert = f.querySelector('[role="alert"]').getBoundingClientRect();
       const field = f.querySelector('input[type="tel"]').getBoundingClientRect();
@@ -218,7 +218,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     await expectAccessible(page);
     await card.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
     await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
-    await expect(panel.getByText("Richiesta lasciata al team.")).toBeVisible();
+    await expect(panel.getByRole("log").getByText("Richiesta lasciata al team.")).toBeVisible();
     // The office's contacts follow the notice, in the card's look; the card itself gave way to the answer chosen.
     await expect(panel.locator(".ga-handoff").last().locator(".ga-contacts .ga-link-card")).toHaveCount(3);
     await expect(panel.locator(".ga-propose")).toHaveCount(0);
