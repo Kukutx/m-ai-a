@@ -16,7 +16,7 @@ test("the question at close: under keeping, saved, and the line about asking twi
   try {
     await signIn(page);
     await page.goto(`/admin/#/widgets?open=${widget.id}&section=privacy`);
-    const dialog = page.getByRole("dialog", { name: "Edit Keep ask form" });
+    const dialog = page.getByRole("dialog", { name: "Edit widget: Keep ask form" });
     const keep = dialog.getByRole("checkbox", { name: "Visitors can keep a conversation on their device" });
     const ask = dialog.getByRole("checkbox", { name: "Ask when the chat is closed" });
     const twice = dialog.getByText("a visitor who closed without choosing is asked again at the next open", { exact: false });
