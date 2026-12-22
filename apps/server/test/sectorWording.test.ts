@@ -32,7 +32,24 @@ const BEFORE: Record<string, { line: string; nothing: string }> = {
 };
 
 /** Words of the public-administration wording that a general organization never reads in these two texts. */
-const OFFICE_WORDS = /ufficio|office|办公室|oficina|bureau|Büro|窓口|escritório|urad|birou|zyr|المكتب|установ|відділ/i;
+const OFFICE_WORDS = /ufficio|office|办公室|oficina|bureau|Büro|窓口|escritório|urad|birou|zyr|المكتب|установ|відділ|офіс/i;
+
+/** A chat channel's line while the person waits for someone (new in 1.0.55), as a public administration reads it. */
+const QUEUED_PUBLIC: Record<string, string> = {
+  ar: "سيرد عليك أحد موظفي المكتب هنا، في هذه المحادثة، في أقرب وقت ممكن. يمكنك إغلاق التطبيق: سيصل الرد إلى هنا.",
+  de: "Eine Person aus dem Büro antwortet Ihnen hier in diesem Chat, sobald wie möglich. Sie können die App schließen: Die Antwort kommt hierher.",
+  en: "Someone from the office will answer you here, in this chat, as soon as possible. You can close the app: the answer will arrive here.",
+  es: "Una persona de la oficina te responderá aquí, en este chat, lo antes posible. Puedes cerrar la app: la respuesta llegará aquí.",
+  fr: "Une personne du bureau vous répondra ici, dans cette conversation, dès que possible. Vous pouvez fermer l'application : la réponse arrivera ici.",
+  it: "Una persona dell'ufficio risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
+  ja: "担当者がこのチャットでできるだけ早く返信します。アプリを閉じても大丈夫です。返信はここに届きます。",
+  pt: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
+  ro: "O persoană de la birou vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
+  sl: "Oseba iz urada vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
+  sq: "Një person nga zyra do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
+  uk: "Працівник офісу відповість вам тут, у цьому чаті, якнайшвидше. Ви можете закрити застосунок: відповідь надійде сюди.",
+  zh: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
+};
 
 describe("server texts by sector", () => {
   it("lists every language", () => {
@@ -53,11 +70,25 @@ describe("server texts by sector", () => {
     }
   });
 
+  it.each(Object.keys(BEFORE))("a chat channel's waiting line: %s names the office only for public, in every form of address", (l) => {
+    for (const form of ["default", "formal", "informal"] as const) {
+      expect(messages(l, form, "public").channel.more.queued).toBe(QUEUED_PUBLIC[l]);
+      expect(messages(l, form).channel.more.queued).not.toMatch(OFFICE_WORDS);
+    }
+  });
+
   it("the other texts of the card are the same in both", () => {
     const { line: _a, ...pub } = messages("it", undefined, "public").handoffCard;
     const { line: _b, ...gen } = messages("it").handoffCard;
     expect(pub).toEqual(gen);
     expect(messages("it", "formal", "public").takeoverGreeting).toBe(messages("it", "formal").takeoverGreeting);
+    // A channel's other lines too, in a form of address with lines of its own.
+    const others = (sector?: "public") => {
+      const { channel } = messages("it", "formal", sector);
+      return { ...channel, more: { ...channel.more, queued: "" } };
+    };
+    expect(others("public")).toEqual(others());
+    expect(others().failed).toBe(messages("it", "formal").channel.failed);
   });
 
   it("reads anything but public as general", () => {

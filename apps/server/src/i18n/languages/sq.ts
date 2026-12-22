@@ -80,7 +80,7 @@ export default {
       stopped: "Nuk do të merrni më mesazhe këtu. Shkruani përsëri sa herë t'ju nevojitet.",
       stopWords: ["stop", "çregjistrohu"],
       more: {
-        queued: "Një person nga zyra do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
+        queued: "Një person nga ekipi ynë do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
         mediaFailed: "Skedari nuk u mor dot. Mund të dërgoni foto dhe dokumente PDF, Word ose tekst deri në 10 MB.",
         exportWords: ["eksporto", "eksporto të dhënat e mia", "kopje e të dhënave të mia"],
         eraseWords: ["fshi të dhënat e mia", "fshij të dhënat e mia"],
@@ -121,6 +121,7 @@ export default {
     extractiveNothing:
       "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse.",
     handoffLine: "Kërkesa i shkon stafit të zyrës.",
+    channelQueued: "Një person nga zyra do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
   },
   newAssistant: {
     greeting: "Si mund t'ju ndihmoj?",

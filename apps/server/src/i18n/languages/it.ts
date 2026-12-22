@@ -103,7 +103,7 @@ export default {
       stopped: "Non riceverai altri messaggi qui. Scrivi di nuovo quando ti serve.",
       stopWords: ["stop", "disiscrivimi"],
       more: {
-        queued: "Una persona dell'ufficio risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
+        queued: "Una persona del team risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
         mediaFailed: "Non è stato possibile ricevere il file. Si possono inviare foto e documenti PDF, Word o di testo fino a 10 MB.",
         exportWords: ["esporta", "esporta i miei dati", "copia dei miei dati"],
         eraseWords: ["cancella i miei dati", "elimina i miei dati"],
@@ -144,6 +144,7 @@ export default {
     extractiveNothing:
       "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.",
     handoffLine: "La richiesta arriva al personale dell'ufficio.",
+    channelQueued: "Una persona dell'ufficio risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
   },
   newAssistant: {
     greeting: "Come posso aiutarti?",

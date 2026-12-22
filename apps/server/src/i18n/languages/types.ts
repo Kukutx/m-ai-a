@@ -233,6 +233,8 @@ export interface PublicSectorTexts {
   extractiveNothing?: string;
   /** The handoff card's line (Messages.handoffCard.line). */
   handoffLine?: string;
+  /** A chat channel's line while the person waits for someone (Messages.channel.more.queued). */
+  channelQueued?: string;
 }
 
 export interface ServerLanguage {

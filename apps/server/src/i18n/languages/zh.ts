@@ -73,7 +73,7 @@ export default {
       stopped: "之后不会再在这里给您发消息。需要时随时可以再发消息。",
       stopWords: ["stop", "退订"],
       more: {
-        queued: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
+        queued: "我们团队的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
         mediaFailed: "无法接收该文件。您可以发送照片以及不超过 10 MB 的 PDF、Word 或文本文档。",
         exportWords: ["导出", "导出我的数据", "我的数据副本"],
         eraseWords: ["删除我的数据", "清除我的数据"],
@@ -112,6 +112,7 @@ export default {
   // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
   publicSector: {
     handoffLine: "请求将发送给办公室工作人员。",
+    channelQueued: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
   },
   newAssistant: {
     greeting: "你好！今天有什么可以帮你？",

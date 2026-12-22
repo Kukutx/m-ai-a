@@ -163,6 +163,7 @@ export function messages(language: string | null | undefined, address?: AddressF
         ...texts,
         ...(pub.extractiveNothing ? { extractiveNothing: pub.extractiveNothing } : {}),
         ...(pub.handoffLine ? { handoffCard: { ...texts.handoffCard, line: pub.handoffLine } } : {}),
+        ...(pub.channelQueued ? { channel: { ...texts.channel, more: { ...texts.channel.more, queued: pub.channelQueued } } } : {}),
       };
     }
     ADDRESSED.set(key, texts);

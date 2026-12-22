@@ -75,7 +75,7 @@ export default {
       stopped: "Tukaj ne boste več prejemali sporočil. Pišite znova, kadar koli boste kaj potrebovali.",
       stopWords: ["stop", "odjava"],
       more: {
-        queued: "Oseba iz urada vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
+        queued: "Oseba iz naše ekipe vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
         mediaFailed: "Datoteke ni bilo mogoče prejeti. Pošljete lahko fotografije in dokumente PDF, Word ali besedilne dokumente do 10 MB.",
         exportWords: ["izvozi", "izvozi moje podatke", "kopija mojih podatkov"],
         eraseWords: ["izbriši moje podatke", "zbriši moje podatke"],
@@ -116,6 +116,7 @@ export default {
     extractiveNothing:
       "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad.",
     handoffLine: "Zahteva bo posredovana osebju urada.",
+    channelQueued: "Oseba iz urada vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
   },
   newAssistant: {
     greeting: "Kako vam lahko pomagam?",

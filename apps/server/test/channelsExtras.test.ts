@@ -15,6 +15,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
+import { forgetSector } from "../src/lib/sector.js";
 import { erasuresKept } from "../src/channels/erasure.js";
 import { deriveKey } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
@@ -155,6 +156,22 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const [c] = await sql`SELECT handoff_at, handoff_resolved_at FROM conversations WHERE id = ${tq.conversation_id}`;
     expect(c!.handoff_at).not.toBeNull();
     expect(c!.handoff_resolved_at).toBeNull();
+  });
+
+  it("says who answers in the organization's wording: «the office» for a public administration (1.0.55)", async () => {
+    const pub = messages("en", undefined, "public").channel.more.queued;
+    expect(pub).not.toBe(T.more.queued);
+    const [{ id: tenantId }] = await sql<{ id: string }[]>`SELECT tenant_id AS id FROM assistants WHERE id = ${assistantId}`;
+    await sql`UPDATE tenants SET sector = 'public' WHERE id = ${tenantId}`;
+    forgetSector(tenantId);
+    try {
+      const queue = await channelWidget("Public queue desk", { handoffWait: "queue" });
+      await askPerson(queue, "+391003");
+      expect(sentTo(queue, "+391003")[1]).toContain(pub);
+    } finally {
+      await sql`UPDATE tenants SET sector = 'general' WHERE id = ${tenantId}`;
+      forgetSector(tenantId);
+    }
   });
 
   it("sends a person's copy of their conversation on «export», erases it after a yes, and keeps it after a no", async () => {

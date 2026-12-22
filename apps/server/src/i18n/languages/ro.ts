@@ -75,7 +75,7 @@ export default {
       stopped: "Nu veți mai primi mesaje aici. Scrieți din nou oricând aveți nevoie.",
       stopWords: ["stop", "dezabonare"],
       more: {
-        queued: "O persoană de la birou vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
+        queued: "O persoană din echipa noastră vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
         mediaFailed: "Fișierul nu a putut fi primit. Puteți trimite fotografii și documente PDF, Word sau text de până la 10 MB.",
         exportWords: ["exportă", "exportă datele mele", "copie a datelor mele"],
         eraseWords: ["șterge datele mele", "șterge-mi datele"],
@@ -116,6 +116,7 @@ export default {
     extractiveNothing:
       "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent.",
     handoffLine: "Solicitarea ajunge la personalul biroului.",
+    channelQueued: "O persoană de la birou vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
   },
   newAssistant: {
     greeting: "Cu ce vă pot ajuta?",

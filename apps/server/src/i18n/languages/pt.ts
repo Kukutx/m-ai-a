@@ -79,7 +79,7 @@ export default {
       stopped: "Você não vai receber mais mensagens aqui. Escreva de novo quando precisar.",
       stopWords: ["stop", "parar"],
       more: {
-        queued: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
+        queued: "Uma pessoa da nossa equipe vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
         mediaFailed: "Não foi possível receber o ficheiro. Pode enviar fotos e documentos PDF, Word ou de texto até 10 MB.",
         exportWords: ["exportar", "exportar os meus dados", "cópia dos meus dados"],
         eraseWords: ["apagar os meus dados", "eliminar os meus dados"],
@@ -118,6 +118,7 @@ export default {
   // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
   publicSector: {
     handoffLine: "A solicitação vai para a equipe do escritório.",
+    channelQueued: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
   },
   newAssistant: {
     greeting: "Olá! Como posso ajudar?",

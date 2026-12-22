@@ -590,8 +590,9 @@ export class ChannelService {
     return ctx.lang;
   }
 
+  /** The server's texts in the person's language and the assistant's form of address, in the organization's wording (1.0.55). */
   private async texts(ctx: Ctx) {
-    return this.textsIn(ctx, await this.language(ctx));
+    return messages(await this.language(ctx), ctx.assistant.style?.address, await cachedSector(this.s.sql, ctx.t.tenant_id));
   }
 
   /** The server's texts in `lang`, in the assistant's form of address (the Italian «Lei» where it is set). */
