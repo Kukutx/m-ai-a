@@ -398,6 +398,7 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
       const before = subjectAt(ws, at, of);
       const subject = passive && !before.length ? objectAt(ws, part, true, of) : before;
       let v = goes ? p : modal ? governedAt(ws, like >= 0 ? like : at + 1) : -1;
+      const first = v;
       const verb = v >= 0 ? headStem(ws[v]) : null;
       const verbs = verb ? [verb] : [];
       let object: string[] = [];
@@ -412,8 +413,10 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
         }
         object = objectAt(ws, v, true);
         for (let j = v + 1; !object.length && j < ws.length && !SUBJECT_STOP.test(ws[j]!); j++) if (leadArticle(ws, j)) object = objectAt(ws, j - 1);
-        // With its object named («gli può rifiutare l'accesso», «può limitarne l'accesso»), a pronoun leaves nothing unknown.
-        if (object.length) unresolved = false;
+        // With its object named right after its own verb («gli può rifiutare l'accesso», «può rifiutarlo, l'accesso»), a
+        // pronoun leaves nothing unknown; never past «come», «e», «pure» …, nor with a second verb («lo può differire o
+        // limitare l'accesso»: the pronoun is the first one's).
+        if (ARTICLES.has(ws[first + 1] ?? "") && objectAt(ws, first).length) unresolved = false;
       }
       const heads = modal ? (passive ? subject : []) : [...subject, ...objectAt(ws, at, !before.length, of)];
       deontic.push({ cls, verb, passive, subject, heads, verbs, object, of, unresolved, orphan: nounBefore(ws, at) < 0 });
