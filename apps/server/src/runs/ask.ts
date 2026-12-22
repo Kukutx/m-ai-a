@@ -262,7 +262,7 @@ export async function postVisitorMessage(
   const message = toMessage(msg);
   await s.bus.appendConversation(conv.id, "message.created", { message });
   // The person handling the request, on their computers (1.0.55).
-  await queueOperatorAlert(sql, conv, "message", s.log, { messageAt: msg.created_at.toISOString() });
+  await queueOperatorAlert(sql, conv, "message", s.log, { messageAt: msg.created_at.toISOString(), messageId: msg.id });
   void emitWebhook(sql, conv.tenant_id, "message.received", {
     conversationId: conv.id,
     message,

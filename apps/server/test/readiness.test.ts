@@ -197,6 +197,17 @@ describe("readiness checks", () => {
     for (const t of ["Check important information.", "Paid support via email", "Stai parlando con un assistente automatico"]) expect(state(withText(t), "ai_disclosure")).toBe("todo:custom_text");
   });
 
+  it("AI notice not shown (theme.aiNotice off, 1.0.56): the widget's AI tag says it, no warning; only the words of a notice that shows count", () => {
+    const off = (disclaimer: string | null, disclaimers: Record<string, string> = {}, widget: Partial<ReadinessContext["widget"]> = { noticeOff: true }) =>
+      ready({ widget: { ...ready().widget, ...widget }, assistant: { ...ready().assistant, disclaimer, disclaimers } });
+    for (const text of [null, "Le risposte possono contenere errori.", "Risposte generate dall'intelligenza artificiale"]) expect(state(off(text), "ai_disclosure")).toBe("ok:tag");
+    expect(state(off("AI answers can be wrong.", { it: "Le risposte possono contenere errori." }), "ai_disclosure")).toBe("ok:tag");
+    // Shown again: its words count again.
+    expect(state(off("Le risposte possono contenere errori.", {}, {}), "ai_disclosure")).toBe("todo:custom_text");
+    // A channel opens every conversation with the notice, whatever its widget's theme says.
+    expect(state(off("Le risposte possono contenere errori.", {}, { noticeOff: true, kind: "channel" }), "ai_disclosure")).toBe("todo:custom_text");
+  });
+
   it("sources: none, failed, never synced, not needed", () => {
     const src = (status: string, at: Date | null) => [{ id: "s", name: "Sito", status, lastIngestedAt: at }];
     expect(state(ready({ sources: [] }), "sources")).toBe("todo:none");
