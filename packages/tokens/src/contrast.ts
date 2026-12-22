@@ -141,6 +141,8 @@ export const knownBelow: Readonly<Record<string, number>> = {
   "widget/minimal/dark --ga-border|--ga-bg": 1.3,
   "widget/rounded/light --ga-border|--ga-bg": 1.24,
   "widget/rounded/dark --ga-border|--ga-bg": 1.3,
+  "widget/mascot/light --ga-border|--ga-bg": 1.24,
+  "widget/mascot/dark --ga-border|--ga-bg": 1.3,
 };
 
 /**

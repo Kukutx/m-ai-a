@@ -61,7 +61,7 @@ You can add attributes to the script tag. An attribute on the page wins over the
 | --- | --- | --- |
 | `data-locale` | Language of the chat's buttons and messages; otherwise the widget's default language (the one the console's texts are written in), then the page's language (`<html lang>`), then the visitor's browser language (answers always follow the language the visitor writes in) | `data-locale="en"` |
 | `data-position` | Side of the button | `data-position="bottom-left"` |
-| `data-preset` | Style: `default`, `institutional`, `minimal`, `rounded` | `data-preset="institutional"` |
+| `data-preset` | Style: `default`, `institutional`, `minimal`, `rounded`, `mascot` | `data-preset="institutional"` |
 | `data-accent-color` | Main color, or `auto` to take your site's brand color | `data-accent-color="#0f766e"` |
 | `data-z-index` | Stacking order of the button (see [below](#cookie-banner-stacking-and-position)) | `data-z-index="1000"` |
 | `data-z-index-open` | Stacking order of the open chat (see [below](#cookie-banner-stacking-and-position)) | `data-z-index-open="2000"` |
@@ -163,7 +163,7 @@ connect-src 'self' https://assistant.example.com
 img-src     'self' blob:
 ```
 
-- If the widget's icon is the **Organization logo**, add the assistant server to `img-src` (`img-src 'self' blob: https://assistant.example.com`): the logo comes from there. If the administrator chose an **Image at an address**, add that image's host instead, and the host of the **Moving image** if one is set. Add also the host of the **Header image**, the **Image beside the answers** and the **Picture in the welcome message**, if set. When the policy blocks the image, the chat shows its built-in icon (a blocked moving image leaves the still one; a blocked header image leaves the icon, and the other two pictures are left out).
+- If the widget's icon is the **Organization logo**, add the assistant server to `img-src` (`img-src 'self' blob: https://assistant.example.com`): the logo comes from there. If the administrator chose an **Image at an address**, add that image's host instead, and the host of the **Moving image** if one is set. Add also the host of the **Header image**, the **Image beside the answers** and the **Picture in the welcome message**, if set. With the **Mascot** style (or `data-preset="mascot"`), the pictures the installation provides come from the assistant server (add it to `img-src`) or from the host its administrator set; a header mark in the site's colour also needs `data:` in `img-src`. When the policy blocks the image, the chat shows its built-in icon (a blocked moving image leaves the still one; a blocked header image leaves the icon, and the other two pictures are left out).
 - Current browsers need nothing in `style-src` for the chat, and no `'unsafe-inline'`.
 - If your policy uses nonces, put the nonce on the script tag (`nonce="…"`); the chat uses it for what it loads. Old browsers without "constructed stylesheets" also need that nonce in `style-src`.
 
