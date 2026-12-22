@@ -102,7 +102,7 @@ export async function webhooks(main) {
                       : null,
                     rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: () => webhookForm(w) }),
                     write
-                      ? rowAction("send", tx("Send test"), {
+                      ? rowAction("send", tx("Send a test"), {
                           onclick: safely(async () => {
                             testOut.replaceChildren(h("span", { class: "muted", text: tx("Sending a test event…") }));
                             testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
@@ -138,7 +138,7 @@ const signingSecretBox = (secret) =>
     text: tx("Your endpoint uses it to check that each delivery really comes from this server (Standard Webhooks signature). Store it with the endpoint's settings, never in browser code."),
   });
 
-/** The result of "Send test", in words; the endpoint's own answer only under Technical details. */
+/** The result of "Send a test", in words; the endpoint's own answer only under Technical details. */
 function testResult(r) {
   if (r.ok) return h("span", { class: "badge ok", text: tx("Test delivered ({0})", r.status) });
   const why =
@@ -204,7 +204,7 @@ async function deliveries(w) {
     h(
       "div",
       {},
-      h("p", { class: "small muted", text: tx("Events sent with Send test are not listed here: their result shows under the webhook's address.") }),
+      h("p", { class: "small muted", text: tx("Events sent with Send a test are not listed here: their result shows under the webhook's address.") }),
       rows.length
         ? h(
             "table",

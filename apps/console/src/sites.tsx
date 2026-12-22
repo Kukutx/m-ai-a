@@ -164,7 +164,7 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
                       variant="field"
                       size="sm"
                       className="max-w-full"
-                      aria-label={t("Remove the filter «{0}»", text)}
+                      aria-label={t("Remove the filter “{0}”", text)}
                       onClick={() => {
                         f.onChange(f.options[0]![0]);
                         // The chip goes: the focus goes to the filter button, not to the page's start.
