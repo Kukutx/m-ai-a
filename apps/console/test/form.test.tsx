@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@m-ai-a/ui/components/input";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
-import { Advanced, CheckField, FORM_STACK, FormField, FormRow, Note, UnitInput, useFollow } from "../src/shell/form";
+import { Advanced, CheckField, FORM_STACK, FormField, FormRow, HelpLine, Note, UnitInput, useFollow } from "../src/shell/form";
 import { TextField, fieldId, focusRefused, labelsIn } from "../src/shell/formFields";
 
 afterEach(cleanup);
@@ -263,6 +263,41 @@ describe("a tick box", () => {
     expect(described(box)).toEqual(["Only approved models.", "Needs a model approved for confidential data."]);
     const help = screen.getByRole("button", { name: "More about Private" });
     expect(help.previousElementSibling?.textContent).toBe("Private");
+  });
+});
+
+describe("a line outside a field", () => {
+  it("has «?» right after its last word, inside the line, opening what it adds under it", () => {
+    wrap(
+      <HelpLine id="h-answers" more="When a question matches one of them, the assistant answers with it.">
+        Answers your team checked take priority.
+      </HelpLine>,
+      "it",
+    );
+    const line = document.getElementById("h-answers")!;
+    const help = screen.getByRole("button", { name: "Maggiori informazioni" });
+    // In the line, after its text: a dialog described by the line hears the line, and «?» never goes to a line alone.
+    expect(line.contains(help)).toBe(true);
+    expect(line.textContent).toBe("Answers your team checked take priority.?");
+    const more = document.getElementById(help.getAttribute("aria-controls")!)!;
+    expect(more.hidden).toBe(true);
+    expect(help.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(help);
+    expect(more.hidden).toBe(false);
+    expect(help.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("is a plain line when there is nothing more to say, and names «?» after what it is about", () => {
+    wrap(
+      <>
+        <HelpLine id="h-plain">Nothing more here.</HelpLine>
+        <HelpLine id="h-named" more="Details." helpName="verified answers">
+          A line.
+        </HelpLine>
+      </>,
+    );
+    expect(document.getElementById("h-plain")!.querySelector("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "More about verified answers" })).toBeTruthy();
   });
 });
 
