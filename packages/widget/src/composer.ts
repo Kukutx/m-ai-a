@@ -371,7 +371,8 @@ export class Composer {
         short.setAttribute("aria-expanded", "true");
         full.focus({ preventScroll: true });
       });
-      d.append(short, full);
+      // The text first (the footer's first words, also for those who read the line as text), the short line after it.
+      d.append(full, short);
     }
     if (privacy) {
       if (text) d.append(" ", h("span", { class: "ga-disclaimer-dot", "aria-hidden": "true", text: "\u00b7" }), " ");
