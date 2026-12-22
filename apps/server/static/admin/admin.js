@@ -10,6 +10,7 @@ import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
+import { resumeAlerts } from "./lib/alerts.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -266,6 +267,8 @@ function render(error) {
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
   mountHelp();
+  // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
+  void resumeAlerts();
   route();
 }
 

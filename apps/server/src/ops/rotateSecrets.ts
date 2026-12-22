@@ -5,6 +5,7 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
+import { rotateAlertSecrets } from "../inbox/alerts.js";
 import { decrypt, encrypt, isCurrent, isOldSalt, oldSaltKey } from "../lib/crypto.js";
 import { isUnreadable, warnUnreadable } from "../lib/storedSecrets.js";
 
@@ -77,6 +78,11 @@ export interface RotationReport {
   rotated: number;
   /** Values no configured key can decrypt (left unchanged). */
   unreadable: number;
+  /**
+   * Operator alerts (1.0.55): what no key reads there is made again on its own (a computer registers again, the pair is
+   * replaced at start), so it does not hold the rotation up.
+   */
+  remade?: true;
 }
 
 export async function rotateSecrets(sql: Sql, key: Buffer, opts: { dryRun?: boolean } = {}): Promise<RotationReport[]> {
@@ -103,6 +109,8 @@ export async function rotateSecrets(sql: Sql, key: Buffer, opts: { dryRun?: bool
     });
     out.push(report);
   }
+  // The computers' push addresses and the kept pair of operator alerts: under the old key they would be lost once it goes.
+  for (const r of await rotateAlertSecrets(sql, key, opts)) out.push({ ...r, remade: true });
   return out;
 }
 
