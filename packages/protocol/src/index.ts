@@ -185,8 +185,8 @@ export type ContactNames = z.infer<typeof ContactNames>;
 /**
  * The words of the choice of a group on the card of a request for a person (1.0.55): the line over the choices (`pick`),
  * the mark of the group the assistant proposes (`suggested`), the line of a group nobody of which can answer now
- * (`unavailable`) and the choice of the general queue (`any`). In the config also `back` (1.0.56): for each group closed
- * by its hours, by its name, when it is back, for a request left to it; absent on older servers and when none is closed.
+ * (`unavailable`) and the choice of the general queue (`any`). In the config also `back` (1.0.56): for each group offered
+ * and closed by its hours, by its name, when it is back, for a request left to it; absent on older servers and when none is closed.
  */
 export const TeamTexts = z.object({ pick: z.string(), suggested: z.string(), unavailable: z.string(), any: z.string(), back: z.record(z.string(), z.string()).optional() });
 export type TeamTexts = z.infer<typeof TeamTexts>;
