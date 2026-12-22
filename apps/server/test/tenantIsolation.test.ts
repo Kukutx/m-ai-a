@@ -482,12 +482,17 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     return k ? ofAnOrganisation(k) : false;
   });
 
-  /** What a query or body field names; null when it names nothing of an organisation's (NOT_AN_OBJECT). */
+  /**
+   * What a query or body field names; null when it names nothing of an organisation's (NOT_AN_OBJECT). A name with a
+   * word before a known one names the same (`fromTeamId`, `proposedTeamId`: a team), unless listed otherwise.
+   */
   function fieldKind(r: WalkedRoute, f: IdField): Kind | null | undefined {
     const place = f.at.join(".");
+    const known = /^[a-z]+([A-Z]\w*Ids?)$/.exec(f.name);
     const kind = FIELD[`${r.key} ${place}`] ?? FIELD[place] ?? FIELD[f.name];
     if (kind) return kind;
-    return NOT_AN_OBJECT[place] || NOT_AN_OBJECT[f.name] ? null : undefined;
+    if (NOT_AN_OBJECT[place] || NOT_AN_OBJECT[f.name]) return null;
+    return known ? FIELD[known[1]!.charAt(0).toLowerCase() + known[1]!.slice(1)] : undefined;
   }
 
   /** Whether a kind names an object of an organisation (not a key within the caller's own, not the provider's). */

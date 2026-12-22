@@ -1,4 +1,5 @@
 // Who is signed in, what they may open, and the sign-in page (password, single sign-on or admin key).
+import { alertsSignedOut } from "./alerts.js";
 import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
@@ -194,6 +195,8 @@ function toSignInPage(error) {
 
 export async function signOut() {
   if (!(await mayLeave())) return;
+  // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
+  await alertsSignedOut();
   const key = getKey();
   // The page's requests still on their way are cancelled before the session ends (they would come back refused).
   changeIdentity();

@@ -80,6 +80,7 @@ describe("colour helpers", () => {
 describe("presets", () => {
   it("accepts names and aliases, falls back to default", () => {
     expect(presetName("institutional")).toBe("institutional");
+    expect(presetName("mascot")).toBe("mascot");
     expect(presetName("PA")).toBe("institutional");
     expect(presetName("unknown")).toBe("default");
     expect(presetName("toString")).toBe("default");
