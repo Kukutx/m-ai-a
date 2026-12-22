@@ -584,7 +584,7 @@ function privacyAckEditor(initial) {
   });
   // Empty says what it means in the hint (the address or the text changes), not again in a placeholder.
   const reask = h("input", { type: "number", min: 1, max: 3650, value: initial?.reaskDays ?? "", name: "theme.privacyAck.reaskDays" });
-  // What else waits for it besides questions, files and requests for a person (the data protection officer decides).
+  // What else waits for it besides questions, files and requests for a person.
   const beforeBox = (value) => h("input", { type: "checkbox", value, checked: initial?.alsoBefore?.includes(value) === true, name: "theme.privacyAck.alsoBefore" });
   const before = { conversation: beforeBox("conversation"), search: beforeBox("search") };
   const alsoBefore = h(
@@ -593,7 +593,7 @@ function privacyAckEditor(initial) {
     h("legend", { text: tx("Also ask before") }),
     tick(before.conversation, tx("A new conversation"), tx("Only for other apps that use the API."), tx("The chat itself starts a conversation only with the first question or request for a person, after the acknowledgement.")),
     tick(before.search, tx("A search"), tx("Searches in the chat's Help tab and from your site."), tx("Off: the words searched are kept for the statistics and go to the search service before the visitor confirms.")),
-    helpLine(tx("Your data protection officer decides on these two; both are off by default."), tx("Questions, files, requests for a person and messages to them always wait for the acknowledgement.")),
+    helpLine(tx("Questions, files and requests for a person always wait for the confirmation; tick these two if they must wait for it too."), tx("Questions, files, requests for a person and messages to them always wait for the acknowledgement.")),
   );
   const textsHint = helpLine(
     tx("One text per language. [Words in brackets] link to the privacy notice."),
@@ -2070,7 +2070,7 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
     {
       key: "privacy",
       label: tx("Privacy and features"),
-      intro: tx("Choices about visitors' data: decide them with your data protection officer."),
+      intro: tx("How conversations are kept and what visitors can send. What you turn on here, remember to write in your privacy notice."),
       content: [
         group(
           tx("Conversation"),
@@ -2100,13 +2100,13 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
           tick(
             f.attachmentsToPerson,
             tx("Files to the team"),
-            tx("Files to the operator handling the conversation. Turn on only once your privacy notice covers it."),
+            tx("The visitor can send files to the operator handling the conversation."),
             tx("Images and documents (PDF, Word, text), also ones the assistant cannot read. They are kept with the conversation."),
           ),
           tick(
             f.contactForm,
             tx("Leave-a-contact form"),
-            tx("A contact and message when nobody answers. Turn on only once your privacy notice covers it."),
+            tx("When nobody answers, the visitor can leave a contact and a message."),
             tx("After the wait limit, or outside operator hours: an e-mail or phone number and a short message, shown in the Inbox."),
           ),
         ),

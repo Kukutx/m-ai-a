@@ -648,6 +648,32 @@ test("the editor's categories on a phone: the row scrolls, fades where it goes o
   expect(await seen()).toMatchObject({ start: true, end: false, clear: true, text });
 });
 
+// «Privacy e funzioni» and the confirmation's «Chiedila anche prima di»: each switch says what it does, the section once
+// reminds to write what is turned on in the privacy notice, and nothing sends the administrator to the data protection
+// officer to decide (the line about minors in the confirmation's texts stays).
+test("the widget's privacy choices say what they do and remind once of the privacy notice", async ({ page }) => {
+  await signIn(page, { lang: "it" });
+  await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+  const dialog = page.locator("dialog[open]");
+  await tabOf(dialog, "Privacy e funzioni").click();
+  const privacy = dialog.locator(".sf-panel:visible");
+  await expect(privacy.locator(".sf-head")).toContainText("Quello che attivi qui, ricordati di scriverlo nell'informativa privacy.");
+  await expect(privacy.getByText("ricordati di scriverlo nell'informativa", { exact: false })).toHaveCount(1);
+  await expect(privacy.getByText("Il visitatore può inviare file all'operatore che segue la conversazione.", { exact: true })).toBeVisible();
+  await expect(privacy.getByText("Quando nessuno risponde, il visitatore può lasciare un recapito e un messaggio.", { exact: true })).toBeVisible();
+  const said = await privacy.evaluate((p) => p.textContent);
+  expect(said).not.toMatch(/responsabile della protezione|Attivalo solo se/);
+
+  await tabOf(dialog, "Testi per i visitatori").click();
+  const texts = dialog.locator(".sf-panel:visible");
+  const ask = texts.getByRole("checkbox", { name: /^Chiedi ai visitatori di confermare/ });
+  if (!(await ask.isChecked())) await ask.check();
+  const before = texts.getByRole("group", { name: "Chiedila anche prima di", exact: true });
+  await expect(before).toContainText("Domande, file e richieste di un operatore aspettano sempre la conferma; spunta queste due se devono aspettarla anche loro.");
+  expect(await before.evaluate((g) => g.textContent)).not.toMatch(/responsabile della protezione/);
+  await expect(texts.locator(".ack-details")).toContainText("ad esempio per i minori");
+});
+
 test("the widget's saved toast stays above the readiness check that opens after the save", async ({ page, request }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const stamp = Date.now() % 100000;
