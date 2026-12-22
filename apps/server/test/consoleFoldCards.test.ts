@@ -162,7 +162,7 @@ it("opens for each thing that waits once: closed by the person it stays closed w
   expect(isOpen(again!)).toBe(true);
 });
 
-it("keeps a card open when the page is drawn again in another language, and says why one with changes stays open", async () => {
+it("keeps a card open when the page is drawn again, whatever its title then says, and says why one with changes stays open", async () => {
   const sector = (title: string, ...kids: any[]) => ui.h("div", { class: "card set-sector" }, ui.h("h2", { text: title }), ...kids);
   const [a] = await draw(sector("Organization", ui.h("p", { text: "Words." })));
   head(a!).click();
@@ -224,7 +224,7 @@ it("folds a card its view shows or draws again later, open again if it was", asy
   late.replaceChildren(ui.h("h2", { text: "A" }), ui.h("p", { text: "Other words." }));
   await turn();
   expect([isOpen(late), hidden(late), late.querySelectorAll(".card-state").length]).toEqual([true, 0, 1]);
-  // The page drawn again (its language, a save): the same. Another page: closed.
+  // The page drawn again (a save): the same. Another page: closed.
   page(true);
   const [again] = await draw(card("A", ui.h("p", { text: "Words." })));
   expect(isOpen(again!)).toBe(true);
