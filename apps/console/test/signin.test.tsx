@@ -10,7 +10,7 @@ import { ThemeProvider } from "../src/prefs";
 import { CONSOLE_HEADER, SESSION_HEADER, api, runOn } from "../src/session/api";
 import { CodeField } from "../src/signin/CodeField";
 import { RecoveryCodesView } from "../src/signin/RecoveryCodes";
-import { OtherWays, passwordChecks } from "../src/signin/parts";
+import { AccountChip, OtherWays, initials, passwordChecks } from "../src/signin/parts";
 import { SetPasswordStep, SignInStep } from "../src/signin/screens";
 import { inertOthers } from "../src/signin/SignInAgain";
 import { SignIn } from "../src/signin/SignIn";
@@ -169,6 +169,15 @@ describe("code field", () => {
     wrap(<CodeField kind="totp" busy={false} error="The code is wrong." onSubmit={() => {}} submitLabel="Verify" />);
     expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toContain("The code is wrong.");
+  });
+});
+
+describe("the account at the code step", () => {
+  it("has the letters the classic console gives an address, whole on hover", () => {
+    expect(["anna.rossi@example.org", "sara@example.org", "m_bianchi-verdi@example.org", ""].map(initials)).toEqual(["AR", "SE", "MB", "?"]);
+    wrap(<AccountChip email="anna.rossi@example.org" onChange={() => undefined} />);
+    expect(screen.getByText("anna.rossi@example.org").getAttribute("title")).toBe("anna.rossi@example.org");
+    expect(screen.getByText("AR")).toBeTruthy();
   });
 });
 

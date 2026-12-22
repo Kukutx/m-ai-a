@@ -237,7 +237,7 @@ async function asOperator(page) {
   await page.route("**/v1/admin/me", async (route) => {
     const res = await route.fetch();
     if (!res.ok()) return route.fulfill({ response: res });
-    return route.fulfill({ response: res, json: { ...(await res.json()), type: "operator" } });
+    return route.fulfill({ response: res, json: { ...(await res.json()), type: "operator", id: ME.id, name: ME.name, email: ME.email } });
   });
   await page.route("**/v1/platform/**", (route) => {
     const url = new URL(route.request().url());
@@ -428,7 +428,11 @@ test.describe("an operator's way in", () => {
     await signIn(page, "/console/");
     const card = page.getByRole("button", { name: /Operatrice di esempio/ });
     await expect(card).toContainText("Proprietario della piattaforma");
-    const cut = await card.evaluate((el) => [...el.querySelectorAll("span")].filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent));
+    const cut = await card.evaluate((el) =>
+      [...el.querySelectorAll("span")]
+        .filter((s) => s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
+        .map((s) => s.textContent),
+    );
     expect(cut, "texts of the card that do not fit it").toEqual([]);
     await card.click();
     await step(page, "account-menu");
@@ -512,10 +516,13 @@ const namesAndList = (page) =>
         }
     }
     const list = document.querySelector('main [data-slot="table-container"]');
+    // What the list says needs a look reads whole too.
+    for (const line of list?.querySelectorAll("td li a") ?? []) if (line.scrollWidth > line.clientWidth + 1) broken.push(line.textContent);
     return { broken, sideways: list ? list.scrollWidth - list.clientWidth : 0 };
   });
 
-for (const [size, use] of SIZES.filter(([s]) => ["1093", "1366", "1920"].includes(s))) {
+// 1230: the narrowest window whose list is a table.
+for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920", "2576"].includes(s)), ["1230", { viewport: { width: 1230, height: 700 } }]]) {
   test.describe(`the customers' names, ${size}`, () => {
     test.use({ ...use, locale: "it-IT" });
 
@@ -549,7 +556,7 @@ test.describe("the customers on a phone, text at 125 %", () => {
     await expect(filters).toHaveAttribute("aria-expanded", "true");
     await statusOnly.click();
     await expect(page).toHaveURL(/management=status_only/);
-    await expect(filters).toHaveText("Filtri (1)");
+    await expect(filters).toHaveAccessibleName("Filtri (1)");
     await fits(page, "the filters");
     await step(page, "phone-filters");
   });

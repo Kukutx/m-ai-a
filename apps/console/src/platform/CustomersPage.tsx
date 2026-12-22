@@ -79,9 +79,16 @@ export function CustomersPage() {
           {/* On a phone the search and one button; the choices unfold under them, so the first customer is near the top. */}
           <div className="flex w-full items-center gap-2 sm:w-auto">
             <SearchBox value={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
-            <Button variant="outline" className="sm:hidden" aria-expanded={filtersOpen} aria-controls="customers-filters" onClick={() => setFiltersOpen((v) => !v)}>
+            <Button
+              variant="outline"
+              className="sm:hidden"
+              aria-expanded={filtersOpen}
+              aria-controls="customers-filters"
+              aria-label={choices ? t("Filters ({0})", choices) : t("Filters")}
+              onClick={() => setFiltersOpen((v) => !v)}
+            >
               <SlidersHorizontal aria-hidden="true" />
-              {choices ? t("Filters ({0})", choices) : t("Filters")}
+              {choices || null}
             </Button>
           </div>
           <div id="customers-filters" className={`${filtersOpen ? "flex" : "hidden"} w-full flex-col gap-3 sm:contents`}>
@@ -225,8 +232,15 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
         </div>
       ),
     },
-    { head: t("State"), cell: (c) => <StatusBadge customer={c} stacked /> },
-    { head: t("Management"), cell: (c) => <ManagementBadge value={c.management} /> },
+    {
+      head: t("State and management"),
+      cell: (c) => (
+        <div className="flex flex-col items-end gap-1.5 @4xl/rows:items-start">
+          <StatusBadge customer={c} stacked />
+          <ManagementBadge value={c.management} />
+        </div>
+      ),
+    },
     {
       head: t("Last activity"),
       stack: true,
@@ -253,7 +267,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
-  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide />;
+  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide fill />;
 }
 
 /**
@@ -411,7 +425,7 @@ function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string })
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: customerId, tab: s.tab }}
-            className="min-w-0 font-medium wrap-anywhere underline-offset-4 hover:underline"
+            className="min-w-0 font-medium break-words underline-offset-4 hover:underline"
           >
             {s.text}
           </Link>

@@ -204,7 +204,7 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
           <PlatformBrand me={me} compact />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-7xl">{children}</div>
+          <div className="mx-auto w-full max-w-7xl wide-page:max-w-page-wide">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>
@@ -298,15 +298,14 @@ function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg">
+            {/* As tall as the person's name and role need: neither is cut. */}
+            <SidebarMenuButton size="lg" className="h-auto min-h-12">
               <Avatar aria-hidden="true" className="size-8.5">
                 <AvatarFallback variant="brand">{label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />}</AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-semibold text-heading" title={label}>
-                  {label}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{role ? t(PLATFORM_ROLE[role]) : ""}</span>
+                <span className="text-sm font-semibold wrap-anywhere text-heading">{label}</span>
+                <span className="text-xs text-muted-foreground">{role ? t(PLATFORM_ROLE[role]) : ""}</span>
               </div>
               <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
             </SidebarMenuButton>

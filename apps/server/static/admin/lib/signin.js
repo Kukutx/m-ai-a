@@ -211,8 +211,9 @@ function signInOrganization(b = currentBrand()) {
 }
 
 /**
- * The panel beside the form (decorative): the installation's picture, still, on its background (signInDecor). None
- * without either; a picture that does not load leaves the background, or takes the panel away.
+ * The panel beside the form (decorative): the installation's picture, still, on one even tint; without a picture, its
+ * background (signInDecor). None without either; a picture that does not load gives way to the background, or takes
+ * the panel away.
  */
 function signInMascot(b = currentBrand()) {
   const { mascot: src, background } = b.page ?? {};

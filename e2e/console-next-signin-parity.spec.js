@@ -1,7 +1,9 @@
 // One sign-in design in both consoles (1.0.56): the classic console's page (/admin/) and the new console's (/console/)
 // are drawn with the same settings, and the parts of the page stand in the same place, with the same size, text and
-// look. Sign-in, code and recovery code step; 1366x768, 1920x1080 and a 390 px phone; light and dark; with the installation's mark,
-// picture and background, and with none. No picture is compared: a part is read by its box and its computed style.
+// look. Sign-in, code and recovery code step; from a 1366x768 window to a 2576x1300 one and a 390 px phone; light and
+// dark; with the installation's mark, picture and background, and with none. No picture is compared: a part is read by
+// its box and its computed style. The panel beside the form: one even tint, as tall as the form's card, the picture
+// centred in it and large; a background shows only without a picture. And once settled, nothing moves by itself.
 // SIGN_IN_SHOTS=<folder>: also saves both pages of each case, to look at side by side.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -67,12 +69,17 @@ const STEPS = {
 };
 STEPS.recovery = { ...STEPS.code, code: ['.login-card input[name="recovery"]', '.signin-body input[name="recovery-code"]'] };
 
+/** The column beside the form is a panel from this window width; below it the picture stands under the texts. */
+const PANEL_FROM = 1181;
+
 /** Within so many px: two renderings of one design round a line's height or a border differently, by no more than this. */
 const NEAR = 3;
 
 const SIZES = {
   1366: { viewport: { width: 1366, height: 768 } },
+  1526: { viewport: { width: 1526, height: 780 } },
   1920: { viewport: { width: 1920, height: 1080 } },
+  2576: { viewport: { width: 2576, height: 1300 } },
   390: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
 };
 
@@ -125,9 +132,15 @@ const read = (page, parts, which) =>
       Object.fromEntries(
         Object.entries(parts).map(([part, places]) => {
           const el = document.querySelector(places[which]);
+          // The words' own box: from the first letter to the last, whatever holds them.
+          const words = [];
+          if (el && places[2]?.ink) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) words.push(n);
           const range = document.createRange();
-          if (el) range.selectNodeContents(el);
-          const box = places[2]?.ink ? range.getBoundingClientRect() : el?.getBoundingClientRect();
+          if (words.length) {
+            range.setStart(words[0], 0);
+            range.setEnd(words.at(-1), words.at(-1).length);
+          }
+          const box = words.length ? range.getBoundingClientRect() : el?.getBoundingClientRect();
           if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return [part, null];
           const s = getComputedStyle(el);
           return [
@@ -143,13 +156,32 @@ const read = (page, parts, which) =>
     [parts, which],
   );
 
-/** The page's own surface and the main button's: no picture behind the page, no gradient on the button. */
-const surfaces = (page, submit) =>
-  page.evaluate((submit) => {
-    const image = (el) => getComputedStyle(el).backgroundImage;
-    const main = document.querySelector("main");
-    return { page: [image(document.documentElement), image(document.body), image(main)], button: image(document.querySelector(submit)) };
-  }, submit);
+/**
+ * The page's own surface, the main button's and the panel's: no picture behind the page, no gradient on the button. The
+ * panel's colour, any picture in its background, and what fills it when there is no picture on it (its ::before).
+ */
+const surfaces = (page, submit, panel) =>
+  page.evaluate(
+    ([submit, panel]) => {
+      const image = (el) => getComputedStyle(el).backgroundImage;
+      const main = document.querySelector("main");
+      const p = document.querySelector(panel);
+      const fill = p && getComputedStyle(p, "::before");
+      return {
+        page: [image(document.documentElement), image(document.body), image(main)],
+        button: image(document.querySelector(submit)),
+        panel: p && {
+          color: getComputedStyle(p).backgroundColor,
+          image: image(p),
+          fill: fill.content === "none" ? "none" : [fill.backgroundImage.replace(/^.*\/parity\//, "").replace(/["')]/g, ""), fill.opacity, fill.filter].join(" "),
+        },
+      };
+    },
+    [submit, panel],
+  );
+
+/** Where each part is, for a page that must stand still. */
+const places = (page, parts, which) => read(page, parts, which).then((all) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v && Object.values(v.box).map((n) => Math.round(n))])));
 
 /** What differs between the two pages, in words: empty when they are one design. */
 function differences(classic, next) {
@@ -174,8 +206,9 @@ const CASES = [];
 for (const theme of ["m-ai-a", "institutional"])
   for (const size of [1366, 1920, 390])
     for (const scheme of ["light", "dark"]) CASES.push({ name: `${theme}, ${size} px, ${scheme}`, theme, size, scheme, look: PAGE });
+for (const size of [1526, 2576]) CASES.push({ name: `m-ai-a, ${size} px, light`, theme: "m-ai-a", size, scheme: "light", look: PAGE });
 CASES.push({ name: "without the installation's images, 1366 px, light", theme: "m-ai-a", size: 1366, scheme: "light", look: NONE });
-CASES.push({ name: "with a background and no picture, 1366 px, light", theme: "m-ai-a", size: 1366, scheme: "light", look: { ...PAGE, mascot: null } });
+for (const scheme of ["light", "dark"]) CASES.push({ name: `with a background and no picture, 1366 px, ${scheme}`, theme: "m-ai-a", size: 1366, scheme, look: { ...PAGE, mascot: null } });
 
 for (const { name, ...shown } of CASES) {
   test(`the two sign-ins are one design: ${name}`, async ({ browser, baseURL }) => {
@@ -184,7 +217,7 @@ for (const { name, ...shown } of CASES) {
       const both = [];
       for (const [which, path] of ["/admin/", "/console/"].entries()) {
         const { page, context } = await open(browser, path, { ...shown, step, baseURL });
-        both.push({ parts: await read(page, parts, which), surfaces: await surfaces(page, parts.submit[which]) });
+        both.push({ parts: await read(page, parts, which), surfaces: await surfaces(page, parts.submit[which], parts.panel[which]) });
         if (process.env.SIGN_IN_SHOTS) {
           mkdirSync(process.env.SIGN_IN_SHOTS, { recursive: true });
           const kind = shown.look === PAGE ? "" : shown.look === NONE ? "-no-images" : "-no-picture";
@@ -202,6 +235,40 @@ for (const { name, ...shown } of CASES) {
         expect.soft(s.page, `${step}: no picture behind the page`).toEqual(["none", "none", "none"]);
         expect.soft(s.button, `${step}: no gradient on the main button`).toBe("none");
       }
+      expect.soft(next.surfaces.panel, `${step}: the panel's look`).toEqual(classic.surfaces.panel);
+      if (SIZES[shown.size].viewport.width < PANEL_FROM || shown.look === NONE) continue;
+      for (const [console, { parts: p, surfaces: s }] of [["/admin/", classic], ["/console/", next]]) {
+        const panel = p.panel.box;
+        const card = p.card.box;
+        expect.soft([panel.y, panel.height].map(Math.round), `${step}, ${console}: the panel is as tall as the form's card`).toEqual([card.y, card.height].map(Math.round));
+        if (!shown.look.mascot) {
+          expect.soft(s.panel.fill, `${step}, ${console}: the background fills the panel`).toContain("background.svg");
+          continue;
+        }
+        expect.soft([s.panel.image, s.panel.fill], `${step}, ${console}: one even tint, nothing behind the picture`).toEqual(["none", "none"]);
+        const picture = p.picture.box;
+        const middle = (b) => [b.x + b.width / 2, b.y + b.height / 2].map(Math.round);
+        expect.soft(middle(picture), `${step}, ${console}: the picture is centred`).toEqual(middle(panel));
+        expect.soft(picture.width / panel.width, `${step}, ${console}: the picture fills most of the panel`).toBeGreaterThan(0.75);
+      }
     }
+  });
+}
+
+for (const [which, path] of ["/admin/", "/console/"].entries()) {
+  test(`once settled, nothing on ${path} moves by itself, also while the window changes its width`, async ({ browser, baseURL }) => {
+    const parts = STEPS["sign-in"];
+    const { page, context } = await open(browser, path, { size: 1920, scheme: "light", theme: "m-ai-a", look: PAGE, step: "sign-in", baseURL });
+    for (const width of [1920, 1500, 1190, 1180, 1000, 780, 700, 390, 1200, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      // One frame for the new width, then the page must stand still.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const first = await places(page, parts, which);
+      await page.waitForTimeout(width === 1920 ? 3_000 : 400);
+      expect(await places(page, parts, which), `${width} px`).toEqual(first);
+      expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length), `${width} px: running animations`).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width} px: sideways`).toBe(0);
+    }
+    await context.close();
   });
 }

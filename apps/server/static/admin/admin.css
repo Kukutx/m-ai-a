@@ -375,7 +375,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cmp-value{white-space:pre-wrap;max-height:240px;overflow:auto;font-size:.78125rem}
 
 /* ---------------------------------------------------------------- sign-in
-   Computer: the installation's texts | the form | a panel with its picture and background; tablet: texts and picture |
+   Computer: the installation's texts | the form | a panel with its picture, or its background without one; tablet: texts and picture |
    the form; phone: a short header and the form below at full width. Without a picture or a background the texts and
    the form stand side by side. Sizes in rem, so text follows the person's own text size. */
 .login{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem);grid-template-areas:"intro panel";align-items:center;gap:5rem;padding:2.5rem 12% 2.5rem 3.5rem;background:var(--bg)}
@@ -388,23 +388,22 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 @media (min-width:73.8125rem){
   .login:not(.has-mascot){grid-template-columns:minmax(0,26rem) minmax(23.75rem,27.5rem);justify-content:center;padding-inline:3.5rem}
 }
-/* Computer: the column beside the form is one quiet panel of the primary colour, with the form's top and bottom (also
-   when a step makes the form taller): the installation's picture on it, its background in it, faint behind a picture and
-   as the panel's content without one (in dark, dimmed: it is made for a light page). The page is one flat surface. */
+/* Computer: the column beside the form is one panel in an even, light tint of the primary colour, with the form's top
+   and bottom (also when a step makes the form taller). On it the installation's picture, centred and as large as the
+   panel carries, and nothing behind it; without a picture, the installation's background fills the panel (in dark,
+   dimmed: it is made for a light page). The page is one flat surface. The same in the new console (signin.css). */
 @media (min-width:73.8125rem){
   .login.has-mascot{grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"intro . ." "intro panel mascot" "intro . .";row-gap:0}
-  .login.has-mascot .login-mascot{--login-panel:color-mix(in srgb,var(--accent) 7%,var(--bg));align-self:stretch;justify-self:stretch;width:auto;margin:0;display:grid;place-items:center;padding:2.5rem;border-radius:var(--radius-large);background:var(--login-panel)}
-  .login.has-mascot.has-background .login-mascot{--login-veil:color-mix(in srgb,var(--login-panel) 90%,transparent);background:linear-gradient(var(--login-veil),var(--login-veil)),var(--login-panel) var(--login-background) center/cover no-repeat}
-  .login.has-mascot.has-background .login-mascot:not(:has(img)){--login-veil:color-mix(in srgb,var(--login-panel) 30%,transparent)}
-  :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot:not(:has(img)){background:var(--login-panel)}
-  :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;filter:brightness(.45);opacity:.5}
+  .login.has-mascot .login-mascot{align-self:stretch;justify-self:stretch;width:auto;margin:0;border-radius:var(--radius-large);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
+  .login.has-mascot .login-mascot img{position:absolute;inset:2rem;width:calc(100% - 4rem);height:calc(100% - 4rem);object-fit:contain}
+  .login.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;opacity:.7}
+  :root[data-theme="dark"] .login.has-background .login-mascot:not(:has(img))::before{filter:brightness(.45);opacity:.5}
 }
 @media (min-width:87.5rem){
   .login.has-mascot{padding-block:max(2.5rem,calc((100dvh - 56rem) / 2))}
 }
 @media (min-width:73.8125rem) and (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot:not(:has(img)){background:var(--login-panel)}
-  :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;filter:brightness(.45);opacity:.5}
+  :root:not([data-theme="light"]) .login.has-background .login-mascot:not(:has(img))::before{filter:brightness(.45);opacity:.5}
 }
 .login-intro{grid-area:intro;align-self:stretch;display:flex;flex-direction:column;gap:1.5rem;min-width:0}
 .login-intro .brand{--mark:2.5rem;padding:0;font-family:var(--font-heading);font-size:1.25rem;font-weight:700;color:var(--ink)}

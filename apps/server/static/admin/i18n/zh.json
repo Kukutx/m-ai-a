@@ -2702,7 +2702,7 @@
 "Picture beside the form": "表单旁的图片",
 "Shown on computers and tablets, small on phones.": "在电脑和平板上显示，手机上缩小显示。",
 "Background beside the form": "表单旁的背景",
-"Shown faintly, on computers only.": "以淡色显示，仅限电脑。",
+"Fills the panel beside the form when there is no picture; on computers only.": "没有图片时填满表单旁的面板；仅限电脑。",
 "Service line": "服务说明行",
 "Under the texts, e.g. whose service this is.": "位于文字下方，例如说明这是谁提供的服务。",
 "Logo of the service line": "服务说明行的标志",

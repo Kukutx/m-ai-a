@@ -12,11 +12,15 @@ It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [op
 and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). With
 `CONSOLE_PREVIEW=platform` the new console is the provider's alone: a customer's person who signs in there is sent to
 the classic console, and the support sessions operators open are let in. Operators sign in on
-the console's usual sign-in page and land on **Customers**. Their session is the browser's: a reload and a new tab stay
-signed in, and signing out in one tab ends it in all of them, with every customer's console open beside it
-([access.md](access.md#the-console-session-in-the-browser)). In production this needs an `https` address
-(`PUBLIC_BASE_URL`): on plain `http` the new console's sign-in is refused. The section opens only for an operator with two-step
-verification; one without it is asked to set it up in **My account** first. Anyone else who opens the address sees
+the console's usual sign-in page and land on **Customers**, whatever address of the console they opened. Their session is
+the browser's: a reload and a new tab stay signed in, and signing out in one tab ends it in all of them, with every
+customer's console open beside it ([access.md](access.md#the-console-session-in-the-browser)). In production this needs
+an `https` address (`PUBLIC_BASE_URL`): on plain `http` the new console's sign-in is refused. The section
+opens only for an operator with two-step verification: one without it sets up the authenticator app right after signing
+in, on the same page (the password again, the QR code, a code, the recovery codes), and goes on to **Customers**. An
+account without a password, or whose only second factor is a passkey, is told what to do instead. The card at the foot
+of the menu names the operator and their platform role; **My account** in its menu opens the page in the classic
+console, in a new tab. Anyone else who opens the address sees
 "Page not found": the server refuses every `/v1/platform/` call to a customer's session (403) whatever the page
 does. The section's code is downloaded only when an operator opens it.
 
