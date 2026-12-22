@@ -2,6 +2,7 @@
 // who may answer requests, and in the Overview's «Da controllare» one line when a request would be heard by nobody. The
 // server's part is in apps/server/test/alertsState.test.ts; here its answers are given, so no other test changes them.
 import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const person = async (request, name, role) => {
   const res = await request.post("/v1/admin/users", { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { email: `${name.split(" ")[0].toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`, name, role } });
@@ -31,6 +32,8 @@ test("Team says of each person who may answer whether alerts are on; on a laptop
   await expectAccessible(page, { include: `tr[data-user="${on}"]` });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (document.documentElement.style.fontSize = "20px"));
+  await openRow(page.locator(`section.page:not(.pending) tr[data-user="${on}"]`));
+  await expect(status(on)).toContainText("Avvisi con la console chiusa: attivi");
   await expect(status(on)).toBeVisible();
   const [scroll, width] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(scroll, "page wider than the screen").toBeLessThanOrEqual(width);

@@ -193,11 +193,12 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
         </div>
       ),
     },
-    { head: t("State"), cell: (c) => <StatusBadge customer={c} /> },
+    { head: t("State"), glance: true, cell: (c) => <StatusBadge customer={c} /> },
     { head: t("Management"), cell: (c) => <ManagementBadge value={c.management} /> },
     {
       head: t("Last activity"),
       stack: true,
+      glance: (c) => (c.health?.lastConversationAt ? t("Last conversation {0}", ago(lang, c.health.lastConversationAt)) : null),
       cell: (c) => (c.health ? <Activity h={c.health} /> : "—"),
     },
     {
@@ -218,10 +219,12 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     {
       head: t("Needs a look"),
       stack: true,
+      line: true,
+      glance: (c) => (c.health && signals(i18n, c.health).length ? <Signals h={c.health} customerId={c.id} /> : null),
       cell: (c) => (c.health ? <Signals h={c.health} customerId={c.id} /> : "—"),
     },
   ];
-  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide />;
+  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} />;
 }
 
 /**

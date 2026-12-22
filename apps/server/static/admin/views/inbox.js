@@ -1019,13 +1019,13 @@ export async function inbox(main) {
   // what is chosen in it, until a click elsewhere or Escape.
   const filters = h(
     "div",
-    { class: "ib-filters", hidden: !filtersOpen },
+    { class: "filters ib-filters", hidden: !filtersOpen },
     ...sourceSelects(
       src,
       { site, assistant },
       (change) => {
         const at = [...filters.querySelectorAll("select")].indexOf(document.activeElement);
-        wantControl((box) => box.querySelectorAll(".ib-filters > select")[at] ?? box.querySelector(".ib-filters-btn"));
+        wantControl((box) => box.querySelectorAll(".ib-filters select")[at] ?? box.querySelector(".ib-filters-btn"));
         go({ ...change, c: null });
       },
       { channels: true },

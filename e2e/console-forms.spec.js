@@ -5,6 +5,7 @@
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
 import { allowConsoleError, expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openCards, openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -62,6 +63,7 @@ async function goTo(page, view) {
   await page.goto(`/admin/#/${view}`);
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+  if (id === "settings") await openCards(page);
 }
 
 /** The page on screen, its forms included. */
@@ -118,7 +120,7 @@ test.describe("the form pattern", () => {
       try {
         await signIn(page);
         await goTo(page, "models");
-        for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), () => page.locator("main tr", { hasText: `Forms ${width}` }).getByRole("button", { name: "Edit" }).click()]) {
+        for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), async () => (await openRow(page.locator("main tr", { hasText: `Forms ${width}` }))).getByRole("button", { name: "Edit" }).click()]) {
           await open();
           const dialog = page.locator("dialog[open]");
           await expectFolded(dialog);
@@ -1317,6 +1319,7 @@ test.describe("the form pattern", () => {
           await goTo(page, "knowledge");
           const row = shownPage(page).locator("tr", { hasText: name });
           await expect(row, `the row of ${name}`).toBeVisible();
+          await openRow(row);
           const direct = row.getByRole("button", { name: button, exact: true });
           if (await direct.count()) await direct.click();
           else {

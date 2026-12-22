@@ -3,6 +3,7 @@
 // under the lock its save takes), and the console asks first, from that answer; an assistant's save sends only the
 // lists the person changed, and an item deleted meanwhile is named at its box.
 import { allowConsoleError, expect, fromSources, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const api = async (request, method, path, data) => {
   const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
@@ -737,7 +738,7 @@ test.describe("on a phone with larger text", () => {
       // The side menu is folded away on a phone.
       await page.goto("/admin/#/assistants");
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-      await page.locator("tr", { hasText: "Phone missing e2e" }).first().getByRole("button", { name: "Edit" }).click();
+      await (await openRow(page.locator("tr", { hasText: "Phone missing e2e" }).first())).getByRole("button", { name: "Edit" }).click();
       const form = page.getByRole("dialog", { name: "Edit Phone missing e2e" });
       await openCategory(page, "Knowledge");
       const boxes = sources.map((s) => form.getByRole("checkbox", { name: new RegExp(s.name) }));

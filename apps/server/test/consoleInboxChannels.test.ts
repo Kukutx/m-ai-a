@@ -121,8 +121,11 @@ describe("console: the Inbox's channels", () => {
   it("names the filter by channel, on the Inbox, Conversations and Insights alike", () => {
     const src = { widgets: channels(2), assistants: [] };
     const [inbox] = sourceSelects(src, { site: "", assistant: "" }, () => {}, { channels: true });
-    expect(inbox!.getAttribute("aria-label")).toBe("Channel");
-    expect((inbox!.children[0] as El).textContent).toBe("All channels");
+    // The filter's name, seen on a phone, and its list, named by it.
+    const [name, list] = inbox!.children as El[];
+    expect(name!.textContent).toBe("Channel");
+    expect(list!.getAttribute("aria-label")).toBe("Channel");
+    expect((list!.children[0] as El).textContent).toBe("All channels");
     // Every page with the filter asks for the channel's words.
     const dir = join(import.meta.dirname, "..", "static", "admin", "views");
     for (const page of ["inbox.js", "conversations.js", "insights.js"]) {

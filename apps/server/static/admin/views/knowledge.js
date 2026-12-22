@@ -1,7 +1,8 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails, rowAction } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
+import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
@@ -88,27 +89,26 @@ export async function knowledge(main) {
               list.map((s) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": s.id },
                   h(
                     "td",
                     { "data-label": tx("Source") },
                     h("strong", { dir: "auto", text: s.name }),
-                    rowDetails(s.name),
-                    h("div", { class: "muted small", "data-detail": "" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
+                    h("div", { class: "muted small" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
                     s.syncIntervalHours ? h("div", { class: "muted small", text: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)) }) : null,
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
-                  h("td", { "data-label": tx("Access"), "data-detail": "" }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
+                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
                   h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
                   h(
                     "td",
-                    { "data-label": tx("Documents"), "data-detail": "" },
+                    { "data-label": tx("Documents") },
                     fmtNumber(s.documentCount),
                     // A feed's items are suggested questions, not documents.
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                   ),
-                  h("td", { class: "small", "data-label": tx("Last update"), "data-detail": "", text: fmtDate(s.lastIngestedAt) }),
+                  h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
                   // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.
                   h("td", { class: "row keep-line" }, rowActions(s)),
                 ),
@@ -494,6 +494,8 @@ function outline(points) {
 
 function topicsTable(r) {
   const pctOf = (x) => `${Math.round(x * 100)}%`;
+  // «Closest docs: A, B» in a line; on a phone the words before the colon are the label over the names (admin.css).
+  const closest = tx("Closest docs: {0}", "");
   return h(
     "div",
     {},
@@ -533,9 +535,7 @@ function topicsTable(r) {
                   t.name ? h("strong", { dir: "auto", text: t.name }) : h("strong", { class: "muted", text: tx("Group {0}", i + 1) }),
                   // Left out for roles that cannot read conversations.
                   t.examples.length ? h("div", { class: "small muted", dir: "auto", text: t.examples.slice(0, 3).map((e) => `“${e}”`).join(" · ") }) : null,
-                  t.relatedDocuments.length ? h("div", { class: "small", "data-detail": "", text: tx("Closest docs: {0}", t.relatedDocuments.map((d) => d.title).join(", ")) }) : null,
-                  // A phone shows the topic, its counts and the article's title; its outline and the closest documents once opened.
-                  t.relatedDocuments.length || t.suggestion?.outline.length ? rowDetails(t.name ?? tx("Group {0}", i + 1)) : null,
+                  t.relatedDocuments.length ? h("div", { class: "small", "data-label": closest.replace(/\s*[:：]\s*$/, "") }, h("span", { class: "said-wide", text: closest }), t.relatedDocuments.map((d) => d.title).join(", ")) : null,
                 ),
                 h("td", { "data-label": tx("Questions"), text: fmtNumber(t.questions) }),
                 h(
@@ -1518,8 +1518,8 @@ async function documentsDialog(s) {
   // As listed on the page (it may be older than the documents); and whether the server has more.
   let total = s.documentCount ?? 0;
   let more = false;
-  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), "aria-label": tx("Filter by title"), style: "max-width:320px" });
-  const filterRow = h("div", { class: "row", style: "margin-bottom:8px" }, filter);
+  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), style: "max-width:320px" });
+  const filterRow = h("div", { class: "row filters", style: "margin-bottom:8px" }, filterField(tx("Filter by title"), filter, { short: true }));
   const count = h("p", { class: "small muted", "aria-live": "polite" });
   const rows = h("tbody");
   const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
@@ -1543,7 +1543,7 @@ async function documentsDialog(s) {
   const docRow = (d) =>
     h(
       "tr",
-      {},
+      { "data-id": d.id },
       h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
       h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
       h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),

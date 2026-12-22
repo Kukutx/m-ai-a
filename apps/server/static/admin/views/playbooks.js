@@ -66,7 +66,7 @@ export async function playbooks(main) {
               items.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : [" ", h("span", { class: "badge", text: tx("disabled") })]),
                   h("td", { class: "small", "data-label": tx("When to use") }, h("div", { class: "clamp", dir: "auto", title: x.description, text: x.description })),
                   // «3 steps» on one line: the description beside it gives way first.

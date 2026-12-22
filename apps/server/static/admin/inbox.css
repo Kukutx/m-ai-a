@@ -120,7 +120,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Over the list, under the line of its button: opening them moves no request. */
 .ib-filters{position:absolute;top:calc(100% + 6px);inset-inline:-6px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .ib-filters[hidden]{display:none}
-.ib-filters>select{flex:1 1 140px;min-width:0}
+.ib-filters select{flex:1 1 140px;min-width:0}
 .ib-filters>form{flex-basis:100%}
 .ib-filters>form input{flex:1;min-width:0}
 .ib-listhead>.notice{margin:0;font-size:.78125rem}

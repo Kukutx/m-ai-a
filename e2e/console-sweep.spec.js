@@ -3,6 +3,7 @@
 // answers dialog with one title and its form at hand; Insights on a wide screen; dialog titles at most two lines; the
 // user menu's developer link only for those who can make API keys.
 import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -174,8 +175,8 @@ test("the verified answers dialog: one title with the source under it, plain wor
     // A phone, from here: the menu is folded away there, the page is already open.
     await page.setViewportSize({ width: 390, height: 844 });
     const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers checked by the registry office ${t}` });
-    await expect(row.first()).toBeVisible();
-    // On a phone Answers is in the row, or behind its «⋯».
+    await openRow(row.first());
+    // On a phone Answers is in the row once open, or behind its «⋯».
     const answersButton = row.getByRole("button", { name: "Answers", exact: true }).locator("visible=true");
     if (await answersButton.count()) await answersButton.first().click();
     else {
