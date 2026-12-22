@@ -121,6 +121,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
       b.addEventListener("click", () => d.chat.send(s));
       list.appendChild(b);
     }
+    if (chatStart) scrollSides(list);
     box.appendChild(chatStart ? list : section(title, list));
   }
   const links = full ? linkList(env) : null;
@@ -150,6 +151,22 @@ function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefine
     msg.appendChild(pic);
   }
   return msg;
+}
+
+/**
+ * A row that scrolls sideways (the suggested questions on a touch screen, 1.0.55): which of its sides hide more, for the
+ * fade there (`ga-more-start`, `ga-more-end`). Wrapped (with a mouse) it scrolls nowhere and has neither.
+ */
+export function scrollSides(row: HTMLElement): void {
+  const sync = () => {
+    // Right to left, scrollLeft runs from 0 to negative values.
+    const x = Math.abs(row.scrollLeft);
+    row.classList.toggle("ga-more-start", x > 1);
+    row.classList.toggle("ga-more-end", x < row.scrollWidth - row.clientWidth - 1);
+  };
+  row.addEventListener("scroll", sync, { passive: true });
+  // Drawn, and whenever the panel's width changes (a phone turned, the panel widened).
+  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(row);
 }
 
 /** The widget's notice (theme.notice), a link when it has an address; null without one. */

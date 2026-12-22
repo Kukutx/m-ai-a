@@ -93,6 +93,19 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 @media (pointer:coarse){:host .ga-start .ga-suggestion,.ga-followup{min-height:44px}}
 /* Sections under the greeting (the links): compact cards, the heading quiet. */
 .ga-start .ga-section{margin-top:4px}
+/* On a short touch screen (a phone turned sideways, 1.0.55) one row that scrolls sideways: the start takes one line and
+   the next question peeks in at the panel's edge, which fades where more are hidden (views/home.ts scrollSides). With
+   room, or with a mouse, they wrap: every question in view, no swipe. */
+@media (pointer:coarse) and (max-height:600px){
+  :host .ga-start .ga-suggestions{--ga-to:right;--ga-from:left;flex-wrap:nowrap;align-items:flex-start;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+    scroll-snap-type:x proximity;scroll-padding-inline:28px;margin-inline-end:-16px;padding-inline-end:16px;padding-block:2px}
+  :host .ga-start .ga-suggestions::-webkit-scrollbar{display:none}
+  :host .ga-start .ga-suggestion{flex:none;max-width:80%;scroll-snap-align:start}
+  .ga-panel[dir=rtl] .ga-start .ga-suggestions{--ga-to:left;--ga-from:right}
+  .ga-start .ga-more-end{mask-image:linear-gradient(to var(--ga-to),#000 calc(100% - 40px),transparent)}
+  .ga-start .ga-more-start{mask-image:linear-gradient(to var(--ga-from),#000 calc(100% - 40px),transparent)}
+  .ga-start .ga-more-start.ga-more-end{mask-image:linear-gradient(to var(--ga-to),transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+}
 /* The way to a person with whether someone answers now (1.0.55, views/availability.ts): the card of .ga-ask above, its
    state in words under its name, the dot of the header's person button at its icon's corner (green: someone answers now). */
 .ga-team-icon{position:relative;flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ga-tint);color:var(--ga-accent-link)}
