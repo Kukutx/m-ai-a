@@ -141,6 +141,15 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       link: reads ? { pageId: "conversations" } : null,
     });
 
+  if (a.nobodyAlerted)
+    lines.push({
+      kind: "alerts",
+      count: 1,
+      text: t("Nobody who answers requests has alerts on now"),
+      link: { pageId: "team" },
+      detail: t("With the console closed, no computer says that a request came. Each person turns alerts on from their own computer and gets them while signed in there."),
+    });
+
   // A source the health report explains (what it means, what to do) is not listed twice on the page.
   const explained = new Set((alerts ?? []).filter((x) => x.code === "source_sync_failed" && x.target).map((x) => x.target!.id));
   const sources = a.failedSources.filter((s) => !explained.has(s.id));

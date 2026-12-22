@@ -141,6 +141,12 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.text).toBe("1 widget not ready (1 item to complete)");
   });
 
+  it("says that nobody has alerts on, opening the people's page; nothing when somebody has, or when it is not said", () => {
+    const lines = (nobodyAlerted?: boolean) => attentionLines(lineWords, f, { attention: { ...quiet, ...(nobodyAlerted === undefined ? {} : { nobodyAlerted }) }, notReady: [], toApprove: [], alerts: [], can: every, days: 7 });
+    expect(lines(true)).toMatchObject([{ kind: "alerts", count: 1, text: "Nobody who answers requests has alerts on now", link: { pageId: "team" } }]);
+    expect([lines(false), lines()]).toEqual([[], []]);
+  });
+
   it("gives channels lines of their own, opening Channels: off, and not ready (with their own dialog's words)", () => {
     const channel = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetName: `Channel ${id}`, widgetKind: "channel" });
     const site = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetKind: "website" });
