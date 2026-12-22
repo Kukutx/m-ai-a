@@ -1,5 +1,5 @@
 /**
- * An operator inside a customer's console from the new console (1.0.56), against Postgres (TEST_DATABASE_URL; the schema
+ * An operator inside a customer's console from the new console (1.0.57), against Postgres (TEST_DATABASE_URL; the schema
  * is dropped and recreated). The customer's tab names its support session beside the operator's cookie, so the name can
  * be known to anybody: it is in the platform log, and could reach an address or a screenshot. What these tests hold is
  * that it opens nothing by itself, to anybody else, or once the support session or the operator's own is over.

@@ -30,7 +30,7 @@ const TAG = "Console sign-in";
 
 /** What a sign-in from the new console changes in the answers of a sign-in's steps. */
 export const NEW_CONSOLE =
-  "From a page of the new console where it is served (`x-m-ai-a-console: 1`, 1.0.56) the sign-in ends in the browser's cookie: `done` has `session` and no " +
+  "From a page of the new console where it is served (`x-m-ai-a-console: 1`, 1.0.57) the sign-in ends in the browser's cookie: `done` has `session` and no " +
   "`token`, `Origin` is required (`403 origin`), and with `CONSOLE_PREVIEW=platform` only the provider's staff sign in there (`403 console_platform_only`). " +
   "A sign-in goes on where it started: a `pending` of the other console is `410 pending_expired`.";
 

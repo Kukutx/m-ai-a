@@ -1,5 +1,5 @@
 /**
- * Signing in from the new console ends in the browser's cookie (ADR 0008, 1.0.56), against Postgres (TEST_DATABASE_URL;
+ * Signing in from the new console ends in the browser's cookie (ADR 0008, 1.0.57), against Postgres (TEST_DATABASE_URL;
  * the schema is dropped and recreated), on every way a password sign-in ends: no token in any answer, the cookie's flags,
  * the checks of a call that sets it (another website, a form, plain http), a sign-in that goes on only where it started,
  * and the classic console and scripts exactly as before. Then what a tab relies on: a reload, a second tab, signing out

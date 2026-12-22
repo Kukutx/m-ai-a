@@ -144,7 +144,7 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "`401 credential_invalid` for a credential that cannot be handed over; `409 confirm_unavailable` for a sign-in that cannot confirm " +
         "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. `403 https_required` in " +
         "production on a plain http address other than localhost: no session is made in the cookie there. With `CONSOLE_PREVIEW=platform` only a live session " +
-        "of the provider's staff is moved (1.0.56): any other credential gets `404` and stays as it was. " + PREVIEW,
+        "of the provider's staff is moved (1.0.57): any other credential gets `404` and stays as it was. " + PREVIEW,
       auth: "none", body: z.object({}), bodyOptional: true, response: { status: 200, schema: ConsoleSessionStarted },
     },
     async (c) => {

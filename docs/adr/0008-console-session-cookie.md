@@ -1,6 +1,6 @@
 # ADR 0008: The new console's session in an HttpOnly cookie, on the console's own address
 
-Status: accepted (1.0.52, stage 1 behind `CONSOLE_PREVIEW`; 1.0.56, stage 2: every sign-in of the new console and the provider's console). Replaces, for the new console only, the choice of [ADR 0007](0007-console-accounts.md) to keep the session in tab storage.
+Status: accepted (1.0.52, stage 1 behind `CONSOLE_PREVIEW`; 1.0.57, stage 2: every sign-in of the new console and the provider's console). Replaces, for the new console only, the choice of [ADR 0007](0007-console-accounts.md) to keep the session in tab storage.
 
 ## Context
 The console is being rebuilt in React and TypeScript. Its build brings hundreds of third-party packages into the page that holds the session. With the token in tab storage (ADR 0007), any one of them could read it and carry it away by changing the page's address, and it would keep working for up to 12 hours from anywhere. The old console stays alive beside the new one for a while, on the same address, and both must share one sign-in. Admin keys must keep working in `Authorization` for automation, for good. The server still runs from one folder on hosts without build tools, behind any proxy, on one address that also serves the widget's files and `/demo`.
@@ -30,7 +30,7 @@ The console is being rebuilt in React and TypeScript. Its build brings hundreds 
 ## Consequences
 The admin API has two ways in: `Authorization` (keys, the old console's sessions, automation, for good) and the cookie with its checks (people in the new console). Every new admin route that returns a credential or changes who can sign in must carry a confirm mark or a listed exemption, or the route test fails. `PUBLIC_BASE_URL` must be the address browsers use, or check 1 refuses everybody. As long as the classic console is served, a script on the same origin can still start a classic sign-in that ends in a token: such a sign-in is marked in the audit log when the person has a live cookie session. One account per browser profile in the new console; two need two profiles.
 
-## Stage 2 (1.0.56)
+## Stage 2 (1.0.57)
 Until 1.0.55 the new console signed in with the classic sign-in's token, kept in the page only: a reload or a new tab signed the person out. Now every sign-in made in the new console ends in the cookie, wherever the new console is served (`CONSOLE_PREVIEW` `platform` or `true`, one condition for both), and the bridge is gone.
 
 - **The sign-in steps carry both consoles.** A step with the console's header follows the rules of the calls that set the cookie and answers the session's public id, never a token; without the header it answers as before. A pending sign-in goes on only the way it started (`410 pending_expired` otherwise).

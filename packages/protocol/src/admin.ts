@@ -4670,7 +4670,7 @@ export const Me = z.object({
   /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
   /**
-   * The provider's console is at `/console/platform` (1.0.56): only for an operator, where the new console is served; left
+   * The provider's console is at `/console/platform` (1.0.57): only for an operator, where the new console is served; left
    * out for everyone else. `this-sign-in`: it goes on with this sign-in, so the classic console takes the operator there
    * after the sign-in and from its menu. `own-sign-in`: this one cannot be moved there (single sign-on, a passkey as the
    * only second factor), so the menu opens it in another tab, where it asks for a sign-in of its own.
@@ -4792,7 +4792,7 @@ export type ConsoleSessionInfo = z.infer<typeof ConsoleSessionInfo>;
  * until `dueAt`). `pending` lasts 5 minutes and opens nothing but the next step, asked from the same console.
  *
  * Asked from a page of the new console (CONSOLE_HEADER) where it is served, the sign-in ends in the browser's cookie
- * (1.0.56): `done` then has `session`, which names it, and no `token`.
+ * (1.0.57): `done` then has `session`, which names it, and no `token`.
  */
 export const SignInStep = z.discriminatedUnion("next", [
   ConsoleLogin.extend({
