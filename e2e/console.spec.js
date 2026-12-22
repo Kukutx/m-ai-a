@@ -851,9 +851,10 @@ test("names the floor for answers without an AI model on its own in the version 
   await openCategory(page, "Knowledge");
   await page.locator("dialog[open] summary:visible", { hasText: "Advanced settings" }).click();
   await expect(floor).toBeVisible();
-  // No floor above 0.5: higher ones refuse nearly every question the sources answer.
+  // No floor above 0.5: higher ones refuse nearly every question the sources answer. The server's own floor is named
+  // (serverDefaults.quotesMinRelevance, 1.0.56; 0.25 unless configured).
   expect(await floor.locator("option").evaluateAll((os) => os.map((o) => [o.value, o.textContent]))).toEqual([
-    ["", "Server setting"],
+    ["", "Server setting (Lenient)"],
     ["0", "Off"],
     ["0.25", "Lenient"],
     ["0.5", "Strict"],

@@ -3160,7 +3160,6 @@
 "Round or pill: a pill with the button text when there is one, otherwise round. Picture: the icon or image fills a round button with a ring in the accent color. Picture with text: the button text in a bubble beside it. Without button text, a pill or a bubble shows the built-in name in the visitor's language.": "圆形或胶囊：有按钮文字时为带文字的胶囊形，否则为圆形。头像：图标或图片填满圆形按钮，外圈为主题色。头像加文字：按钮文字显示在旁边的气泡中。未设置按钮文字时，带文字的样式显示访客语言的内置名称。",
 "Welcome page": "欢迎页",
 "New conversation": "新对话",
-"Default ({0})": "默认（{0}）",
 "Round or pill": "圆形或胶囊",
 "With the suggested questions": "轮流显示",
 "In the browser": "浏览器中",

@@ -11,20 +11,21 @@
 
 ### Changed
 
-- **Widgets and Assistants: one set of row actions at every width.** Edit (or View), then Embed, Pause or Resume
-  (Widgets) and History (Assistants), each its word on a large screen and its icon on a smaller one, named on hover
-  and on focus, as in the console's other lists; «⋯» holds the test page and, after a line, Rotate secret and Delete,
-  in words, also in Assistants. Pause and Resume still ask first; a paused widget says so under its name, and the
-  focus stays on the toggle.
+- **Widgets and Assistants: one set of row actions at every width.** Both lists begin with Edit (or View); then Embed
+  and Pause or Resume (Widgets) or History (Assistants), each its word on a large screen and its icon on a smaller one,
+  named on hover and on focus, as in the console's other lists. What deletes keeps its word: Delete in the assistant's
+  row; in the widget's «⋯», after the test page and a line, Rotate secret and Delete. Pause and Resume still ask first; a
+  paused widget says so under its name, and the focus stays on the toggle.
 - **«Privacy and features» says what each choice does.** The section opens with what it holds and one reminder to
   write what is turned on in the privacy notice; «Files to the team», the leave-a-contact form and the
   acknowledgement's «Also ask before» say what the visitor can do or what waits, instead of sending the administrator
   to the data protection officer. No default changes.
 - **Widget and assistant editors: clearer words.** The hints of «Who can use the assistant» and «Font» describe the
-  option chosen; the default of «When a visitor comes back» reads «Default (New conversation)»; the assistant's time
-  zone is picked from a list; a knowledge source's access reads «Everyone» or «Anyone signed in», not «public»;
-  «Change note (optional)» says in its hint what to write and is not offered on a new assistant. Italian: the icon's
-  default «Predefinita», the masking tick «Oscura i dati personali», examples starting «es.».
+  option chosen; the default of «When the chat is opened again» and a widget's own «new» are both «New conversation»,
+  one of them offered; the assistant's time zone is picked from a list; a knowledge source's access reads «Everyone»
+  or «Anyone signed in», not «public»; «Change note (optional)» says in its hint what to write and is not offered on a
+  new assistant. Italian: the icon's default «Predefinita», the masking tick «Oscura i dati personali», examples
+  starting «es.».
 
 ### Fixes
 
@@ -47,9 +48,10 @@
 
 ### Modifiche
 
-- **Widget e assistenti: le azioni di ogni riga sono le stesse a ogni larghezza.** Sullo schermo grande con il loro
-  nome, su quello piccolo con un'icona che mostra il nome; «Elimina» è sempre nel menu «⋯». Sospendere e riprendere
-  un widget chiedono sempre conferma, e il widget sospeso lo dice nella sua riga.
+- **Widget e assistenti: le azioni di ogni riga sono le stesse a ogni larghezza.** Entrambi gli elenchi iniziano con
+  «Modifica»; sullo schermo grande ogni azione ha il suo nome, su quello piccolo un'icona che mostra il nome. «Elimina»
+  resta sempre una parola: nella riga dell'assistente, nel menu «⋯» del widget. Sospendere e riprendere un widget
+  chiedono sempre conferma, e il widget sospeso lo dice nella sua riga.
 - **«Privacy e funzioni» dice cosa fa ogni scelta**, con un solo promemoria: quello che si attiva va scritto
   nell'informativa privacy. Nessuna impostazione predefinita cambia.
 - **Moduli di widget e assistenti più chiari.** Le spiegazioni seguono l'opzione scelta, il fuso orario si sceglie da

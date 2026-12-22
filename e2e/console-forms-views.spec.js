@@ -869,7 +869,17 @@ test("the groups an assistant offers: shown with groups and the confirmation, se
   }
 });
 
-test("the groups an assistant offers: none on an older server or without groups; the comparison names them (mocked server)", async ({ page, request }) => {
+/** An assistant's editor opened from its row, on «Human handoff». */
+async function handoffOf(page, name) {
+  await openPage(page, "assistants");
+  await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+  await openCategory(page, "Human handoff");
+  return page.locator("dialog[open]");
+}
+
+// Two tests where there was one: each opens the editor and saves twice, or compares versions, which took longer than a
+// test's 30 s on a busy machine.
+test("the groups an assistant offers: none on an older server or without groups (mocked server)", async ({ page, request }) => {
   const a = await made(request, "assistants", { name: `Gruppi e2e ${Date.now() % 100000}` });
   let saved;
   let teams = OFFICES;
@@ -879,16 +889,10 @@ test("the groups an assistant offers: none on an older server or without groups;
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await expect(dialog).toHaveCount(0);
   };
-  const open = async () => {
-    await openPage(page, "assistants");
-    await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Edit" }).click();
-    await openCategory(page, "Human handoff");
-    return page.locator("dialog[open]");
-  };
   try {
     await signIn(page);
     // An older server leaves the field out: none shown, none sent.
-    let dialog = await open();
+    let dialog = await handoffOf(page, a.name);
     await expect(dialog.getByRole("checkbox", { name: "Ask for confirmation before handing over to a person", exact: true })).toBeChecked();
     await expect(dialog.locator(".team-offer")).toBeHidden();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -898,15 +902,21 @@ test("the groups an assistant offers: none on an older server or without groups;
     // No groups: none shown, the saved value sent as it is.
     saved = null;
     teams = { label: "groups", teams: [] };
-    dialog = await open();
+    dialog = await handoffOf(page, a.name);
     await expect(dialog.locator(".team-offer")).toBeHidden();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1].handoff.teamIds).toBeNull();
-    await close(dialog);
+  } finally {
+    await removed(request, `assistants/${a.id}`);
+  }
+});
 
-    // The comparison of two versions: the groups by name, a deleted one by its id; a version from before the field reads «All».
-    teams = { label: "groups", teams: [{ id: "team_e2e_1", name: "Tributi" }] };
+// The comparison of two versions: the groups by name, a deleted one by its id; a version from before the field reads «All».
+test("the groups an assistant offers in the comparison of two versions (mocked server)", async ({ page, request }) => {
+  const a = await made(request, "assistants", { name: `Gruppi confronto e2e ${Date.now() % 100000}` });
+  await page.context().route("**/v1/admin/teams", (route) => route.fulfill({ json: { label: "groups", teams: [{ id: "team_e2e_1", name: "Tributi" }] } }));
+  try {
     expect((await request.patch(`/v1/admin/assistants/${a.id}`, { headers: auth(), data: { greeting: "Buongiorno" } })).ok()).toBe(true);
     await page.context().route(`**/v1/admin/assistants/${a.id}/versions/*`, async (route) => {
       const response = await route.fetch();
@@ -915,6 +925,7 @@ test("the groups an assistant offers: none on an older server or without groups;
       const later = v.version > 1;
       return route.fulfill({ response, json: { ...v, config: { ...v.config, handoff: later ? { ...handoff, teamIds: ["team_e2e_1", "team_gone"] } : handoff } } });
     });
+    await signIn(page);
     await openPage(page, "assistants");
     await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "History", exact: true }).click();
     await page.getByRole("dialog", { name: `History of ${a.name}` }).getByRole("button", { name: "Compare", exact: true }).first().click();
