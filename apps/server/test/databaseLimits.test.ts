@@ -333,23 +333,6 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect((await admin("GET", "/widgets")).status).toBe(200);
   });
 
-  it("with every connection busy with ordinary queries for longer than a request waits, refuses it in time, then takes requests again", async () => {
-    const before = rejected("database_wait");
-    // Each well within the statement limit; the driver sends them one behind another on the pool's two connections.
-    const slow = Promise.all(Array.from({ length: 14 }, () => limited`SELECT pg_sleep(0.3)`));
-    await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0, leased: 0 }));
-    const started = performance.now();
-    const answers = await Promise.all([admin("POST", "/assistants", { name: "Refused" }), ...Array.from({ length: 5 }, () => admin("GET", "/widgets"))]);
-    expect(answers.map((r) => r.status)).toEqual([503, 503, 503, 503, 503, 503]);
-    expect(performance.now() - started).toBeGreaterThan(WAIT_MS - 50);
-    expect(performance.now() - started).toBeLessThan(WAIT_MS + 700);
-    expect(rejected("database_wait")).toBe(before + 6);
-    await slow;
-    expect((await admin("GET", "/widgets")).status).toBe(200);
-    expect(await sql`SELECT 1 FROM assistants WHERE name = 'Refused'`).toHaveLength(0);
-    await vi.waitFor(() => expect(limited.stats).toMatchObject({ idle: limited.stats.connections, waiting: 0 }));
-  });
-
   it("a pool that is never idle but answers takes requests at once, and so does one with a single slow query", async () => {
     const before = rejected("database_wait");
     let on = true;
@@ -370,6 +353,36 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect(await Promise.race([connectionFree(limited, WAIT_MS), slow])).toBe(true);
     await slow;
     expect(rejected("database_wait")).toBe(before);
+  });
+
+  it("with every connection busy with ordinary queries for longer than a request waits, refuses it in time, then takes requests again", async () => {
+    const before = rejected("database_wait");
+    // It was quick in the test before. Each well within the statement limit; the driver sends them one behind another on the pool's two connections.
+    const slow = Promise.all(Array.from({ length: 14 }, () => limited`SELECT pg_sleep(0.3)`));
+    await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0, leased: 0 }));
+    const started = performance.now();
+    const answers = await Promise.all([admin("POST", "/assistants", { name: "Refused" }), ...Array.from({ length: 5 }, () => admin("GET", "/widgets"))]);
+    expect(answers.map((r) => r.status)).toEqual([503, 503, 503, 503, 503, 503]);
+    expect(performance.now() - started).toBeGreaterThan(WAIT_MS - 50);
+    expect(performance.now() - started).toBeLessThan(WAIT_MS + 700);
+    expect(rejected("database_wait")).toBe(before + 6);
+    await slow;
+    expect((await admin("GET", "/widgets")).status).toBe(200);
+    expect(await sql`SELECT 1 FROM assistants WHERE name = 'Refused'`).toHaveLength(0);
+    await vi.waitFor(() => expect(limited.stats).toMatchObject({ idle: limited.stats.connections, waiting: 0 }));
+  });
+
+  it("a slow answer of the busy pool lets in as many of those who wait as it has connections, first come first served", async () => {
+    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => limited`SELECT pg_sleep(0.3)`));
+    const before = sleeping(2);
+    await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0 }));
+    const started: number[] = [];
+    const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(limited, 5000).then((room) => room && started.push(i)));
+    const after = sleeping(4);
+    await vi.waitFor(() => expect(started.length).toBeGreaterThan(0), { timeout: 5000, interval: 5 });
+    expect(started).toEqual([0, 1]);
+    await Promise.all([before, after, ...waiting]);
+    expect(started).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
   it("starts a waiting request as soon as a connection is free", async () => {
