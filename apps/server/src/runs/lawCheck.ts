@@ -95,14 +95,14 @@ export function numbersIn(text: string): Set<string> {
 
 /** Spans of a unit that are not claims of numbers: citation marks, addresses, link targets, list numbers, references. */
 function claimedNumbers(unit: string, refs: LawReference[]): string[] {
-  let t = unit;
+  // The list number first: with the references blanked, a number after one could look like it.
+  let t = unit.replace(/^\s*\d{1,2}[.)]\s/, (m) => " ".repeat(m.length));
   const blank = (a: number, b: number) => (t = t.slice(0, a) + " ".repeat(b - a) + t.slice(b));
   for (const r of refs) blank(r.start, r.end);
   t = t
     .replace(/\]\([^)]*\)/g, (m) => " ".repeat(m.length))
     .replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length))
     .replace(/\[\d+\]/g, (m) => " ".repeat(m.length))
-    .replace(/^\s*\d{1,2}[.)]\s/, (m) => " ".repeat(m.length))
     // «comma 3», «lettera b)», «art. 5» without an act: parts of a reference, not claims.
     .replace(/\b(?:comm[ai]|co\.|art(?:icol[oi])?\.?|lettera|n\.)\s*\d+(?:[\s-]?(?:bis|ter|quater))?/gi, (m) => " ".repeat(m.length));
   const digits = [...t.matchAll(/\d+(?:[.,]\d+)*°?/g)].map((m) => numberKey(m[0]));

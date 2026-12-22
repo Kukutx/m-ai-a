@@ -623,6 +623,10 @@ describe("what the visitor sees while the answer is written", () => {
       }
       const office = "L'ufficio riceve il martedì dalle 15 alle 17. [1]\n";
       expect(stream(cut(`${office}secondo l'art. 10-bis della legge 241/1990 hai 15 giorni per rispondere.`)), String(size)).toEqual({ shown: office, held: true });
+      // A number after a law's reference is no list number, at the end of a line either.
+      expect(stream(cut(`${office}Art. 10-bis legge 241/1990 15.\n`)), String(size)).toEqual({ shown: office, held: true });
+      const list = "1. Hai dieci giorni [2].\n15. Art. 10-bis legge 241/1990 [2].\n";
+      expect(stream(cut(list)), String(size)).toEqual({ shown: list, held: false });
       const right = "Hai dieci giorni per rispondere. [2]\nper informazioni chiama lo 000 1234567.\n\nPorta un documento.";
       expect(stream(cut(right)), String(size)).toEqual({ shown: right, held: false });
     }
