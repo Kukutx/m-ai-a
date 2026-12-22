@@ -9,7 +9,7 @@ import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
 import { forModel, visitorTurns } from "./visitorText.js";
-import { addressOf, handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
@@ -346,7 +346,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       } else {
         expires = await startWait(tx, p.tenantId, row.id, handoffOf(p.assistant.handoff).waitMinutes!);
       }
-      waiting = { ...row, handoff_expires_at: expires };
+      // With its group, which every open tab names (1.0.56).
+      waiting = { ...row, handoff_expires_at: expires, team: group && { id: group.id, name: group.name } };
     }
     // The visitor's choice on a card with groups (1.0.55), with the group proposed on it, their change of it, or the group
     // the request went to by itself (1.0.56), with what showed it: logged for each new request.
@@ -384,13 +385,14 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const own = group ? contactsOfTeam(group) : null;
   const contacts = own ? { contacts: { phone: own.phone, email: own.email } } : {};
   const url = own?.url ?? p.assistant.handoff.url;
-  // Where a request went by itself, or by the visitor's change (1.0.56): the group, named before the text (in the line that
-  // comes before one in another language, when there is one), and the card to change it.
+  // The group the request is with (1.0.56); where it went by itself, named before a text that does not name it (the
+  // administrator's own; in the line that comes before one in another language, when there is one), and, there and after
+  // the visitor's change, the card to change it.
   const taken = typeof state === "object" && !!state?.taken;
   const change = (assigned || from) && !taken ? changeCard(await words(), await offered(), group) : undefined;
-  const to = { ...((assigned || from) && group && !taken ? { team: { id: group.id, name: group.name } } : {}), ...(change ? { change } : {}) };
+  const to = { ...(group && !taken ? { team: { id: group.id, name: group.name } } : {}), ...(change ? { change } : {}) };
   const named = <T extends { message: string; lead?: { text: string; lang: string } }>(shown: T): T => {
-    if (!to.team || from) return shown;
+    if (!assigned || !to.team || shown.message.includes(to.team.name)) return shown;
     const by = handledBy({ language: language.language, address: addressOf(p.assistant) }, to.team.name);
     return { ...shown, message: `${by} ${shown.message}`, ...(shown.lead ? { lead: { ...shown.lead, text: `${by} ${shown.lead.text}` } } : {}) };
   };
@@ -408,18 +410,24 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     };
   }
   const availability = team ? { available: team.status.open || !!state?.taken, recorded: true, opensAt: state?.taken ? null : opensAt } : {};
-  // Outside the hours, when replies start; within them while nobody is online, only that someone may come online.
+  // Outside the hours, when replies start; within them while nobody is online, only that someone may come online. A
+  // request to a group names it (1.0.56), with the group's hours.
+  const address = addressOf(p.assistant);
+  const soon = () => {
+    const t = texts(language.language, address);
+    return group ? inTeamName(t.handoffTo.soon, group.name) : t.handoffRecordedSoon;
+  };
   const recorded = state?.taken
     ? null
     : from || (stays && group)
       ? // After the visitor's change (1.0.56), taken or not: where the request is now, as after a move by the team.
         team && !team.status.open
-        ? movedText(hours!, team.status, language.language, now, addressOf(p.assistant), group?.name)
-        : ((m) => (group ? m.moved.replace("{team}", () => group.name) : m.movedQueue))(texts(language.language, addressOf(p.assistant)).channel)
+        ? movedText(hours!, team.status, language.language, now, address, group?.name)
+        : ((m) => (group ? inTeamName(m.moved, group.name) : m.movedQueue))(texts(language.language, address).channel)
     : outside
-      ? recordedText(hours!, status!, language.language, now, addressOf(p.assistant))
+      ? recordedText(hours!, status!, language.language, now, address, group?.name)
       : team && !team.status.open
-        ? texts(language.language, addressOf(p.assistant)).handoffRecordedSoon
+        ? soon()
         : null;
   // Every open tab (and a reload) shows the wait and its limit.
   if (state?.waiting && deps.bus) {
@@ -428,7 +436,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       .catch((err: unknown) => deps.log.warn({ err }, "conversation event not stored"));
   }
   const result = (at: Date | null | undefined): HandoffResult => ({
-    ...named(recorded ? { message: recorded, lang: language.language } : handoffShown(p.assistant, language)),
+    ...named(recorded ? { message: recorded, lang: language.language } : handoffShown(p.assistant, language, group?.name)),
     url,
     requestedAt: (at ?? new Date()).toISOString(),
     expiresAt: state?.expires ? state.expires.toISOString() : null,

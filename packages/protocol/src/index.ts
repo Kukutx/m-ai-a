@@ -185,9 +185,10 @@ export type ContactNames = z.infer<typeof ContactNames>;
 /**
  * The words of the choice of a group on the card of a request for a person (1.0.55): the line over the choices (`pick`),
  * the mark of the group the assistant proposes (`suggested`), the line of a group nobody of which can answer now
- * (`unavailable`) and the choice of the general queue (`any`).
+ * (`unavailable`) and the choice of the general queue (`any`). In the config also `back` (1.0.56): for each group offered
+ * and closed by its hours, by its name, when it is back, for a request left to it; absent on older servers and when none is closed.
  */
-export const TeamTexts = z.object({ pick: z.string(), suggested: z.string(), unavailable: z.string(), any: z.string() });
+export const TeamTexts = z.object({ pick: z.string(), suggested: z.string(), unavailable: z.string(), any: z.string(), back: z.record(z.string(), z.string()).optional() });
 export type TeamTexts = z.infer<typeof TeamTexts>;
 
 export const PublicLanguage = z.object({
@@ -660,6 +661,12 @@ export const Conversation = z.object({
    */
   handoffContactLeft: z.boolean().optional(),
   /**
+   * The group the visitor waits for (1.0.56): the name of the one they chose, or of the one the request was moved to;
+   * null: the general queue. Absent while the visitor does not wait, on older servers, and on an event that does not say
+   * it (nothing changed then).
+   */
+  handoffTeam: z.string().nullable().optional(),
+  /**
    * The latest request moved to another group by a person of the team (1.0.55): when, and the group's name (null: the
    * general queue). The visitor waits for that group; a client says so once. Absent otherwise. On the event of the move
    * only, while nobody of that group can answer: `available` false, `opensAt` when someone is back (null: not within 400
@@ -1000,9 +1007,9 @@ export const HandoffCard = CardParts.extend({ change: CardParts.optional(), chan
 export type HandoffCard = z.infer<typeof HandoffCard>;
 
 /**
- * Where a request went by itself (1.0.56, `handoff.auto`): the group, which `message` names, and, while there is another
- * to choose, the card to change it (`label`: the words of the button that opens it). The choice is
- * POST /v1/conversations/{id}/handoff with its `teamId` while nobody has taken the request.
+ * The group the request is with (1.0.56; absent: the general queue) and, where it went by itself (`handoff.auto`) and there
+ * is another to choose, the card to change it (`label`: the words of the button that opens it). The choice is
+ * POST /v1/conversations/{id}/handoff with its `teamId` and `change` while nobody has taken the request.
  */
 const HandoffAssigned = {
   team: z.object({ id: Id, name: z.string() }).optional(),

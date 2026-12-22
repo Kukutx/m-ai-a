@@ -751,7 +751,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await waitFor(() => sentTo("+390077", w.id).length === 1, 10_000, "card");
       await play([msg("+390077", "1")], { widget: w.id, secret: w.secret });
       const sent = await waitFor(() => sentTo("+390077", w.id).length === 2 && sentTo("+390077", w.id), 10_000, "request");
-      expect(sent[1]).toContain(EN.handoffRecordedSoon);
+      // By its name (1.0.56), not as the team.
+      expect(sent[1]).toContain(EN.handoffTo.soon.replace("{team}", "Tax"));
       expect(sent[1]).toContain("Contact page: https://example.com/tax\nPhone: +1 555 0199\nE-mail: office@example.com");
       expect(optionsOf("+390077", w.id).map((c) => c.label)).toEqual([EN.handoffCard.cancel]);
       // Closed by the team the next morning without a word: the person is told.
