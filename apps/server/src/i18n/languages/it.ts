@@ -45,7 +45,7 @@ export default {
     stepsDone: "Già eseguito: {steps}.",
     stepsUnknown: "Non è noto se sia stato eseguito: {steps}; è bene verificare.",
     stepsAgain: "Per ripeterlo, chiederlo con altre parole.",
-    stepMaybeDone: "Una richiesta come questa è già stata inviata e potrebbe essere stata eseguita. È bene verificare prima di consentirla.",
+    stepMaybeDone: "In questa conversazione è già stata inviata una richiesta allo stesso servizio, che potrebbe essere stata eseguita. È bene consentire questa solo se si desidera anche questa.",
     filesOnly: "Ho inviato questi file senza una domanda. Di' in breve di cosa si tratta e chiedi come puoi aiutarmi.",
     handoff: "Ho inoltrato la richiesta a un operatore: la risposta arriverà il prima possibile.",
     handoffOriginal: "La richiesta è stata inoltrata al personale. Ecco il messaggio, nella lingua originale:",

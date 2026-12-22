@@ -21,7 +21,7 @@ export default {
     stepsDone: "Already done: {steps}.",
     stepsUnknown: "It is not known whether this was done: {steps}; please check.",
     stepsAgain: "To have it done again, ask in other words.",
-    stepMaybeDone: "A request like this was already sent, and it may have been done. Please check before allowing it.",
+    stepMaybeDone: "A request to the same service was already sent in this conversation and may have been done. Please allow this one only if you want it as well.",
     filesOnly: "I sent these file(s) without a question. Briefly say what they are about and ask how you can help.",
     handoff: DEFAULT_HANDOFF_MESSAGE,
     handoffOriginal: "Your request has been passed to the team. Their message, in its original language:",

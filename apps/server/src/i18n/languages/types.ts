@@ -22,7 +22,7 @@ export interface Messages {
   stepsDone: string;
   stepsUnknown: string;
   stepsAgain: string;
-  /** On the card that asks before a request sent before whose outcome is unknown (1.0.57; `note` of tool.input_required). */
+  /** On the card, when the conversation already sent the same service a request that was done or may have been, the same one or another (1.0.57; `note` of tool.input_required). */
   stepMaybeDone: string;
   /**
    * The question the model gets for files sent without words (1.0.50): the visitor's message stays empty, showing the

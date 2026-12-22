@@ -544,7 +544,7 @@ describe("asking", () => {
     expect(lost).toMatchObject({ status: "failed", retryText: "Please book it" });
 
     // The server had completed that answer, so it asks before it books again (its toolOutcomes tests).
-    const note = "A request like this was already sent.";
+    const note = "A request to the same service was already sent in this conversation.";
     s.stream.events = [
       ev("message.started", { messageId: "msg_b" }),
       ev("tool.input_required", { callId: "c1", name: "book", title: "Booking", kind: "confirmation", input: {}, note, timeoutMs: 120000 }),

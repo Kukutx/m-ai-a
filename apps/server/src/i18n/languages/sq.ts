@@ -20,7 +20,7 @@ export default {
     stepsDone: "E kryer tashmë: {steps}.",
     stepsUnknown: "Nuk dihet nëse është kryer: {steps}; ju lutemi kontrolloni.",
     stepsAgain: "Për ta përsëritur, kërkojeni me fjalë të tjera.",
-    stepMaybeDone: "Një kërkesë si kjo është dërguar tashmë dhe mund të jetë kryer. Ju lutemi kontrolloni para se ta lejoni.",
+    stepMaybeDone: "Në këtë bisedë i është dërguar tashmë një kërkesë të njëjtit shërbim dhe mund të jetë kryer. Ju lutemi lejojeni këtë vetëm nëse e dëshironi edhe këtë.",
     filesOnly: "I dërgova këta skedarë pa pyetje. Thuaj shkurt për çfarë bëhet fjalë dhe pyet si mund të më ndihmosh.",
     handoff: "E kam përcjellë kërkesën tuaj te një operator. Do t'ju përgjigjemi sa më shpejt të jetë e mundur.",
     handoffOriginal: "Kërkesa juaj iu përcoll stafit. Ja mesazhi i stafit, në gjuhën origjinale:",

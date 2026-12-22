@@ -20,7 +20,7 @@ export default {
     stepsDone: "Že opravljeno: {steps}.",
     stepsUnknown: "Ni znano, ali je bilo opravljeno: {steps}; prosimo, preverite.",
     stepsAgain: "Za ponovitev to zahtevajte z drugimi besedami.",
-    stepMaybeDone: "Takšna zahteva je bila že poslana in je bila morda že opravljena. Prosimo, preverite, preden jo dovolite.",
+    stepMaybeDone: "V tem pogovoru je bila isti storitvi že poslana zahteva, ki je bila morda že opravljena. Prosimo, dovolite to zahtevo le, če želite tudi njo.",
     filesOnly: "Pošiljam te datoteke brez vprašanja. Na kratko povej, o čem govorijo, in vprašaj, kako mi lahko pomagaš.",
     handoff: "Vaša zahteva je bila posredovana operaterju. Odgovorili vam bomo v najkrajšem možnem času.",
     handoffOriginal: "Vaša zahteva je bila posredovana osebju. Tukaj je njihovo sporočilo v izvirnem jeziku:",

@@ -1500,8 +1500,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     // Starting a second process and stopping it in the middle takes a while on a slow machine.
   }, 45_000);
 
-  /** An answer being written in the conversation of `address`, by a server lost a minute ago; `ended`: only its run was ended, as servers before 1.0.57 could leave it. */
-  const lostAnswer = async (address: string, ended: boolean) => {
+  /** An answer being written in the conversation of `address`, by a server lost a minute ago; `ended` (SQL): only its run was ended, then, as servers before 1.0.57 could leave it. */
+  const lostAnswer = async (address: string, ended: "now()" | "now() - interval '2 minutes'" | null) => {
     const conversationId = (await threadOf(address))!.conversation_id!;
     const id = `run_lost_${address.slice(1)}`;
     const m = { tenantId, conversationId, runId: id };
@@ -1509,14 +1509,14 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     const answer = await insertMessage(sql, { ...m, role: "assistant", content: "", status: "streaming" });
     await sql`
       INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, assistant_message_id, status, model_alias, assistant_version, heartbeat_at, finished_at)
-      VALUES (${id}, ${tenantId}, ${conversationId}, ${widgetId}, ${question.id}, ${answer.id}, ${ended ? "failed" : "running"}, 'standard', 1, now() - interval '1 minute', ${ended ? sql`now()` : null})`;
+      VALUES (${id}, ${tenantId}, ${conversationId}, ${widgetId}, ${question.id}, ${answer.id}, ${ended ? "failed" : "running"}, 'standard', 1, now() - interval '1 minute', ${ended ? sql.unsafe(ended) : null})`;
     return answer.id;
   };
 
   it("an answer whose end the database refused once is ended with its run at the next try, and the answers after it arrive", async () => {
     await play([msg("+390016", "Hello?")]);
     await waitFor(() => sentTo("+390016").length === 1);
-    const id = await lostAnswer("+390016", false);
+    const id = await lostAnswer("+390016", null);
     await sql.unsafe(`
       CREATE SEQUENCE refusals;
       CREATE FUNCTION refuse_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('refusals') = 1 THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$;
@@ -1536,10 +1536,77 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
   it("an answer left as being written although its run ended (before 1.0.57) counts as failed: the answers after it arrive", async () => {
     await play([msg("+390017", "Hello?")]);
     await waitFor(() => sentTo("+390017").length === 1);
-    await lostAnswer("+390017", true);
+    await lostAnswer("+390017", "now() - interval '2 minutes'");
     await play([msg("+390017", "And on Sunday?")]);
     await waitFor(() => sentTo("+390017").length === 3, 10_000, "the next answer");
     expect(sentTo("+390017").slice(1)).toEqual([T.failed, "Answer to: And on Sunday?"]);
+  });
+
+  /** A channel whose assistant books with an action that does not ask; its first answer waits for `gate` after the booking. */
+  const bookingDesk = async (name: string, path: string, gate: Promise<void>) => {
+    const action = await admin("POST", "/actions", { name: `book_${path}`, title: "Book", description: "Book a slot", method: "POST", url: `${actionBase}/${path}`, confirm: false }, 201);
+    const a = await admin("POST", "/assistants", { name, actionIds: [action.id], followUps: false, queryRewrite: false }, 201);
+    const w = await channelWidget(name, {}, a.id);
+    model.handler = async function* (r) {
+      if (r.messages.at(-1)?.role !== "tool") return yield { type: "tool_call", call: { id: "b1", name: `book_${path}`, input: {} } };
+      await gate;
+      yield { type: "text", text: "Booked." };
+    };
+    return { w, booked: () => actionCalls.filter((c) => c.startsWith(`/${path} `)).length };
+  };
+
+  it("the same words sent again before the first answer arrived do their action once", async () => {
+    let release!: () => void;
+    const { w, booked } = await bookingDesk("Impatient", "twice", new Promise<void>((ok) => (release = ok)));
+    try {
+      const to = { widget: w.id, secret: w.secret };
+      await play([msg("+390091", "Book a slot")], to);
+      await waitFor(() => booked() === 1, 10_000, "the booking");
+      // Nothing was said yet: the person writes it again.
+      await play([msg("+390091", "Book a slot")], to);
+      await sleep(600);
+      expect(sentTo("+390091", w.id)).toEqual([]);
+      release();
+      await waitFor(() => sentTo("+390091", w.id).length === 2, 10_000, "both answers");
+      expect(booked()).toBe(1);
+      // Now they have read it.
+      await waitFor(async () => !(await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state <> 'sent'`).length, 10_000, "the sent answers");
+      await play([msg("+390091", "Book a slot")], to);
+      await waitFor(() => sentTo("+390091", w.id).length === 3, 10_000, "the third answer");
+      expect(booked()).toBe(2);
+    } finally {
+      release();
+      model.handler = null;
+    }
+  });
+
+  it("the same words sent again after an answer that could not be delivered do their action once", async () => {
+    const { w, booked } = await bookingDesk("Undelivered", "undelivered", Promise.resolve());
+    try {
+      const to = { widget: w.id, secret: w.secret };
+      simulatorLog.failNext(w.id, { ok: false, retry: false, error: "HTTP 400" });
+      await play([msg("+390092", "Book a slot")], to);
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state = 'failed'`).length, 10_000, "the failed send");
+      expect(sentTo("+390092", w.id)).toEqual([]);
+      await play([msg("+390092", "Book a slot")], to);
+      await waitFor(() => sentTo("+390092", w.id).length === 1, 10_000, "the second answer");
+      expect(booked()).toBe(1);
+    } finally {
+      model.handler = null;
+    }
+  });
+
+  it("an answer written a moment after its run ended (a server of 1.0.56) arrives, without a failure before it", async () => {
+    await play([msg("+390093", "Hello?")]);
+    await waitFor(() => sentTo("+390093").length === 1);
+    const id = await lostAnswer("+390093", "now()");
+    await play([msg("+390093", "And on Sunday?")]);
+    await sleep(1500);
+    expect(sentTo("+390093")).toHaveLength(1);
+    await sql`UPDATE messages SET status = 'complete', content = 'An identity card.' WHERE id = ${id}`;
+    await play([msg("+390093", "And on Monday?")]);
+    await waitFor(() => sentTo("+390093").includes("Answer to: And on Monday?"), 10_000, "the last answer");
+    expect(sentTo("+390093").slice(1)).toEqual(["An identity card.", "Answer to: And on Sunday?", "Answer to: And on Monday?"]);
   });
 
   it("sends a text that waited across a restart, and tries a failed send again", async () => {

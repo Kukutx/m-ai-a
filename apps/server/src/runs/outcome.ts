@@ -32,10 +32,10 @@ export const NOT_REPEATED =
 /** For the model: a call the answer before made, when the same question is sent again (callsBefore, executor.ts). */
 export const HELD = {
   unknown:
-    "Not sent again: the same request, with the same details, was sent in the answer before this one and its outcome is unknown. " +
+    "Not sent again: the same request, with the same details, was sent in an answer before this one and its outcome is unknown. " +
     "Tell the user that it is not known whether it was done and that they can check it; if they still want it, they can tell you to do it again.",
   done:
-    "Not sent again: the same request, with the same details, was already done in the answer before this one, which ended before it could say so. Its result is no longer available here. " +
+    "Not sent again: the same request, with the same details, was already done in an answer before this one, which ended before it could say so or is still on its way to the user. Its result is not available here. " +
     "Tell the user that it was done; if they want it done once more, they can tell you to do it again.",
   other:
     "Not performed: the answer before this one, to the same question, already used this tool, and this request has other details. This chat cannot ask the user whether they want it as well. " +

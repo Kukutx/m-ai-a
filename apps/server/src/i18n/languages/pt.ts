@@ -20,7 +20,7 @@ export default {
     stepsDone: "Já realizado: {steps}.",
     stepsUnknown: "Não se sabe se isto foi realizado: {steps}; verifique, por favor.",
     stepsAgain: "Para repetir, peça com outras palavras.",
-    stepMaybeDone: "Um pedido como este já foi enviado e pode ter sido realizado. Verifique, por favor, antes de permitir.",
+    stepMaybeDone: "Já foi enviado nesta conversa um pedido ao mesmo serviço, que pode ter sido realizado. Permita este, por favor, apenas se também o quiser.",
     filesOnly: "Enviei estes arquivos sem uma pergunta. Diga brevemente do que se trata e pergunte como pode ajudar.",
     handoff: "Encaminhei sua solicitação a um atendente. Responderemos o mais breve possível.",
     handoffOriginal: "Sua solicitação foi encaminhada à equipe. Esta é a mensagem dela, no idioma original:",

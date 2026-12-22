@@ -15,7 +15,7 @@ import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/consol
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, getWidget, insertAdminKey, type ConversationRow } from "../src/db/store.js";
+import { createTenant, finishMessage, getWidget, insertAdminKey, type ConversationRow } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
@@ -25,7 +25,7 @@ import { mcpProblem } from "../src/mcp/servers.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { startAnswer } from "../src/runs/ask.js";
-import { interruptedNote, stepsLine, withoutStepsLine, writesNote } from "../src/runs/executor.js";
+import { callsBefore, interruptedNote, RunInterrupted, stepsLine, withoutStepsLine, writesNote } from "../src/runs/executor.js";
 import { argsMac, digestOf } from "../src/runs/inputs.js";
 import { HELD, NOT_REPEATED, pageDoesNotKnow } from "../src/runs/outcome.js";
 import { createServices } from "../src/services.js";
@@ -127,6 +127,27 @@ describe("what may have reached the other side", () => {
     // A redirect: 307 and 308 say to send it again elsewhere, 301 and 302 say nothing of what was done.
     for (const status of [307, 308]) expect(callMayHaveRun(new McpRpcError(-32603, `HTTP ${status}`, status)), String(status)).toBe(false);
     for (const status of [301, 302]) expect(callMayHaveRun(new McpRpcError(-32603, `HTTP ${status}`, status)), String(status)).toBe(true);
+  });
+
+  it("counts a short reply sent twice, to two different questions, as the same words: the card asks about the second request", () => {
+    const calls = [{ name: "book", title: "Book", isError: false, outcome: "done" as const, args: "desk", told: true as const }];
+    // «ok» booked the desk; its answer asked about a parking place; now «ok» again. Newest first.
+    const rows = [{ id: "m2", role: "assistant", content: "Desk booked. A parking place too?", status: "complete", tool_calls: calls }, { id: "m1", role: "user", content: "ok", tool_calls: null }];
+    const before = callsBefore({ content: "ok" }, rows);
+    expect(before.held.size).toBe(0);
+    expect([...before.tools]).toEqual([["book", { held: false, unknown: true }]]);
+  });
+
+  it("on a channel, counts an answer cut short as told of only once the finished answer after it had gone out", () => {
+    const calls = [{ name: "book", title: "Book", isError: false, outcome: "done" as const, args: "desk", told: true as const }];
+    const held = (sent: { cut: boolean; finished: boolean }) =>
+      callsBefore({ content: "book" }, [
+        { id: "m4", role: "assistant", content: "It was booked already.", status: "complete", sent: sent.finished, tool_calls: [] },
+        { id: "m3", role: "user", content: "book", tool_calls: null },
+        { id: "m2", role: "assistant", content: "", status: "failed", sent: sent.cut, tool_calls: calls },
+        { id: "m1", role: "user", content: "book", tool_calls: null },
+      ]).held.size;
+    expect([held({ cut: true, finished: true }), held({ cut: true, finished: false }), held({ cut: false, finished: true }), held({ cut: false, finished: false })]).toEqual([0, 1, 1, 1]);
   });
 
   it("says what an answer cut short did, and what it may have done", () => {
@@ -451,9 +472,9 @@ class ScriptedModel implements ChatModel {
 /**
  * `sql` for a server that, while `loss.next`, loses its connection as an answer is stored as complete: the database
  * stores it (a transaction a moment later), the server gets an error. While `loss.reading`, also as it then reads
- * what was stored. While `loss.ending`, as it stores that a run failed or was stopped.
+ * what was stored. While `loss.ending`, as it stores that a run failed or was stopped; `loss.completing`, that it completed.
  */
-const losingItsConnection = (sql: Sql, loss: { next: boolean; reading: boolean; ending: boolean }): Sql => {
+const losingItsConnection = (sql: Sql, loss: { next: boolean; reading: boolean; ending: boolean; completing: boolean }): Sql => {
   const lose = () => {
     loss.next = false;
     return Object.assign(new Error("write CONNECTION_CLOSED"), { code: "CONNECTION_CLOSED" });
@@ -471,9 +492,10 @@ const losingItsConnection = (sql: Sql, loss: { next: boolean; reading: boolean; 
           return row;
         })
         .then((row) => {
-          // Of a run's transactions, only the one that ends it without an answer gives null.
-          if (!loss.ending || row !== null) return resolve(row);
-          loss.ending = false;
+          // Of a run's transactions, only the one that ends it without an answer gives null, and the one that completes it true.
+          if (!(loss.ending && row === null) && !(loss.completing && row === true)) return resolve(row);
+          if (row) loss.completing = false;
+          else loss.ending = false;
           reject(lose());
         }, reject);
     });
@@ -506,7 +528,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   /** One that can lose its connection as it stores an answer. */
   let losing: Services;
   let losingApp: ReturnType<typeof createApp>;
-  const loss = { next: false, reading: false, ending: false };
+  const loss = { next: false, reading: false, ending: false, completing: false };
   /** What the first server logs, from warnings up. */
   const logs: { msg: string; run?: string }[] = [];
   const model = new ScriptedModel();
@@ -1078,12 +1100,37 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       await completed(other);
     });
 
-    /** Asks as a channel does (channels/core.ts): nobody can be asked on a card there. */
-    const askAsText = async (v: { conv: string }, content: string) => {
+    /** The time in the database. */
+    const clock = async () => (await sql<{ at: string }[]>`SELECT clock_timestamp()::text AS at`)[0]!.at;
+    /** The channel sends what the conversation holds so far. */
+    const deliver = async (v: { conv: string }) => {
+      await sql`
+        INSERT INTO channel_threads (id, tenant_id, widget_id, address) SELECT 'thr_' || id, tenant_id, widget_id, id FROM conversations WHERE id = ${v.conv}
+        ON CONFLICT DO NOTHING`;
+      await sql`
+        INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, state, sent_at)
+        SELECT 'cout_' || m.id, m.tenant_id, t.widget_id, t.id, m.conversation_id, 'msg:' || m.id, 'answer', 'x', 'sent', clock_timestamp()
+        FROM messages m JOIN channel_threads t ON t.id = 'thr_' || m.conversation_id WHERE m.conversation_id = ${v.conv} AND m.role = 'assistant'
+        ON CONFLICT DO NOTHING`;
+    };
+    /**
+     * Asks as a channel does (channels/core.ts): nobody can be asked on a card there. The answers before had gone out,
+     * unless `sent` is false; `pieces`: when each of the messages asked as this question arrived.
+     */
+    const askAsText = async (v: { conv: string }, content: string, { sent = true, pieces = [] }: { sent?: boolean; pieces?: string[] } = {}) => {
+      if (sent) await deliver(v);
       const [conv] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE id = ${v.conv}`;
       const widget = (await getWidget(sql, conv!.tenant_id, widgetId))!;
       const subject = { id: conv!.subject_id, kind: "anonymous" as const, name: null, email: null };
-      const r = await startAnswer(s, { widget, conv: conv!, content, subject, access: ["public"], locale: "en", limits: { subject: `${widgetId}:text`, address: "text" }, textOnly: true });
+      const r = await startAnswer(s, { widget, conv: conv!, content, subject, access: ["public"], locale: "en", limits: { subject: `${widgetId}:text`, address: "text" }, textOnly: true,
+        inTx: async (tx, { run }) => {
+          for (const [i, at] of pieces.entries()) {
+            await tx`
+              INSERT INTO channel_inbound (id, tenant_id, widget_id, thread_id, provider_message_id, kind, sent_at, state, run_id, created_at)
+              VALUES (${`${run.id}_${i}`}, ${conv!.tenant_id}, ${widgetId}, ${`thr_${v.conv}`}, ${`${run.id}_${i}`}, 'text', ${at}::timestamptz, 'asked', ${run.id}, ${at}::timestamptz)`;
+          }
+        },
+      });
       if (!("run" in r)) throw new Error("not a new run");
       return completed(r.run.id);
     };
@@ -1182,11 +1229,36 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       expect(hits).toEqual(["/ok/N-2"]);
     });
 
-    it("where nobody can be asked, makes again what an answer the model finished did: it was delivered there", async () => {
+    it("where nobody can be asked, makes again what an answer the model finished did once it had gone out; until then not, whatever the words", async () => {
       hits.length = 0;
       const v = await visitor();
-      for (let n = 0; n < 2; n++) expect(await askAsText(v, "just book")).toBe('Done: {"ok":"/ok/A-1"}');
-      expect(hits).toEqual(["/ok/A-1", "/ok/A-1"]);
+      expect(await askAsText(v, "just book")).toBe('Done: {"ok":"/ok/A-1"}');
+      for (const words of ["just book", "yes, just book", "just book\njust book"]) expect(await askAsText(v, words, { sent: false }), words).toContain(HELD.done);
+      expect(hits).toEqual(["/ok/A-1"]);
+      for (const words of ["just book", "yes, just book"]) expect(await askAsText(v, words), words).toBe('Done: {"ok":"/ok/A-1"}');
+      expect(hits).toHaveLength(3);
+
+      // Other details: held for the same words, another request in other words.
+      hits.length = 0;
+      model.noted = 0;
+      const w = await visitor();
+      await askAsText(w, "fail noting");
+      expect(await askAsText(w, "fail noting", { sent: false })).toContain(HELD.other);
+      expect(await askAsText(w, "yes, fail noting", { sent: false })).toContain("/ok/N-3");
+      expect(hits).toEqual(["/ok/N-1", "/ok/N-3"]);
+    });
+
+    it("on a channel, a question of several messages came before the answer when its first message did", async () => {
+      hits.length = 0;
+      const v = await visitor();
+      await askAsText(v, "just book");
+      const early = await clock();
+      await deliver(v);
+      expect(await askAsText(v, "just book\nthank you", { pieces: [early, await clock()] })).toContain(HELD.done);
+      expect(hits).toEqual(["/ok/A-1"]);
+      await deliver(v);
+      expect(await askAsText(v, "just book\nthank you", { pieces: [await clock(), await clock()] })).toContain("/ok/A-1");
+      expect(hits).toHaveLength(2);
     });
 
     it("knows files sent without words by what is in them: the same file is the same question, another file is not", async () => {
@@ -1435,7 +1507,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       loss.reading = true;
       const runId = await askLosing(await visitor());
       await waitEvent(runId, "run.completed");
-      expect(loss).toEqual({ next: false, reading: false, ending: false });
+      expect(loss).toEqual({ next: false, reading: false, ending: false, completing: false });
       const { status, content, tool_calls } = await answer(runId);
       expect({ status, content, told: tool_calls[0]!.told }).toEqual({ status: "complete", content: 'Done: {"ok":"/ok/A-1"}', told: true });
       const [stored, end] = await lastEvents(runId, 2);
@@ -1595,12 +1667,16 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       await sql.begin(async (tx) => {
         await tx`SELECT 1 FROM messages WHERE id = ${messageId} FOR UPDATE`;
         await lose();
-        expect(await other.executor.reapStale()).toBe(1);
+        expect(await s.executor.reapStale()).toBe(1);
         expect(await runOf(runs[0]!)).toMatchObject({ status: "running", ended: false });
         expect(await runOf(runs[1]!)).toMatchObject({ status: "failed", ended: true });
+        await lose();
+        expect(await s.executor.reapStale()).toBe(0);
       });
+      // Said once, not at every pass.
+      expect(logs.filter((l) => runs.includes(l.run ?? "") && l.msg.startsWith("a lost run cannot be ended yet")).map((l) => l.run)).toEqual([runs[0]]);
       await lose();
-      expect(await other.executor.reapStale()).toBe(1);
+      expect(await s.executor.reapStale()).toBe(1);
       expect(await runOf(runs[0]!)).toMatchObject({ status: "failed", ended: true });
       await idle();
     });
@@ -1625,6 +1701,11 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       expect({ status, content, told: tool_calls[0]!.told }).toEqual({ status: "failed", content: BOOKED, told: undefined });
       expect(await runOf(runId)).toEqual({ status: "failed", error_code: "executor_lost", ended: true });
       expect((await eventsOf(runId)).at(-1)).toBe("run.failed");
+      // Nor beside it: no language, no offer of a person.
+      const { messageId } = await waitEvent(runId, "message.started");
+      const [m] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM messages WHERE id = ${messageId}`;
+      expect(await finishMessage(sql, m!.tenant_id, messageId, "late", [], "complete", null, { reason: "late", only: true }, "en")).toBeNull();
+      expect(await sql`SELECT message_id FROM message_languages WHERE message_id = ${messageId} UNION ALL SELECT message_id FROM handoff_proposals WHERE message_id = ${messageId}`).toHaveLength(0);
       // Sent again, it does nothing twice.
       expect(await completed(await ask(v, "just book"))).toContain(HELD.done);
       expect(hits).toEqual(["/ok/A-1"]);
@@ -1703,6 +1784,207 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
         if (stop) expect(last).toMatchObject({ type: "run.cancelled", data: { message: BOOKED_NOT_SLOW } });
         else expect(last).toMatchObject({ type: "run.failed", data: { code: "executor_lost", message: `${messages("en").failed.executor_lost} ${BOOKED_NOT_REFUND}` } });
       }
+    });
+
+    const closed = () => Object.assign(new Error("write CONNECTION_CLOSED"), { code: "CONNECTION_CLOSED" });
+    /** A server of its own on `db`. */
+    const serverOn = (db: Sql) => {
+      const x = createServices(loadConfig(env), { sql: db, log: createLogger("silent"), models: s.models, inputTimeoutMs: 1500 });
+      return { x, through: createApp(x) };
+    };
+    const askOn = async (through: ReturnType<typeof createApp>, v: { token: string; conv: string }, content: string) =>
+      (await json(req("POST", `/v1/conversations/${v.conv}/runs`, { token: v.token, body: { content }, through }), 202)).run.id as string;
+    const rest = async (x: Services) => {
+      for (const end = Date.now() + 10_000; x.executor.activeCount && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+      expect(x.executor.activeCount).toBe(0);
+    };
+    /** With a webhook for answers: gives how many were queued for a run. */
+    const hooked = async (work: (sent: (runId: string) => Promise<number>) => Promise<void>) => {
+      const { webhook } = await json(admin("POST", "/webhooks", { url: `${base}/hooks`, events: ["message.completed"] }), 201);
+      try {
+        await work(async (runId) => (await sql`SELECT 1 FROM jobs WHERE type = 'deliver_webhook' AND payload->>'body' LIKE ${`%${runId}%`}`).length);
+      } finally {
+        await admin("DELETE", `/webhooks/${webhook.id}`);
+      }
+    };
+    /** Its events tell of one answer, then of one end, the run's completion. */
+    const completedOnce = async (runId: string, what = "") => {
+      const types = await eventsOf(runId);
+      expect(types.filter((t) => ["message.completed", "run.completed", "run.failed", "run.cancelled"].includes(t)), what).toEqual(["message.completed", "run.completed"]);
+      expect(types.at(-1), what).toBe("run.completed");
+    };
+    /** A run whose answer is stored, and whose end this server could not store: taken for lost a minute later. */
+    const lostWithAnswer = async (v: { token: string; conv: string }, question = "just book") => {
+      hits.length = 0;
+      const runId = await refusingWrites(
+        99,
+        [
+          { table: "run_events", write: "INSERT", when: "NEW.type = 'message.completed'" },
+          { table: "runs", write: "UPDATE OF status", when: "NEW.status IN ('completed', 'failed')" },
+        ],
+        async () => {
+          const id = await ask(v, question);
+          await reached("/ok/A-1");
+          await idle();
+          return id;
+        },
+      );
+      await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${runId}`;
+      return runId;
+    };
+
+    it("queues the webhook once, and says once that the run completed, when the server did not hear that its completion was stored", async () => {
+      await hooked(async (sent) => {
+        const v = await visitor();
+        loss.completing = true;
+        const runId = await askOn(losingApp, v, "just book");
+        await rest(losing);
+        expect(loss.completing).toBe(false);
+        expect(await other.executor.reapStale()).toBe(0);
+        expect(await runOf(runId)).toEqual({ status: "completed", error_code: null, ended: true });
+        expect(await sent(runId)).toBe(1);
+        await completedOnce(runId);
+      });
+    });
+
+    it("does not end a run whose webhook cannot be queued: both are done later, by the reaper", async () => {
+      await hooked(async (sent) => {
+        const v = await visitor();
+        const runId = await refusingWrites(99, [{ table: "jobs", write: "INSERT", when: "NEW.type = 'deliver_webhook'" }], async () => {
+          const id = await ask(v, "just book");
+          await waitEvent(id, "message.completed");
+          await idle();
+          await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${id}`;
+          expect(await other.executor.reapStale()).toBe(0);
+          expect(await runOf(id)).toMatchObject({ status: "running", ended: false });
+          return id;
+        });
+        await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${runId}`;
+        expect(await other.executor.reapStale()).toBe(1);
+        expect(await sent(runId)).toBe(1);
+        await completedOnce(runId);
+      });
+    });
+
+    it("sends the answer and the run's completion once when the server did not hear that the event was stored", async () => {
+      for (const type of ["message.completed", "run.completed"]) {
+        const { x, through } = serverOn(sql);
+        const append = x.bus.append.bind(x.bus);
+        let left = 1;
+        x.bus.append = (async (...as: Parameters<typeof append>) => {
+          await append(...as);
+          if (as[2] === type && left-- > 0) throw closed();
+        }) as typeof x.bus.append;
+        const runId = await askOn(through, await visitor(), "just book");
+        await rest(x);
+        expect(left, type).toBeLessThan(1);
+        await completedOnce(runId, type);
+      }
+    });
+
+    it("a connection that dies between the two statements that store an answer holds the run for seconds, not for ever", { timeout: 60_000 }, async () => {
+      let cut = false;
+      /** Its transaction never comes to the statement that stores the answer. */
+      const dying = (tx: object) =>
+        new Proxy(tx, {
+          apply: (q, self, args: unknown[]) => {
+            if (!Array.isArray(args[0]) || !args[0].join("").includes("UPDATE messages SET content") || !args.includes("complete")) return Reflect.apply(q as never, self, args);
+            cut = true;
+            return new Promise(() => {});
+          },
+        });
+      const { through } = serverOn(new Proxy(sql, { get: (t, n) => (n === "begin" ? (work: (tx: unknown) => Promise<unknown>) => t.begin((tx) => work(dying(tx))) : Reflect.get(t, n)) }));
+      const v = await visitor();
+      const runId = await askOn(through, v, "just book");
+      for (const end = Date.now() + 8000; !cut && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+      expect(cut).toBe(true);
+      for (const end = Date.now() + 40_000; !(await runOf(runId))!.ended && Date.now() < end; await new Promise((r) => setTimeout(r, 500))) {
+        await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${runId} AND finished_at IS NULL`;
+        await other.executor.reapStale();
+      }
+      expect(await runOf(runId)).toMatchObject({ status: "failed", ended: true });
+      expect(await completed(await ask(v, "just book"))).toContain(HELD.done);
+    });
+
+    it("two servers that take the same lost run end it once, also when one read it before the other ended it", async () => {
+      await hooked(async (sent) => {
+        for (const stored of [true, false]) {
+          const runId = await lostWithAnswer(await visitor(), stored ? "just book" : "fail after acting");
+          let first: number | null = null;
+          const { x } = serverOn(
+            new Proxy(sql, {
+              get: (t, n) => Reflect.get(t, n),
+              apply: (t, self, args: unknown[]) => {
+                // The lost runs are read; before this server reads the answer, the other one ends the run.
+                if (first !== null || !Array.isArray(args[0]) || !/^\s*SELECT \*[^]*FROM messages WHERE tenant_id/.test(args[0].join("?"))) return Reflect.apply(t as never, self, args);
+                first = -1;
+                return other.executor.reapStale().then((n) => {
+                  first = n;
+                  return Reflect.apply(t as never, self, args);
+                });
+              },
+            }) as Sql,
+          );
+          const second = await x.executor.reapStale();
+          expect({ first, second }, `stored ${stored}`).toEqual({ first: 1, second: 0 });
+          expect(await sent(runId), `stored ${stored}`).toBe(stored ? 1 : 0);
+          if (stored) await completedOnce(runId);
+          else expect((await eventsOf(runId)).filter((t) => ["run.completed", "run.failed"].includes(t))).toEqual(["run.failed"]);
+        }
+      });
+    });
+
+    it("the server that completes a lost run gives its client the answer before the run ends", async () => {
+      const runId = await lostWithAnswer(await visitor());
+      await beforeWrites(
+        [{ table: "run_events", write: "INSERT", when: "NEW.type = 'message.completed'" }],
+        "IF (SELECT finished_at FROM runs WHERE id = NEW.run_id) IS NOT NULL THEN RAISE EXCEPTION 'after the end'; END IF;",
+        async () => expect(await other.executor.reapStale()).toBe(1),
+      );
+      await completedOnce(runId);
+    });
+
+    it("stopped, out of time or shut down while the answer or the end of its run is being stored: the run completes, once", { timeout: 60_000 }, async () => {
+      const abort = (id: string, why: Error) => (s.executor as unknown as { active: Map<string, AbortController> }).active.get(id)?.abort(why);
+      await hooked(async (sent) => {
+        for (const at of [
+          { table: "messages", write: "UPDATE OF status", when: "NEW.status = 'complete'" },
+          { table: "runs", write: "UPDATE OF status", when: "NEW.status = 'completed'" },
+        ]) {
+          for (const how of ["stop", "stop elsewhere", "time", "shutdown"]) {
+            const what = `${at.table}, ${how}`;
+            hits.length = 0;
+            const v = await visitor();
+            const runId = await beforeWrites([at], "PERFORM pg_sleep(0.6);", async () => {
+              const id = await ask(v, "just book");
+              await waiting("PgSleep", 1);
+              if (how === "time") abort(id, new Error("run timed out"));
+              else if (how === "shutdown") abort(id, new RunInterrupted());
+              else await json(req("POST", `/v1/runs/${id}/cancel`, { token: v.token, through: how === "stop" ? app : otherApp }), 202);
+              await idle();
+              return id;
+            });
+            expect(await runOf(runId), what).toEqual({ status: "completed", error_code: null, ended: true });
+            await completedOnce(runId, what);
+            expect(await sent(runId), what).toBe(1);
+            expect(hits.filter((h) => h.startsWith("/ok")), what).toEqual(["/ok/A-1"]);
+          }
+        }
+      });
+    });
+
+    it("a site deleted while an answer of it is being stored: deleted, although each waits for the other", async () => {
+      const [site] = await sql<{ assistant_id: string }[]>`SELECT assistant_id FROM widgets WHERE id = ${widgetId}`;
+      const mine = (await json(admin("POST", "/widgets", { assistantId: site!.assistant_id, name: "Gone", allowedOrigins: [ORIGIN] }), 201)).widget.id as string;
+      const v = await visitor(mine);
+      await beforeWrites([{ table: "messages", write: "UPDATE OF status", when: "NEW.status = 'complete'" }], "PERFORM pg_sleep(0.5);", async () => {
+        await ask(v, "just book");
+        await waiting("PgSleep", 1);
+        const res = await req("DELETE", `/v1/admin/widgets/${mine}`, { token: adminKey, origin: null, through: otherApp });
+        expect(res.status, await res.text()).toBeLessThan(300);
+        await idle();
+      });
+      expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${v.conv}`).toHaveLength(0);
     });
 
     it("writes nothing to the answer of a run another server is ending", async () => {

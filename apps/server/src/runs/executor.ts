@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import type { ClientToolDef, Message, OrganizationSector, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, getMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { answersSent, finishMessage, getMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
@@ -282,7 +282,7 @@ const sameQuestion = (a: AskedQuestion, b: AskedQuestion): boolean => a.content.
 
 /** What earlier answers did, or may have done, elsewhere, as far as it limits this one's calls. */
 export interface CallsBefore {
-  /** Calls (callKey) not made by themselves, with their outcome: the same question sent again, and no finished answer tells the person yet. */
+  /** Calls (callKey) not made by themselves, with their outcome: no finished answer tells the person yet, and they send the same question again or (on a channel) had not received the answer. */
   held: Map<string, "done" | "unknown">;
   /** Calls whose outcome is still unknown, made again only once the person allows it on the card, where one can be shown. */
   asked: Set<string>;
@@ -298,12 +298,19 @@ export interface CallsBefore {
  * that knew of them, calls done or perhaps done are held. After such an answer they are made only through the card, which
  * says so: a model finished it, but nobody knows that it reached the person. In other words the person has said so: a
  * call done is made again as its tool is set, one whose outcome is still unknown only through the card.
- * `rows`: the conversation before the question, newest first.
+ * On a channel it is known what reached the person: until the answer that tells of a call had gone out when they wrote,
+ * the same call is held whatever their words, and the same question counts as sent before a finished answer.
+ * `rows`: the conversation before the question, newest first; `sent` on a channel only, whether the row's text had gone out.
  */
-export function callsBefore(question: AskedQuestion, rows: readonly (AskedQuestion & { id: string; role: string; tool_calls: readonly ToolLogEntry[] | null })[]): CallsBefore {
+export function callsBefore(
+  question: AskedQuestion,
+  rows: readonly (AskedQuestion & { id: string; role: string; status?: string; sent?: boolean; tool_calls: readonly ToolLogEntry[] | null })[],
+): CallsBefore {
   const before: CallsBefore = { held: new Map(), asked: new Set(), tools: new Map(), untold: [] };
   /** Still among the answers to this same question, however often it was sent. */
   let same = true;
+  /** A finished answer to this same question had gone out. */
+  let finishedSent = false;
   const seen = new Set<string>();
   let answers: typeof rows[number][] = [];
   for (const r of rows) {
@@ -312,7 +319,8 @@ export function callsBefore(question: AskedQuestion, rows: readonly (AskedQuesti
       continue;
     }
     same &&= sameQuestion(question, r);
-    for (const { id, tool_calls } of answers) {
+    for (const { id, tool_calls, status, sent } of answers) {
+      if (same && sent && status === "complete") finishedSent = true;
       for (const c of [...(tool_calls ?? [])].reverse()) {
         if (!c.args || (c.outcome !== "done" && c.outcome !== "unknown")) continue;
         if (same && !c.told && !before.untold.includes(id)) before.untold.push(id);
@@ -320,11 +328,13 @@ export function callsBefore(question: AskedQuestion, rows: readonly (AskedQuesti
         const key = callKey(c.name, c.args);
         if (seen.has(key)) continue;
         seen.add(key);
-        if (same && !c.told) before.held.set(key, c.outcome);
+        // An answer cut short is told of by a later, finished one.
+        const told = !!c.told && (sent === undefined || (status === "complete" ? sent : finishedSent));
+        if (sent === false || (same && !told)) before.held.set(key, c.outcome);
         else if (c.outcome === "unknown") before.asked.add(key);
         if (!same) continue;
         const tool = before.tools.get(c.name);
-        before.tools.set(c.name, { held: !c.told || !!tool?.held, unknown: !!c.told || c.outcome === "unknown" || !!tool?.unknown });
+        before.tools.set(c.name, { held: !told || !!tool?.held, unknown: told || c.outcome === "unknown" || !!tool?.unknown });
       }
     }
     answers = [];
@@ -459,6 +469,8 @@ export class RunExecutor {
   private readonly waiting: (() => void)[] = [];
   private readonly perIp = new Map<string, number>();
   private draining = false;
+  /** Lost runs another connection holds, already logged (reapStale). */
+  private heldRuns = new Set<string>();
 
   constructor(
     private readonly sql: Sql,
@@ -595,6 +607,17 @@ export class RunExecutor {
   }
 
   /**
+   * A transaction that ends a run or its answer. Where the connection dies between two of its statements, the database
+   * gives its rows free within seconds: until then nobody else could end the run.
+   */
+  private ending<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout = '15s'`;
+      return work(tx);
+    }) as Promise<T>;
+  }
+
+  /**
    * End runs whose executor died (no heartbeat for `staleMs`): one whose answer is stored completes with it; others in
    * progress are marked failed (executor_lost), those cancelled from another instance whose executor never confirmed it
    * are closed as cancelled. Safe on every instance: each run is ended by one of them only.
@@ -605,6 +628,7 @@ export class RunExecutor {
     const rows = await this.sql<{ id: string; tenant_id: string; assistant_message_id: string | null }[]>`
       SELECT id, tenant_id, assistant_message_id FROM runs WHERE ${lost(this.sql)}`;
     let ended = 0;
+    this.heldRuns = new Set(rows.flatMap((r) => (this.heldRuns.has(r.id) ? [r.id] : [])));
     // One run at a time, each on its own: a failure leaves the others unaffected. A run left without
     // its final event is still ended for the visitor by its stream (chat.ts, endedWithoutFinalEvent).
     for (const r of rows) {
@@ -613,25 +637,15 @@ export class RunExecutor {
         const stored = answer?.status === "complete" ? toMessage(answer) : null;
         // Before the run ends: a run that ended is not looked at again, and its clients would never get the answer.
         if (stored) await this.bus.appendNext(r.id, "message.completed", { message: stored, answerMode: answer!.answer_mode ? "quotes" : null }, true);
-        const run = await this.endLost(r, lost, !!stored);
-        if (!run) continue;
+        const run = await this.endLost(r, lost, stored);
+        if (run === "held" && !this.heldRuns.has(r.id)) {
+          this.heldRuns.add(r.id);
+          this.log.warn({ run: r.id }, "a lost run cannot be ended yet: another database connection holds it or its answer (logged once)");
+        }
+        if (!run || run === "held") continue;
         ended++;
         if (stored) {
-          await this.answerWebhooks(r.tenant_id, {
-            conversationId: run.conversation_id,
-            widgetId: run.widget_id,
-            assistantId: run.assistant_id,
-            runId: r.id,
-            subject: { id: run.subject_id, kind: run.subject_kind, name: null },
-            question: { id: run.user_message_id, content: run.question ?? "" },
-            answer: stored,
-            tools: callsForOthers(run.tool_calls ?? []),
-            sourceCount: run.source_count ?? 0,
-            deploymentId: null,
-            usage: null,
-            guardrail: run.guardrail ? { kind: run.guardrail, detail: run.guardrail_detail } : null,
-          });
-          await this.bus.appendNext(r.id, "run.completed", { usage: null });
+          await this.bus.appendNext(r.id, "run.completed", { usage: null }, true);
           continue;
         }
         const open = run.tool_calls?.find((c) => c.callId);
@@ -640,8 +654,8 @@ export class RunExecutor {
           await this.bus.appendNext(r.id, "tool.completed", { callId: open.callId!, name: open.name, isError: true, outcome: "unknown" });
         }
         const steps = lostRunSteps(run);
-        if (run.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", steps ? { message: steps } : {});
-        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(run) });
+        if (run.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", steps ? { message: steps } : {}, true);
+        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(run) }, true);
       } catch (err) {
         this.log.error({ err, run: r.id }, "failed to record a lost run's end");
       }
@@ -650,16 +664,19 @@ export class RunExecutor {
   }
 
   /**
-   * Ends a lost run and its answer together, the answer first, as the deletion of a conversation takes them. Null when
-   * that is not this pass's to do: the run was ended or goes on, its answer is not what was read (`stored`), or another
-   * connection holds one of them (skipped, so that one held for long does not hold back the runs after it).
+   * Ends a lost run and its answer together, the answer first, as the deletion of a conversation takes them; one whose
+   * answer is `stored` completes, with its webhooks. Null when that is not this pass's to do: the run was ended or goes
+   * on, or its answer is not what was read. `held`: another connection holds one of them (skipped, so that one held for
+   * long does not hold back the runs after it).
    */
-  private endLost(r: { id: string; assistant_message_id: string | null }, lost: (db: Tx) => Fragment, stored: boolean): Promise<LostRun | null> {
-    return this.sql.begin(async (tx) => {
+  private endLost(r: { id: string; tenant_id: string; assistant_message_id: string | null }, lost: (db: Tx) => Fragment, stored: Message | null): Promise<LostRun | "held" | null> {
+    return this.ending(async (tx) => {
+      const heldOrEnded = async () => ((await tx`SELECT 1 FROM runs WHERE id = ${r.id} AND ${lost(tx)}`).length ? ("held" as const) : null);
       const [answer] = r.assistant_message_id
         ? await tx<{ status: string; tool_calls: ToolLogEntry[] }[]>`SELECT status, tool_calls FROM messages WHERE id = ${r.assistant_message_id} FOR NO KEY UPDATE SKIP LOCKED`
         : [];
-      if (r.assistant_message_id && (!answer || (answer.status === "complete") !== stored)) return null;
+      if (r.assistant_message_id && !answer) return heldOrEnded();
+      if (answer && (answer.status === "complete") !== !!stored) return null;
       const [run] = await tx<LostRun[]>`
         SELECT id, status, conversation_id, widget_id, user_message_id, source_count, guardrail, guardrail_detail, context->>'locale' AS locale,
           (SELECT c.assistant_id FROM conversations c WHERE c.id = conversation_id) AS assistant_id,
@@ -670,10 +687,24 @@ export class RunExecutor {
           (SELECT w.answer_languages FROM widgets w WHERE w.id = runs.widget_id) AS answer_languages,
           (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = runs.widget_id) AS address
         FROM runs WHERE id = ${r.id} AND assistant_message_id IS NOT DISTINCT FROM ${r.assistant_message_id} AND ${lost(tx)} FOR NO KEY UPDATE SKIP LOCKED`;
-      if (!run) return null;
+      if (!run) return heldOrEnded();
       run.tool_calls = answer?.tool_calls ?? null;
       if (stored) {
         await tx`UPDATE runs SET status = 'completed', error_code = NULL, error_message = NULL, finished_at = now() WHERE id = ${r.id}`;
+        await this.answerWebhooks(tx, r.tenant_id, {
+          conversationId: run.conversation_id,
+          widgetId: run.widget_id,
+          assistantId: run.assistant_id,
+          runId: r.id,
+          subject: { id: run.subject_id, kind: run.subject_kind, name: null },
+          question: { id: run.user_message_id, content: run.question ?? "" },
+          answer: stored,
+          tools: callsForOthers(run.tool_calls ?? []),
+          sourceCount: run.source_count ?? 0,
+          deploymentId: null,
+          usage: null,
+          guardrail: run.guardrail ? { kind: run.guardrail, detail: run.guardrail_detail } : null,
+        });
         return run;
       }
       const cancelled = run.status === "cancelled";
@@ -691,16 +722,15 @@ export class RunExecutor {
     });
   }
 
-  /** What an answer's end tells the organization's webhooks: the answer, and the guardrail that replaced it, if one did. */
-  private async answerWebhooks(tenantId: string, e: AnswerEvent): Promise<void> {
-    try {
-      await emitWebhook(this.sql, tenantId, "message.completed", e);
-      if (!e.guardrail) return;
-      const { conversationId, widgetId, assistantId, runId, subject, question } = e;
-      await emitWebhook(this.sql, tenantId, "guardrail.triggered", { conversationId, widgetId, assistantId, runId, subject, rule: e.guardrail.kind, detail: e.guardrail.detail, question });
-    } catch (err) {
-      this.log.warn({ err, run: e.runId }, "webhook enqueue failed");
-    }
+  /**
+   * What an answer's end tells the organization's webhooks: the answer, and the guardrail that replaced it, if one did.
+   * Queued in the transaction that ends the run: once, whatever happens to the server or its connection.
+   */
+  private async answerWebhooks(tx: Tx, tenantId: string, e: AnswerEvent): Promise<void> {
+    await emitWebhook(tx, tenantId, "message.completed", e);
+    if (!e.guardrail) return;
+    const { conversationId, widgetId, assistantId, runId, subject, question } = e;
+    await emitWebhook(tx, tenantId, "guardrail.triggered", { conversationId, widgetId, assistantId, runId, subject, rule: e.guardrail.kind, detail: e.guardrail.detail, question });
   }
 
   /** Wait for the widget's answer to a tool.input_required event: the answer given for this very call, taken once. */
@@ -934,31 +964,36 @@ export class RunExecutor {
       this.finishTimings(job, timings, builtin, firstTokenMs, started);
       // Every model call of the run counts: the answer and its helper calls (budget, usage, cost).
       const total = withHelpers(usage, timings);
-      // Unless another instance already ended the run (then it wrote the final event).
-      const [done] = await sql`
-        UPDATE runs SET status = 'completed', finished_at = now(), deployment_id = ${deploymentId},
-          input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
-          timings = ${sql.json(timings as never)}, unanswered = ${unanswered}${noFit ? sql`, source_count = 0` : sql``}
-        WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
-      if (!done) throw new RunTakenOver("finished");
+      const done = await this.ending(async (tx) => {
+        const [row] = await tx`
+          UPDATE runs SET status = 'completed', finished_at = now(), deployment_id = ${deploymentId},
+            input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
+            timings = ${tx.json(timings as never)}, unanswered = ${unanswered}${noFit ? tx`, source_count = 0` : tx``}
+          WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
+        if (!row) return false;
+        await this.answerWebhooks(tx, job.tenantId, {
+          conversationId: job.conversationId,
+          widgetId: job.widgetId,
+          assistantId: job.assistant.id,
+          runId: job.runId,
+          subject: job.subject,
+          question: { id: job.userMessage.id, content: job.userMessage.content },
+          answer,
+          tools: callsForOthers(toolLog),
+          sourceCount,
+          deploymentId,
+          usage: total,
+          guardrail,
+        });
+        return true;
+      });
+      // Ended already: as completed with this answer, by this server (it did not hear so) or another one, with its
+      // webhooks: only what follows may be missing. In any other way: what the other server told stands.
+      if (!done && (await sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${job.runId}`)[0]?.status !== "completed") throw new RunTakenOver("finished");
       completed = true;
       usageCounted = true;
       await this.endCompleted(job, send, { usage: total, answerMode });
       this.logEnd(job, "completed", null, deploymentId, timings);
-      void this.answerWebhooks(job.tenantId, {
-        conversationId: job.conversationId,
-        widgetId: job.widgetId,
-        assistantId: job.assistant.id,
-        runId: job.runId,
-        subject: job.subject,
-        question: { id: job.userMessage.id, content: job.userMessage.content },
-        answer,
-        tools: callsForOthers(toolLog),
-        sourceCount,
-        deploymentId,
-        usage: total,
-        guardrail,
-      });
       metrics.runs.inc({ status: "completed", deployment: deploymentId ?? "none" });
       metrics.tokens.inc({ direction: "input", deployment: deploymentId ?? "none" }, usage.inputTokens);
       metrics.tokens.inc({ direction: "output", deployment: deploymentId ?? "none" }, usage.outputTokens);
@@ -1009,7 +1044,7 @@ export class RunExecutor {
       const law = lawSourcesOf(a);
       const lawOn = law.enabled && models.hasLanguageModel(a.model_alias);
       // Citations only for law texts: a follow-up reads again the articles the previous answer cited.
-      const historyRows = await sql<{ id: string; role: "user" | "assistant"; content: string; files?: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"]; status: string; tool_calls: ToolLogEntry[] | null }[]>`
+      const historyRows = await sql<{ id: string; role: "user" | "assistant"; content: string; files?: string; sent?: boolean; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"]; status: string; tool_calls: ToolLogEntry[] | null }[]>`
         SELECT id, role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
           author_name, attachments, ${lawOn ? sql`CASE WHEN role = 'assistant' THEN citations END` : sql`NULL::jsonb`} AS citations,
           status, tool_calls
@@ -1028,6 +1063,10 @@ export class RunExecutor {
         if (job.userMessage.attachments?.length) withFiles.push(question);
         const marks = withFiles.length ? await fileMarks(sql, job.tenantId, withFiles.map((r) => r.id)) : null;
         for (const r of withFiles) r.files = marks!.get(r.id) ?? r.id;
+        if (job.textOnly) {
+          const sent = await answersSent(sql, job);
+          for (const r of historyRows) r.sent = sent.has(r.id);
+        }
       }
       const before = callsBefore(question, historyRows);
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
@@ -1677,7 +1716,7 @@ export class RunExecutor {
       stored = toMessage(
         await store(() =>
           nowTold.length
-            ? sql.begin(async (tx) => {
+            ? this.ending(async (tx) => {
                 await markTold(tx, job.tenantId, nowTold);
                 return finish(tx);
               })
@@ -1730,7 +1769,7 @@ export class RunExecutor {
           // the deletion of a conversation takes them: in the other order each would wait for the other.
           const standing =
             stored ??
-            (await sql.begin(async (tx) => {
+            (await this.ending(async (tx) => {
               if (assistantMsg) {
                 // Stored without citations, so without their markers too.
                 const content = withSteps(citedAnswer(lawGate && words.trim() ? lawGate(words) : words, passages, false).text, steps);
@@ -1765,8 +1804,8 @@ export class RunExecutor {
             if (assistantMsg && cancelled && steps) await send("message.delta", { messageId: assistantMsg.id, text: withSteps(words, steps).slice(words.trim() ? words.length : 0) }).catch(() => {});
             // After the run's real last event, whatever failed before.
             await appending;
-            if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: withSteps(t.paused, steps, " ") } : steps ? { message: steps } : {});
-            else await bus.appendNext(job.runId, "run.failed", { code, message: withSteps(t.failed[failure], steps, " ") });
+            if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: withSteps(t.paused, steps, " ") } : steps ? { message: steps } : {}, true);
+            else await bus.appendNext(job.runId, "run.failed", { code, message: withSteps(t.failed[failure], steps, " ") }, true);
           }
         } catch (inner) {
           if (inner instanceof RunTakenOver) takenOver = inner;
@@ -1814,7 +1853,7 @@ export class RunExecutor {
     } catch (err) {
       this.log.warn({ err, run: job.runId }, "run.completed append failed; retrying");
       try {
-        await this.bus.appendNext(job.runId, "run.completed", data);
+        await this.bus.appendNext(job.runId, "run.completed", data, true);
       } catch (again) {
         // The run's streams still end it (they see the run ended without a final event).
         this.log.error({ err: again, run: job.runId }, "failed to record run.completed");
@@ -1925,7 +1964,7 @@ export class RunExecutor {
       return { content: HELD.other, isError: true, outcome: "not_done" };
     }
     // Asked for again, but the one before may have been done, or was, in an answer that may not have reached the person:
-    // they allow it knowing that. Where no card can be shown (a channel) their words are the answer.
+    // they allow it knowing that. Where no card can be shown (a channel) their words are the answer, written after it.
     const mayBeDone = writes && (keys.some((k) => effects.before.asked.has(k)) || !!used?.unknown);
     const asks = tool.confirm || (!job.textOnly && (!!used || mayBeDone));
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
