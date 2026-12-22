@@ -1,0 +1,35 @@
+{
+  "object": "instagram",
+  "entry": [
+    {
+      "id": "17840000000000001",
+      "time": 1766300420123,
+      "messaging": [
+        {
+          "sender": { "id": "17840000000000001" },
+          "recipient": { "id": "1250000000000001" },
+          "timestamp": 1766300420000,
+          "message": { "mid": "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOkVjaG8wMDAwMDAwMDAx", "text": "La biblioteca apre alle 9.", "is_echo": true }
+        },
+        {
+          "sender": { "id": "1250000000000001" },
+          "recipient": { "id": "17840000000000001" },
+          "timestamp": 1766300421000,
+          "message": { "mid": "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOkRlbGV0ZWQwMDAwMDAx", "is_deleted": true }
+        },
+        {
+          "sender": { "id": "1250000000000001" },
+          "recipient": { "id": "17840000000000001" },
+          "timestamp": 1766300422000,
+          "message": { "mid": "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOlVuc3VwcG9ydGVkMDAx", "is_unsupported": true }
+        },
+        {
+          "sender": { "id": "1250000000000001" },
+          "recipient": { "id": "17840000000000001" },
+          "timestamp": 1766300423000,
+          "postback": { "mid": "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOlBvc3RiYWNrMDAwMDAx", "title": "Orari", "payload": "c_MnOpQrStUvWx" }
+        }
+      ]
+    }
+  ]
+}

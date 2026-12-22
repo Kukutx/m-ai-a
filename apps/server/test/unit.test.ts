@@ -1021,6 +1021,21 @@ describe("run traces", () => {
     expect(trace.timeline.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 10, 11]);
     expect(trace.timeline.at(-1)).toEqual({ seq: 11, type: "message.completed", atMs: 1490 });
   });
+
+  it("an offer of a person while nobody from the team could answer (1.0.54) is told apart from one that asked", async () => {
+    const { toTrace } = await import("../src/runs/trace.js");
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    const row = {
+      id: "run_1", status: "completed", user_message_id: "msg_q", assistant_message_id: "msg_a", model_alias: "standard", deployment_id: null,
+      assistant_version: 1, created_at: t0, started_at: t0, finished_at: t0, first_token_ms: null, input_tokens: 0, output_tokens: 0,
+      retrieval_query: null, guardrail: null, guardrail_detail: null, error_code: null, error_message: null,
+    };
+    const offer = (data: Record<string, unknown>) => toTrace(row, [{ run_id: "run_1", seq: 1, type: "handoff.proposed", data: { messageId: "msg_a", question: "Q", line: "L", yes: "Y", no: "N", ...data }, created_at: t0 }]);
+    expect(offer({})).toMatchObject({ handoff: false, handoffProposed: true });
+    expect(offer({})).not.toHaveProperty("handoffAway");
+    expect(offer({ availability: "Nobody is available.", away: "A", leave: "Leave", stay: "Stay" })).toMatchObject({ handoffProposed: true, handoffAway: true });
+    expect(toTrace(row, [])).not.toHaveProperty("handoffAway");
+  });
 });
 
 describe("assistant versions", () => {

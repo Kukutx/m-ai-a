@@ -4,6 +4,7 @@ import {
   ACCESS_USERS,
   BRAND_ICON_FALLBACK,
   CreateSessionRequest,
+  EndIdentityRequest,
   ErrorCode,
   KEEP_DAYS_DEFAULT,
   PROTOCOL_VERSION,
@@ -13,16 +14,18 @@ import {
 } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
-import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
-import { messages } from "../../i18n/messages.js";
-import { publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, identityClosure, linkVisitor, operatorOnline, pauseOf, revokeIdentity, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { anyDestination, availabilityText, hoursStatus, withPresence, type HoursState } from "../../runs/hours.js";
+import { teamNow } from "../../runs/handoff.js";
+import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
+import { addressOf, messages } from "../../i18n/messages.js";
+import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
-import { ApiError, notFound, signInRequired } from "../../lib/errors.js";
+import { ApiError, conflictBecause, notFound, signInRequired } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
@@ -54,7 +57,8 @@ const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["priv
 
 /**
  * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set
- * apart (only when on, so other configs stay as they were).
+ * apart (only when on, so other configs stay as they were). Larger text and answers read aloud (1.0.55) go as saved:
+ * absent while not saved, when the widget offers them with the institutional style it shows (its embed may choose one).
  */
 const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
 
@@ -136,21 +140,43 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
       // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.
-      const hours = handoff.enabled ? await tenantOperatorHours(s.sql, widget.tenant_id) : null;
-      const now = new Date();
       // Within the hours, someone must also have the Inbox open (signed in to the console and active within minutes):
       // a team that is out shows as not available, while a request is still taken and waits as usual. Only whether.
-      const scheduled = hours ? hoursStatus(hours, now) : null;
-      const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(s.sql, widget.tenant_id)) : scheduled;
+      const now = new Date();
+      // Only people who may answer on this site count (eligible.ts), as for the alerts.
+      const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now, null, widget.id) : null;
+      const hours = team?.hours ?? null;
+      // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
+      const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
+      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
+      // With groups, someone can answer when the general queue or a group offered can: the start screen and the person
+      // button never say the team is away while the card offers a group that is there. When none is, a return time only
+      // when every one is closed by its hours (anyDestination): within the hours of one, nobody is there now.
+      const groupOpen = groups.some((g) => groupsNow?.get(g.id)?.open);
+      const status: HoursState | null = team
+        ? anyDestination(
+            team,
+            groups.map((g) => {
+              const shown = groupsNow?.get(g.id);
+              return { status: { open: shown?.open ?? true, opensAt: shown?.opensAt ? new Date(shown.opensAt) : null, closesAt: null }, scheduled: hoursStatus(hoursForTeam(g, team.hours)!, now) };
+            }),
+          )
+        : null;
+      const recorded = !!team?.recorded || groupOpen;
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
               l,
-              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+              {
+                ...v,
+                // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
+                handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l).teamCard } : {}) },
+                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, addressOf(assistant)) } : {}),
+              },
             ]),
           )
         : local.languages;
-      const { keep, keepDays, ...features } = widget.features;
+      const { keep, keepDays, keepAsk, ...features } = widget.features;
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -179,8 +205,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(widget.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
-          // local storage (where it is stored but not offered, as the console shows it).
-          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
+          // local storage (where it is stored but not offered, as the console shows it); with it, the question at the
+          // first close (keepAsk, 1.0.55), absent while off.
+          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT, ...(keepAsk === true ? { keepAsk } : {}) } : {}),
           // The leave-a-contact form (1.0.49): only when on, with handoff on (else the config is as before, byte for byte).
           ...(widget.features.contactForm === true && handoff.enabled ? { contactForm: true } : {}),
         },
@@ -192,10 +219,15 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           enabled: handoff.enabled,
           url: handoff.url,
           label: local.assistant.handoffLabel,
+          // The contact link's own name (1.0.54): only when set, so the other configs are as before.
+          ...(local.assistant.handoffUrlLabel ? { urlLabel: local.assistant.handoffUrlLabel } : {}),
           ...(handoff.enabled
             ? { confirm: handoff.confirm!, waitMinutes: handoff.waitMinutes!, afterWait: handoff.afterWait!, phone: handoff.phone ?? null, email: handoff.email ?? null }
             : {}),
-          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null } } : {}),
+          // `recorded` (1.0.54): whether a request made now reaches the team (not outside the hours in contact mode).
+          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded } } : {}),
+          // Only with groups (1.0.55), so the other configs are as before.
+          ...(groups.length ? { teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })) } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
         // What visitors see while paused; never when or by whom.
@@ -245,7 +277,11 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       description:
         "Exchanges an optional host-signed user token (HS256 JWT signed with the widget identity secret) for a " +
         "short-lived session token. Without a user token the visitor is anonymous and can only read `public` knowledge; " +
-        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`.",
+        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`. An anonymous " +
+        "visitor id closed to one conversation (POST /v1/conversations/{id}/close-identity, 1.0.55) says so in `closedTo`; " +
+        "its sessions end with its days (`expiresAt`); past them, or once the visitor ended it (POST " +
+        "/v1/conversations/{id}/revoke-identity), it gets no session (409 `conflict`, `details.reason` `identity_ended`): " +
+        "start with a new id.",
       auth: "none",
       body: CreateSessionRequest,
       response: { status: 201, schema: Session },
@@ -291,9 +327,24 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         // Group changes on the host side take effect within an hour at most.
         maxExp = Math.floor(Date.now() / 1000) + USER_SESSION_MAX_SECONDS;
       } else {
+        // Each conversation may start under a new anonymous id (features.keepAsk), with fresh limits per visitor.
+        await s.limiter.hit(`sess:anon:${widget.id}:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET, 3600);
         subjectId = `anon:${body.anonymousId ?? randomToken(18)}`;
         subjectKind = "anonymous";
         access = [ACCESS_PUBLIC];
+      }
+      // An id closed to one conversation: only within its days, and never once the visitor deleted it from the device.
+      const closure = subjectKind === "anonymous" && body.anonymousId ? await identityClosure(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }) : null;
+      if (closure?.ended) throw conflictBecause("this visitor id has ended: start with a new one", "identity_ended");
+      // Its sessions end with its days too.
+      if (closure) maxExp = Math.min(maxExp ?? Number.MAX_SAFE_INTEGER, Math.floor(closure.until.getTime() / 1000));
+      // The id the tab held before, by its session: one visitor counted once (visitor_links). Anything else is ignored,
+      // and an id the visitor ended (Delete, or No to keeping) is never linked (linkVisitor, revokeIdentity).
+      if (subjectKind === "anonymous" && body.previousSession) {
+        const before = await s.sessions.verify(body.previousSession).catch(() => null);
+        if (before?.subjectKind === "anonymous" && before.tenantId === widget.tenant_id && before.widgetId === widget.id) {
+          await linkVisitor(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }, before.subjectId);
+        }
       }
 
       const { token, expiresAt } = await s.sessions.sign(
@@ -314,9 +365,39 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         token,
         expiresAt: expiresAt.toISOString(),
         subject: { id: subjectId, kind: subjectKind, name: subjectName },
+        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId ?? null } : {}),
       };
       c.header("Cache-Control", "no-store");
       return c.json(res, 201);
+    },
+  );
+
+  route(
+    app,
+    {
+      method: "post",
+      path: "/v1/sessions/end",
+      tag: "Chat",
+      summary: "End an anonymous visitor id, as a page is left",
+      description:
+        "1.0.55: what POST /v1/conversations/{id}/revoke-identity does, for anonymous id `anonymousId` of the widget and " +
+        "its conversation `conversationId`, without a session: the id is the visitor's own secret. Takes a plain-text " +
+        "JSON body, so a page being left still sends it (`keepalive`, no preflight). The widget's origin is checked as " +
+        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation.",
+      auth: "none",
+      body: EndIdentityRequest,
+      response: { status: 204, description: "Ended" },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`sess:ip:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_SESSIONS_PER_HOUR_IP, 3600);
+      const widget = await widgets.get(body.widgetId);
+      if (!widget) throw notFound("widget");
+      assertOrigin(c, widget);
+      if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
+      const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
+      if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
+      await revokeIdentity(s.sql, owner, body.conversationId);
+      return c.body(null, 204);
     },
   );
 }

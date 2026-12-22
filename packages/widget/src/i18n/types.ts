@@ -17,6 +17,8 @@ export interface Strings {
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
   clearChat: string;
   chatCleared: string;
+  /** Deleted from the device, but the server could not be told to end the conversation's id (1.0.55). */
+  chatClearedHere: string;
   history: string;
   back: string;
   placeholder: string;
@@ -74,6 +76,9 @@ export interface Strings {
   answerReady: string;
   poweredBy: string;
   talkToHuman: string;
+  /** The start screen's card while nobody can answer (1.0.55): a tap leaves a request for the team, or shows only the office's contacts. */
+  teamLeave: string;
+  teamContacts: string;
   approvalNeeded: string;
   allow: string;
   deny: string;
@@ -81,6 +86,8 @@ export interface Strings {
   approved: string;
   related: string;
   handoffFailed: string;
+  /** Past the limits of requests for a person (per visitor and per connection, up to an hour; 1.0.55). */
+  handoffLimited: string;
   /** `{name}` is replaced with the person's name. */
   agentJoined: string;
   backToAssistant: string;
@@ -161,6 +168,14 @@ export interface Strings {
   moreActions: string;
   /** Heading of the language choices in the header menu (widgets with texts in more than one language). */
   language: string;
+  /** Heading of the text sizes in the header menu (features.largerText), and the three sizes. */
+  textSize: string;
+  textNormal: string;
+  textLarge: string;
+  textLarger: string;
+  /** The speaker button under an answer (features.readAloud), and the same button while it reads. */
+  readAloud: string;
+  stopReading: string;
   /** Handoff button after the request. */
   handoffRequested: string;
   /** Header subtitle while waiting for a person. */
@@ -233,6 +248,8 @@ export interface Strings {
   textCut: string;
   /** Footer notice when the assistant has none of its own. */
   disclaimerDefault: string;
+  /** The footer notice while a person from the team answers (1.0.54), in place of the assistant's. */
+  personFooter: string;
   /** Under an answer made of passages only (daily budget used up, or no model available). */
   quotesOnly: string;
   /** Read out with the badge on the button: a person wrote while the chat was closed. */
@@ -241,6 +258,11 @@ export interface Strings {
   handoffReleased: string;
   /** The paused text while a request for a person waits (servers before 1.0.47: also once handed back): the assistant does not answer, a person still can. */
   handoffReleasedPaused: string;
+  /** A request a person had taken, moved by them to another group (1.0.55): `{team}`, the group's name; `handoffMovedQueue` without one. */
+  handoffMoved: string;
+  handoffMovedQueue: string;
+  /** On the card again: the group chosen on it is no longer offered (1.0.55); the groups of now follow. */
+  teamGone: string;
   /** Handed back while the widget is paused: only what happened (the paused text under it says the rest). */
   handoffLeft: string;
   /** The same for a request closed while the widget is paused (handoffClosed invites questions the widget would refuse). */
@@ -249,11 +271,19 @@ export interface Strings {
   handoffMeanwhile: string;
   /** Above the input while a request for a person waits (1.0.47): `{n}`, the whole minutes waited, by the server's time. */
   handoffWaitingFor: string;
+  /** Above the input instead, while nobody from the team can answer now or the request has no limit (1.0.54): it waits for the team, nobody is waited for. */
+  requestLeft: string;
+  /** The input's placeholder while a request is left for the team and the visitor has not written since (1.0.54): an invitation, no promise. */
+  writeNeed: string;
+  /** The strip's button that cancels a waiting request (1.0.54; the server's `handoff.cancel`, in the request's language). */
+  cancelRequest: string;
   /** The visitor cancelled their request for a person (1.0.47). */
   handoffCancelled: string;
   /** What stays of an answered card (1.0.47): the visitor asked for a person, or said No. */
   offerYes: string;
   offerNo: string;
+  /** What stays of the card answered while nobody from the team could answer (1.0.54): the request was left for the team. */
+  offerLeft: string;
   /** The office's contacts offered when nobody joined in time (1.0.47): the contact page, a phone call, an e-mail. */
   contactPage: string;
   contactCall: string;
@@ -272,9 +302,14 @@ export interface Strings {
   contactFormSend: string;
   contactFormNeeded: string;
   contactFormInvalid: string;
+  /** Under the field that is wrong (1.0.54). */
+  contactFormEmailInvalid: string;
+  contactFormPhoneInvalid: string;
   contactFormFailed: string;
   /** `{contact}`: the e-mail address, else the phone number, the visitor left. */
   contactFormSent: string;
+  /** The line of thanks for a contact left before (a reload, another tab): the contact itself is never sent back. */
+  contactFormLeft: string;
   contactFormTaken: string;
   /** Short fixed tag next to the assistant's name: it is an AI system. */
   aiTag: string;
@@ -293,4 +328,20 @@ export interface Strings {
   kept: string;
   unkept: string;
   keepServer: string;
+  /**
+   * The card that asks, at the first close or New conversation (1.0.55, features.keepAsk), whether to keep the
+   * conversation on this device: the question (`{n}` days, 2 or more; `keepAskOne` for 1), the line under it
+   * (`keepAskWho`, `keepAskOwn` on choosing Yes only on one's own device, `keepAskReplaces` when another conversation is
+   * kept here, then `keepServer`), and its two buttons. One conversation is kept at a time with the question on:
+   * `keepAskReplaces` also follows `kept` from the menu then.
+   */
+  keepAsk: string;
+  keepAskOne: string;
+  keepAskWho: string;
+  keepAskYes: string;
+  keepAskNo: string;
+  keepAskOwn: string;
+  keepAskReplaces: string;
+  /** A conversation opened from History or the start screen is gone on the server (deleted, or past its retention; 1.0.55). */
+  conversationGone: string;
 }
