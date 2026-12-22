@@ -3,6 +3,7 @@ import type { PlatformTenant, Tenant, TenantManagement } from "@m-ai-a/protocol"
 import { generateAdminKey } from "../auth/adminKey.js";
 import type { Sql } from "../db/pool.js";
 import { insertAdminKey } from "../db/store.js";
+import { dropOrganizationFrame, forgetConsoleFrame } from "../lib/consoleFrame.js";
 import { newId } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 
@@ -141,14 +142,18 @@ const LOOSE_TABLES = ["jobs", "job_turns"] as const;
 
 /** Delete a tenant and everything it owns. The tenant must be suspended first. */
 export async function deleteTenant(sql: Sql, id: string): Promise<"deleted" | "not_found" | "active"> {
+  let result: "deleted" | "not_found" | "active";
   try {
-    return await deleteTenantOnce(sql, id);
+    result = await deleteTenantOnce(sql, id);
   } catch (err) {
     // One of its runs storing its tokens at that moment (the usage ledger's trigger) can deadlock with the cascade:
     // Postgres stops one side, and this is tried once more.
-    if ((err as { code?: string }).code === "40P01") return deleteTenantOnce(sql, id);
-    throw err;
+    if ((err as { code?: string }).code !== "40P01") throw err;
+    result = await deleteTenantOnce(sql, id);
   }
+  // Its part of the frame is gone: this instance's consoles and pictures read it again.
+  if (result === "deleted") forgetConsoleFrame();
+  return result;
 }
 
 function deleteTenantOnce(sql: Sql, id: string): Promise<"deleted" | "not_found" | "active"> {
@@ -157,7 +162,9 @@ function deleteTenantOnce(sql: Sql, id: string): Promise<"deleted" | "not_found"
     if (!t) return "not_found";
     if (t.status !== "suspended") return "active";
     for (const table of LOOSE_TABLES) await tx`DELETE FROM ${tx(table)} WHERE tenant_id = ${id}`;
-    // The installation's settings stay; the name of this tenant's person who last saved them goes.
+    // The installation's settings stay; what this tenant put in the frame goes, and so does the name of its person who
+    // last saved them.
+    await dropOrganizationFrame(tx, id);
     await tx`UPDATE instance_settings SET updated_by = NULL, updated_by_tenant = NULL WHERE updated_by_tenant = ${id}`;
     // Conversations cascade to messages, runs and events; sources to documents and chunks.
     await tx`DELETE FROM tenants WHERE id = ${id}`;

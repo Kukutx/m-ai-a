@@ -65,13 +65,13 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     await t.sql`UPDATE console_users SET totp_last_step = NULL WHERE id = ${op.id}`;
     return new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(op.secret) }).generate();
   };
-  const platform = async (token: string | null, method: string, path: string, body?: unknown, confirm?: string): Promise<Answer> =>
+  const platform = async (token: string | null, method: string, path: string, body?: unknown, confirm?: string, from = "198.51.100.9"): Promise<Answer> =>
     parse(
       await t.app.request(`/v1/platform${path}`, {
         method,
         headers: {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
-          "x-forwarded-for": "198.51.100.9",
+          "x-forwarded-for": from,
           ...(confirm ? { "x-m-ai-a-code": confirm } : {}),
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
         },
@@ -507,12 +507,14 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     const ownerSession = owner.token;
     const routes = routeRegistry().filter((r) => r.path.startsWith("/v1/platform/"));
     expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(["put /v1/platform/tenants/{id}/management", "post /v1/platform/tenants/{id}/enter"]));
+    // Each request from its own address: the sweep is refused more often than one address may be (30 in 15 minutes).
+    let n = 0;
     for (const r of routes) {
       const path = r.path.replace("/v1/platform", "").replace(/\{[^}]+\}/g, t.tenantId);
       const body = r.method === "get" || r.method === "delete" ? undefined : {};
-      const bySession = await platform(ownerSession, r.method.toUpperCase(), path, body);
+      const bySession = await platform(ownerSession, r.method.toUpperCase(), path, body, undefined, `198.18.7.${++n}`);
       expect([`${r.method} ${r.path}`, bySession.status, reasonOf(bySession)]).toEqual([`${r.method} ${r.path}`, 403, "platform_operator"]);
-      const byKey = await platform(t.adminKey, r.method.toUpperCase(), path, body);
+      const byKey = await platform(t.adminKey, r.method.toUpperCase(), path, body, undefined, `198.18.7.${++n}`);
       expect([`${r.method} ${r.path}`, byKey.status]).toEqual([`${r.method} ${r.path}`, 401]);
     }
     // Nothing changed for the customer.

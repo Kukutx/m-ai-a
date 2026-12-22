@@ -137,6 +137,8 @@ import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
+import { teamsOf } from "../../inbox/teams.js";
+import { alertRecipients } from "../../inbox/alerts.js";
 
 /** Rows left out of an imported file listed at most (all are counted). */
 const SKIPPED_LISTED = 1000;
@@ -1035,7 +1037,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
             // Batches saved before this one stay: say how many, so the person knows that importing again finishes it.
             if (!i) throw err;
             const cause = err instanceof ApiError ? err : null;
-            if (!cause) s.log.error({ err, requestId: c.get("requestId"), path: c.req.path }, "an answers import stopped midway");
+            if (!cause) s.log.error({ err, requestId: c.get("requestId"), route: c.req.routePath }, "an answers import stopped midway");
             throw new ApiError(ErrorCode.ImportIncomplete, `the import stopped after ${i} rows were saved: import the same file again to finish`, { ...r, cause: cause?.code ?? ErrorCode.Internal }, undefined, cause?.status);
           }
           r.created += done.created;
@@ -1065,7 +1067,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     assistantId: z.string().max(64).optional(),
     /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
     q: z.string().trim().max(200).optional(),
+    /** 1.0.55: `mine` (the caller's groups and the general queue), `none` (the general queue) or a group's id. */
+    team: z.string().max(64).optional(),
   };
+  /** The `team` filter as the store reads it: the caller's groups (and the general queue), the general queue, or one group. */
+  const teamsFilter = async (c: Context<AppEnv>, team: string | undefined) =>
+    !team ? undefined : team === "mine" ? { ids: await teamsOf(sql, tid(c), c.get("actor").id), none: true } : team === "none" ? { ids: [], none: true } : { ids: [team], none: false };
   const ConversationQuery = AdminPage.extend({
     handoff: HandoffState.optional(),
     /** `me`, or a console user id. */
@@ -1089,7 +1096,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
         "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
-        "A person limited to some sites (`widgetScope`) gets only theirs.",
+        "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
@@ -1099,9 +1106,22 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
-        contact: can(actor, "conversations:reply"),
+        contact: can(actor, "conversations:reply"), teams: await teamsFilter(c, query.team),
       });
       const items = rows.slice(0, query.limit);
+      // Waiting requests, for a console user (1.0.55): whether the server alerts them about each, by the push alerts' rule.
+      if (query.handoff === "waiting" && actor.type === "user") {
+        const decided = new Map<string, Promise<boolean>>();
+        const mine = (i: (typeof items)[number]) => {
+          const key = `${i.widgetId}|${i.team?.id ?? ""}`;
+          if (!decided.has(key)) {
+            const conv = { id: i.id, tenant_id: tid(c), widget_id: i.widgetId, mode: "assistant", assignee_id: null, team_id: i.team?.id ?? null };
+            decided.set(key, alertRecipients(sql, conv).then((ids) => ids.includes(actor.id)));
+          }
+          return decided.get(key)!;
+        };
+        for (const i of items) (i as AdminConversation).alertMe = i.mode === "human" ? i.assignee?.id === actor.id : await mine(i);
+      }
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
     });
 
@@ -1116,7 +1136,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { query }) => {
       const actor = c.get("actor");
       const hours = await staleHours(sql, tid(c));
-      return c.json(await inboxCounts(sql, tid(c), actor.id, { ...query, staleHours: hours, scope: actor.widgetScope ?? null }));
+      const { team, ...rest } = query;
+      return c.json(await inboxCounts(sql, tid(c), actor.id, { ...rest, staleHours: hours, scope: actor.widgetScope ?? null, teams: await teamsFilter(c, team) }));
     });
 
   route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: AdminMessageList } },
