@@ -65,6 +65,39 @@ const found = (term: string, w: Words) => {
   return termMatches(t, w.exact) || (f !== t && f.length >= 4 && w.folded.has(f));
 };
 
+/** Singular and plural endings that make one word two forms (Italian; s/es and y/ies elsewhere), never another word. */
+const NUMBER_ENDINGS: readonly (readonly [string, string])[] = [
+  ["a", "e"], ["o", "i"], ["e", "i"], ["ca", "che"], ["ga", "ghe"], ["co", "chi"], ["go", "ghi"], ["io", "i"], ["cia", "ce"], ["gia", "ge"],
+  ["", "s"], ["", "es"], ["y", "ies"],
+];
+
+/**
+ * Whether a word of a question and a word of a text are the same word, for telling what a passage is about: the same
+ * without accents or, for a word of four letters or more, its singular and plural (`NUMBER_ENDINGS`: "mensa" and
+ * "mense", "passport" and "passports"), or a compound that ends in it ("Schulmensa", "Mensa"). Never by prefix ("tari"
+ * is not "tariffa") and never another word that differs in its last vowel ("banca" is not "banco", "posta" is not
+ * "posto"). `language` is not needed: the endings hold in every language they come from.
+ */
+export function sameWord(term: string, token: string, _language?: string | null): boolean {
+  const t = stripAccents(term);
+  const d = stripAccents(token);
+  if (t === d) return true;
+  if (Math.min(t.length, d.length) < 4 || !/^[a-z]+$/.test(t) || !/^[a-z]+$/.test(d)) return false;
+  return NUMBER_ENDINGS.some(([one, many]) => numberPair(t, d, one, many) || numberPair(d, t, one, many)) || compound(t, d) || compound(d, t);
+}
+
+/** Whether `long` is a compound that ends in `word` ("schulmensa", "mensa"): a word of five letters or more after four or more. */
+const compound = (word: string, long: string) => word.length >= 5 && long.length - word.length >= 4 && long.endsWith(word);
+
+/** Whether `a` ends in `one` and `b` is the same word ending in `many`, with a root of three letters or more. */
+function numberPair(a: string, b: string, one: string, many: string): boolean {
+  if (!a.endsWith(one) || !b.endsWith(many)) return false;
+  const root = a.slice(0, a.length - one.length);
+  // A vowel swap needs a word of five letters or more ("tari" is no plural of "taro"); an added -s or -es, four.
+  if (one !== "" && one.length === many.length && a.length < 5) return false;
+  return root.length >= 3 && root === b.slice(0, b.length - many.length);
+}
+
 /** A word of the question as the search folds it without a language (`word`), and its root in the question's `language`. */
 interface Term {
   word: string;

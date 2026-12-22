@@ -91,6 +91,8 @@ Solo se l'assistenza tecnica li ha configurati:
 
 **Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
 
+**Lettura ad alta voce delle risposte** (impostazione del widget, attiva di base con lo stile Istituzionale): la risposta viene letta da una voce installata sul dispositivo del visitatore; il widget non la invia altrove e, se il dispositivo ha solo voci online, il pulsante non compare. La dimensione del testo scelta dal visitatore nel menu della chat resta nel suo browser con gli altri dati del widget.
+
 Per sapere quale fornitore risponde: pagina **Modelli di IA** della console, sezione **Ordine dei modelli**. I modelli contrassegnati «configurazione del server» sono impostati dall'assistenza tecnica, che può indicarti fornitore e regione. Ogni modello mostra dove tratta i dati (**UE**, **fuori dall'UE**, **area non nota**): ricavato dal suo indirizzo, oppure impostato da un amministratore in base al contratto del fornitore.
 
 ## Tempi di conservazione
@@ -114,7 +116,7 @@ I dati scaduti vengono eliminati definitivamente da un'attività che gira ogni o
 | Richiesta | Come procedere |
 | --- | --- |
 | **Accesso e portabilità** (artt. 15 e 20 GDPR) | L'assistenza tecnica esporta in un file leggibile da una macchina le conversazioni della persona tramite l'interfaccia di amministrazione (`GET /v1/admin/conversations/export?subjectId=…`), ciascuna con il momento e la versione dell'informativa privacy di cui la persona ha confermato la lettura, e ciò che l'assistente ricorda (`GET /v1/admin/subjects/{id}/memories`). La console offre solo l'esportazione di tutte le conversazioni degli ultimi 30 giorni. Gli utenti autenticati possono consultare da soli la propria memoria nella chat |
-| **Cancellazione** (art. 17) | **Impostazioni → Cancella i dati di un visitatore**: elimina con un'unica operazione tutte le conversazioni, gli allegati e la memoria della persona. Il visitatore può anche eliminare da sé una conversazione nella chat, e l'utente autenticato può cancellare la propria memoria |
+| **Cancellazione** (art. 17) | **Impostazioni → Cancella i dati di un visitatore**: elimina con un'unica operazione tutte le conversazioni, gli allegati e la memoria della persona. Il visitatore può anche eliminare da sé una conversazione nella chat, e l'utente autenticato può cancellare la propria memoria. Su un canale di messaggistica (WhatsApp, Telegram…) la persona può chiedere in chat una copia delle sue conversazioni degli ultimi 30 giorni e cancellarle, se nelle impostazioni del canale è accesa **Copia e cancellazione con un comando in chat** (spenta in partenza): si cancellano solo i dati di quella chat |
 | **Rettifica** (art. 16) | L'utente corregge un'informazione in memoria dicendolo all'assistente, oppure la elimina. La cronologia delle conversazioni è un documento e non si modifica |
 | **Opposizione e limitazione** (artt. 18 e 21) | Cancellate i dati; per gli utenti autenticati, il sito può smettere di identificarli |
 

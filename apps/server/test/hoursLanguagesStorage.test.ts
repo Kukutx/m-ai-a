@@ -127,8 +127,15 @@ describe("nothing changes while nothing new is set", () => {
       for (const address of ["default", "formal", "informal"] as const) {
         const forms = LANGUAGE_FILES[l].address as LanguageAddress;
         const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
-        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
-        expect(messages(l, address)).toEqual({ ...messages(l), ...own });
+        // 1.0.55: a channel's lines in Italian «Lei» too, key by key.
+        expect(Object.keys(own)).toEqual(l === "it" && address === "formal" ? ["takeoverGreeting", "channel"] : Object.keys(own).length ? ["takeoverGreeting"] : []);
+        const { channel: ownChannel = {}, ...rest } = own;
+        const m = messages(l, address);
+        const base = messages(l);
+        expect({ ...m, channel: null }).toEqual({ ...base, ...rest, channel: null });
+        const lines = ownChannel as Record<string, unknown>;
+        for (const [k, v] of Object.entries(base.channel))
+          expect((m.channel as Record<string, unknown>)[k], `${l} ${address} channel.${k}`).toEqual(k === "unread" || k === "more" ? { ...(v as object), ...((lines[k] as object | undefined) ?? {}) } : (lines[k] ?? v));
         expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
         expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));

@@ -59,6 +59,9 @@ export function cardTexts(
 /** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
 export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: string }, said: "y" | "n" | "l") => (said === "n" ? t.offerNo : said === "l" ? t.offerLeft : t.offerYes);
 
+/** Where a person moved the request (1.0.55): to a group, or to another person of the team. */
+const movedText = (t: { handoffMoved: string; handoffMovedQueue: string }, team?: string | null) => (team ? t.handoffMoved.replace("{team}", team) : t.handoffMovedQueue);
+
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */
 export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)[1]?.handoff;
 
@@ -282,7 +285,7 @@ export class Human {
    */
   private updated(conv: Conversation, key?: string) {
     const ended = conv.handoffEnded;
-    const assistant = (conv.mode ?? "assistant") === "assistant";
+    const assistant = conv.mode !== "human";
     // A move (1.0.55) is told once per move, by when it was made, in every tab and after a reload.
     const transfer = assistant && !ended ? conv.handoffTransfer : undefined;
     const movedKey = transfer ? `moved:${transfer.at}` : undefined;
@@ -293,8 +296,7 @@ export class Human {
     // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
     // told as it comes back from them (setMode).
     if (transfer && movedKey && was && this.mode === "assistant" && transfer.at !== movedAt && !this.chat.noted(movedKey)) {
-      const t = this.d.env.t;
-      this.notice(transfer.team ? t.handoffMoved.replace("{team}", transfer.team) : t.handoffMovedQueue, movedKey);
+      this.notice(movedText(this.d.env.t, transfer.team), movedKey);
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
@@ -371,7 +373,7 @@ export class Human {
         joined
           ? t.agentJoined.replace("{name}", agentName ?? "")
           : moved
-            ? moved.team ? t.handoffMoved.replace("{team}", moved.team) : t.handoffMovedQueue
+            ? movedText(t, moved.team)
           : ended === "resolved"
             ? t.handoffClosed
             : ended === "released"
