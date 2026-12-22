@@ -70,7 +70,9 @@ test("the offices page: none at first, one added with its members and own hours,
   expect((await call("GET", "/teams")).teams[0].hours).toBeNull();
 
   await item.getByRole("button", { name: "Elimina: Tributi" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
+  const remove = page.getByRole("dialog", { name: "Eliminare l'ufficio «Tributi»?" });
+  await expect(remove).toContainText("Un assistente che propone solo questo ufficio non ne proporrà più nessuno.");
+  await remove.getByRole("button", { name: "Elimina" }).click();
   await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
   await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");
 });
