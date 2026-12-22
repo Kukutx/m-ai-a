@@ -620,8 +620,8 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
-    // An answer being read aloud stops: the visitor has moved on (access.ts).
-    window.__mAiAAccess?.stop();
+    // An answer being read aloud stops: the visitor has moved on (access.ts; no window where the chat runs without a page).
+    globalThis.window?.__mAiAAccess?.stop();
     // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
     // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
     const deciding = this.d.deciding?.();
