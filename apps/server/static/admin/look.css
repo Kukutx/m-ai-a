@@ -4,32 +4,66 @@
    Calm and formal: tinted surfaces instead of gradients, one accent for what is current, soft depth. */
 
 /* ---------------------------------------------------------------- sidebar */
-.side{background:color-mix(in srgb,var(--accent) 3%,var(--side));border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
-.side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
-/* «Console di amministrazione» on one line beside the larger mark. */
-.side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side{background:var(--menu-ground);border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
+/* The menu's column is as tall as the page. In it the menu is at least as tall as the window with the frame's band in sight
+   (or as the column), and its foot is never higher than the window's bottom. One taller than the window (data-moves) is
+   never lower than with its top at the window's either, and goes from one edge to the other with the page. --side-h its
+   height, --side-at where it rests in the column: lib/menu.js. The place kept above it adds nothing to the column's height,
+   so to the page's. */
+@media (min-width:901px){
+  .side-col{display:flex;flex-direction:column;overflow-anchor:none;background:var(--menu-ground);border-right:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
+  .side-col::before{content:"";flex:none;height:max(0px,min(var(--side-at,0px),100% - var(--side-h,0px)))}
+  .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
+  .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
+}
+/* The mark keeps its size up to text of 125 % and then grows with it, as the menu's width does. */
+.side .brand{--mark:max(36px,1.8rem);gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+/* «Console di amministrazione» is on one line beside the larger mark; with larger text, or longer words, it goes on below. */
+.side .brand small{font-size:var(--text-2xs)}
 .side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
-.side .brand .mark svg{width:20px;height:20px}
+.side .brand .mark svg{width:max(20px,1rem);height:max(20px,1rem)}
+.mobilebar .icon,.mobilebar .brand .mark svg{width:max(18px,.9rem);height:max(18px,.9rem)}
 .side .brand .brand-text{padding-top:0}
 .nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{gap:1px;margin-top:var(--space-2)}
 .nav-label{font-size:var(--text-2xs);font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);padding:2px 10px 2px}
 .nav-item{gap:8px;padding:5px 8px;border-radius:var(--radius-control);color:var(--fg);font-weight:500;font-size:.8125rem}
-.nav-item>.icon{color:var(--icon)}
-.nav-item:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--ink)}
+.nav-item>.icon{width:1.125rem;height:1.125rem;color:var(--icon)}
+.nav-item:hover{background:var(--menu-hover);color:var(--ink)}
 .nav-item:hover>.icon{color:var(--fg)}
-.nav-item[aria-current="page"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg);font-weight:600}
-.nav-item[aria-current="page"]>.icon{color:var(--accent)}
-.nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
-/* A laptop's short window (1366×768 and the like): the whole menu still fits without scrolling. */
+.nav-item[aria-current="page"]{background:var(--menu-chosen);color:var(--active-fg)}
+.nav-item[aria-current="page"]>.icon{color:inherit}
+/* A contrast theme drops the tints: there the page open now is filled with its highlight colour, as in the new console. */
+@media (forced-colors:active){
+  .nav-item[aria-current="page"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .nav-item[aria-current="page"]:focus-visible{outline-color:HighlightText;outline-offset:-4px}
+  .nav-item[aria-current="page"]>.nav-count{background:HighlightText;color:Highlight}
+}
+.nav-count{min-width:1.125rem;padding:0 .375rem;font-size:var(--text-2xs);line-height:1.125rem;font-weight:600}
+/* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. */
+.nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
+.nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}
+/* A laptop's short window (1366×768 and the like): closer rows. */
 @media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}}
-.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2)}
+/* The menu is one piece (1.0.56): the pages, «Help» and the account follow one another, nothing is held over them. Where
+   there is room to spare, «Help» and the account rest at the menu's foot. Only the phone's drawer scrolls by itself, whole:
+   a soft shade at the bottom says that there is more (data-more, lib/menu.js). */
+.side>*{flex:none}
+.side>.side-foot{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end}
+/* «Help», and beside it the way back to the new console for who came from there (admin.js). */
+.help-entry{display:flex}
+.help-entry>.nav-item{flex:none;width:auto}
+.help-entry>.help-open{flex:1}
+@media (max-width:900px){
+  .side[data-more]::after{content:"";flex:none;position:sticky;bottom:0;height:20px;margin-top:-20px;background:linear-gradient(transparent,var(--menu-ground));pointer-events:none}
+  .side::-webkit-scrollbar{width:6px}
+}
+.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2);z-index:1}
 /* The account card only: «.who» also names the speaker of a message in Conversations and in the assistant's test chat. */
 .account>.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
 .account>.who:hover,.account[open]>.who{background:var(--panel);border-color:var(--border-strong)}
 .account>.who .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
-/* Who is signed in and as what, a line each, cut at the end (the whole text is in the card's tip). */
-.account>.who .role{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-text .role,.who-text .place{overflow-wrap:anywhere}
 
 /* ---------------------------------------------------------------- page header: slim, it stays at the top while the
    page scrolls, with a line under it once something passes beneath. */
@@ -45,8 +79,15 @@ main{padding-top:calc(var(--main-pad-top) - var(--space-3))}
 /* The Inbox does not scroll as a page: its height (inbox.css: the window less 44 px, 40 px up to 1100 px) counts main's
    padding in pixels, the same at every text size. */
 main:has(>.page.ib-page){padding-top:var(--main-pad-top)}
-@media (min-width:901px){main:has(>.page.ib-page){padding-top:28px}}
-@media (min-width:901px) and (max-width:1100px){main:has(>.page.ib-page){padding-top:24px}}
+@media (min-width:901px){
+  main:has(>.page.ib-page){--ib-top:28px;padding-top:var(--ib-top)}
+  /* It stays where it is while a menu taller than the window goes by with the page: its part of the page is as tall as the
+     menu's column, and it is held in it at its own place. In the frame the footer, after the box, then moves it up. */
+  .layout>div:has(>main>.page.ib-page){display:flex;flex-direction:column}
+  .layout>div>main:has(>.page.ib-page){flex:1 0 auto}
+  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
+}
+@media (min-width:901px) and (max-width:1100px){main:has(>.page.ib-page){--ib-top:24px}}
 .ib-page>.page-head{position:static;padding:0;background:none}
 /* What the keyboard reaches is scrolled clear of the header; on a phone or a tablet the bar at the top (admin.css) is
    the one that stays, and the page's title scrolls with the page. */
@@ -175,10 +216,10 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 
 /* ---------------------------------------------------------------- Inbox (on inbox.css) */
 .ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
-.ib-rail{background:color-mix(in srgb,var(--accent) 3%,var(--side))}
+.ib-rail{background:var(--menu-ground)}
 .ib-view{padding:6px 10px}
 .ib-rail-label{text-transform:none;letter-spacing:.02em;font-weight:500}
-.ib-view.current{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg)}
+.ib-view.current{background:var(--menu-chosen);color:var(--active-fg)}
 .ib-listpane{background:color-mix(in srgb,var(--bg) 70%,var(--panel))}
 .ib-listhead{background:var(--panel)}
 /* The requests as cards: the visitor, the last message, the time and the state; the open one tinted. */

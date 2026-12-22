@@ -6,7 +6,7 @@
 // typed stays until it is saved.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
 
 const WAITING = /\/v1\/admin\/conversations\?handoff=waiting/;
 const count = (page) => page.locator('.nav [data-view="inbox"] .nav-count [aria-hidden="true"]');
@@ -99,6 +99,7 @@ test("an answer asked for before Sign out does not show for whoever signs in nex
 });
 
 test("the quick replies kept for whoever signed out do not show for whoever signs in next", async ({ page, request }) => {
+  await fromSources(page);
   const a = seed().adminKey;
   const b = await otherOrganization();
   const name = `First organization's reply ${Date.now()}`;
@@ -220,6 +221,7 @@ test("Go to the sign-in page from Sign in again cancels what the page still wait
 });
 
 test("Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const seedKey = { authorization: `Bearer ${seed().adminKey}` };
   const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked while a form is open" } });
@@ -267,6 +269,7 @@ test("Sign in again closed with Esc comes back at the next Create, and what was 
 });
 
 test("Sign in again with another organization's key over a form with something typed starts afresh for it: the draft is not kept for it", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const seedKey = { authorization: `Bearer ${seed().adminKey}` };
   const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked, then another organization" } });
