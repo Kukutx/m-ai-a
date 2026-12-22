@@ -58,6 +58,8 @@ export default {
   stepHandoff: "Contacting the team",
   stepPlaybook: "Reading the guide",
   stepPage: "Reading the page",
+  stepOfficial: "Checking official websites",
+  stepLaw: "Reading the law",
   memoryTitle: "What I remember",
   memoryHint: "Things you told me that I keep across conversations. Delete anything you don't want me to remember.",
   memoryEmpty: "Nothing remembered yet.",

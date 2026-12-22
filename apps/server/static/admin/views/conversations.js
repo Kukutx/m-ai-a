@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
-import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -16,13 +16,16 @@ const MESSAGE_STATUS = { streaming: tx("in progress"), failed: tx("error"), canc
 /** An answer's (or a run's) state; one stopped by a pause of the widget (its run's code) says so, apart from one the visitor stopped. */
 const answerState = (status, t) => (status === "cancelled" && t?.error?.code === "widget_paused" ? tx("stopped by the pause") : (MESSAGE_STATUS[status] ?? status));
 
-/** How the latest request for a person ended (1.0.47; closed by the team, with when and by whom, since 1.0.55), in words; null otherwise. */
-export const endedText = (c) =>
+/**
+ * How the latest request for a person ended (1.0.47; closed by the team, with when and by whom, since 1.0.55), in words;
+ * null otherwise. `when` writes the moment: the date and time in full, or shorter in a list.
+ */
+export const endedText = (c, when = fmtDate) =>
   c.handoffEnded === "resolved"
     ? c.handoffResolvedAt
       ? c.handoffResolvedBy
-        ? tx("Resolved by {0}: {1}", c.handoffResolvedBy, fmtDate(c.handoffResolvedAt))
-        : tx("Resolved: {0}", fmtDate(c.handoffResolvedAt))
+        ? tx("Resolved by {0}: {1}", c.handoffResolvedBy, when(c.handoffResolvedAt))
+        : tx("Resolved: {0}", when(c.handoffResolvedAt))
       : tx("Resolved request")
     : (({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null);
 /** The badge of a request: done when resolved; plain when the visitor cancelled (their own choice); a warning otherwise. */
@@ -104,7 +107,14 @@ export async function conversations(main) {
   const row = (c) =>
     h(
       "tr",
-      {},
+      {
+        // The whole row opens the conversation, as its highlight on hover says (its title is the button for the keyboard);
+        // a click on a button or a menu in it does what that one does.
+        onclick: (e) => {
+          if (e.target.closest("button, a, input, select, textarea, [popover], [role=menu]") || getSelection()?.toString()) return;
+          transcript(c);
+        },
+      },
       h(
         "td",
         { "data-label": tx("Conversation") },
@@ -113,12 +123,13 @@ export async function conversations(main) {
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
-          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
+          : h("div", { class: "small muted ellipsis cv-who", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
       ),
       // The channel's name in two lines at most, whole on hover (a narrow column would stack it word by word).
       h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
-      h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
-      h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
+      // The count alone under its column's name; in a phone's one line under the title, with its word.
+      h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },
@@ -231,7 +242,7 @@ export async function conversations(main) {
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked fit", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      h("table", { class: "stacked fit cv-list", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
       more,
     ),
   );
@@ -262,7 +273,7 @@ async function transcript(c) {
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
           traceButton(t),
-          correctButton(page.items, i, c.assistantId, t),
+          correctButton(page.items, i, c.assistantId, t, page.corrections),
         ),
         messageBody(m, t),
         attachmentThumbs(c.id, m),
@@ -462,7 +473,7 @@ function traceDialog(t) {
         t.tools.length
           ? h(
               "table",
-              {},
+              { class: "stacked" },
               h("thead", {}, h("tr", {}, [tx("Tool"), tx("Kind"), tx("Started"), tx("Took"), tx("Result")].map((x) => h("th", { text: x })))),
               h(
                 "tbody",
@@ -472,10 +483,10 @@ function traceDialog(t) {
                     "tr",
                     {},
                     h("td", {}, x.title ?? x.name, h("div", { class: "muted small mono", text: x.name })),
-                    h("td", { class: "small", text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
-                    h("td", { class: "small", text: `+${ms(x.startedMs)}` }),
-                    h("td", { class: "small", text: ms(x.durationMs) }),
-                    h("td", {}, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
+                    h("td", { class: "small", "data-label": tx("Kind"), text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
+                    h("td", { class: "small", "data-label": tx("Started"), text: `+${ms(x.startedMs)}` }),
+                    h("td", { class: "small", "data-label": tx("Took"), text: ms(x.durationMs) }),
+                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
                   ),
                 ),
               ),
