@@ -736,46 +736,42 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     ).toBe("Rilascio carta d'identità elettronica");
   });
 
-  it("keeps a page holding the glossary's term above an office's page when it holds the question's other word in another form", async () => {
-    const t = await tenant([
-      { title: "Anagrafe", content: "All'anagrafe gli appuntamenti si fissano online: anagrafe, anagrafe." },
-      { title: "Ufficio servizi demografici", content: "Per prendere un appuntamento allo sportello." },
-    ]);
-    const q = "come prendere un appuntamento all'anagrafe";
-    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
-    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
-    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
-    // Without that word in any form, the office's page goes first.
-    const u = await tenant([
-      { title: "Anagrafe", content: "All'anagrafe: elenco dei servizi, anagrafe, anagrafe." },
-      { title: "Ufficio servizi demografici", content: "Per prendere un appuntamento allo sportello." },
-    ]);
-    expect((await u.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
-    expect(marked(await find(u.tenantId, q))[0]).toBe("Ufficio servizi demografici");
+  it("keeps a page holding the glossary's term above an office's page named only by the alternative, which still comes below it", async () => {
+    const office = "Ufficio servizi demografici";
+    const after = async (docs: { title: string; content: string }[], q: string) => {
+      const t = await tenant(docs);
+      expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+      expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+      const list = marked(await find(t.tenantId, q)).map((x) => x.replace(/^\+/, ""));
+      expect(list[0]).toBe("Anagrafe");
+      expect(list.some((x) => x.includes(office))).toBe(true);
+    };
+    // The question's other word in another form («appuntamenti»), also when its language is too unclear to read it.
+    await after(
+      [
+        { title: "Anagrafe", content: "All'anagrafe gli appuntamenti si fissano online: anagrafe, anagrafe." },
+        { title: office, content: "Per prendere un appuntamento allo sportello." },
+      ],
+      "come prendere un appuntamento all'anagrafe",
+    );
+    await after(
+      [
+        { title: "Anagrafe", content: "All'anagrafe l'appuntamento si fissa online: anagrafe, anagrafe." },
+        { title: office, content: "Per prendere appuntamenti allo sportello." },
+      ],
+      "appuntamenti anagrafe",
+    );
+    // A listing that only names the term, against the office's page named by the alternative and the question's word.
+    await after(
+      [
+        { title: "Anagrafe", content: "Anagrafe: elenco dei servizi, anagrafe, anagrafe." },
+        { title: `Orari ${office}`, content: "Orari: dal lunedì al venerdì." },
+      ],
+      "orari anagrafe",
+    );
   });
 
-  it("reads the question's other word in every language's forms when the question's language is unclear", async () => {
-    const t = await tenant([
-      { title: "Anagrafe", content: "All'anagrafe l'appuntamento si fissa online: anagrafe, anagrafe." },
-      { title: "Ufficio servizi demografici", content: "Per prendere appuntamenti allo sportello." },
-    ]);
-    // Too short to recognise as Italian: «appuntamenti» still holds «appuntamento».
-    const q = "appuntamenti anagrafe";
-    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
-    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
-    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
-  });
-
-  it("lets an office's page named by the alternative and the question's own word go above a page that only names the term", async () => {
-    const t = await tenant([
-      { title: "Anagrafe", content: "Anagrafe: elenco dei servizi, anagrafe, anagrafe." },
-      { title: "Orari Ufficio servizi demografici", content: "Orari: dal lunedì al venerdì." },
-    ]);
-    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
-    expect(marked(await find(t.tenantId, "orari anagrafe"))[0]).toBe("Orari Ufficio servizi demografici");
-  });
-
-  it("never lets a page named only by a broader term of the group go above the page holding the term asked", async () => {
+  it("never lets a page named only by a broader term of the group go above the page holding the term asked, whatever words they share", async () => {
     const t = await tenant([
       {
         title: "Rilascio carta d'identità elettronica",
@@ -789,9 +785,17 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
     expect((await t.save([group(["CIE", "carta d'identità elettronica", "carta di identità"])])).status).toBe(200);
     expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
+    // Also when the term asked shares no word with the broader one («CIE»): words alone cannot tell it from an office's name.
+    const u = await tenant([
+      { title: "Rilascio CIE", content: "CIE: quando posso fissare l'appuntamento per il rilascio della CIE? La CIE si richiede entro sei mesi dalla scadenza." },
+      { title: "Carta di identità", content: "Carta di identità cartacea: si può prenotare solo per urgenze documentate." },
+    ]);
+    expect(marked(await find(u.tenantId, "come prenotare la CIE?"))[0]).toBe("Rilascio CIE");
+    expect((await u.save([group(["CIE", "carta d'identità elettronica", "carta di identità"])])).status).toBe(200);
+    expect(marked(await find(u.tenantId, "come prenotare la CIE?"))[0]).toBe("Rilascio CIE");
   });
 
-  it("puts a page above one that only names the question's glossary term, such as a listing of an office's services", async () => {
+  it("keeps a listing that names the question's glossary term above an office's page named only by the alternative, which still comes", async () => {
     const t = await tenant([
       { title: "Library", content: "Hours: nine to twelve. Hours in summer: nine to eleven. Hours on Saturday: closed." },
       { title: "Registry services", content: "Registry: every service of the registry, registry certificates, registry records." },
@@ -800,7 +804,41 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     const before = marked(await find(t.tenantId, "registry hours"));
     expect(before.indexOf("Registry services")).toBeLessThan(before.indexOf("Municipality office"));
     expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
-    expect(marked(await find(t.tenantId, "registry hours"))[0]).toBe("Municipality office");
+    const after = marked(await find(t.tenantId, "registry hours"));
+    expect(after.indexOf("Registry services")).toBeLessThan(after.indexOf("Municipality office"));
+    expect(after[0]).toBe("Registry services");
+  });
+
+  it("judges a page given whole or by two passages by the text given: a section holding the glossary's term keeps it above", async () => {
+    const office = "Ufficio servizi demografici";
+    // The office's page holds the question's other word; a short page holds it, and the term, in sections apart.
+    const page = (title: string, sections: string[]) => ({ title, content: `# ${title}\n\n${sections.join("\n\n")}` });
+    const t = await tenant([
+      page("Anagrafe", ["## Chi siamo\n\nL'anagrafe tiene i registri della popolazione: anagrafe, anagrafe.", "## Appuntamenti\n\nUn appuntamento si fissa online.", "## Dove\n\nPiazza del municipio 1."]),
+      { title: office, content: "Per prendere un appuntamento allo sportello." },
+    ]);
+    const q = "appuntamento anagrafe";
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+    // The section matched first lacks the term; another section given with it holds it.
+    const u = await tenant([
+      page("Sportello al cittadino", ["## Orari\n\nOrari e telefono: orari del lunedì, orari del giovedì, orari estivi, orari festivi.", "## Anagrafe\n\nCertificati e residenza.", "## Dove\n\nPiazza del municipio 1."]),
+      { title: `Orari ${office}`, content: "Dal lunedì al venerdì, la mattina, nei giorni feriali scritti alla porta dell'ufficio e sul sito del comune. Telefono 0123 456." },
+    ]);
+    const before = await find(u.tenantId, "orari telefono anagrafe");
+    expect(before[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
+    expect((await u.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(u.tenantId, "orari telefono anagrafe"))[0]).toBe("Sportello al cittadino");
+    const r = "orari anagrafe";
+    // Another section given with it names the office as the mover does: as many of the question's terms, it stays above.
+    const v = await tenant([
+      page("Sportello al cittadino", ["## Orari\n\nOrari: lunedì e giovedì. Orari estivi: solo il lunedì. Orari festivi: chiuso.", `## ${office}\n\nCertificati e residenza.`, "## Dove\n\nPiazza del municipio 1."]),
+      { title: `Orari ${office}`, content: "Dal lunedì al venerdì." },
+    ]);
+    expect((await find(v.tenantId, r))[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
+    expect((await v.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(v.tenantId, r))[0]).toBe("Sportello al cittadino");
   });
 
   it("moves nothing above a page that holds the glossary's term itself when the question has no other words", async () => {
