@@ -48,7 +48,7 @@ test("the offices page: who chooses is saved at once, topics one per line, a lon
   await topics.fill("carta d'identità\ninformazioni");
   expect.soft(await audit(dialog)).toEqual([]);
   await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
-  await expect(dialog.getByText("«informazioni» va bene per ogni richiesta: indicare un argomento, es. carta d'identità.")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText("«informazioni» va bene per ogni richiesta: indicare un argomento, es. carta d'identità.");
   await expect(topics).toBeFocused();
   await topics.fill("carta d'identità\nresidenza, cambio di indirizzo\nstato di famiglia\ncertificato di nascita\nleva militare\nelezioni\nAIRE\ncimiteri");
   await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
@@ -116,9 +116,11 @@ test("a request goes to the office it concerns; the visitor reads which and chan
     // The operator reads how it got there; once taken, the visitor can no longer change it.
     await openPage(page, "inbox");
     await page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Anagrafe" }) }).locator(".ib-open").click();
-    await page.getByText("Storico dell'ufficio").click();
-    await expect(page.getByText("È andata a Tributi in automatico, per l'argomento «TARI»")).toBeVisible();
-    await expect(page.getByText("Chi ha scritto l'ha spostata da Tributi a Anagrafe")).toBeVisible();
+    // In the header or, on a wide page, in the details beside the conversation.
+    const history = page.locator(".ib-team-history").filter({ visible: true });
+    await history.getByText("Storico dell'ufficio").click();
+    await expect(history.getByText("È andata a Tributi in automatico, per l'argomento «TARI»")).toBeVisible();
+    await expect(history.getByText("Chi ha scritto l'ha spostata da Tributi a Anagrafe")).toBeVisible();
     await page.getByRole("button", { name: "Prendi in carico" }).click();
     await expect.poll(async () => (await call("GET", `/conversations/${id}`)).mode).toBe("human");
     await expect(panel.getByRole("button", { name: CHANGE })).toHaveCount(0);

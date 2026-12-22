@@ -745,7 +745,7 @@ export class Human {
     if (left()) return false;
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team, offer ? undefined : true))));
+      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team, (!offer && this.d.env.cfg?.handoff?.auto) || undefined))));
     } catch (err) {
       // The visitor is asked first (1.0.56): whether they want a person, naming the group, or which group.
       const card = (err as { details?: { card?: ProposalTexts } }).details?.card;
