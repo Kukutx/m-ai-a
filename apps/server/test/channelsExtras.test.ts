@@ -15,6 +15,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
+import { erasuresKept } from "../src/channels/erasure.js";
 import { deriveKey } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -353,6 +354,18 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(await threadOf(w, "+391073")).toBeUndefined();
     expect(sentTo(w, "+391073")).toHaveLength(1);
   }, 60_000);
+
+  it("tells a key rotation how long its erasure records still need the former key", async () => {
+    const w = await channelWidget("Rotation desk");
+    const before = await erasuresKept(sql);
+    // A record past its 8 days does not count; the newest one sets the date.
+    await sql`INSERT INTO channel_erasures (tenant_id, widget_id, address_hash, erased_at) SELECT tenant_id, id, 'old', now() - interval '9 days' FROM widgets WHERE id = ${w.id}`;
+    expect((await erasuresKept(sql)).count).toBe(before.count);
+    const [{ at }] = await sql<{ at: Date }[]>`INSERT INTO channel_erasures (tenant_id, widget_id, address_hash) SELECT tenant_id, id, 'new' FROM widgets WHERE id = ${w.id} RETURNING erased_at AS at`;
+    const kept = await erasuresKept(sql);
+    expect(kept.count).toBe(before.count + 1);
+    expect(kept.until!.getTime()).toBe(at.getTime() + 8 * 86_400_000);
+  });
 
   it("copies only the last 30 days, the most recent lines within its byte limit", async () => {
     const w = await channelWidget("Copy limits desk", { dataCommands: true, exportsPerDay: 2 });

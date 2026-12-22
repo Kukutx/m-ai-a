@@ -15,7 +15,7 @@ At start (and in the CLI tools) the server checks settings that parse but cannot
 | Variable | Default | |
 |---|---|---|
 | `SECRET_KEY` | (required) | At least 32 characters. Session tokens and the encryption key for stored secrets (widget identity secrets, action and MCP headers, webhook and SSO secrets) are derived from it. Back it up with the database. To change it, follow [key rotation](operations.md#rotating-secret_key). |
-| `SECRET_KEY_PREVIOUS` | | Former `SECRET_KEY` values (space-separated) during a rotation: secrets they encrypted still decrypt and sessions they signed stay valid. |
+| `SECRET_KEY_PREVIOUS` | | Former `SECRET_KEY` values (space-separated) during a rotation: secrets they encrypted still decrypt, sessions they signed stay valid, and channel erasures they recorded still count. Remove them when `rotate-secrets` says ([rotating](operations.md#rotating-secret_key)): after the session lifetime, or up to 8 days later where channel erasures are kept. |
 | `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/m_ai_a` | Postgres 15+ with the `vector` extension available; starts with `postgres://` or `postgresql://`. |
 | `DATABASE_POOL_MAX` | `10` | Connections per instance. Each instance also keeps one for live events and one for announcing them, and opens one while a maintenance task runs: `DATABASE_POOL_MAX + 3` in all; see [scaling](operations.md#scaling). |
 | `PUBLIC_BASE_URL` | `http://localhost:8787` | Used in embed snippets, the OpenAPI document and set-password links. Console passkeys belong to its host and work only on `https://` (or `localhost`): after a change of address, people add their passkeys again ([access.md](access.md#second-factor)). |

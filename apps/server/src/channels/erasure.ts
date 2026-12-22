@@ -7,6 +7,7 @@ import { createHmac } from "node:crypto";
 import type { Sql } from "postgres";
 import type { Config } from "../config.js";
 import { deriveKey } from "../lib/crypto.js";
+import { DEDUPE_DAYS } from "./timing.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 type Keys = Pick<Config, "SECRET_KEY" | "SECRET_KEY_PREVIOUS">;
@@ -37,4 +38,16 @@ export async function keepErasure(tx: Tx, cfg: Keys, widget: { id: string; tenan
 export async function erasedSince(tx: Tx, cfg: Keys, widgetId: string, address: string, sentAt: Date): Promise<boolean> {
   const [row] = await tx`SELECT 1 FROM channel_erasures WHERE widget_id = ${widgetId} AND address_hash = ANY(${hashesOf(cfg, widgetId, address)}) AND erased_at >= ${sentAt}`;
   return !!row;
+}
+
+/**
+ * The erasure records still kept, and when the newest of them ends: each matches only while the key that wrote it is
+ * SECRET_KEY or listed in SECRET_KEY_PREVIOUS, so after a rotation the former key stays until then (rotate-secrets).
+ */
+export async function erasuresKept(sql: Sql): Promise<{ count: number; until: Date | null }> {
+  const [table] = await sql<{ ok: boolean }[]>`SELECT to_regclass('channel_erasures') IS NOT NULL AS ok`;
+  if (!table?.ok) return { count: 0, until: null };
+  const [r] = await sql<{ count: number; newest: Date | null }[]>`
+    SELECT count(*)::int AS count, max(erased_at) AS newest FROM channel_erasures WHERE erased_at > now() - make_interval(days => ${DEDUPE_DAYS})`;
+  return { count: r?.count ?? 0, until: r?.newest ? new Date(r.newest.getTime() + DEDUPE_DAYS * 86_400_000) : null };
 }
