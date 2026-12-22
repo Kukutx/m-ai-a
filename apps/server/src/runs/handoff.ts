@@ -385,14 +385,13 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const own = group ? contactsOfTeam(group) : null;
   const contacts = own ? { contacts: { phone: own.phone, email: own.email } } : {};
   const url = own?.url ?? p.assistant.handoff.url;
-  // The group the request is with (1.0.56); where it went by itself, named before a text that does not name it (the
-  // administrator's own; in the line that comes before one in another language, when there is one), and, there and after
-  // the visitor's change, the card to change it.
+  // The group the request is with (1.0.56); where it went by itself, named before the text (in the line that comes before
+  // one in another language, when there is one), and, there and after the visitor's change, the card to change it.
   const taken = typeof state === "object" && !!state?.taken;
   const change = (assigned || from) && !taken ? changeCard(await words(), await offered(), group) : undefined;
   const to = { ...(group && !taken ? { team: { id: group.id, name: group.name } } : {}), ...(change ? { change } : {}) };
   const named = <T extends { message: string; lead?: { text: string; lang: string } }>(shown: T): T => {
-    if (!assigned || !to.team || shown.message.includes(to.team.name)) return shown;
+    if (!assigned || !to.team) return shown;
     const by = handledBy({ language: language.language, address: addressOf(p.assistant) }, to.team.name);
     return { ...shown, message: `${by} ${shown.message}`, ...(shown.lead ? { lead: { ...shown.lead, text: `${by} ${shown.lead.text}` } } : {}) };
   };
@@ -413,9 +412,11 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   // Outside the hours, when replies start; within them while nobody is online, only that someone may come online. A
   // request to a group names it (1.0.56), with the group's hours.
   const address = addressOf(p.assistant);
+  // Once: a group already named before the text is not named in it too.
+  const inText = assigned && to.team ? undefined : group?.name;
   const soon = () => {
     const t = texts(language.language, address);
-    return group ? inTeamName(t.handoffTo.soon, group.name) : t.handoffRecordedSoon;
+    return inText ? inTeamName(t.handoffTo.soon, inText) : t.handoffRecordedSoon;
   };
   const recorded = state?.taken
     ? null
@@ -425,7 +426,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         ? movedText(hours!, team.status, language.language, now, address, group?.name)
         : ((m) => (group ? inTeamName(m.moved, group.name) : m.movedQueue))(texts(language.language, address).channel)
     : outside
-      ? recordedText(hours!, status!, language.language, now, address, group?.name)
+      ? recordedText(hours!, status!, language.language, now, address, inText)
       : team && !team.status.open
         ? soon()
         : null;
@@ -436,7 +437,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       .catch((err: unknown) => deps.log.warn({ err }, "conversation event not stored"));
   }
   const result = (at: Date | null | undefined): HandoffResult => ({
-    ...named(recorded ? { message: recorded, lang: language.language } : handoffShown(p.assistant, language, group?.name)),
+    ...named(recorded ? { message: recorded, lang: language.language } : handoffShown(p.assistant, language, inText)),
     url,
     requestedAt: (at ?? new Date()).toISOString(),
     expiresAt: state?.expires ? state.expires.toISOString() : null,

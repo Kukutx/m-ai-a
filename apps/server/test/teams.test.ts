@@ -1551,6 +1551,36 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       }
     });
 
+    it("the notice names the group once: gone there by itself, chosen or moved; with the standard text and the administrator's own, open, nobody there and closed", async () => {
+      const { assistantId } = await admin("GET", `/widgets/${sites.main!}`, undefined, 200);
+      const say = (message: string) => admin("PATCH", `/assistants/${assistantId}`, { handoff: { ...HANDOFF, message } }, 200);
+      const times = (r: { message: string }, name: string) => r.message.split(name).length - 1;
+      try {
+        for (const state of ["open", "nobody", "closed"] as const) {
+          if (state !== "open") await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, outsideHours: "message" } }, 200);
+          await online(people.tributi.id, false);
+          if (state === "closed") for (const t of [tributi, anagrafe]) await admin("PUT", `/teams/${t.id}`, { name: t.name, hours: closedHours(), revision: 0 }, 200);
+          for (const text of [messages("en").handoff, HANDOFF.message]) {
+            await say(text);
+            const own = text === HANDOFF.message && state === "open";
+            const by = await visitor("main", "Quanto costa la TARI?");
+            const first = await handoff(by.token, by.conv, {});
+            expect(first.message, `${state}: ${text}`).toMatch(/^Se ne occupa: Tributi\. /);
+            expect(times(first, "Tributi"), first.message).toBe(1);
+            const moved = await handoff(by.token, by.conv, { teamId: anagrafe.id, change: true });
+            expect([times(moved, "Anagrafe"), times(moved, "Tributi")], moved.message).toEqual([1, 0]);
+            const picked = await visitor("main", "Buongiorno");
+            const chosen = await handoff(picked.token, picked.conv, { teamId: tributi.id });
+            // The administrator's own text stays as written: the card, and the line above the message box, name the group.
+            expect(times(chosen, "Tributi"), chosen.message).toBe(own ? 0 : 1);
+            expect(chosen.team).toEqual({ id: tributi.id, name: "Tributi" });
+          }
+        }
+      } finally {
+        await say(HANDOFF.message);
+      }
+    }, 60_000);
+
     it("a request asked for again keeps its group; the next one is told by its own words", async () => {
       const { token, conv } = await visitor("main", "Quanto costa la TARI?");
       await handoff(token, conv, {});
