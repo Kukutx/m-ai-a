@@ -304,13 +304,17 @@ describe("the picture beside the greeting (welcomeImageUrl)", () => {
     }
   });
 
-  it("one that cannot be loaded leaves nothing in its place, also when the start screen shows again", async () => {
+  it("one that cannot be loaded keeps its room on the screen shown, so nothing moves; the start screen shown again leaves it out", async () => {
     const picture = url("mascot-320.png");
     const w = mount({ welcomeImageUrl: picture });
     w.handle.open();
     await until(() => w.$(".ga-welcome-img"));
-    fail(w.$(".ga-welcome-img")!);
-    expect(w.$(".ga-welcome-img")).toBeNull();
+    const img = w.$<HTMLImageElement>(".ga-welcome-img")!;
+    fail(img);
+    // Failing once the chat is open (a missing file, a page's rules that block it): an empty room, the greeting and the
+    // questions where the visitor sees them (1.0.55; taken away until then, they moved up under the pointer).
+    expect(w.$(".ga-welcome-img")).toBe(img);
+    expect(img.style.visibility).toBe("hidden");
     expect(w.$(".ga-welcome h2")).not.toBeNull();
     w.handle.close();
     await opened(w);
@@ -357,6 +361,10 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     expect(rules.filter(([, body]) => body.includes("--ga-mark-colour:var(--ga-header-fg)")).map(([sel]) => sel)).toEqual([
       ":host([data-ga-preset=institutional]) .ga-avatar-own .ga-look-img",
     ]);
+    // And only it takes the header picture's disc away: every other preset keeps it (the Mascot preset of 1.0.55 too, whose
+    // mark is drawn in the accent on a bar in the accent).
+    const discless = rules.filter(([sel, body]) => /\.ga-avatar\b/.test(sel) && /(^|;)\s*(background|box-shadow)\s*:\s*(none|transparent)\b/.test(body)).map(([sel]) => sel);
+    expect(discless.filter((sel) => !sel.startsWith(":host([data-ga-preset=institutional])"))).toEqual([]);
   });
 
   it("takes --ga-mark-colour set on the header's picture (a host page's own), and the accent beside answers", async () => {
