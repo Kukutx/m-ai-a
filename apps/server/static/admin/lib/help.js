@@ -96,7 +96,7 @@ async function show(out, question, run) {
   const page = pageTitle();
   // The guide's parts come at once; the written answer, when a model writes one, after them. Both in the body, never in
   // the address: proxies keep addresses in their logs.
-  const search = api("POST", "/help/search", { q: question.slice(0, 500), lang: LANG, page }).catch(() => null);
+  const search = api("POST", "/help/search", { q: question, lang: LANG, page }).catch(() => null);
   const ask = api("POST", "/help/ask", { question, lang: LANG, page });
   const early = await search;
   if (run !== asked) return;
