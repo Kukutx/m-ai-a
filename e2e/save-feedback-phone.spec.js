@@ -48,7 +48,7 @@ test("a Team row on a phone: the name opens it, and every control is big enough 
   }
 });
 
-test("a long page form on a phone keeps Save at the bottom of the screen", async ({ page }) => {
+test("a long page form on a phone keeps Save at the bottom of the screen once it has a change", async ({ page }) => {
   await signIn(page);
   await goTo(page, "settings");
   const forms = shown(page).locator("form:has(.save-bar.sticky)");
@@ -57,6 +57,10 @@ test("a long page form on a phone keeps Save at the bottom of the screen", async
   expect(Math.max(...heights)).toBeGreaterThan(844);
   await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
   const save = longest.locator('.save-bar.sticky button[type="submit"]');
+  await expect(save).not.toBeInViewport();
+  const field = longest.locator("input:not([type=file], [type=color], [type=checkbox], [type=radio], [type=number]):not(:disabled):not([readonly])").first();
+  await field.fill("Example");
+  await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
   await expect(save).toBeInViewport({ ratio: 1 });
   expect((await save.boundingBox()).height).toBeGreaterThanOrEqual(44);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
