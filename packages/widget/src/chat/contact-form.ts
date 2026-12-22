@@ -8,7 +8,7 @@
 import { ApiError, teamGone, type Client } from "../client.js";
 import { h, link } from "../dom.js";
 import { webUrl } from "../links.js";
-import { RTL } from "../shared.js";
+import { RTL } from "../rtl.js";
 import type { Env } from "../state.js";
 import type { ChatController } from "./controller.js";
 import type { ViewMessage } from "./model.js";

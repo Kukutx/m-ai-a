@@ -1,7 +1,8 @@
 /**
  * What the conversation event streams send as ids (1.0.55). Conversation events are numbered for the whole installation
  * (conversation_events.id); those numbers stay on the server, and the streams send instead, for one organization:
- * - the event's own id (`id` in its data): the same each time the event is sent, so a client keeps each event once by it;
+ * - the event's own id (`id` in its data): the same each time the event is sent while SECRET_KEY is unchanged, so a
+ *   client keeps each event once by it;
  * - a position (the SSE `id:`, sent back as Last-Event-ID): where the stream goes on from. It is written anew each time,
  *   so two positions never tell whether anything happened between them, and it reads back only for the organization it
  *   was written for: one of another organization, changed or made up reads as none.
@@ -67,24 +68,24 @@ export function streamIds(secret: string, previous: readonly string[] = []): Str
   };
 }
 
-/** Where the newest event number is kept when this version first starts (instance_settings). */
+/**
+ * `{ id, at }` in instance_settings: the newest event number when this version first ran, and when (migration 102,
+ * recorded once, before any process of this version serves a stream).
+ */
 const NUMBERS_UNTIL = "stream-numbers-until";
+/** How long after `at` processes of the earlier version may still have given numbers (a rolling update). */
+const ROLLING_UPDATE = "30 minutes";
 
 /**
- * The visitor's stream takes the event number a widget before 1.0.55 kept, until 1.0.58 (by then every such number has
- * aged out: events are kept 7 days), and only up to the newest event when this version first started: the only numbers
- * an older server could have given. Recorded once, at the first start; the function answers that number.
+ * Whether the visitor's stream takes `n`, the event number a widget before 1.0.55 kept (until 1.0.58: by then every such
+ * number has aged out, as events are kept 7 days): only one of this conversation's own events that a server of the
+ * earlier version could have given, numbered up to the recorded newest one or written within ROLLING_UPDATE after it.
+ * Without the record, none.
  */
-export function numbersBefore(sql: Sql): () => Promise<number> {
-  // Never fails the start: without it no old number is taken.
-  const recorded = (async () => {
-    await sql`INSERT INTO instance_settings (key, value)
-      SELECT ${NUMBERS_UNTIL}, jsonb_build_object('id', coalesce(max(id), 0)) FROM conversation_events
-      ON CONFLICT (key) DO NOTHING`;
-  })().catch(() => {});
-  return async () => {
-    await recorded;
-    const [row] = await sql<{ id: string | null }[]>`SELECT value->>'id' AS id FROM instance_settings WHERE key = ${NUMBERS_UNTIL}`;
-    return Number(row?.id ?? 0) || 0;
-  };
+export async function takesOldNumber(sql: Sql, conversationId: string, n: number): Promise<boolean> {
+  const [own] = await sql`
+    SELECT 1 FROM conversation_events e JOIN instance_settings s ON s.key = ${NUMBERS_UNTIL}
+    WHERE e.id = ${n} AND e.conversation_id = ${conversationId}
+      AND (e.id <= (s.value->>'id')::bigint OR e.created_at <= (s.value->>'at')::timestamptz + ${ROLLING_UPDATE}::interval)`;
+  return !!own;
 }

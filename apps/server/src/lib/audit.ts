@@ -75,6 +75,10 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /me/passkeys": "auth.second-factor-added",
   "PATCH /me/passkeys/:id": "auth.passkey-renamed",
   "DELETE /me/passkeys/:id": "auth.second-factor-removed",
+  // Alerts on a person's computer (1.0.55): the generated names would read «device» and «test».
+  "PUT /me/alerts/device": "alerts.device-on",
+  "DELETE /me/alerts/device": "alerts.device-off",
+  "POST /me/alerts/test": "alerts.test-sent",
 };
 
 /**

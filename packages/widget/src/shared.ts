@@ -200,9 +200,6 @@ export const languages = (locale: string | null | undefined, widgetDefault?: str
 /** A locale's language alone, lowercase ("pt-BR" reads "pt"); "" for none. */
 export const baseLanguage = (locale: string | null | undefined): string => (locale ?? "").trim().toLowerCase().split(/[-_]/)[0]!;
 
-/** Languages written right to left: the panel mirrors for them, and so does a card in one of them in another panel. */
-export const RTL = new Set(["ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug"]);
-
 /** What the choice of language reads from the public config (the last two are absent on older servers). */
 export interface LanguageConfig {
   defaultLocale?: string | null | undefined;

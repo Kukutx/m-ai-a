@@ -802,8 +802,9 @@ export type PostMessageRequest = z.infer<typeof PostMessageRequest>;
  * Each frame has `id: <position>`, an opaque string; reconnect with Last-Event-ID to resume after it.
  */
 /**
- * The event's own id: the same each time the event is sent, to keep each event once. An opaque string from servers of
- * 1.0.55 on, which says nothing of order; a number from older servers. Resume with the frame's `id:`, never with it.
+ * The event's own id: the same each time the event is sent (while the server's SECRET_KEY is unchanged), to keep each
+ * event once. An opaque string from servers of 1.0.55 on, which says nothing of order; a number from older servers.
+ * Resume with the frame's `id:` (preferably as Last-Event-ID), never with it.
  */
 const ConversationEventId = z.union([z.string().min(1).max(64), z.number().int().positive()]);
 export const ConversationEvent = z.discriminatedUnion("type", [

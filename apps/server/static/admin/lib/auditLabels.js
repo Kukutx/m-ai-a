@@ -7,7 +7,7 @@ export const RESOURCES = {
   "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
   insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
   "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), outgoing: tx("Message to send"),
-  device: tx("Alerts on this computer"), "handoff-mail": tx("Office e-mail"), teams: tx("Group"), "team-order": tx("Group order"),
+  "handoff-mail": tx("Office e-mail"), teams: tx("Group"), "team-order": tx("Group order"),
   "team-settings": tx("Group settings"), playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
   tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
@@ -51,6 +51,9 @@ const NAMED = {
   "auth.key-session": tx("Console opened with an admin key"),
   "auth.console-handover": tx("Opened the new console"),
   "auth.console-handover-denied": tx("Opening the new console refused"),
+  "alerts.device-on": tx("Alerts turned on for a computer"),
+  "alerts.device-off": tx("Alerts turned off for a computer"),
+  "alerts.test-sent": tx("Test alert sent"),
   "tenant.create": tx("Organization created"),
   // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.
   "examples.create": tx("Ready-made quick replies added"),
