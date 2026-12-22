@@ -66,6 +66,7 @@ const NAMED = {
   "models.create": `${tx("AI model")}: ${tx("list models")}`,
   "test.create": `${tx("AI model")}: ${tx("test")}`,
   "test-api.create": `${tx("Knowledge source")}: ${tx("test")}`,
+  "conversations.reply-email": `${tx("Conversation")}: ${tx("reply by e-mail")}`,
 };
 /** A dictionary's own entry ("constructor" is no action), else undefined. */
 const own = (dict, key) => (Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined);
