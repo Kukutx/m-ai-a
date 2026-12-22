@@ -180,9 +180,47 @@ let sessionEnded = () => false;
 /**
  * What happens when the server no longer accepts the key of a signed-in session (401); auth.js sets
  * it. It returns true when it took over: the page stays as it is, so nothing typed is lost. It is given the key the
- * request was sent with and, without one, the id of the browser's console session it was sent on (null: none).
+ * request was sent with, without one the id of the browser's console session it was sent on (null: none), and whether
+ * the person caused the request (personAsks).
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
+
+/** Whether `el` is where a person writes. */
+const writesIn = (el) => !!el?.matches?.("textarea, [contenteditable], input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image],[type=file],[type=range],[type=color])");
+let typedAt = 0;
+document.addEventListener("input", (e) => e.isTrusted && writesIn(e.target) && (typedAt = Date.now()), true);
+/** Whether the person is writing: the focus is in a text field and, with `ms`, something was typed in that time and nothing done since. */
+export const writing = (ms = Infinity) => writesIn(document.activeElement) && Date.now() - typedAt < ms;
+/**
+ * The person's acts being handled now: a click that is not one into a text, a form sent, a choice made. Each lasts until
+ * the last listener has it, with what they awaited that was ready; the timer is for one that stops it on the way.
+ */
+let acts = 0;
+for (const type of ["click", "submit", "change"])
+  document.addEventListener(
+    type,
+    (e) => {
+      if (!e.isTrusted || (type !== "submit" && writesIn(e.target))) return;
+      typedAt = 0;
+      acts++;
+      let over = false;
+      const end = () => {
+        if (!over) acts--;
+        over = true;
+      };
+      window.addEventListener(type, end, { once: true });
+      setTimeout(end);
+    },
+    true,
+  );
+/** What the page sends by itself: how far a request was read, this computer's alerts, the news seen. */
+const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
+/**
+ * Whether the person causes a request that starts now: one made while an act of theirs is handled (it opens, sends or
+ * saves something), or one that changes something (a Save goes after its question was answered). Not what the page reads
+ * by itself, whatever is clicked or typed meanwhile, nor what it looks up while they write.
+ */
+const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
 
 /**
  * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
@@ -208,6 +246,7 @@ export async function api(method, path, body, again = false) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
   const sentOn = key ? null : (cookieSession()?.id ?? null);
+  const asked = personAsks(method, path);
   const signal = identitySignal();
   const { res, data } = await requestAs(
     `/v1/admin${path}`,
@@ -236,7 +275,7 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (signInRefused(res, data) && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
@@ -269,7 +308,7 @@ export async function downloadFile(path, fallbackName) {
   const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
   if (!res) throw unreachable();
   if (!res.ok) {
-    if (signInRefused(res, data) && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+    if (signInRefused(res, data) && sessionEnded(key, sentOn, true)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
     throw new ApiError(res.status, data);
   }
   // The answer broke off while it was read.
@@ -1573,7 +1612,11 @@ export async function savedMeanwhile(method, path, body, base, texts, msg) {
 export function showError(what) {
   const id = `dlg-msg-${++dialogMessages}`;
   const deleted = what instanceof DeletedMeanwhile;
-  const body = deleted ? h("p", { class: "notice pre", text: what.message }) : what instanceof Error ? errorNotice(what) : h("p", { class: "notice error pre", text: what });
+  const body = deleted
+    ? h("p", { class: "notice pre", text: what.message })
+    : what instanceof Error
+      ? errorNotice(what)
+      : h("p", { class: "notice error pre", "data-session-ended": what === ERROR_TEXTS().session_ended, text: what });
   body.id = id;
   // A refusal by a rule (the last owner, an owner-only action, a clash) is not a failure: its title and a plain notice
   // say so, and the Close in the title bar is the only button. Nor is an item someone else deleted meanwhile.

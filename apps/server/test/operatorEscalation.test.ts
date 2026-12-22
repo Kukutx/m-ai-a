@@ -476,6 +476,25 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     }
   });
 
+  it("where the key pair cannot be read, fails for a request that still waits and closes quietly for one already taken", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    const [job] = await sql<{ tenant_id: string; payload: Record<string, unknown> }[]>`
+      DELETE FROM jobs WHERE type = 'operator_escalation' AND payload->>'conversationId' = ${conv} RETURNING tenant_id, payload`;
+    const said: string[] = [];
+    const log = { ...deps.log, warn: (_: unknown, text: string) => void said.push(text) } as unknown as AlertDeps["log"];
+    const blind = { ...deps, log, key: randomBytes(32) };
+    received.length = 0;
+    await expect(deliverOperatorEscalation(blind, job!)).rejects.toThrow(/SECRET_KEY/);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/SECRET_KEY.*SECRET_KEY_PREVIOUS/);
+    // Alerts switched off on this server: not a failure.
+    expect(await deliverOperatorEscalation({ ...blind, cfg: { ...deps.cfg, WEB_PUSH: false } }, job!)).toBe(0);
+    await sql`UPDATE conversations SET mode = 'human', assignee_id = ${people.aldo.id} WHERE id = ${conv}`;
+    expect(await deliverOperatorEscalation(blind, job!)).toBe(0);
+    expect(said).toHaveLength(1);
+    expect(received).toEqual([]);
+  });
+
   it("reads the request again before each batch of computers: one taken while slow push services answer sends no more", async () => {
     const more: Person[] = [];
     for (let i = 0; i < 8; i++) {
