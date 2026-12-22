@@ -77,13 +77,15 @@ export async function actions(main) {
 function actionForm(x) {
   const write = allowed("config:write");
   const f = {
-    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-zA-Z][a-zA-Z0-9_\\-]{0,63}", maxlength: 64, placeholder: "get_order_status" }),
-    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("Checking your order") }),
+    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-zA-Z][a-zA-Z0-9_\\-]{0,63}", maxlength: 64, placeholder: tx("e.g. {0}", "get_order_status") }),
+    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("e.g. Checking your order") }),
     description: h("textarea", { name: "description", value: x?.description ?? "", rows: 3, required: true, maxlength: 2000 }),
     method: h("select", { name: "method" }, ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => h("option", { value: m, text: m }))),
-    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://api.example.com/orders/{orderId}" }),
-    parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
-    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: '{ "Authorization": "Bearer …" }' }),
+    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://api.example.com/orders/{orderId}") }),
+    // A new action starts empty (saved untouched, it has no arguments); its sample is one click away, as in OpenAI's
+    // function editor. An edited one shows what was saved.
+    parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: x?.parameters ? JSON.stringify(x.parameters, null, 2) : "" }),
+    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
     timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
@@ -91,7 +93,19 @@ function actionForm(x) {
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
   f.method.value = x?.method ?? "POST";
-  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_order_status.");
+  const sample = h("a", {
+    href: "#",
+    role: "button",
+    text: tx("Insert an example"),
+    onclick: (e) => {
+      e.preventDefault();
+      f.parameters.value = JSON.stringify({ type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2);
+      f.parameters.dispatchEvent(new Event("input", { bubbles: true }));
+      f.parameters.focus();
+    },
+  });
+  // The format in a line under the name (its example is the placeholder), and again in the error when it is broken.
+  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64).");
   explainPattern(f.name, nameRule);
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
@@ -124,11 +138,10 @@ function actionForm(x) {
           }
         }),
     },
-    // The name's shape is in its placeholder, and its rule shows when it is broken.
-    row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    row(field(tx("Tool name"), f.name, nameRule), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
-    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes.")),
+    field(tx("Parameters (optional)"), f.parameters, [tx("A JSON Schema of the arguments the model passes."), " ", sample]),
     field(
       tx("Headers (optional)"),
       f.headers,

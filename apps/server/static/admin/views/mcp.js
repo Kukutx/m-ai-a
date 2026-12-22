@@ -146,11 +146,11 @@ export async function mcpServers(main) {
 function mcpForm(x) {
   const write = allowed("config:write");
   const f = {
-    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_]{0,23}", maxlength: 24, placeholder: "helpdesk" }),
-    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("Helpdesk") }),
-    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://mcp.example.com/mcp" }),
-    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: '{ "Authorization": "Bearer …" }' }),
-    allowedTools: h("input", { name: "allowedTools", value: x?.allowedTools?.join(", ") ?? "", placeholder: tx("Every approved tool") }),
+    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_]{0,23}", maxlength: 24, placeholder: tx("e.g. {0}", "helpdesk") }),
+    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("e.g. Helpdesk") }),
+    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://mcp.example.com/mcp") }),
+    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
+    allowedTools: h("input", { name: "allowedTools", value: x?.allowedTools?.join(", ") ?? "", placeholder: tx("Every approved tool"), "data-placeholder": "default" }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? true }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),

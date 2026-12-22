@@ -366,7 +366,7 @@ function inviteDialog(opts) {
 }
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
-  const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });
+  const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("e.g. {0}", "name@company.com") });
   const name = h("input", { name: "name", maxlength: 100 });
   // No Owner account yet (a new organization): the first person invited is usually its Owner.
   const role = roleSelect(firstOwner ? "owner" : "editor", { short: true });
@@ -420,10 +420,10 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: "https://login.microsoftonline.com/<tenant-id>/v2.0" });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
   // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
-  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
+  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "", "data-placeholder": "default" });
   const storedHint = () => (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored"));
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
   const secretField = field(
@@ -435,7 +435,7 @@ function ssoCard(sso, { passwords }) {
         ? storedHint()
         : null,
   );
-  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
+  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("e.g. {0}", "company.com, subsidiary.com") });
   const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only (recommended)") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {
@@ -513,7 +513,8 @@ function ssoCard(sso, { passwords }) {
     h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
     helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
     helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    // The address wraps inside the card on a phone, Copy beside it, as the channel dialog's (readout-value).
+    h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );

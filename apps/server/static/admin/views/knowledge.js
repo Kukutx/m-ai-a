@@ -519,7 +519,7 @@ async function searchTester() {
   // said in its label; the question's example stays as its placeholder.
   const pick = h("select", { name: "assistant" }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const q = h("input", { type: "search", name: "q", required: true, placeholder: tx("e.g. What are the opening hours?") });
-  const groups = h("input", { name: "access", placeholder: "staff" });
+  const groups = h("input", { name: "access", placeholder: tx("e.g. {0}", "staff") });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -608,7 +608,7 @@ const descriptionInput = (value) =>
 
 function sourceForm(done) {
   const f = {
-    name: h("input", { name: "name", required: true, maxlength: 200, placeholder: tx("Help center") }),
+    name: h("input", { name: "name", required: true, maxlength: 200, placeholder: tx("e.g. Help center") }),
     description: descriptionInput(null),
     // A type this role cannot add says why in its own line of the list; «?» by the label says more.
     type: h(
@@ -619,7 +619,7 @@ function sourceForm(done) {
         return h("option", { value, text: barred ? tx("{0} (Owner and Admin only)", text) : text, disabled: barred });
       }),
     ),
-    url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
+    url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: tx("e.g. {0}", "https://example.com/help/") }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200", required: true }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
     sync: syncSelect(24),
@@ -671,7 +671,7 @@ function sourceForm(done) {
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
     f.url.required = !pushed;
-    f.url.placeholder = isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
+    f.url.placeholder = tx("e.g. {0}", isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/popular_searches" : "https://example.com/help/");
     // The start page and how a site is crawled: only for crawled sites.
     const site = !isApi && !isFeed;
     setHint(urlField, site ? urlHint : null);
@@ -739,7 +739,10 @@ function sourceForm(done) {
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Add knowledge"), form);
+  // One size for adding and editing a source, whatever its type (the type can change here): wide, where two short fields
+  // share a row as the form pattern has them; at the narrow size they stacked, and the same form changed shape between
+  // Add and Edit.
+  const dlg = modal(tx("Add knowledge"), form, { wide: true });
 }
 
 const SYNC_OPTIONS = [[0, tx("Only when I click Sync")], [6, tx("Every 6 hours")], [24, tx("Daily")], [168, tx("Weekly")]];
@@ -807,7 +810,8 @@ function sourceEdit(s) {
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Edit {0}", s.name), form, apiBox ? { wide: true } : undefined);
+  // The size of Add knowledge (see sourceForm).
+  const dlg = modal(tx("Edit {0}", s.name), form, { wide: true });
 }
 
 const BODY_FORMATS = [["text", tx("Plain text")], ["markdown", tx("Markdown")], ["html", tx("HTML")]];
@@ -867,27 +871,27 @@ function apiSettings(s, currentUrl) {
     return el;
   };
   const f = {
-    headers: h("textarea", { name: "config.headers", class: "mono", rows: 2, value: "", placeholder: '{ "Authorization": "Bearer …" }' }),
-    itemsPath: h("input", { name: "config.itemsPath", class: "mono", value: c.itemsPath ?? "", placeholder: "data.items" }),
-    title: h("input", { name: "config.fields.title", class: "mono", value: fields.title ?? "", placeholder: "title" }),
-    body: h("input", { name: "config.fields.body", class: "mono", value: Array.isArray(fields.body) ? fields.body.join(", ") : (fields.body ?? ""), placeholder: "body, summary" }),
-    id: h("input", { name: "config.fields.id", class: "mono", value: fields.id ?? "", placeholder: "id" }),
-    url: h("input", { name: "config.fields.url", class: "mono", value: fields.url ?? "", placeholder: "link" }),
-    published: h("input", { name: "config.fields.published", class: "mono", value: fields.published ?? "", placeholder: "date" }),
-    modified: h("input", { name: "config.fields.modified", class: "mono", value: fields.modified ?? "", placeholder: "updated_at" }),
-    eventDate: h("input", { name: "config.fields.eventDate", class: "mono", value: fields.eventDate ?? "", placeholder: "start_date" }),
-    eventEnd: h("input", { name: "config.fields.eventEnd", class: "mono", value: fields.eventEnd ?? "", placeholder: "end_date" }),
-    eventsUrl: h("input", { name: "config.eventsUrl", type: "url", value: c.eventsUrl ?? "", placeholder: "https://www.example.com/events" }),
+    headers: h("textarea", { name: "config.headers", class: "mono", rows: 2, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
+    itemsPath: h("input", { name: "config.itemsPath", class: "mono", value: c.itemsPath ?? "", placeholder: tx("e.g. {0}", "data.items") }),
+    title: h("input", { name: "config.fields.title", class: "mono", value: fields.title ?? "", placeholder: tx("e.g. {0}", "title") }),
+    body: h("input", { name: "config.fields.body", class: "mono", value: Array.isArray(fields.body) ? fields.body.join(", ") : (fields.body ?? ""), placeholder: tx("e.g. {0}", "body, summary") }),
+    id: h("input", { name: "config.fields.id", class: "mono", value: fields.id ?? "", placeholder: tx("e.g. {0}", "id") }),
+    url: h("input", { name: "config.fields.url", class: "mono", value: fields.url ?? "", placeholder: tx("e.g. {0}", "link") }),
+    published: h("input", { name: "config.fields.published", class: "mono", value: fields.published ?? "", placeholder: tx("e.g. {0}", "date") }),
+    modified: h("input", { name: "config.fields.modified", class: "mono", value: fields.modified ?? "", placeholder: tx("e.g. {0}", "updated_at") }),
+    eventDate: h("input", { name: "config.fields.eventDate", class: "mono", value: fields.eventDate ?? "", placeholder: tx("e.g. {0}", "start_date") }),
+    eventEnd: h("input", { name: "config.fields.eventEnd", class: "mono", value: fields.eventEnd ?? "", placeholder: tx("e.g. {0}", "end_date") }),
+    eventsUrl: h("input", { name: "config.eventsUrl", type: "url", value: c.eventsUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/events") }),
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
-    template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: "# {{title}}\n\n{{body}}" }),
-    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: "https://example.com/news/{{id}}" }),
+    template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: "# {{title}}\n\n{{body}}", "data-placeholder": "default" }),
+    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: tx("e.g. {0}", "https://example.com/news/{{id}}") }),
     pagination: select(PAGINATION, p.type, "config.pagination.type"),
     param: h("input", { name: "config.pagination.param", class: "mono", value: p.param ?? "" }),
-    sizeParam: h("input", { name: "config.pagination.sizeParam", class: "mono", value: p.sizeParam ?? "", placeholder: "per_page" }),
+    sizeParam: h("input", { name: "config.pagination.sizeParam", class: "mono", value: p.sizeParam ?? "", placeholder: tx("e.g. {0}", "per_page") }),
     size: h("input", { name: "config.pagination.size", type: "number", min: 1, max: 1000, step: 1, value: p.size ?? "" }),
-    cursorPath: h("input", { name: "config.pagination.cursorPath", class: "mono", value: p.cursorPath ?? "", placeholder: "meta.next_cursor" }),
-    nextPath: h("input", { name: "config.pagination.nextPath", class: "mono", value: p.nextPath ?? "", placeholder: "links.next" }),
+    cursorPath: h("input", { name: "config.pagination.cursorPath", class: "mono", value: p.cursorPath ?? "", placeholder: tx("e.g. {0}", "meta.next_cursor") }),
+    nextPath: h("input", { name: "config.pagination.nextPath", class: "mono", value: p.nextPath ?? "", placeholder: tx("e.g. {0}", "links.next") }),
   };
   const paramField = field(tx("Query parameter"), f.param);
   const sizeFields = row(field(tx("Page size parameter (optional)"), f.sizeParam), field(tx("Page size (optional)"), f.size, tx("A shorter page is the last one.")));
@@ -896,7 +900,7 @@ function apiSettings(s, currentUrl) {
   const showPagination = () => {
     const t = f.pagination.value;
     paramField.hidden = !["page", "offset", "cursor"].includes(t);
-    f.param.placeholder = { page: "page", offset: "offset", cursor: "cursor" }[t] ?? "";
+    f.param.placeholder = t in { page: 1, offset: 1, cursor: 1 } ? tx("e.g. {0}", t) : "";
     sizeFields.hidden = !["page", "offset", "cursor"].includes(t);
     cursorField.hidden = t !== "cursor";
     f.cursorPath.required = t === "cursor";
@@ -1040,9 +1044,9 @@ function feedSettings(s, currentUrl) {
   const c = s?.feed ?? {};
   const fields = c.fields ?? {};
   const next = c.pagination?.type === "nextUrl" ? (c.pagination.nextPath ?? "") : s ? "" : "next";
-  const input = (name, value, placeholder) => h("input", { name, class: "mono", value: value ?? "", placeholder });
+  const input = (name, value, example) => h("input", { name, class: "mono", value: value ?? "", placeholder: example ? tx("e.g. {0}", example) : "" });
   const f = {
-    headers: h("textarea", { name: "feed.headers", class: "mono", rows: 2, value: "", placeholder: '{ "X-Content-Feed-Key": "…" }' }),
+    headers: h("textarea", { name: "feed.headers", class: "mono", rows: 2, value: "", placeholder: tx("e.g. {0}", '{ "X-Content-Feed-Key": "…" }') }),
     itemsPath: input("feed.itemsPath", c.itemsPath ?? "items", "items"),
     text: input("feed.fields.text", fields.text ?? "title", "title"),
     language: input("feed.fields.language", fields.language ?? "lang", "lang"),
@@ -1287,7 +1291,7 @@ async function documentsDialog(s) {
   const f = {
     title: h("input", { name: "title", required: true, maxlength: 200 }),
     url: h("input", { name: "url", type: "url", maxlength: 2048 }),
-    content: h("textarea", { name: "content", required: true, rows: 8, placeholder: tx("Markdown or plain text") }),
+    content: h("textarea", { name: "content", required: true, rows: 8 }),
   };
   const msg = h("div");
   // Only manual sources accept pushed documents: crawled and API sources are kept in sync by the server.
@@ -1311,7 +1315,7 @@ async function documentsDialog(s) {
               }),
           },
           row(field(tx("Title"), f.title), field(tx("URL (optional)"), f.url)),
-          field(tx("Content"), f.content),
+          field(tx("Content"), f.content, tx("Markdown or plain text.")),
           msg,
           h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
         );

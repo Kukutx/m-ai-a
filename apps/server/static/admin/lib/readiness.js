@@ -431,7 +431,7 @@ function confirmDialog(widgetId, item) {
 }
 
 /** The list of one widget's items; `refresh` reloads it after a confirmation. */
-export function readinessPanel(r, refresh) {
+export function readinessPanel(r, refresh, { here = null } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
@@ -445,7 +445,8 @@ export function readinessPanel(r, refresh) {
     const href = fixHref(item.fix);
     const c = item.confirmation;
     const actions = [];
-    if (item.state === "todo" && href) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
+    // No link to the page this panel is shown in (a dialog of that page): the person is there already.
+    if (item.state === "todo" && href && item.fix.page !== here) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
     if (canWrite && item.state === "todo" && (item.manual || item.confirmable)) {
       actions.push(h("button", { class: "btn", type: "button", text: item.manual ? tx("Confirm…") : tx("Confirm as intended…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
     }
@@ -494,12 +495,13 @@ export function readinessPanel(r, refresh) {
  * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
  * settles once the first check (or its error) is shown.
  */
-export function readinessBox(widgetId) {
+/** `here`: the page this box is shown in, whose own links it leaves out (see readinessPanel). */
+export function readinessBox(widgetId, { here = null } = {}) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
     try {
       const r = await readinessOf(widgetId);
-      box.replaceChildren(readinessPanel(r, load));
+      box.replaceChildren(readinessPanel(r, load, { here }));
     } catch (err) {
       box.replaceChildren(errorNotice(err));
     } finally {

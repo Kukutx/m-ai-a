@@ -33,7 +33,7 @@ export async function settings(main) {
   const days = (n) => plural(n, tx("{0} day", n), tx("{0} days", n));
   // The retention period decides when conversations are deleted: only an Owner changes it.
   const owner = isOwner();
-  const retention = h("input", { type: "number", name: "retentionDays", min: 1, max: 3650, step: 1, value: st.retentionDays ?? "", readonly: !owner, placeholder: defaults.retentionDays ? tx("Server default: {0}", days(defaults.retentionDays)) : tx("Keep forever") });
+  const retention = h("input", { type: "number", name: "retentionDays", min: 1, max: 3650, step: 1, value: st.retentionDays ?? "", readonly: !owner, placeholder: defaults.retentionDays ? tx("Server default: {0}", days(defaults.retentionDays)) : tx("Keep forever") , "data-placeholder": "default" });
   // Shown while nothing is ever deleted: personal data should not be kept longer than needed.
   const retentionWarning = h("p", {
     id: "retention-warning",
@@ -62,6 +62,7 @@ export async function settings(main) {
     step: 1,
     value: st.dailyTokenBudget ?? "",
     placeholder: defaults.dailyTokenBudget ? tx("Server default: {0}", fmtNumber(defaults.dailyTokenBudget)) : tx("No daily limit."),
+    "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
   const msg = h("div");
@@ -131,13 +132,14 @@ function keysCard(keys) {
   // The key this console is signed in with: marked by its name (the server does not revoke it: sign in another way to
   // revoke it), so its row's actions keep a button's width.
   const inUse = (k) => me?.type === "api_key" && me.id === k.id;
+  // On a phone each key is a card of its own, each value under its column's name (table.stacked, as People and Sessions).
   const keyRow = (k) =>
     h(
       "tr",
       {},
       h(
         "td",
-        {},
+        { "data-label": tx("Name") },
         h("strong", { dir: "auto", text: k.name }),
         // «In use», and the whole sentence for screen readers and on hover.
         inUse(k) ? h("span", { class: "badge ok", style: "margin-inline-start:6px", title: tx("This is the key you are signed in with.") }, h("span", { "aria-hidden": "true", text: tx("In use") }), h("span", { class: "visually-hidden", text: tx("This is the key you are signed in with.") })) : null,
@@ -145,11 +147,11 @@ function keysCard(keys) {
       ),
       h(
         "td",
-        {},
+        { "data-label": tx("Scope") },
         k.scopes.map((x) => h("span", { class: "badge", text: SCOPES()[x] ?? x })),
         k.scopes.includes("mcp") ? h("div", { class: "small muted", text: tx("access: {0}", k.access.map(accessLabel).join(", ")) }) : null,
       ),
-      h("td", { class: "small", text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
+      h("td", { class: "small", "data-label": tx("Last used"), text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
       ownerOnly(k.scopes)
         ? h("td", { class: "small muted", text: tx("Only an Owner can change this key.") })
         : h(
@@ -173,7 +175,7 @@ function keysCard(keys) {
     );
   draw(keys);
   const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
-  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
 }
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */
@@ -245,7 +247,7 @@ function newKeyDialog(reload) {
 
 /** Erase a visitor's data (right to erasure), with what was found. */
 function eraseCard() {
-  const subject = h("input", { name: "subjectId", required: true, maxlength: 200, placeholder: tx("user:123 or anon:…") });
+  const subject = h("input", { name: "subjectId", required: true, maxlength: 200, placeholder: tx("e.g. user:123 or anon:…") });
   const out = h("div", { "aria-live": "polite" });
   const form = h(
     "form",

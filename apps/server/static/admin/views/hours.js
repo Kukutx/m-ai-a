@@ -2,8 +2,9 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone } from "../lib/ui.js";
 import { field, narrow } from "../lib/form.js";
+import { zoneSelect } from "../lib/timezones.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
@@ -86,37 +87,6 @@ export function timeSelect(value, end, attrs) {
     list.map((t) => h("option", { value: t, text: end && t === "00:00" ? "24:00" : t })),
   );
   el.value = value ?? "";
-  return el;
-}
-
-/** A time zone's offset from UTC now, as "UTC+01:00" (UTC±00:00 for none). */
-function offsetOf(zone, at) {
-  try {
-    const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
-    return name === "GMT" ? "UTC±00:00" : name.replace(/^GMT/, "UTC");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * The time zones the browser knows (IANA names), each with its offset now, the saved one kept even when the browser
- * does not list it: a list to pick from (GitHub's and Google Calendar's time zone settings), searchable by typing its
- * first letters, instead of a name to type.
- */
-export function zoneSelect(value, attrs) {
-  const known = Intl.supportedValuesOf?.("timeZone") ?? [];
-  const zones = value && !known.includes(value) ? [...known, value].sort() : known;
-  const now = new Date();
-  const el = h(
-    "select",
-    attrs,
-    zones.map((z) => {
-      const offset = offsetOf(z, now);
-      return h("option", { value: z, text: offset ? `${z} (${offset})` : z });
-    }),
-  );
-  el.value = value;
   return el;
 }
 
@@ -405,7 +375,8 @@ function draw(main, view, savedNotice = false) {
     h(
       "div",
       { class: "card" },
-      helpLine(tx("When your team answers requests."), tx("For every assistant with handoff to a person on. The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
+      // What the page is for is the first group's own name (its legend): here only what the hours do.
+      h("p", { class: "muted", style: "margin-top:0", text: tx("For every assistant with handoff to a person on. The chat tells people whether someone is available, and the Inbox says when it is outside hours.") }),
       view.status ? h("p", { class: `notice${view.status.open ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }) : null,
       write ? null : h("p", { class: "muted small", text: tx("Your role can see the operator hours but not change them.") }),
       form,

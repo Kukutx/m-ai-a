@@ -216,7 +216,7 @@ const FIELD_TEXT = () => ({
   authHeader: [tx("Token header"), tx("Authorization sends Bearer <token>; another name sends the token as it is.")],
   botToken: [tx("Bot token"), tx("From @BotFather (/newbot). Paste it here only, never in chat or mail.")],
   groups: [tx("Answer in groups"), tx("Off: private chats only. On: in groups the bot answers only when mentioned or replied to (keep its privacy mode on).")],
-  typing: [tx("Show \"typing…\""), tx("While an answer is written the person sees \"typing…\".")],
+  typing: [tx("Show “typing…”"), tx("While an answer is written the person sees “typing…”.")],
   botUsername: [tx("Bot user name"), tx("Read from Telegram when the channel is switched on.")],
   botId: [tx("Bot id"), tx("Read from Telegram when the channel is switched on.")],
   secret: [tx("Signing secret"), tx("Signs the calls that play incoming messages (X-Simulator-Signature).")],
@@ -566,7 +566,7 @@ export function settingRows(adapter, c, write) {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
-      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
+      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "", "data-placeholder": "default" });
       savedMark = h("span", { text: `${tx("Saved: leave empty to keep it.")} ` });
       savedMark.hidden = !c?.secrets?.[f.name];
       savedMarks.set(f.name, [input, savedMark]);
@@ -648,11 +648,11 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
   const { rows, inputs, markSaved } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
-  const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
+  const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://example.com/privacy") });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
   const sources = h("input", { name: "sources", type: "checkbox", checked: w.features?.sources !== false });
   const leave = h("input", { name: "contactForm", type: "checkbox", checked: w.features?.contactForm === true });
-  const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default") });
+  const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default"), "data-placeholder": "default" });
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
   // Something the list shows changed (a save, a refused switch-on, a test's result): the list is drawn again on closing.
@@ -661,7 +661,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
   // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore", "aria-required": "true" });
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", "+39…") : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
@@ -850,10 +850,12 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
       narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
+    // The readiness check before the foot: Save at the dialog's foot, as in every other dialog. Its links lead to other
+    // pages, not to Channels, where this dialog is.
+    h("h3", { class: "rd-heading", text: tx("Readiness check") }),
+    readinessBox(w.id, { here: "channels" }),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
-    h("h3", { class: "rd-heading", text: tx("Readiness check") }),
-    readinessBox(w.id),
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
@@ -912,7 +914,7 @@ function rendered(text, markup) {
 function tryIt(w, c) {
   const markup = c?.settings?.markup ?? "stars";
   const from = h("input", { name: "from", value: "+390000000001", maxlength: 64 });
-  const text = h("input", { name: "text", maxlength: 500, placeholder: tx("Write a question…") });
+  const text = h("input", { name: "text", maxlength: 500, placeholder: tx("e.g. What are the opening hours?") });
   const log = h("div", { class: "sim-log", "aria-live": "polite" });
   const mine = [];
   let polling = 0;

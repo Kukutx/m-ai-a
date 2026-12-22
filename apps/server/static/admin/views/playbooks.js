@@ -75,15 +75,16 @@ export async function playbooks(main) {
 
 function playbookForm(x) {
   const f = {
-    name: h("input", { value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_\\-]{1,63}", placeholder: "refund_request" }),
-    title: h("input", { value: x?.title ?? "", required: true, maxlength: 120, placeholder: tx("Refunds") }),
-    description: h("textarea", { value: x?.description ?? "", rows: 2, required: true, minlength: 10, maxlength: 1000, placeholder: tx("When a customer asks for their money back for an order.") }),
+    name: h("input", { value: x?.name ?? "", required: true, pattern: "[a-z][a-z0-9_\\-]{1,63}", placeholder: tx("e.g. {0}", "refund_request") }),
+    title: h("input", { value: x?.title ?? "", required: true, maxlength: 120, placeholder: tx("e.g. Refunds") }),
+    description: h("textarea", { value: x?.description ?? "", rows: 2, required: true, minlength: 10, maxlength: 1000, placeholder: tx("e.g. When a customer asks for their money back for an order.") }),
     instructions: h("textarea", {
       value: x?.instructions ?? "",
       rows: 12,
       required: true,
       maxlength: 20000,
-      placeholder: tx("1. Ask for the order number if you don't have it.\n2. Look it up with get_order_status.\n3. If it was delivered more than 30 days ago, explain the policy and offer store credit.\n4. Otherwise, call create_refund and confirm the amount.\n5. If the customer is upset or the amount is over 500 EUR, hand off to a person."),
+      // A short example: a long sample in grey reads as text already written.
+      placeholder: tx("e.g. 1. Ask for the order number.\n2. Look it up with get_order_status.\n3. Explain the policy, or call create_refund."),
     }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
