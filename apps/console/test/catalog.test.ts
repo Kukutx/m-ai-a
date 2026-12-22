@@ -181,6 +181,17 @@ describe("the look lives in the tokens", () => {
     expect(scan((line) => /\b\d+(?:\.\d+)?px\b/.test(line))).toEqual([]);
   });
 
+  it("writes a day with its time through the kit's moment.ts, which keeps the two on one line", () => {
+    const apart = (line: string) =>
+      /new Date\([^)]*\)\.toLocaleString\(/.test(line) ||
+      (/\b(?:hour|timeStyle):/.test(line) && /\b(?:day|weekday|dateStyle):/.test(line) && !line.includes("dateWithTime(")) ||
+      (/`[^`]*\$\{[^`]*toLocaleTimeString\(/.test(line) && !line.includes("unparted("));
+    expect(apart('const when = new Date(iso).toLocaleString(lang, { dateStyle: "medium" });')).toBe(true);
+    expect(apart("return `${day}, ${at.toLocaleTimeString(lang)}`;")).toBe(true);
+    expect(apart('dateWithTime(lang, iso, { weekday: "long", hour: "2-digit" })')).toBe(false);
+    expect(scan((line, file) => !/[\\/]moment\.ts$/.test(file) && apart(line))).toEqual([]);
+  });
+
   it("names no font family: the stacks are each theme's, and a font file loads only when its theme names it", () => {
     // The family names any theme's stacks hold ("Poppins", "Outfit", "Segoe UI" …): written in a component or a
     // stylesheet they would stay when an installation picks another theme.

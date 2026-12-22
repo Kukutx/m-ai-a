@@ -1,6 +1,7 @@
 /** The platform area's words for the server's codes: roles, states, scopes, log actions; and times as "3 days ago". */
 import type { PlatformRole, SupportGrantStatus, SupportScope } from "@m-ai-a/protocol";
 import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
+import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 
 export const PLATFORM_ROLE: Record<PlatformRole, string> = {
   platform_owner: msg("Platform owner"),
@@ -91,7 +92,7 @@ export function ago(lang: Lang, iso: string, now = Date.now()): string {
 }
 
 /** A date and time in full, for a tooltip or a list of events. */
-export const fullTime = (lang: Lang, iso: string): string => new Date(iso).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+export const fullTime = (lang: Lang, iso: string): string => dateWithTime(lang, iso, { dateStyle: "medium", timeStyle: "short" });
 
 /** A day, for dates far from now. */
 export const day = (lang: Lang, iso: string): string => new Date(iso).toLocaleDateString(lang, { dateStyle: "medium" });
