@@ -904,7 +904,10 @@ test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letter
     // A phone: inside the card, on both pages.
     await page.setViewportSize({ width: 390, height: 844 });
     for (const [view, name] of [["actions", long], ["mcp", tool]]) {
-      await openPage(page, view);
+      // By its address: a phone hides the side menu.
+      await page.evaluate((v) => (location.hash = `#/${v}`), view);
+      await expect(shownPage(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
       const code = shownPage(page).locator("code", { hasText: name });
       await expect(code).toBeVisible();
       expect(await code.evaluate((el) => Math.round(Math.max(...[...el.getClientRects()].map((r) => r.right)) - el.closest(".card").getBoundingClientRect().right)), `${view} at 390 px`).toBeLessThanOrEqual(0);
