@@ -327,6 +327,8 @@ const CONFLICTS = () => ({
   not_simulator: tx("Only the simulator can play a message."),
   changed: tx("This item changed while you were reading it. Close this window to see the list as it is now."),
   already_running: tx("This is already running or waiting to run. Try again once it has finished."),
+  mail_not_configured: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail."),
+  no_addresses: tx("Save the addresses first: the test goes to the saved ones."),
 });
 /** Actions only an Owner may take (403 `owner_only`, by `details.action`); without one, the admin keys of 1.0.42. */
 const OWNER_ONLY = () => ({
@@ -432,6 +434,7 @@ const REASONS = {
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
   hours_never_open: () => tx("Add at least one range, on a week day or a special day. To stop requests for a person altogether, turn off human handoff in the assistant."),
+  office_email: (f) => tx("{0}: write e-mail addresses such as office@example.org, one per line.", f),
   speaks_as_ai: (f) => tx("{0}: a person answers under this name: not a name for the AI assistant or a bot.", f),
   name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
@@ -1979,6 +1982,7 @@ const ICONS = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
   hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  teams: "M3 21h18M5 21V7l7-4 7 4v14M10 21v-4h4v4M9 10h2M13 10h2M9 13.5h2M13 13.5h2",
   conversations: "M4 5h16v11H9.5L5 20v-4H4z",
   insights: "M5 20V11M12 20V4M19 20v-6",
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",

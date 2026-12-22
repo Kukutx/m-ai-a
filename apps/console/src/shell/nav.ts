@@ -7,6 +7,7 @@ import {
   Activity,
   Bot,
   BookOpen,
+  Building,
   ChartLine,
   Clock,
   FlaskConical,
@@ -50,6 +51,7 @@ export const GROUPS: readonly Group[] = [
     pages: [
       { id: "inbox", title: msg("Inbox"), icon: Inbox, perm: "conversations:read", built: false },
       { id: "hours", title: msg("Operator hours"), icon: Clock, perm: "config:read", built: false },
+      { id: "teams", title: msg("Groups"), icon: Building, perm: "config:read", built: false },
       { id: "conversations", title: msg("Conversations"), icon: MessagesSquare, perm: "conversations:read", built: true },
       { id: "insights", title: msg("Insights"), icon: ChartLine, perm: "analytics:read", built: true },
     ],

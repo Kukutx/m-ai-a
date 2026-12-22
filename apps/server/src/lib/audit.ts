@@ -47,6 +47,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /model-connections/models": "model-connections.list-models",
   "POST /sources/test-api": "sources.test",
   "POST /sources/test-feed": "sources.test",
+  // A test e-mail to the office's saved addresses (1.0.55).
+  "POST /handoff-mail/test": "handoff-mail.test",
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
@@ -394,7 +396,8 @@ const namedNow = (sql: Sql, tenantId: string, like: string) => sql`
   UNION ALL SELECT id FROM actions WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM mcp_servers WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM console_users WHERE tenant_id = ${tenantId} AND (name ILIKE ${like} OR email ILIKE ${like})
-  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
+  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM teams WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
 
 /**
  * The WHERE of a page of the log: the organization and every filter but the search. `targetId` matches as recorded, or
