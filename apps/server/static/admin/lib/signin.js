@@ -377,9 +377,9 @@ const PAGE = {
     prefillEmail = typedEmail;
     render();
   },
-  async done() {
+  async done(address) {
     history.replaceState(null, "", "/admin/#/");
-    await signedIn();
+    await signedIn(address);
     announce(tx("Signed in."));
   },
 };
@@ -390,10 +390,11 @@ export async function continueSignIn(step, flow = PAGE) {
     sessionStorage.setItem(KEY, step.token);
     sessionStorage.setItem(WAY_KEY, "password");
     typedEmail = "";
+    const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
     const finish = async () => {
       const address = location.hash;
-      await flow.done();
+      await flow.done(opened);
       if (step.recoveryCodesLeft === undefined) return;
       // Opening the console may have moved to its first page: a dialog opened before that move would close with it.
       if (location.hash !== address) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));

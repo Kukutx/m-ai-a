@@ -101,6 +101,20 @@ describe("the code step", () => {
   });
 });
 
+describe("too many wrong codes from this address", () => {
+  it.each([["540", "Wait 9 minutes"], ["61", "Wait 2 minutes"], [null, "Wait 1 minutes"]])("says how long to wait (Retry-After %s)", async (seconds, words) => {
+    server({
+      "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp"] }),
+      "/auth/second-factor": () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "x", details: { reason: "held" } } }), { status: 429, headers: seconds ? { "retry-after": seconds } : {} }),
+    });
+    signIn();
+    await passwordSignIn();
+    fireEvent.change(await screen.findByLabelText("Verification code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(words);
+  });
+});
+
 describe("a sign-in that is over", () => {
   const TOTP = { secret: "ABCD EFGH IJKL MNOP", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml;base64,PHN2Zy8+" };
   /** The step keeps its message and offers one thing: the way back, focused, to the sign-in with the address in it. */
@@ -162,7 +176,7 @@ describe("the set-up of two-step verification", () => {
     server({ "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true }) });
     signIn();
     await passwordSignIn();
-    expect((await screen.findByRole("status")).textContent).toBe("Your two-step verification was reset: set it up again.");
+    expect((await screen.findByText("Your two-step verification was reset: set it up again.")).closest('[role="status"]')).toBeTruthy();
     expect(screen.getByText("An app on your phone that shows a new 6-digit code every 30 seconds.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Later \(required from 12\/29\/2026/ })).toBeTruthy();
   });

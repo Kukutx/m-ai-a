@@ -24,7 +24,7 @@ export function signInMessage(err: unknown, t: T): string {
     case "factor_added":
       return t("This sign-in has ended: two-step verification was set up meanwhile (in another tab, say). Sign in again and use it.");
     case "held":
-      return t("Too many wrong codes. Wait a few minutes and try again.");
+      return t("Too many wrong codes. Wait {0} minutes and try again.", Math.max(1, Math.ceil((err.retryAfter ?? 60) / 60)));
     case "not_postponable":
       return t("Two-step verification is required now: set it up.");
     case "secret_unreadable":

@@ -15,13 +15,14 @@ export const isOwner = () => me?.role === "owner";
 
 /** The provider's console: the customers. */
 const PROVIDER_CONSOLE = "/console/platform";
-/** The page of this console the address asks for, when it is one this person may open. */
-const askedPage = () => {
-  const page = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
-  return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm) ? page : null;
+/** Whether an address (its #/…) names a page of this console that this person may open. */
+const namesPage = (address) => {
+  const page = address.replace(/^#\//, "").split(/[/?]/)[0];
+  return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm);
 };
 
-export async function signedIn() {
+/** `address`: what the person had opened when they signed in (the sign-in clears it before it ends). */
+export async function signedIn(address = location.hash) {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
   changeIdentity();
   me = null;
@@ -29,7 +30,7 @@ export async function signedIn() {
   // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
   // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
   // cannot move (single sign-on, a passkey as the only second factor) goes on here.
-  const toProvider = me.providerConsole === true && !askedPage();
+  const toProvider = me.providerConsole === true && !namesPage(address);
   if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
     sessionStorage.removeItem(KEY);
     location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
@@ -37,7 +38,9 @@ export async function signedIn() {
   }
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
-  if (!askedPage()) location.hash = `#/${first ? first[0] : "overview"}`;
+  // They asked for this page and not for the customers ("My account" of the provider's console opens it so): it opens.
+  if (me.providerConsole && namesPage(address) && location.hash !== address) location.hash = address;
+  if (!namesPage(location.hash)) location.hash = `#/${first ? first[0] : "overview"}`;
   render();
 }
 

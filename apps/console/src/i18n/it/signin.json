@@ -86,7 +86,7 @@
   "This sign-in has ended: two-step verification was set up meanwhile (in another tab, say). Sign in again and use it.": "Questo accesso è terminato: nel frattempo è stata attivata la verifica in due passaggi (per esempio in un'altra scheda). Accedi di nuovo e usala.",
   "This sign-in has expired. Start again.": "Questo accesso è scaduto. Ricomincia.",
   "Too many wrong codes. For your safety, sign in again from the start.": "Troppi codici errati. Per sicurezza ricomincia l'accesso dall'inizio.",
-  "Too many wrong codes. Wait a few minutes and try again.": "Troppi codici errati. Attendi qualche minuto e riprova.",
+  "Too many wrong codes. Wait {0} minutes and try again.": "Troppi codici errati. Attendi {0} minuti e riprova.",
   "Two-step verification": "Verifica in due passaggi",
   "Use a recovery code": "Usa un codice di recupero",
   "Use the authenticator app": "Usa l'app di autenticazione",

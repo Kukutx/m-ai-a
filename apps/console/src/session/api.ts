@@ -36,6 +36,8 @@ export class ApiError extends Error {
     readonly reason: string | undefined,
     readonly details: Record<string, unknown> | undefined,
     message: string,
+    /** Seconds to wait before trying again, when the server says so (Retry-After). */
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
@@ -110,7 +112,7 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
   // A proxy or gateway in front of the server answers without the server's error: its status says what happened.
   const gateway = res.status === 504 ? "timeout" : res.status === 502 || res.status === 503 ? "unreachable" : "unknown";
-  const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
+  const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText, Number(res.headers.get("retry-after")) || undefined);
   if (sentFor !== null && sentFor === current) {
     const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
     // A mistyped code (setting up the authenticator app in My account) is a 401 too, and the session is still there.
