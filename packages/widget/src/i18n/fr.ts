@@ -67,6 +67,7 @@ export default {
   valueYes: "Oui",
   valueNo: "Non",
   declined: "Refusée",
+  unsure: "Résultat non confirmé",
   approved: "Autorisée",
   related: "Questions associées",
   handoffFailed: "Impossible de joindre l'équipe. Réessayez.",

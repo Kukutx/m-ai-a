@@ -96,6 +96,8 @@ export interface Strings {
   valueYes: string;
   valueNo: string;
   declined: string;
+  /** On an action's step (1.0.56): it was sent, but whether it went through is not known. Of the outcome, not of the visitor's answer. */
+  unsure: string;
   approved: string;
   related: string;
   handoffFailed: string;

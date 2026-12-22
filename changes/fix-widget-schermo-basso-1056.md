@@ -3,6 +3,7 @@
 - **A request to an office names it.** After a visitor picks a group on the card, the confirmation says «I've passed your request to: Registry Office» instead of «the team», with the time that group is back by its own hours, and the line above the message box says «Request left for: Registry Office». In every built-in language, and in the chat channels too. The line above the box follows a request moved to another group, and leaves out the general hours, which may not be that group's. A confirmation text written in the console stays as written while someone can answer.
 - **The suggested office is a filled button only while someone of it can answer.** While nobody can, it looks like the others, with its «Suggested» and «Not available now» marks: filled, it looked open, or already chosen.
 - **Closing the chat while a request left for the team waits asks whether to keep the conversation.** With the question at the close on (`features.keepAsk`) and the conversation kept only in the open tab, a request left while nobody could answer promised its reply «here», and the close asked nothing: once the tab was closed, the reply reached nobody. The card now says that the request stays active either way, and that without keeping the conversation its reply can be read only while the tab is open. «No» leaves the request and the conversation as they are. While a person is waited for or answers, nothing is asked, as before.
+- **An action that may or may not have gone through is not shown as failed.** Where the server cannot tell (`outcome: "unknown"` on the run event `tool.completed`), its step in the chat says «Outcome not confirmed», without the red mark of a failure or the tick of a step done.
 
 ### Fixes
 
@@ -16,6 +17,7 @@
 - **La conferma nomina l'ufficio scelto.** Quando il cittadino sceglie un ufficio, la chat risponde «Ho inoltrato la richiesta a: Ufficio Anagrafe» invece di «al team», con l'orario in cui quell'ufficio riprende, e sopra il campo di scrittura si legge «Richiesta lasciata a: Ufficio Anagrafe». Vale in tutte le lingue della chat.
 - **L'ufficio consigliato non sembra più già scelto quando è chiuso.** Se nessuno può rispondere, ha lo stesso aspetto degli altri, con le scritte «Consigliato» e «Non disponibile ora».
 - **Alla chiusura la chat chiede se conservare la conversazione anche quando c'è una richiesta in attesa.** Vale se la domanda alla chiusura è attiva e la richiesta è stata lasciata quando nessuno poteva rispondere: conservando la conversazione, il cittadino trova la risposta anche dopo aver chiuso il sito. Con «No» la richiesta resta al team.
+- **Un'azione di cui non si conosce l'esito non risulta più fallita.** Se non si può sapere se l'operazione è andata a buon fine, la chat scrive «Esito non confermato» accanto al passaggio.
 
 ### Correzioni
 

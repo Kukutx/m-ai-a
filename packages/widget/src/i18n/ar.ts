@@ -67,6 +67,7 @@ export default {
   valueYes: "نعم",
   valueNo: "لا",
   declined: "غير مسموح بها",
+  unsure: "النتيجة غير مؤكدة",
   approved: "مسموح بها",
   related: "أسئلة ذات صلة",
   handoffFailed: "تعذّر التواصل مع أحد الموظفين. يرجى المحاولة مرة أخرى.",

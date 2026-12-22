@@ -67,6 +67,7 @@ export default {
   valueYes: "Yes",
   valueNo: "No",
   declined: "Not allowed",
+  unsure: "Outcome not confirmed",
   approved: "Allowed",
   related: "Related questions",
   handoffFailed: "Couldn't reach the team. Please try again.",

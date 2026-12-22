@@ -67,6 +67,7 @@ export default {
   valueYes: "Da",
   valueNo: "Ne",
   declined: "Ni dovoljeno",
+  unsure: "Izid ni potrjen",
   approved: "Dovoljeno",
   related: "Sorodna vprašanja",
   handoffFailed: "Operaterja ni bilo mogoče doseči. Poskusite znova.",

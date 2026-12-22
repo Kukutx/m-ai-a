@@ -67,6 +67,7 @@ export default {
   valueYes: "Po",
   valueNo: "Jo",
   declined: "Nuk u lejua",
+  unsure: "Rezultat i pakonfirmuar",
   approved: "U lejua",
   related: "Pyetje të ngjashme",
   handoffFailed: "Nuk u arrit kontakti me një operator. Ju lutemi provoni sërish.",
