@@ -53,8 +53,6 @@ let handoffGate: Promise<void> | null = null;
 let handoffFails = false;
 /** The conversation as it is now (another tab, or the team), to every page that follows it. */
 let update: (conv: Json) => void = () => {};
-/** The server knows of an open request this page was not told of yet. */
-let requestOpen = false;
 /** The messages of conv_1, when not a question and its answer. */
 let messagesNow: Json[] | null = null;
 
@@ -117,9 +115,8 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
         const fail = revokeFails.shift();
         if (fail === 0) throw new TypeError("offline");
         if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
-        const { anonymousId, conversationId, unlessRequested } = body as { anonymousId: string; conversationId: string; unlessRequested?: boolean };
+        const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
         if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
-        if (unlessRequested && requestOpen) return json({ error: { code: "conflict", message: "open", details: { reason: "request_open" } } }, 409);
         if (!endedIds.includes(anonymousId)) endedIds.push(anonymousId);
         return new Response(null, { status: 204 });
       }
@@ -235,7 +232,6 @@ beforeEach(() => {
   revokeFails = [];
   handoffGate = null;
   handoffFails = false;
-  requestOpen = false;
   messagesNow = null;
 });
 
@@ -705,7 +701,7 @@ describe("the question at the first close whether to keep the conversation (keep
         expect(says(w, IT.keepAskLeft)).toBe(false);
         return { w, sent };
       };
-      const ended = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions/end").map((r) => r.body as { unlessRequested?: boolean });
+      const ended = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions/end");
       const inTab = () => window.sessionStorage.getItem("m-ai-a:wgt_1:conversation");
 
       it("it leaves a request: the card says it stays, and No leaves the request, the conversation and its id as they are", async () => {
@@ -783,26 +779,74 @@ describe("the question at the first close whether to keep the conversation (keep
           expect(ended(sent)).toEqual([]);
         });
 
-      it("it left a request this page was not told of: No asks the server to end nothing then, and nothing is said to have failed", async () => {
-        const { w, sent } = await asking();
-        requestOpen = true;
-        no(w).click();
-        await closed(w);
-        await until(() => ended(sent).length === 1);
-        await new Promise((r) => setTimeout(r, 700));
-        expect(ended(sent)).toEqual([expect.objectContaining({ unlessRequested: true })]);
-        expect(endedIds).toEqual([]);
-        w.handle.open();
-        await until(() => w.$(".ga-suggestion"));
-        expect(w.$(".ga-banner")).toBeNull();
+      describe("the tab that asks says so, before the server's word comes here", () => {
+        let there: BroadcastChannel;
+        /** Another tab asks for a person in conversation `id`; heard here by the time this resolves. */
+        const asks = async (id: string) => {
+          there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
+          there.postMessage({ p: id });
+          await new Promise((r) => setTimeout(r, 50));
+        };
+        afterEach(() => there.close());
+
+        it("No ends nothing: the conversation and its id stay, also here", async () => {
+          const { w, sent } = await asking();
+          await asks("conv_1");
+          no(w).click();
+          await closed(w);
+          await new Promise((r) => setTimeout(r, 50));
+          expect(ended(sent)).toEqual([]);
+          expect(inTab()).toBe("conv_1");
+          w.handle.open();
+          update(LEFT);
+          await until(() => !w.$(".ga-wait")!.hidden);
+        });
+
+        it("Yes keeps it", async () => {
+          const { w } = await asking();
+          await asks("conv_1");
+          yes(w).click();
+          await closed(w);
+          expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+        });
+
+        it("then the server says it was cancelled: No deletes the conversation from this device", async () => {
+          const { w, sent } = await asking();
+          await asks("conv_1");
+          update({ ...ENDED, handoffEnded: "cancelled" });
+          await new Promise((r) => setTimeout(r, 50));
+          no(w).click();
+          await closed(w);
+          expect(inTab()).toBeNull();
+          await until(() => ended(sent).length === 1);
+        });
+
+        it("in another conversation: No deletes this one", async () => {
+          const { w, sent } = await asking();
+          await asks("conv_2");
+          no(w).click();
+          await closed(w);
+          expect(inTab()).toBeNull();
+          await until(() => ended(sent).length === 1);
+        });
       });
 
-      it("the menu's Delete conversation is asked for by name: the id ends all the same", async () => {
-        const { w, sent } = await asking();
-        requestOpen = true;
-        deleteChat(w);
-        await until(() => endedIds.length === 1);
-        expect(ended(sent)[0]!.unlessRequested).toBeUndefined();
+      it("a request made here is told to the other tabs, as it leaves", async () => {
+        configExtra = { handoff: { enabled: true, url: null, label: null } };
+        server(ASK);
+        const heard: unknown[] = [];
+        const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
+        there.onmessage = (e: MessageEvent) => void heard.push(e.data);
+        let answer!: () => void;
+        handoffGate = new Promise<void>((r) => (answer = r));
+        const w = mount();
+        await ask(w);
+        w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+        await until(() => heard.length);
+        expect(heard).toEqual([{ p: "conv_1" }]);
+        answer();
+        await until(() => !w.$(".ga-wait")!.hidden);
+        there.close();
       });
     });
 

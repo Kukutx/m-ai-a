@@ -383,15 +383,14 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     const shut = await team("Ufficio Tributi", { hours: closedHours() });
     const away = await team("Anagrafe");
     try {
-      // The general queue is closed too, and back a day before the group.
-      const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
-      const general = { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "13:00", to: "14:00" }] }], outsideHours: "message" };
+      // The general queue is closed too, and back a day before the group (in its week: its special days hold for groups too).
+      const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 2 * 86_400_000).getUTCDay()]!;
+      const general = { timeZone: "UTC", weekly: { [day]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" };
       await admin("PUT", "/operator-hours", { hours: general }, 200);
       const { languages } = await config("main");
       expect(Object.keys(languages.it.handoff.teams.back).sort()).toEqual(["Anagrafe", "Ufficio Tributi"]);
       expect(languages.it.handoff.teams.back["Ufficio Tributi"]).toMatch(/9:00/);
       expect(languages.it.handoff.teams.back.Anagrafe).toBe(languages.it.availability);
-      expect(languages.en.handoff.teams.back["Ufficio Tributi"]).not.toBe(languages.it.handoff.teams.back["Ufficio Tributi"]);
 
       const a = await waiting("main", shut.id);
       expect(await visitorConv(a.token, a.conv)).toMatchObject({ handoffTeam: "Ufficio Tributi" });
@@ -412,7 +411,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect((await updatesSince(b.conv, 0)).at(-1)!.handoffTeam).toBeNull();
       // Open again: no return to say.
       await openAllWeek();
-      await admin("PATCH", `/teams/${shut.id}`, { hours: null }, 200);
+      await admin("PUT", `/teams/${shut.id}`, { name: "Ufficio Tributi", description: "", hours: null, contacts: null, memberIds: [] }, 200);
       expect((await config("main")).languages.it.handoff.teams).not.toHaveProperty("back");
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);

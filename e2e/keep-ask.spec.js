@@ -1,4 +1,4 @@
-import { expect, seed, test } from "./helpers.js";
+import { allowConsoleError, expect, seed, test } from "./helpers.js";
 import { handoffWidget, openChat as openHandoffChat } from "./handoff-widget.js";
 
 // The question at the first close whether to keep the conversation on this device (features.keepAsk, 1.0.55), in a real
@@ -401,7 +401,7 @@ for (const choice of ["No", "Sì, conserva"])
   });
 
 for (const told of [true, false])
-  test(`two tabs: a request left in the duplicate while the first asks at its close; «No» there${told ? "" : ", not told of it yet,"} leaves the reply its way (1.0.56)`, async ({ page, context, request }) => {
+  test(`two tabs: a request left in the duplicate while the first asks at its close; «No» there${told ? "" : ", before the server's word of it,"} leaves the reply its way (1.0.56)`, async ({ page, context, request }) => {
     const w = await handoffWidget(request);
     const wid = w.widget.id;
     noDialogs(page);
@@ -410,8 +410,11 @@ for (const told of [true, false])
       await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
       const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
       await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
-      // A tab that hears nothing: as one just come back to, or on a network that dropped its events.
-      if (!told) await page.route("**/v1/conversations/*/events", (r) => r.abort());
+      // The server's word of the request does not come to this tab (its events are cut): the tab that asks says so itself.
+      if (!told) {
+        allowConsoleError(page, /ERR_FAILED \S+\/v1\/conversations\/\w+\/events$/);
+        await page.route("**/v1/conversations/*/events", (r) => r.abort());
+      }
       const panel = await openChat(page, wid);
       await ask(panel, FIRST);
       const id = await conversation(page, wid);
@@ -432,11 +435,10 @@ for (const told of [true, false])
       const stays = card(panel).getByText("La richiesta resta attiva in ogni caso.");
       if (told) await expect(stays).toBeVisible();
       else await expect(stays).toHaveCount(0);
-      const end = told ? null : page.waitForResponse((r) => r.url().endsWith("/v1/sessions/end"));
       await card(panel).getByRole("button", { name: "No", exact: true }).click();
       await expect(panel).not.toHaveClass(/ga-open/);
-      if (end) expect((await end).status()).toBe(409);
-      else expect(await conversation(page, wid)).toBe(id);
+      // It ends in neither tab.
+      expect(await conversation(page, wid)).toBe(id);
 
       // The operator's reply reaches the tab that asked, live and after a reload.
       await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });

@@ -1264,18 +1264,11 @@ export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversa
  * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
  * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
  * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused. Its links
- * to and from other ids go (visitor_links), and none is made again (linkVisitor). `unlessRequested` (1.0.56): false, and
- * nothing ends, while the visitor waits for a person in the conversation or one answers in it, read on the locked row
- * (a request made at the same moment is waited for).
+ * to and from other ids go (visitor_links), and none is made again (linkVisitor).
  */
-export async function revokeIdentity(sql: Tx, owner: Owner, id: string, unlessRequested = false): Promise<boolean> {
-  return inTransaction(sql, async (tx) => {
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
+  await inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
-    if (unlessRequested) {
-      const [conv] = await tx<{ open: boolean }[]>`
-        SELECT (mode = 'human' OR (${tx.unsafe(VISITOR_WAITING)})) AS open FROM conversations WHERE tenant_id = ${owner.tenantId} AND id = ${id} FOR UPDATE`;
-      if (conv?.open) return false;
-    }
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
       VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
@@ -1283,7 +1276,6 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string, unlessRe
     await tx`
       DELETE FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
         AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
-    return true;
   });
 }
 

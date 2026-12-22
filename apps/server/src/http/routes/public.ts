@@ -401,9 +401,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "1.0.55: what POST /v1/conversations/{id}/revoke-identity does, for anonymous id `anonymousId` of the widget and " +
         "its conversation `conversationId`, without a session: the id is the visitor's own secret. Takes a plain-text " +
         "JSON body, so a page being left still sends it (`keepalive`, no preflight). The widget's origin is checked as " +
-        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation. With `unlessRequested` " +
-        "(1.0.56), 409 `conflict` with `details.reason` `request_open`, and nothing ends, while the visitor waits for a " +
-        "person in the conversation or one answers in it, also when another tab asked.",
+        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation.",
       auth: "none",
       body: EndIdentityRequest,
       response: { status: 204, description: "Ended" },
@@ -416,7 +414,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
       const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
       if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
-      if (!(await revokeIdentity(s.sql, owner, body.conversationId, body.unlessRequested))) throw conflictBecause("a request for a person is open in this conversation", "request_open");
+      await revokeIdentity(s.sql, owner, body.conversationId);
       return c.body(null, 204);
     },
   );

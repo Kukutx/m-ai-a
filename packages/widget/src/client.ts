@@ -533,10 +533,9 @@ export class Client {
    * With the close question on, the conversation's id goes from this tab at once, and the server ends it (`ended`: true
    * once it says so, false when it could not be told): a copy of the id or its session, another tab's too, reads
    * nothing more. An id that also reaches a conversation a person was asked for in stays for that one: this one is
-   * hidden here. `spare` (1.0.56, No at the close question): the server ends nothing while a person is asked for or
-   * answers in it, also where this tab does not know yet (another tab just asked).
+   * hidden here.
    */
-  forget(id: string, spare?: boolean): { gone: boolean; ended: Promise<boolean> | null } {
+  forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
     this.hiddenHere.add(id);
     const a = this.get("anon");
     const ending = this.isolated && !!a && this.ownsOne(id);
@@ -548,7 +547,7 @@ export class Client {
     // The next id's start names no session of the one given up (see prior).
     this.prior = undefined;
     const gone = !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
-    return { gone, ended: ending ? this.endIdentity(id, a!, spare) : null };
+    return { gone, ended: ending ? this.endIdentity(id, a!) : null };
   }
 
   /**
@@ -574,20 +573,19 @@ export class Client {
    * The server ends anonymous id `a`, the one of conversation `id` (POST /v1/sessions/end, 1.0.55): its sessions, copies
    * too, read nothing more and it gets no new one. A plain-text body without a session, kept alive: no preflight, so a
    * page being left still sends it. Told again after a failure (END_RETRY_MS). True once the server says it is ended
-   * (now or before), that the id has nothing to end there or that a request for a person keeps it (`unlessRequested`);
-   * false when it could not be told.
+   * (now or before) or that the id has nothing to end there; false when it could not be told.
    */
-  private async endIdentity(id: string, a: string, unlessRequested?: boolean): Promise<boolean> {
+  private async endIdentity(id: string, a: string): Promise<boolean> {
     for (const wait of [0, ...END_RETRY_MS]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       let status = 0;
       try {
-        const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id, unlessRequested });
+        const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id });
         status = (await fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" })).status;
       } catch {
         /* no network: told again */
       }
-      if ([204, 404, 409].includes(status)) return true;
+      if (status === 204 || status === 404) return true;
       if (status && status !== 429 && status < 500) return false;
     }
     return false;

@@ -284,7 +284,7 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
       } else parent.appendChild(document.createTextNode(m[0]));
     } else if (m[7] !== undefined) {
       const mail = !m[7].includes("://");
-      const href = mail ? (MAIL_CUT.test(text[m.index - 1] ?? "") ? null : safeUrl(`mailto:${m[7]}`)) : safeUrl(m[7]);
+      const href = mail && MAIL_CUT.test(text[m.index - 1] ?? "") ? null : safeUrl(mail ? `mailto:${m[7]}` : m[7]);
       // A bare address shows its readable part, not its parameters; an e-mail address is never broken inside a word.
       const shown = mail ? breakable(m[7]) : [href ? shortUrl(href) : m[7]];
       if (href && !inLink) {

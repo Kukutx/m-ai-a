@@ -80,14 +80,19 @@ test("a request left to a closed office, kept, the tab closed: a new tab names t
   const w = await handoffWidget(request);
   const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
   const hours = (n, from, to) => ({ timeZone: "UTC", weekly: {}, exceptions: [{ date: day(n), ranges: [{ from, to }] }] });
+  const weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 86_400_000).getUTCDay()];
   try {
     const { features } = await call("GET", `/widgets/${w.widget.id}`);
     await call("PATCH", `/widgets/${w.widget.id}`, { features: { ...features, storage: "session", history: true, keep: true, keepDays: 7, keepAsk: true } });
-    // The general queue is back tomorrow at 13:00, the office in three days at 9:00.
-    await call("PUT", "/operator-hours", { hours: { ...hours(1, "13:00", "14:00"), outsideHours: "message" } });
+    // The general queue is back tomorrow at 13:00 (in its week: its special days hold for the offices too), the office in
+    // three days at 9:00.
+    await call("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { [weekday]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" } });
     await call("POST", "/teams", { name: "Ufficio Anagrafe", description: "Certificati e residenza", hours: hours(3, "09:00", "10:00"), memberIds: [] });
-    const { panel, person } = await openChat(page, w.widget.id);
-    await person.click();
+    await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await page.getByRole("button", { name: "Assistente virtuale" }).click();
+    const panel = page.locator(".ga-panel");
+    // Its name says when the team is back too.
+    await panel.locator('button[aria-label^="Parla con un operatore"]').click();
     await panel.getByRole("button", { name: /^Ufficio Anagrafe/ }).click();
     const strip = (p) => p.locator(".ga-wait");
     await expect(strip(panel)).toContainText("Richiesta lasciata a: Ufficio Anagrafe");

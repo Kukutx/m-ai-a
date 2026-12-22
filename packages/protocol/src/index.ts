@@ -474,14 +474,11 @@ export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
 /**
  * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
  * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`).
- * `unlessRequested` (1.0.56): not while the visitor waits for a person in that conversation or one answers in it, also
- * when another tab asked (409 `conflict`, `details.reason` `request_open`); servers before 1.0.56 end the id all the same.
  */
 export const EndIdentityRequest = z.object({
   widgetId: Id,
   anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
   conversationId: Id,
-  unlessRequested: z.boolean().optional(),
 });
 export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 

@@ -3029,6 +3029,8 @@ describe("groups to write to (1.0.55)", () => {
       s.update(waiting());
       await tick(60);
       expect(strip(w)).toEqual([LEFT_TO("Tributi"), true]);
+      // After a reload the server says it.
+      s.state.conversation = conv(waiting({ handoffTeam: "Tributi" }));
       const again = reload();
       await until(() => !again.waitBar().hidden);
       expect(strip(again)).toEqual([LEFT_TO("Tributi"), true]);
