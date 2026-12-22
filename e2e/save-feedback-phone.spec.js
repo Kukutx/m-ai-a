@@ -71,7 +71,7 @@ test("a long page form on a phone keeps Save at the bottom of the screen once it
 test("a widget's window on a phone: its title, its parts and its fields start together, and a choice's circle keeps its size", async ({ page }) => {
   await signIn(page);
   await goTo(page, "widgets");
-  await shown(page).getByRole("button", { name: /^Edit/ }).first().click();
+  await (await openRow(shown(page).locator("tbody tr").first())).getByRole("button", { name: /^Edit/ }).click();
   const dlg = page.locator("dialog[open]");
   await dlg.getByRole("tab", { name: "Texts for visitors" }).click();
   const choices = dlg.locator("label.choice:visible");
@@ -100,6 +100,7 @@ test("what unfolds on a phone is big enough for a finger, and a second line star
   expect(lines.starts, JSON.stringify(lines)).toHaveLength(1);
   expect(lines.height).toBeGreaterThanOrEqual(44);
   await goTo(page, "settings");
+  await openCards(page);
   const advanced = shown(page).locator(".fm-more:not(.fm-more-inline)>summary:visible");
   await expect(advanced.first()).toBeVisible();
   expect(Math.min(...(await advanced.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);

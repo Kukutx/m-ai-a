@@ -1473,6 +1473,10 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   table.stacked>tbody>tr.row-fold:not(.open)>td.row-name>:not(.row-head){display:none}
   table.stacked>tbody>tr:is(.open,.row-plain:has(>td:not(.row-name,.row-beside,.row-said,:empty))){padding-bottom:var(--space-3)}
   .row-head{position:relative;display:grid;align-content:center;row-gap:2px;width:100%;min-height:44px;margin:0;padding:var(--space-2) 0;border:0;border-radius:var(--radius-small);background:none;color:inherit;font:inherit;font-size:var(--text-sm);text-align:start;touch-action:manipulation}
+  /* The first and the last head reach into the card's edge: their words stand as far from it as from the sides. */
+  .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child>.row-beside,
+  .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child>.row-name>.row-head{margin-top:calc(-1*var(--space-2))}
+  .card>table.stacked:not(.cv-list):last-child>tbody>tr:last-child:not(.open)>.row-name>.row-head{margin-bottom:calc(-1*var(--space-2))}
   /* Pressed or focused, the head is drawn a little wider than its text, into the card's edge. */
   button.row-head{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px;cursor:pointer}
   button.row-head:active{background:var(--hover)}

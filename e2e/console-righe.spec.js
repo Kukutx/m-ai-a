@@ -741,7 +741,8 @@ test("Channels at 360 px: no word of a hint takes a field of the channel's windo
     await openPage(page, "channels");
     await page.setViewportSize({ width: 360, height: 740 });
     for (const widget of made) {
-      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Set up" }).click();
+      const row = await openRow(shownPage(page).locator("tr", { hasText: widget.name }));
+      await row.getByRole("button", { name: "Set up" }).click();
       const body = page.locator("dialog[open] .dlg-body");
       await expect(body).toBeVisible();
       const past = await body.evaluate((el) => {
