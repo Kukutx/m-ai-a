@@ -2073,8 +2073,30 @@ export const VerifiedAnswerInput = z.object({
   questionFromVisitor: z.boolean().optional(),
   /** With `id`: the answer's `revision` as it was read (see Revision). Not read for a new answer. */
   ...EditRevision,
+  /**
+   * What the answer is written for (1.0.55), so Insights and the conversation can say it was done: `messageId`, the
+   * assistant reply it corrects (and so the question before it); `gapKey`, the `gapKey` of a knowledge gap of Insights.
+   * Kept as a link to the answer; an id of another organisation or an unknown key links nothing. Not part of the answer.
+   */
+  origin: z.object({ messageId: Id.optional(), gapKey: z.string().regex(/^[0-9a-f]{1,64}$/).optional() }).optional(),
 });
 export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
+
+/**
+ * A verified answer as a save returns it. `origin` (1.0.55), with an `origin` sent: `linked`, whether the answer was
+ * linked to it (false: the answer is saved, the link is not; saving it again with the same `origin` tries again);
+ * `corrected`, for a `messageId`, whether that reply counts as corrected now, as the conversation will say (its
+ * assistant reads the answer's source).
+ */
+export const VerifiedAnswerSaved = VerifiedAnswer.extend({ origin: z.object({ linked: z.boolean(), corrected: z.boolean().optional() }).optional() });
+export type VerifiedAnswerSaved = z.infer<typeof VerifiedAnswerSaved>;
+
+/**
+ * A verified answer written for a question or a reply (1.0.55): the source and answer to open, and when it took
+ * effect (saved, or linked when saved again unchanged). Verified answers are used from the moment they are saved.
+ */
+export const AnswerWritten = z.object({ sourceId: Id, answerId: Id, at: Timestamp });
+export type AnswerWritten = z.infer<typeof AnswerWritten>;
 
 /**
  * Bulk import (e.g. from a spreadsheet), saved whole or not at all. A row whose first question line
@@ -2366,6 +2388,11 @@ export const ModelConnection = z.object({
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
   /**
+   * Saved before AWS Bedrock's address rules, which refuse it now (the reason a save gets): it answers no calls until its
+   * address or key is changed (1.0.55). Absent when they allow it.
+   */
+  addressRefused: z.enum(["bedrock_address_required", "bedrock_address_path", "bedrock_address_https"]).optional(),
+  /**
    * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
    * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
    */
@@ -2421,7 +2448,7 @@ const ModelConnectionFields = {
   name: z.string().min(1).max(100),
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable(),
-  model: z.string().min(1).max(200),
+  model: z.string().trim().min(1).max(200),
   /** Write-only. On update: omit to keep the stored key, null to remove it. */
   apiKey: z.string().min(1).max(4096).nullable(),
   aliases: z.array(ModelAliasName).min(1).max(10),
@@ -2487,7 +2514,7 @@ export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 export const ModelConnectionProbe = z.object({
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable().default(null),
-  model: z.string().min(1).max(200).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().min(1).max(4096).nullable().optional(),
   connectionId: Id.optional(),
 });
@@ -3561,6 +3588,13 @@ export const VendorSettingsView = z.object({
 export type VendorSettingsView = z.infer<typeof VendorSettingsView>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
+/**
+ * A knowledge gap (1.0.55): `gapKey` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,
+ * the assistants it was asked in; `answer`, a verified answer saved for it after it was last asked, read by all of
+ * them, linked or the only one with the same question. Asked again without an answer after that: open again, without
+ * `answer`.
+ */
+const GapQuestion = CountedQuestion.extend({ gapKey: z.string().optional(), assistantIds: z.array(Id).optional(), answer: AnswerWritten.optional() });
 
 export const Insights = z.object({
   from: Timestamp,
@@ -3575,10 +3609,21 @@ export const Insights = z.object({
   /** Share of rated answers that were rated up (0..1), null without ratings. */
   satisfaction: z.number().nullable(),
   topQuestions: z.array(CountedQuestion),
-  /** Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. */
-  knowledgeGaps: z.array(CountedQuestion),
-  /** Answers rated down, most recent first. */
-  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp })),
+  /**
+   * Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. From 1.0.55 the
+   * 20 most asked open ones and the 20 most asked answered ones (with `answer`), among the 500 most asked.
+   */
+  knowledgeGaps: z.array(GapQuestion),
+  /**
+   * Knowledge gaps of the period still open (1.0.55): all of them, less those of the 500 most asked a verified answer was
+   * saved for since (as the overview counts them). More than the open ones in `knowledgeGaps` when not all are listed.
+   */
+  knowledgeGapsOpen: z.number().int().optional(),
+  /**
+   * Answers rated down, most recent first; `assistantId` (1.0.55), the assistant that answered; `corrected` (1.0.55): a
+   * verified answer saved for it since, read by that assistant (see AdminMessageList).
+   */
+  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, assistantId: Id.optional(), question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp, corrected: AnswerWritten.optional() })),
   tools: z.array(z.object({ name: z.string(), calls: z.number().int(), errors: z.number().int() })),
   /** Questions refused or answers replaced by guardrails, by rule. */
   guardrails: z.array(z.object({ kind: GuardrailKind, count: z.number().int() })),
@@ -4141,6 +4186,11 @@ export const Me = z.object({
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
   tenantName: z.string().optional(),
+  /**
+   * True while the organization has the name the installation's first setup gave it ("Default", 1.0.55): the console
+   * does not show that name. False once it is renamed, and for every other organization.
+   */
+  tenantNameFromSetup: z.boolean().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
   widgetScope: z.array(Id).nullable().optional(),
   /** The name visitors see when this person answers, as they set it in My account (1.0.51); null: none set. Null for an API key. */
