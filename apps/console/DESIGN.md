@@ -12,6 +12,7 @@ buttons, small corners). An installation picks one; an organisation's colour goe
 |---|---|
 | [`packages/tokens/src/themes.ts`](../../packages/tokens/src/themes.ts) | `THEMES`: each theme's colours light and dark, its accent, its gradients (or `null`: flat), its tints, radius, density, control border, fonts, text sizes, label tracking and shadows. `themeColors()` works out the accent-based colours and makes each one that carries text readable; `themeShape()` gives the rest as CSS variables |
 | [`packages/tokens/src/console.ts`](../../packages/tokens/src/console.ts) | what every theme shares: the focus line, the smallest target, the side menu's widths, the letter spacing of codes; `consoleLight` / `consoleDark` / `consoleShape` are the default theme's values |
+| [`packages/tokens/src/float.ts`](../../packages/tokens/src/float.ts) | what floats over the page (a tooltip, a menu): how much the page shows through, the blur, the edge, the tooltip's wait, and the two colours that change there so that they read over anything |
 | [`packages/tokens/src/fonts.ts`](../../packages/tokens/src/fonts.ts), `packages/tokens/fonts/` | the brand's fonts (Poppins, Outfit), Latin subset in WOFF2 with their licence (`OFL.txt`), served with the console; never from Google's servers |
 | [`packages/tokens/src/brand.ts`](../../packages/tokens/src/brand.ts) | an organisation's colour in place of the accent, by the active theme's rules |
 | [`packages/tokens/src/contrast.ts`](../../packages/tokens/src/contrast.ts) | every pair of colours a component draws, measured in every theme and scheme, with nine organisation colours too |
@@ -191,6 +192,11 @@ organisation if it works with any accent; the contrast test runs every pair with
   new control whose state is only a fill or a colour needs the same. The browser leaves the colours of an SVG drawing
   alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
   says something takes the theme's (`CanvasText`, `Canvas`).
+- **What floats over the page** (a tooltip, a menu) is light: the panel's colour with the page showing through a little,
+  blurred and evened out, a thin edge and the theme's large shadow, the same in the classic console (`float-surface` in
+  `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
+  it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
+  blur and where the person asks for less transparency, more contrast or a contrast theme.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
@@ -228,7 +234,7 @@ menu beside it under `/console/platform/`; the gallery has its own frame at `/co
 at `/console/gallery/sign-in`.
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
-dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, switch, avatar, breadcrumb,
+dialog, sheet, dropdown menu, row actions, sidebar, empty, skeleton, spinner, checkbox, radio group, switch, avatar, breadcrumb,
 tooltip, separator, toggle, toggle group). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
 
 ## Components and variants
@@ -237,7 +243,16 @@ The components are owned: their looks are variants (`cva`), and a page gives a c
 width, grid, alignment), never its look; the catalogue test fails on a page that sets a component's colour, padding,
 type, border, corner or shadow. A look a page needs becomes a variant here, and the gallery shows it.
 
+**A row's actions** (`row-actions.tsx`) are icons at every size of screen, in every list: `RowActions` holds them,
+`RowAction` is one (its name is the tooltip and the accessible name), `RowMenu` the «⋯» with the rest, each with its
+icon and its word. One action has one icon in the whole console. One or two that people use most stay outside, a delete
+is last and apart in the menu, and a menu is not made for a single harmless action. A touch screen has no tooltip: the
+menu repeats there, in words, what the icons do. A page's main action, a dialog's buttons and an action that acts at
+once on something important keep their words.
+
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
+- `Button`: `variant="action"`, `"action-danger"` and `size="action"` are a row's icon (`RowAction`, not used alone):
+  quiet, on the primary's tone at 12 % under the pointer, 36 px, and 44 px with an edge on a touch screen.
 - `Button`: the default is the theme's fill (its gradient, or flat) with its shadow, text in `button-foreground`;
   `outline` is the secondary button, outlined in the primary on the card. `variant="quiet"` (a secondary link:
   muted and underlined), `size="inline"` (a link-style button inside
@@ -275,7 +290,7 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Input`: the field surface, the theme's control border, the `placeholder` colour.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
-- Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the
+- Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox radius, the
   text colour of destructive buttons and badges (`destructive-foreground`), the overlay behind dialogs (`overlay`),
   the round ends of badges and avatars (`rounded-pill`), the side menu's widths, pixel nudges (now steps of
   `spacing`), and the dialog's distance from the screen's edge and the menus' least width (steps of `spacing` too).
@@ -300,6 +315,10 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- `tooltip.tsx`: on the light floating surface, without an arrow (a blurred one shows its seam). One provider for the
+  page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once; it stays
+  while the pointer is on it and goes with Escape. It does not come up on a focus the page gives back.
+- `dropdown-menu.tsx`: on the same surface; its list scrolls inside it, with a shade at the edge that hides more.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
   so in the gallery they take their side's theme.

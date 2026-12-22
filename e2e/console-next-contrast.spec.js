@@ -596,7 +596,7 @@ test("a contrast theme: a menu and a tooltip have an edge and a solid ground, wh
       await expect(box).toBeVisible();
       // Without the surface its classes give it: what is left is said by its name in the kit alone.
       const [ground, paper] = await box.evaluate((el) => {
-        el.className = el.className.split(" ").filter((name) => !/^(bg-|border|shadow|backdrop-|scroll-cue)/.test(name)).join(" ");
+        el.className = el.className.split(" ").filter((name) => !/^(bg-|border|shadow|backdrop-|float-)/.test(name)).join(" ");
         const sheet = document.body.appendChild(document.createElement("i"));
         sheet.style.backgroundColor = "Canvas";
         const colours = [el, sheet].map((one) => getComputedStyle(one).backgroundColor);

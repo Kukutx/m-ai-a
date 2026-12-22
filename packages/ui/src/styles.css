@@ -40,16 +40,60 @@
   }
 }
 
-/* scroll-cue: a popover list that scrolls shows a soft shade at an edge where more of it is hidden (a long menu cut
-   by the screen), and none at an end it has reached: covers in the popover's colour move with the list and hide
-   each shade at its own end. */
+/* scroll-cue: a list on a floating surface shows a soft shade at an edge where more of it is hidden (a long menu cut by
+   the screen), and none at an end it has reached (the menu marks which). */
 @utility scroll-cue {
+  --cue: color-mix(in srgb, var(--foreground) 24%, transparent);
   background:
-    linear-gradient(var(--popover) 30%, transparent) top / 100% 2.5rem no-repeat local,
-    linear-gradient(transparent, var(--popover) 70%) bottom / 100% 2.5rem no-repeat local,
-    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--foreground) 24%, transparent), transparent) top / 100% 0.75rem no-repeat scroll,
-    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--foreground) 24%, transparent), transparent) bottom / 100% 0.75rem no-repeat scroll,
-    var(--popover);
+    radial-gradient(farthest-side at 50% 0, var(--cue), transparent) top / 100% var(--cue-above, 0) no-repeat,
+    radial-gradient(farthest-side at 50% 100%, var(--cue), transparent) bottom / 100% var(--cue-below, 0) no-repeat;
+  &[data-above] {
+    --cue-above: 0.75rem;
+  }
+  &[data-below] {
+    --cue-below: 0.75rem;
+  }
+}
+
+/* float-surface: what floats over the page (a tooltip, a menu, a chart's box): the panel's colour with the page showing
+   through a little, blurred and evened out, a thin edge and the theme's large shadow. Its values, and the colours that
+   read on it whatever lies behind, are the tokens' (packages/tokens/src/float.ts). Solid where the browser cannot blur
+   and where the person asks for less transparency, more contrast or their own colours. As see-through as a menu;
+   float-tooltip: as a tooltip, which is a few words. */
+@utility float-surface {
+  @apply border shadow-lg;
+  --muted-foreground: var(--popover-muted);
+  --destructive: var(--popover-destructive);
+  border-color: color-mix(in srgb, var(--input) var(--float-edge), transparent);
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+  @supports ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0))) {
+    background-color: color-mix(in srgb, var(--popover) var(--float-share, var(--float-menu)), transparent);
+    -webkit-backdrop-filter: var(--float-filter);
+    backdrop-filter: var(--float-filter);
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    border-color: var(--input);
+    background-color: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@utility float-tooltip {
+  --float-share: var(--float-tooltip);
+}
+
+/* float-in: it comes in from a little lower, and is gone at once; still for people who ask for less motion. */
+@utility float-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: float-in var(--float-enter) ease-out;
+  }
+}
+@keyframes float-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 0.5);
+  }
 }
 
 @layer base {

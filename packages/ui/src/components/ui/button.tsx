@@ -29,6 +29,12 @@ const buttonVariants = cva(
         field: "border-(length:--control-border) border-input bg-card text-foreground hover:bg-accent hover:text-accent-foreground",
         // m-ai-a: a secondary link (the admin key, "and 3 others"): muted, underlined so colour is not the only cue.
         quiet: "text-muted-foreground underline underline-offset-4 hover:text-foreground",
+        // m-ai-a: a row's icon (row-actions.tsx): quiet, on the primary's tone (a delete on the danger colour's) under
+        // the pointer, with the focus and with its menu open; on a touch screen, where nothing hovers, it has an edge.
+        action:
+          "text-muted-foreground pointer-coarse:border hover:bg-primary/12 hover:text-primary focus-visible:bg-primary/12 focus-visible:text-primary aria-expanded:bg-primary/12 aria-expanded:text-primary",
+        "action-danger":
+          "text-muted-foreground pointer-coarse:border hover:bg-destructive/12 hover:text-destructive focus-visible:bg-destructive/12 focus-visible:text-destructive",
       },
       size: {
         default: "h-8.5 px-4 py-2 has-[>svg]:px-3",
@@ -42,6 +48,9 @@ const buttonVariants = cva(
         "icon-xs": "size-6 min-h-(--target-min) min-w-(--target-min) rounded-md [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-10",
+        // m-ai-a: a row's icon: 2.25rem, and the whole --target-touch on a touch screen, drawn that large, so its
+        // neighbours move aside instead of sharing their area with it.
+        action: "size-9 pointer-coarse:size-(--target-touch) [&_svg:not([class*='size-'])]:size-4.5",
         // m-ai-a: a link-style button inside text or a row of text, with no box around it.
         // Underlined (a link among text is not told by its colour alone), with a little room so the focus ring
         // does not touch the letters, taken back by negative margins so the text stays in line.
