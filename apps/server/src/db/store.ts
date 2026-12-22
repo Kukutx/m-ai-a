@@ -1269,9 +1269,9 @@ export async function createConversation(
 /**
  * Closes an anonymous visitor id of a widget to its conversation `id` (1.0.55, migration 093), for `days` from now: the
  * id starts no other conversation (createConversation) and reads no other (getOwnedConversation, listOwnedConversations).
- * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes.
- * Never lifted. Again for the same conversation: its end as set then. Null: the id owns another conversation too, or
- * is closed to another one.
+ * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes
+ * and with the row locked (an erasure running now is waited for: no closure is made after it). Never lifted. Again for
+ * the same conversation: its end as set then. Null: the id owns another conversation too, or is closed to another one.
  */
 export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<Date | null> {
   return inTransaction(sql, async (tx) => {
@@ -1281,7 +1281,7 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
     const own = await tx<{ id: string }[]>`
       SELECT id FROM conversations
       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
-      LIMIT 2`;
+      ORDER BY id LIMIT 2 FOR NO KEY UPDATE`;
     if (own.length !== 1 || own[0]!.id !== id) return null;
     const [row] = await tx<{ until: Date }[]>`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
@@ -1302,8 +1302,9 @@ export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversa
 
 /**
  * A request for a person waits in the inbox, or a person answers, in any conversation of the id, whichever tab asked: the
- * reply comes to that id, so the visitor ends it nowhere meanwhile. The rows are locked, so a request being recorded now
- * is waited for and counted; under the owner's lock.
+ * reply comes to that id, so the visitor ends it nowhere meanwhile. Asked first, under the owner's lock: the rows are
+ * locked, in one order, so a request being recorded now is waited for and counted, and what is read next is as an erasure
+ * or retention running now leaves it.
  */
 const personAsked = async (tx: Tx, o: Owner): Promise<boolean> =>
   (
@@ -1323,10 +1324,12 @@ const personAsked = async (tx: Tx, o: Owner): Promise<boolean> =>
 export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
-    if (!(await closedTo(tx, owner))[0]?.ended && (await personAsked(tx, owner))) return false;
+    if ((await personAsked(tx, owner)) && !(await closedTo(tx, owner))[0]?.ended) return false;
+    // Erased meanwhile: no record of the id is made again.
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
-      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
+      SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now()
+      WHERE EXISTS (SELECT 1 FROM conversations WHERE tenant_id = ${owner.tenantId} AND (id = ${id} OR (widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})))
       ON CONFLICT (tenant_id, widget_id, subject_id) DO UPDATE SET revoked_at = coalesce(closed_identities.revoked_at, now())`;
     await tx`
       DELETE FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
@@ -1352,11 +1355,12 @@ export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: stri
         SELECT id FROM conversations
         WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
         LIMIT 2`;
+    const asked = await personAsked(tx, owner);
     const own = await owned(owner);
     if (own.length !== 1 || own[0]!.id !== id || (await closedTo(tx, owner))[0]?.ended) return "other_conversations";
     if ((await owned(to)).length || (await closedTo(tx, to)).length) return "other_conversations";
     if ((await tx`SELECT 1 FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND ${next} IN (subject_id, root_subject_id)`).length) return "other_conversations";
-    if (await personAsked(tx, owner)) return "request_waiting";
+    if (asked) return "request_waiting";
     await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)

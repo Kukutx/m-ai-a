@@ -18,13 +18,14 @@ export interface RetentionOptions {
 export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
   for (let i = 0; i < PURGE_BATCHES; i++) {
+    // One in use at this moment is left to the next pass: waiting for it with others locked could wait for ever.
     const rows = await sql`
-      DELETE FROM conversations WHERE id IN (
+      DELETE FROM conversations WHERE id = ANY(ARRAY(
         SELECT c.id FROM conversations c JOIN tenants t ON t.id = c.tenant_id
         WHERE c.deleted_at IS NOT NULL
            OR (coalesce(t.retention_days, ${defaultDays}) > 0
                AND c.updated_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays})))
-        LIMIT ${PURGE_BATCH})
+        LIMIT ${PURGE_BATCH} FOR UPDATE OF c SKIP LOCKED))
       RETURNING id`;
     total += rows.length;
     if (rows.length < PURGE_BATCH) break;

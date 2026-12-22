@@ -616,6 +616,9 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         // chat command (channels/erasure.ts): what the provider delivers again does not bring them back.
         const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
         if (person) await lockAddress(tx, person.widget_id, person.address);
+        // Locked first, in one order (store.ts personAsked): one going on under a new id at this moment (moveIdentity) is
+        // waited for, and the next statement finds it by its id.
+        await tx`SELECT 1 FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} ORDER BY id FOR UPDATE`;
         const erased = [
           await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id, subject_id`,
           await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
