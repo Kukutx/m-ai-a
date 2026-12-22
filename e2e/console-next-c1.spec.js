@@ -1098,6 +1098,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.emulateMedia({ colorScheme: "light" });
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     const question = "Which documents do I need to renew a child's identity card, and who comes to the office with them?";
+    // The refusals below, each on purpose.
+    allowConsoleError(page, /status of 503 .*\/v1\/admin\/(conversations\/export\?|assistants\/[^/]+\/suggestions$|evals\/[^/]+\/cases$|sources(\/[^/]+\/answers)?$)/);
     const down = (method) => (route) =>
       route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
     await page.route("**/v1/admin/conversations/export?*", down("GET"));
@@ -1116,8 +1118,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
         const pinned = getComputedStyle(d.querySelector("[data-slot=dialog-header]")).position === "sticky";
         return { above: Math.round(notice.top - (pinned ? head.bottom : 0)), below: Math.round(foot.top - notice.bottom) };
       });
-      expect(room.above, `${name}: ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(0);
-      expect(room.below, `${name}: ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(0);
+      expect.soft(Math.min(room.above, room.below), `${name}: ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(0);
       return dialog;
     };
 
