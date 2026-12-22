@@ -277,9 +277,8 @@ function replyForm(r, onSaved) {
         ? null
         : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") })
       : check(personal, tx("Only for me"), teamAllowed ? null : tx("Replies for the whole team are added by admins.")),
-    out,
     // «Cancel» beside it, as in the other dialogs: it closes the dialog (asking first about what was typed), as Esc does.
-    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") }), { msg: out }),
   );
   // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
   const saved = guardUnsaved(form);

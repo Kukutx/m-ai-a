@@ -400,6 +400,9 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
     const people: { id: string; role: string; platformRole?: string }[] = (await t.call(owner.token, "GET", "/users")).body;
     expect(people.find((u) => u.id === support.id)).toMatchObject({ role: "viewer", platformRole: "support" });
     expect(people.find((u) => u.id === owner.id)).toMatchObject({ role: "viewer", platformRole: "platform_owner" });
+    // Each of them is told their own, for the name of their role in the account card.
+    expect((await t.call(support.token, "GET", "/me")).body).toMatchObject({ type: "operator", role: "viewer", platformRole: "support" });
+    expect((await t.admin("GET", "/me")).body).not.toHaveProperty("platformRole");
     // Shown there, not changed there: the role is an operator's, set through the platform API.
     const change = await t.call(owner.token, "PATCH", `/users/${support.id}`, { role: "owner" });
     expect(change.status).toBe(403);
