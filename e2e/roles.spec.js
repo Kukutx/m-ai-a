@@ -13,8 +13,8 @@ test("a viewer opens every page of their menu without a refusal", async ({ page 
   const failed = watchApi(page);
   await signInAs(page, "viewer");
   const views = await menuViews(page);
-  // Statistics and configuration to read; no conversations, team, audit log or settings.
-  expect(views).toEqual(["overview", "hours", "insights", "assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals", "widgets", "channels", "webhooks"]);
+  // Statistics and configuration to read (the groups too, 1.0.55); no conversations, team, audit log or settings.
+  expect(views).toEqual(["overview", "hours", "teams", "insights", "assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals", "widgets", "channels", "webhooks"]);
   for (const view of views) {
     await openPage(page, view);
     await expect(title(page)).toHaveText(await page.locator(`.nav [data-view="${view}"]`).innerText());

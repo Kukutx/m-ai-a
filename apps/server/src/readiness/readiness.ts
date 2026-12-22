@@ -490,6 +490,7 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
     ["placeholder", filled(a.placeholder), (v) => holds(v.placeholder)],
     ["disclaimer", filled(a.disclaimer), (v) => holds(v.disclaimer)],
     ["handoffLabel", handoff && filled(a.handoff.label), (v) => holds(v.handoffLabel)],
+    ["handoffUrlLabel", handoff && !!a.handoff.url && filled(a.handoff.urlLabel), (v) => holds(v.handoffUrlLabel)],
     ["teamName", handoff && filled(a.handoff.agentName), (v) => holds(v.teamName)],
     ["refusalMessage", !translatesItself(guardrailsOf(a).refusalMessage, "guardrailRefusal"), (v) => holds(v.refusalMessage)],
     ["handoffMessage", handoff && !translatesItself(a.handoff.message, "handoff"), (_, l) => Object.hasOwn(messages, l)],
@@ -503,12 +504,32 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
 }
 
 /** The main texts of a widget a version may have its own of, in the console's order (addresses are not texts). */
-const WIDGET_TEXTS = ["launcherLabel", "teaser", "subtitle", "intro", "suggestionsTitle", "linksTitle", "notice", "links", "signInMessage"] as const satisfies readonly (keyof WidgetTextVersion)[];
+const WIDGET_TEXTS = [
+  "launcherLabel",
+  "teaser",
+  "subtitle",
+  "intro",
+  "suggestionsTitle",
+  "linksTitle",
+  "notice",
+  "links",
+  "signInMessage",
+  "keepAskQuestion",
+  "keepAskText",
+  "keepAskYes",
+  "keepAskNo",
+  "keepAskReplaces",
+] as const satisfies readonly (keyof WidgetTextVersion)[];
 
-/** The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in visitors. */
+/**
+ * The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in
+ * visitors, the texts of the question at the first close only while visitors are asked.
+ */
 export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
   const texts = widgetTextsOf(w);
   const t = w.theme;
+  const f = w.features as Partial<WidgetRow["features"]> | undefined;
+  const asks = f?.storage === "session" && f.keep === true && f.keepAsk === true;
   const main: Record<(typeof WIDGET_TEXTS)[number], boolean> = {
     launcherLabel: filled(t.launcherLabel),
     teaser: filled(t.teaser),
@@ -519,6 +540,11 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     notice: filled(t.notice),
     links: (t.links?.length ?? 0) > 0,
     signInMessage: w.access === "signed-in" && filled(w.sign_in_message),
+    keepAskQuestion: asks && filled(t.keepAskQuestion),
+    keepAskText: asks && filled(t.keepAskText),
+    keepAskYes: asks && filled(t.keepAskYes),
+    keepAskNo: asks && filled(t.keepAskNo),
+    keepAskReplaces: asks && filled(t.keepAskReplaces),
   };
   return Object.fromEntries(
     Object.keys(texts)

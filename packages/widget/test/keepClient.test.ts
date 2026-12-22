@@ -81,7 +81,7 @@ describe("conversations kept on this device", () => {
     expect(c.keepDays).toBe(7);
     expect(c.keptUntil("conv_1")).toBeNull();
     const before = Date.now();
-    const until = c.keep("conv_1")!;
+    const until = (await c.keep("conv_1"))!;
     expect(until).toBeGreaterThanOrEqual(before + 7 * DAY);
     expect(until).toBeLessThanOrEqual(Date.now() + 7 * DAY);
     expect(c.keptUntil("conv_1")).toBe(until);
@@ -110,7 +110,7 @@ describe("conversations kept on this device", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
     const c = await tab();
-    expect(c.keep("conv_1")).toBe(Date.parse("2026-12-21T10:00:00Z"));
+    expect(await c.keep("conv_1")).toBe(Date.parse("2026-12-21T10:00:00Z"));
 
     // A minute before the end: it comes back.
     vi.setSystemTime(new Date("2026-12-21T09:59:00Z"));
@@ -134,7 +134,7 @@ describe("conversations kept on this device", () => {
       // Thursday 25 March 2027, 23:30 in Rome (CET); summer time starts on Sunday 28 March.
       vi.setSystemTime(new Date("2027-03-25T22:30:00Z"));
       const spring = await tab();
-      const until = spring.keep("conv_1")!;
+      const until = (await spring.keep("conv_1"))!;
       // Thursday 1 April, 23:30 in Rome (CEST): not 7 × 24 hours later (that is Friday 2 April, 00:30).
       expect(until).toBe(Date.parse("2027-04-01T21:30:00Z"));
       expect(new Date(until).toLocaleDateString("it", { day: "numeric", month: "long" })).toBe("1 aprile");
@@ -144,7 +144,7 @@ describe("conversations kept on this device", () => {
       reopen();
       vi.setSystemTime(new Date("2026-10-20T21:30:00Z"));
       const autumn = await tab();
-      expect(autumn.keep("conv_1")).toBe(Date.parse("2026-10-27T22:30:00Z"));
+      expect(await autumn.keep("conv_1")).toBe(Date.parse("2026-10-27T22:30:00Z"));
     } finally {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
@@ -155,7 +155,7 @@ describe("conversations kept on this device", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
     const c = await tab();
-    const until = c.keep("conv_1")!;
+    const until = (await c.keep("conv_1"))!;
     reopen();
     expect((await tab({ ...KEEP, keepDays: 30 }, null)).keptUntil("conv_1")).toBe(until);
     reopen();
@@ -172,12 +172,12 @@ describe("conversations kept on this device", () => {
     vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
     const c = await tab({ ...KEEP, keepDays: 1 });
     expect(c.keepDays).toBe(1);
-    expect(c.keep("conv_1")).toBe(Date.parse("2026-12-15T10:00:00Z"));
+    expect(await c.keep("conv_1")).toBe(Date.parse("2026-12-15T10:00:00Z"));
   });
 
   it("cleared: stopping keeps nothing on the device; the open tab still shows it until it closes", async () => {
     const c = await tab();
-    c.keep("conv_1");
+    await c.keep("conv_1");
     c.unkeep("conv_1");
     expect(c.keptUntil("conv_1")).toBeNull();
     expect(local.getItem(KEY("kept"))).toBeNull();
@@ -190,7 +190,7 @@ describe("conversations kept on this device", () => {
     local.setItem(KEY("kept"), JSON.stringify([record("conv_0")]));
     const c = await tab({ keep: true, keepDays: 7 });
     expect(c.keepDays).toBe(0);
-    expect(c.keep("conv_1")).toBeNull();
+    expect(await c.keep("conv_1")).toBeNull();
     expect(local.getItem(KEY("kept"))).toBeNull();
     // As before 1.0.49: the conversation is in localStorage.
     expect(local.getItem(KEY("conversation"))).toBe("conv_1");
@@ -203,7 +203,7 @@ describe("conversations kept on this device", () => {
 
   it("the setting turned off: what visitors kept goes on their next load", async () => {
     const c = await tab();
-    c.keep("conv_1");
+    await c.keep("conv_1");
     reopen();
     const off = await tab({ storage: "session" }, null);
     expect(off.keepDays).toBe(0);
@@ -214,7 +214,7 @@ describe("conversations kept on this device", () => {
   it("only the kept conversations: History in the tab that took one up lists those and the ones used there", async () => {
     const c = await tab();
     c.set("conversation", "conv_2");
-    c.keep("conv_2");
+    await c.keep("conv_2");
     // In the tab that kept it, every conversation of the tab is listed, as before.
     expect(c.listed("conv_1")).toBe(true);
     reopen();
@@ -231,23 +231,23 @@ describe("conversations kept on this device", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
     const c = await tab();
-    c.keep("conv_1");
+    await c.keep("conv_1");
     vi.setSystemTime(new Date("2026-12-14T11:00:00Z"));
     c.set("conversation", "conv_2");
-    c.keep("conv_2");
+    await c.keep("conv_2");
     reopen();
     const again = await tab(KEEP, null);
     expect(again.get("conversation")).toBe("conv_2");
     expect(again.listed("conv_1")).toBe(true);
     // Kept again: from now.
     vi.setSystemTime(new Date("2026-12-15T10:00:00Z"));
-    expect(again.keep("conv_1")).toBe(Date.parse("2026-12-22T10:00:00Z"));
+    expect(await again.keep("conv_1")).toBe(Date.parse("2026-12-22T10:00:00Z"));
     expect(kept()!.map((k) => k.c)).toEqual(["conv_2", "conv_1"]);
   });
 
   it("a tab with its own conversation keeps it; a kept one does not replace it", async () => {
     const c = await tab();
-    c.keep("conv_1");
+    await c.keep("conv_1");
     // Another tab, opened while the browser runs, already has its own visitor state.
     reopen();
     sessionStorage.setItem(KEY("anon"), "b".repeat(24));
@@ -271,7 +271,7 @@ describe("conversations kept on this device", () => {
 
   it("not offered to signed-in visitors, nor on widgets for signed-in users; a kept record waits for an anonymous tab", async () => {
     const c = await tab();
-    c.keep("conv_1");
+    await c.keep("conv_1");
     reopen();
     configWith(KEEP);
     const user = new Client("https://a.example", "wgt_1", "it");
@@ -310,6 +310,6 @@ describe("conversations kept on this device", () => {
     const c = new Client("https://a.example", "wgt_1", "it");
     await c.config();
     expect(c.keepDays).toBe(0);
-    expect(c.keep("conv_1")).toBeNull();
+    expect(await c.keep("conv_1")).toBeNull();
   });
 });

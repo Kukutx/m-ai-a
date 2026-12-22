@@ -21,6 +21,7 @@ import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
+import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
 // A setting that cannot work stops the server with one line per problem.
 const cfg = loadConfigOrExit();
@@ -124,11 +125,23 @@ const expireDue = () => {
     .finally(() => (expiring = false));
 };
 
+/** E-mail to the office about requests for a person (1.0.55): one round at a time here; other instances skip what one holds. */
+let mailing = false;
+const mailDue = () => {
+  if (mailing || !s.mailer.configured) return;
+  mailing = true;
+  void mailWaiting({ sql, mailer: s.mailer, log, publicBaseUrl: cfg.PUBLIC_BASE_URL })
+    .catch((err) => log.warn({ err }, "handoff e-mail round failed"))
+    .finally(() => (mailing = false));
+};
+
 const timers = [
   // Every instance looks for lost runs: each run is ended by one UPDATE, so they never clash.
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
   setInterval(expireDue, cfg.HANDOFF_EXPIRY_INTERVAL_MS),
+  // Every instance mails the office about waiting requests: each organization under its settings row, skipped when held.
+  setInterval(mailDue, HANDOFF_MAIL_INTERVAL_MS),
   maintenance("rate-limit-sweep", 3600_000, () => s.limiter.sweep()),
   // Scheduled re-crawls (sources with syncIntervalHours).
   maintenance("sync-scheduler", 5 * 60_000, () => scheduleDueSyncs(sql)),
