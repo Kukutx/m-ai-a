@@ -73,6 +73,9 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-check-label>input:disabled{outline:1px solid var(--border-strong);outline-offset:0;border-radius:2px}
 @media (pointer:coarse){
   :is(.fm-check-label,.access-choice>label.check)>input{width:20px;height:20px;margin-top:calc((var(--check-line) - 20px) / 2)}
+  /* The hint stands as near to a text of one line as to one of two: a finger's 44 px reach over the space around the label. */
+  .fm-check:has(>.check-hint)>.fm-check-label{position:relative;min-height:0}
+  .fm-check:has(>.check-hint)>.fm-check-label::before{content:"";position:absolute;inset-inline:0;top:50%;height:max(100%,44px);transform:translateY(-50%)}
 }
 
 /* «Advanced settings»: a line with a chevron that opens the rest (GitHub, Vercel; Bootstrap Italia's collapse). */

@@ -1,9 +1,9 @@
 // Every list with row actions fits a phone (1.0.55): on a phone 390 px wide with the text at 125 %, on every page of
 // the menu, on a test set's own page and in the knowledge dialogs that list rows, no table with row actions is wider
 // than its card or dialog, and no row's actions cover another of its values. The page itself may not scroll sideways while a card does, so each table is measured against
-// its card, not the page.
+// its card, not the page. Each row is opened first: closed, it shows its name and its state (rows-phone.spec.js).
 import { expect, seed, signIn, test } from "./helpers.js";
-import { goTo, rowSources } from "./dialog-actions.js";
+import { goTo, openRow, rowSources } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -104,6 +104,7 @@ test("no list with row actions is wider than its card or covers a value with its
     expect(views.length).toBeGreaterThan(10);
     const found = [];
     const check = async (where, inDialog) => {
+      await page.evaluate(() => document.querySelectorAll('button.row-head[aria-expanded="false"]').forEach((head) => head.click()));
       const tables = await measure(page, inDialog);
       for (const t of tables) if (t.past > 1 || t.covered.length) found.push({ where, ...t });
       return tables.length;
@@ -125,7 +126,7 @@ test("no list with row actions is wider than its card or covers a value with its
     });
     for (const [kind, open, name] of [["manual", "Documents", /documents/i], ["answers", "Answers", /verified answers/i]]) {
       await goTo(page, "knowledge");
-      const row = page.locator("section.page:not(.pending) tr", { hasText: sources[kind].name }).first();
+      const row = await openRow(page.locator("section.page:not(.pending) tr", { hasText: sources[kind].name }).first());
       const button = row.getByRole("button", { name: open, exact: true });
       if (await button.isVisible()) await button.click();
       else {

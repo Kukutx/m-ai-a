@@ -12,7 +12,7 @@ import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
 /** The channel's name people know; the adapter's own title says the format. */
-export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", simulator: tx("Simulator") })[provider] ?? provider;
+export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", messenger: "Messenger", instagram: "Instagram", simulator: tx("Simulator") })[provider] ?? provider;
 
 /**
  * Country codes of two digits (ITU-T E.164); 1 and 7 have one, every other code three. Used only to space a number
@@ -431,7 +431,7 @@ export async function channels(main) {
                   h(
                     "tr",
                     { "data-widget": w.id },
-                    h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
+                    h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", "data-label": tx("Assistant"), text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
                     h("td", { "data-label": tx("Channel") }, c ? h("div", { text: channelName(c.provider) }) : null, c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
                     h(
                       "td",

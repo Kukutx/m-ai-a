@@ -43,7 +43,7 @@ export async function insights(main) {
   main.append(...present(
     h(
       "div",
-      { class: "row source-filters", style: "margin-bottom:12px" },
+      { class: "row filters source-filters", style: "margin-bottom:12px" },
       periodPick(days, (d) => go({ days: d })).el,
       ...sourceSelects(src, f, go, { channels: true }),
     ),

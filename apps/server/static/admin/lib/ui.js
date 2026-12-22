@@ -1,7 +1,7 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
-import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
+import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
@@ -1496,20 +1496,6 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
  * `items`: { label, glyph, run, danger }, null ones left out (`glyph`: the icon the same action has in a row); `run` gets the «⋯» button. Null when no item is left.
  */
-/**
- * On a phone, where a table is a list of cards (table.stacked), a row shows its name, its status and its actions; what
- * it marks `data-detail` shows once this button opens the row (aria-expanded), as Gmail's and Linear's mobile lists
- * open an item. Wider screens show every column and no button (admin.css).
- */
-export function rowDetails(name) {
-  const button = h("button", { class: "btn small row-details", type: "button", "aria-expanded": "false", "aria-label": tx("Details of {0}", name) }, h("span", { text: tx("Details") }));
-  button.onclick = () => {
-    const open = button.closest("tr").classList.toggle("open");
-    button.setAttribute("aria-expanded", String(open));
-  };
-  return button;
-}
-
 export function rowMenu(label, items) {
   return menuButton(label, items);
 }
@@ -2147,7 +2133,6 @@ const ICONS = {
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   signout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
-  logo: "M5 5h14v10H10l-5 4z",
   chevron: "M7 14l5-5 5 5",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
@@ -2198,11 +2183,11 @@ export function icon(name) {
 }
 /**
  * The organization's name and logo (Settings), else the installation's mark, else the product's (brandName,
- * brandLogos); a picture that does not load gives way to the next, then to the built-in icon, as the tab's icon does.
+ * brandLogos); a picture that does not load gives way to the next, then to the product's mark, as the tab's icon does.
  * `subtitle` is the default line under the name (none in the mobile bar); `b` draws another brand, for a preview.
  */
 export function brand(subtitle, b = currentBrand()) {
-  const builtIn = () => h("span", { class: "mark" }, icon("logo"));
+  const builtIn = () => h("span", { class: "mark product" }, h("img", { src: PRODUCT_MARK, alt: "" }));
   const markOf = ([first, ...rest]) => {
     if (!first) return builtIn();
     const el = h("span", { class: "mark logo" }, h("img", { src: first, alt: "", onerror: () => el.replaceWith(markOf(rest)) }));

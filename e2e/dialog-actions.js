@@ -41,17 +41,38 @@ export async function goTo(page, view) {
   await openPage(page, view);
 }
 
+/** On a phone a list's row shows its head only: opens it, for its values and its actions (a wider screen shows them all). */
+export async function openRow(row) {
+  if (!(await row.page().evaluate(() => matchMedia("(max-width:760px)").matches))) return row;
+  await row.locator(".row-head").first().waitFor();
+  const head = row.locator('button.row-head[aria-expanded="false"]');
+  if (await head.count()) await head.click();
+  return row;
+}
+
+/** On a phone a card of Settings shows its title and one line: opens them all (a wider screen shows them whole). */
+export async function openCards(page) {
+  if (!(await page.evaluate(() => matchMedia("(max-width:760px)").matches))) return;
+  await shown(page).locator(".card-head").first().waitFor();
+  await shown(page).locator('.card-head[aria-expanded="false"]').evaluateAll((heads) => heads.forEach((head) => head.click()));
+}
+
+/** Presses one of a row's actions: its button, or its entry in the row's «More actions» where it is there. */
+export async function pressInRow(row, name, action) {
+  const button = row.getByRole("button", { name: action, exact: true });
+  const more = row.getByRole("button", { name: `More actions for ${name}` });
+  await button.or(more).filter({ visible: true }).first().waitFor();
+  if (await button.isVisible()) return button.click();
+  await more.filter({ visible: true }).click();
+  await row.page().getByRole("menuitem", { name: action, exact: true }).click();
+}
+
 /** Opens `d` and returns the dialog; `sources` from rowSources. */
 async function openDialog(page, d, sources) {
   await goTo(page, d.view);
   if (d.row) {
-    const row = shown(page).locator("tr", { hasText: sources[d.row].name }).first();
-    const button = row.getByRole("button", { name: d.open, exact: true });
-    if (await button.isVisible()) await button.click();
-    else {
-      await row.getByRole("button", { name: `More actions for ${sources[d.row].name}` }).filter({ visible: true }).click();
-      await page.getByRole("menuitem", { name: d.open, exact: true }).click();
-    }
+    const row = await openRow(shown(page).locator("tr", { hasText: sources[d.row].name }).first());
+    await pressInRow(row, sources[d.row].name, d.open);
   } else await shown(page).getByRole("button", { name: d.open, exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: d.name });
   await expect(dialog).toBeVisible();

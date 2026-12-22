@@ -32,15 +32,15 @@ import {
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { KeyRound, LogOut, UserRound } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { EntryLink } from "../links";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
+import { BrandMark } from "../signin/AuthLayout";
 import { SupportBanner } from "../platform/SupportBanner";
 import { AccountCard, AccountDetails, DOT } from "./AccountCard";
 import { useAway } from "./presence";
 import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
-import { MenuMark } from "./MenuMark";
 import { MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
@@ -108,7 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The organisation's mark and name, else the installation's, else the product's (brandName, MenuMark). In the menu the name
+ * The organisation's mark and name, else the installation's, else the product's (brandName, brandMarks). In the menu the name
  * and the subtitle wrap, so they show whole at any length and text size (each has at most 60 characters). The phone bar
  * (`compact`) has room for the name alone, as the classic console's: on two lines at most, whole as its tooltip; the menu,
  * one tap away, shows both whole.
@@ -121,7 +121,7 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
     // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
     // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it.
     <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)]"}`}>
-      <MenuMark sources={brandLogos(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
+      <BrandMark sources={brandMarks(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className="grid min-w-0 leading-tight">
         <span
           className={`font-heading text-base font-bold text-heading wrap-anywhere ${compact ? "line-clamp-2 leading-tight" : "leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
