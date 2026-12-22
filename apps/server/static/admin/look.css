@@ -124,6 +124,7 @@
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
   [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
   [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
   [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}

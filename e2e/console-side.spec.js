@@ -390,6 +390,28 @@ for (const frame of [true, false]) {
   });
 }
 
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, the room a narrower menu gives goes to the page`, async ({ page, request }) => {
+    await setFrame(request, frame);
+    await page.setViewportSize({ width: 1526, height: 790 });
+    await signIn(page);
+    await openPage(page, "conversations");
+    /** What stays empty at the page's right, up to the main column's padding. */
+    const empty = async () => {
+      await width(page);
+      return page.evaluate(() => {
+        const [main, view] = [document.querySelector("main"), document.querySelector("section.page:not(.pending)")];
+        return Math.round(main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight) - view.getBoundingClientRect().right);
+      });
+    };
+    const usual = await empty();
+    for (const to of [NARROW, RAIL]) {
+      await pull(page, to);
+      expect(await empty(), `menu of ${to} px`).toBeLessThanOrEqual(usual + 1);
+    }
+  });
+}
+
 test("folding takes about 180 ms, and none for a person who asked for less motion", async ({ page, request }) => {
   await setFrame(request, false);
   await withWaiting(page, 3);

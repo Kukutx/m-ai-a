@@ -53,34 +53,3 @@ describe("the tab before the console paints", () => {
     expect((await firstPaint(cache, false)).title).toBe("Marchio");
   });
 });
-
-describe("the side menu before the console paints (1.0.57)", () => {
-  /** What theme.js puts on the page for what the browser kept, in a window `wide` enough for the menu beside the page or not. */
-  async function menu(kept: string | null, wide = true) {
-    const root = document.documentElement;
-    root.removeAttribute("style");
-    delete root.dataset.side;
-    localStorage.clear();
-    if (kept !== null) localStorage.setItem("m-ai-a-admin-side", kept);
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(min-width: 901px)" && wide }));
-    vi.resetModules();
-    await import("../static/admin/theme.js");
-    vi.unstubAllGlobals();
-    return [root.style.getPropertyValue("--side-set"), root.dataset.side ?? null];
-  }
-
-  it("is as wide as it was left, or folded to its icons", async () => {
-    expect(await menu(null)).toEqual(["", null]);
-    expect(await menu('{"width":290}')).toEqual(["290px", null]);
-    expect(await menu('{"rail":true}')).toEqual(["", "rail"]);
-    expect(await menu('{"width":290,"rail":true}')).toEqual(["290px", "rail"]);
-  });
-
-  it("is the phone's drawer in a narrow window, whatever was chosen", async () => {
-    expect(await menu('{"rail":true}', false)).toEqual(["", null]);
-  });
-
-  it("is the usual one where what was kept cannot be read", async () => {
-    for (const kept of ["{", "null", "[]", '{"width":"calc(100vw)"}', '{"width":null,"rail":"yes"}', '{"width":1e999}']) expect(await menu(kept), kept).toEqual(["", null]);
-  });
-});

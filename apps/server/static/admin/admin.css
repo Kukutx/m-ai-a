@@ -116,12 +116,13 @@ select{text-overflow:ellipsis;max-width:100%}
 .account-menu .btn{justify-content:flex-start;margin-inline:-11px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
-.page{max-width:1200px}
+/* What a menu narrower than usual gives (1.0.57) goes to the page, so no more of the window than before stays empty beside it. */
+.page{max-width:calc(1200px + max(0px,248px - var(--side-w)))}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
 /* A newer console on the server (lib/update.js): a calm line above the page with Reload and ×. Its place takes no room
    while empty; flow-root keeps the line's margins in its height, which the Inbox takes off its own (inbox.css). */
-.update-slot{display:flow-root;max-width:1200px}
+.update-slot{display:flow-root;max-width:calc(1200px + max(0px,248px - var(--side-w)))}
 .update{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-radius:var(--radius-control);background:var(--tint);box-shadow:inset 3px 0 0 var(--accent);overflow-wrap:anywhere}
 .update-text{flex:1 1 16rem;min-width:0}
 .update-actions{display:flex;align-items:center;gap:var(--space-1);margin-left:auto}

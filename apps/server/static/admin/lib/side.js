@@ -3,7 +3,7 @@
 // pulled well under the smallest, the menu folds to a rail of its icons, as the button beside «Help» does without any
 // pulling. On the way there the menu keeps its smallest width and the edge closes over it like a curtain, its words fading:
 // nothing in it is laid out again. A double click on the edge gives the usual width back.
-// The choice stays in this browser; theme.js puts it back before the page paints, and look.css draws both forms.
+// The choice stays in this browser, and is on the page as the menu is drawn, before it paints. look.css draws both forms.
 import { tx } from "./i18n.js";
 import { h, icon } from "./ui.js";
 
