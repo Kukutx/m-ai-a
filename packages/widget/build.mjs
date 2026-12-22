@@ -413,7 +413,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 303 KB (2026-12-22, 1.0.56; measured 309,933 B, 861 B more than release e917bc44's 309,072): a request that finds its
 // group by itself: the server's card for the person button, the card with every group in its place, the button that changes
 // the group while the request waits.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 303 * 1024, look: 27.5 * 1024 };
+// App 304 KB (2026-12-22, 1.0.56; a few bytes over 303 KB): on a phone, after sending, one ring around the box and none on
+// the send button the page moved the focus to.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 304 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

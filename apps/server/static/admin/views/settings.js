@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask, rowAction } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -13,6 +13,7 @@ import { frameCard } from "./frameSettings.js";
 import { updatesCard } from "./updateSettings.js";
 import { installation } from "../lib/languages.js";
 import { cardColumns } from "../lib/columns.js";
+import { foldCards } from "../lib/foldCards.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { supportCard } from "./supportAccess.js";
@@ -26,6 +27,9 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
+  // Two cards that read their own data and may have nothing to show: read with the rest, before the page is drawn, or
+  // on a wide screen the cards would change column when one of them came.
+  const own = [supportCard(), recoveryCard()];
   const [st, keys, vendor, theme, signInPage, installed, frame, updates] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
@@ -39,6 +43,7 @@ export async function settings(main) {
     api("GET", "/settings/updates").catch(() => null),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
+    ...own.map((card) => card.ready),
   ]);
   // Empty fields use the server's defaults: show them, so an empty field is never a guess.
   const defaults = st.serverDefaults ?? {};
@@ -146,11 +151,11 @@ export async function settings(main) {
     ...(installed ? [installationCard(installed)] : []),
     frameCard(frame),
     ...(updates?.night ? [updatesCard(updates)] : []),
-    supportCard(),
-    recoveryCard(),
+    ...own.filter((card) => !card.hidden),
     keysCard(keys),
     eraseCard(),
   );
+  foldCards(main);
   cardColumns(main);
 }
 
@@ -204,7 +209,7 @@ function keysCard(keys) {
   const keyRow = (k) =>
     h(
       "tr",
-      {},
+      { "data-id": k.id },
       h(
         "td",
         { "data-label": tx("Name") },
@@ -224,14 +229,13 @@ function keysCard(keys) {
         ? h("td", { class: "small muted", text: tx("Only an Owner can change this key.") })
         : h(
             "td",
-            { class: "row" },
+            // Rename and Revoke on one line (admin.css td.row.keep-line), the other columns wrapping first.
+            { class: "row keep-line" },
             renameKey(k, reload),
             inUse(k)
               ? null
-              : h("button", {
-                  class: "btn danger",
-                  type: "button",
-                  text: tx("Revoke"),
+              : rowAction("trash", tx("Revoke"), {
+                  danger: true,
                   onclick: safely(async () => {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);
@@ -306,8 +310,7 @@ function newKeyDialog(reload) {
     },
     row(field(tx("Name"), name), scopeField),
     access.el,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("New key"), form);
@@ -349,10 +352,7 @@ function eraseCard() {
 
 /** Rename button of an API key; the name shows at the bottom of the menu while signed in with that key. */
 function renameKey(k, reload) {
-  return h("button", {
-    class: "btn",
-    type: "button",
-    text: tx("Rename"),
+  return rowAction("edit", tx("Rename"), {
     onclick: () => {
       const input = h("input", { name: "name", value: k.name, maxlength: 100, required: true });
       const err = h("div");
@@ -375,8 +375,7 @@ function renameKey(k, reload) {
             }),
         },
         field(tx("Name"), input, tx("Shown in this list and, while signed in with this key, at the bottom of the menu.")),
-        err,
-        formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+        formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg: err }),
       );
       guardUnsaved(form);
       const dlg = modal(tx("Rename \"{0}\"", k.name), form);

@@ -2,9 +2,9 @@
  * Groups of people who answer requests (1.0.55): the groups through the API (checks, who may change them, the word for
  * them), the card's proposal and the visitor's choice, the request's group in the inbox and its filter, each group's
  * hours and contacts, a request moved to another group (waiting, or taken by a person) with its note, and the walls
- * between organizations; an assistant limited to some groups, the line of a request moved to a closed one and requests that
- * find their group by themselves (1.0.56). Without groups everything is as before. Needs TEST_DATABASE_URL (the schema is
- * dropped and recreated) for all but the first ones; skipped otherwise.
+ * between organizations; an assistant limited to some groups, the line of a request moved to a closed one, requests that
+ * find their group by themselves and what the Inbox of one's own groups holds (1.0.56). Without groups everything is as
+ * before. Needs TEST_DATABASE_URL (the schema is dropped and recreated) for all but the first ones; skipped otherwise.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AssistantInput } from "@m-ai-a/protocol";
@@ -218,7 +218,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
   it("without groups everything is as before: no choice in the config or on the card, requests in the one queue", async () => {
     expect(await admin("GET", "/teams", undefined, 200)).toMatchObject({ label: "groups", teams: [] });
     // The console learns from /me whether to show groups at all.
-    expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "groups", count: 0 });
+    expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "groups", count: 0, mine: 0 });
     const cfg = await config("main");
     expect(cfg.handoff).not.toHaveProperty("teams");
     expect(cfg.languages.it.handoff).not.toHaveProperty("teams");
@@ -256,7 +256,11 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect((await admin("GET", "/teams", undefined, 200)).teams.map((x: { name: string }) => x.name)).toEqual(["Anagrafe", "Ufficio tributi"]);
       await admin("PUT", "/team-settings", { label: "offices" }, 200);
       expect((await admin("GET", "/teams", undefined, 200)).label).toBe("offices");
-      expect((await admin("GET", "/me", undefined, 200, people.tributi.token)).teams).toEqual({ label: "offices", count: 2 });
+      // Each person reads how many of them are theirs (1.0.56): the Inbox opens on those. A key belongs to none.
+      expect((await admin("GET", "/me", undefined, 200, people.tributi.token)).teams).toEqual({ label: "offices", count: 2, mine: 1 });
+      expect((await admin("GET", "/me", undefined, 200, people.anagrafe.token)).teams).toEqual({ label: "offices", count: 2, mine: 0 });
+      expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "offices", count: 2, mine: 0 });
+      expect((await admin("GET", "/me", undefined, 200, otherKey)).teams).toMatchObject({ count: 0, mine: 0 });
       // Who may be a member (those who may reply, by name), for those who change groups only.
       expect((await admin("GET", "/teams", undefined, 200)).people.map((p: { name: string }) => p.name)).toEqual(["Aldo", "Tina"]);
       expect(await admin("GET", "/teams", undefined, 200, people.tributi.token)).not.toHaveProperty("people");
@@ -331,6 +335,110 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();
     }
+  });
+
+  describe("the Inbox of one's own groups (team=mine, 1.0.56)", () => {
+    const mine = async (query: string, token: string) => ids(await admin("GET", `/conversations?${query}&team=mine`, undefined, 200, token)).sort();
+    const counted = (token: string) => admin("GET", "/conversations/counts?team=mine", undefined, 200, token);
+    /** In `teamId`'s queue on a site that does not ask which group (`direct`): as one moved there by a person. */
+    const waitingOn = async (site: string, teamId: string) => {
+      const { conv } = await waiting(site);
+      await sql`UPDATE conversations SET team_id = ${teamId} WHERE id = ${conv}`;
+      return conv;
+    };
+
+    // People of one test only: anyone who may answer and is online counts in the tests that follow.
+    const added: string[] = [];
+    const colleague = async (name: string) => {
+      const p = await person(tenantId, name, "agent");
+      added.push(p.id);
+      return p;
+    };
+
+    afterEach(async () => {
+      await removeTeams();
+      await sql`DELETE FROM console_users WHERE id = ANY(${added.splice(0)})`;
+    });
+
+    it("holds what one handles, whatever its group, in the list and in the counts", async () => {
+      const [tina, aldo] = [people.tributi, people.anagrafe];
+      const sport = await team("Sport", { memberIds: [tina.id] });
+      const culture = await team("Cultura", { memberIds: [aldo.id] });
+      const [own, other, theirs, bridged] = [await waiting("main", sport.id), await waiting("main", culture.id), await waiting("main", culture.id), await waiting("main", culture.id)].map((w) => w.conv);
+      // Waiting, another group's is that group's.
+      expect(await mine("handoff=waiting", tina.token)).toEqual([own]);
+      for (const conv of [own, other]) await admin("POST", `/conversations/${conv}/assign`, {}, 200, tina.token);
+      await admin("POST", `/conversations/${theirs}/assign`, {}, 200, aldo.token);
+      const hers = [own, other].sort();
+      expect(await mine("handoff=active&assignee=me", tina.token)).toEqual(hers);
+      expect(await mine("handoff=active", tina.token)).toEqual(hers);
+      expect(await counted(tina.token)).toMatchObject({ waiting: 0, mine: 2, active: 2 });
+      // An API key belongs to no group: the requests it handles, as a person's.
+      await admin("POST", `/conversations/${bridged}/assign`, { displayName: "Helpdesk" }, 200);
+      expect(await mine("handoff=active", adminKey)).toEqual([bridged]);
+      expect(await counted(adminKey)).toMatchObject({ mine: 1, active: 1 });
+    });
+
+    it("holds the requests of a group where nobody may answer, the same ones that alert everybody", async () => {
+      const [tina, aldo] = [people.tributi, people.anagrafe];
+      const left = await colleague("Ivo");
+      const elsewhere = await colleague("Sara");
+      const groups = {
+        sport: await team("Sport", { memberIds: [tina.id] }),
+        culture: await team("Cultura", { memberIds: [aldo.id] }),
+        empty: await team("Biblioteca"),
+        disabled: await team("Protocollo", { memberIds: [left.id] }),
+        limited: await team("Turismo", { memberIds: [elsewhere.id] }),
+      };
+      await sql`UPDATE console_users SET disabled = true WHERE id = ${left.id}`;
+      await admin("PATCH", `/users/${elsewhere.id}`, { widgetScope: [sites.direct] }, 200);
+      const conv = {
+        own: (await waiting("main", groups.sport.id)).conv,
+        general: (await waiting("main", null)).conv,
+        others: (await waiting("main", groups.culture.id)).conv,
+        empty: (await waiting("main", groups.empty.id)).conv,
+        disabled: (await waiting("main", groups.disabled.id)).conv,
+        // Its only member works on the other site: nobody there for this one, somebody for that.
+        notHere: (await waiting("main", groups.limited.id)).conv,
+        there: await waitingOn("direct", groups.limited.id),
+      };
+      await sql`UPDATE conversations SET handoff_at = now() - interval '50 hours' WHERE id = ${conv.empty}`;
+      const hers = [conv.own, conv.general, conv.empty, conv.disabled, conv.notHere].sort();
+      expect(await mine("handoff=waiting", tina.token)).toEqual(hers);
+      expect(await mine("handoff=waiting&stale=only", tina.token)).toEqual([conv.empty]);
+      expect(await counted(tina.token)).toMatchObject({ waiting: 5, unanswered: 1, waitingBySite: { [sites.main!]: 5 } });
+      // The alerts' rule, request by request: who is alerted about one finds it in the list.
+      const alerted: string[] = [];
+      for (const id of Object.values(conv)) if ((await alertRecipients(sql, await row(id))).includes(tina.id)) alerted.push(id);
+      expect(alerted.sort()).toEqual(hers);
+      // Taken by a colleague of another group, it stays among those of a group with nobody.
+      await admin("POST", `/conversations/${conv.empty}/assign`, {}, 200, aldo.token);
+      expect(await mine("handoff=active", tina.token)).toEqual([conv.empty]);
+      // One group alone is that group alone, as before.
+      expect(ids(await admin("GET", `/conversations?handoff=waiting&team=${groups.sport.id}`, undefined, 200, tina.token))).toEqual([conv.own]);
+      expect(ids(await admin("GET", "/conversations?handoff=waiting&team=none", undefined, 200, tina.token))).toEqual([conv.general]);
+    });
+
+    it("holds nothing of a site the person does not work on: neither what they handle there nor a group with nobody", async () => {
+      const limited = await colleague("Lia");
+      const sport = await team("Sport", { memberIds: [limited.id] });
+      const empty = await team("Biblioteca");
+      const here = (await waiting("main", empty.id)).conv;
+      const there = { taken: await waitingOn("direct", empty.id), nobody: await waitingOn("direct", empty.id), own: await waitingOn("direct", sport.id), general: (await waiting("direct")).conv };
+      // Taken while she worked on every site; now only on the first one.
+      await admin("POST", `/conversations/${there.taken}/assign`, {}, 200, limited.token);
+      expect(await mine("handoff=active&assignee=me", limited.token)).toEqual([there.taken]);
+      expect(await mine("handoff=waiting", limited.token)).toEqual([here, there.nobody, there.own, there.general].sort());
+      await admin("PATCH", `/users/${limited.id}`, { widgetScope: [sites.main] }, 200);
+      expect(await mine("handoff=waiting", limited.token)).toEqual([here]);
+      expect(await mine("handoff=active&assignee=me", limited.token)).toEqual([]);
+      expect(await mine("handoff=active", limited.token)).toEqual([]);
+      expect(await mine("handoff=waiting&widgetId=" + sites.direct, limited.token)).toEqual([]);
+      expect(await counted(limited.token)).toMatchObject({ waiting: 1, unanswered: 0, mine: 0, active: 0, waitingBySite: { [sites.main!]: 1 } });
+      // Every list, whatever the state of the request.
+      const all = await admin("GET", "/conversations?limit=200&team=mine", undefined, 200, limited.token);
+      expect(all.items.filter((i: { widgetId: string }) => i.widgetId !== sites.main)).toEqual([]);
+    });
   });
 
   it("each group's hours and members: a closed or absent group says so with its own contacts", async () => {
@@ -1186,7 +1294,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       // An older page saves a group without topics: they stay. An empty list takes them away.
       expect((await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", revision: 0 }, 200)).topics).toEqual(["TARI", "IMU"]);
       expect((await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", topics: [], revision: 1 }, 200)).topics).toEqual([]);
-      const wrong = await admin("POST", "/teams", { name: "Sportello", topics: ["informazioni", "sport"] }, 400);
+      const wrong = await admin("POST", "/teams", { name: "Sportello", topics: ["informazioni", "PAS", "sport"] }, 400);
       expect(wrong.error.details).toMatchObject({ reason: "team_topic", topics: ["informazioni"] });
       await admin("GET", "/teams?days=8", undefined, 400);
       expect((await config("main")).handoff.auto).toBe(true);

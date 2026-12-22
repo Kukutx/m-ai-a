@@ -62,8 +62,10 @@ export const consoleShape = {
    * at the top. In rem, as the page's content, so the page keeps at least 44rem beside the menu at any text size:
    * 1024 px at 100 % text, 1280 px at 125 %. A tablet held upright, or sideways with large text, gets the drawer.
    * The kit's CSS (the `side-menu:` variant) and its script (hooks/use-mobile.ts) both read it.
+   * Its measures are the classic console's (admin.css, look.css), so both consoles have one menu: `width`, `text` (the
+   * entries' size), `leading` (their line, and the account card's name) and `short`, the window's height (820 px at 100 % text) up to which the rows are closer (`short-menu:`).
    */
-  sidebar: { width: "16rem", widthIcon: "3rem", widthMobile: "18rem", breakpoint: "64rem" },
+  sidebar: { width: "15.5rem", widthIcon: "3rem", widthMobile: "18rem", breakpoint: "64rem", text: "0.8125rem", leading: "1.1375rem", short: "51.25rem" },
   /**
    * The page's content: at most `width`, and from a `wideFrom` screen at most `wideWidth`, so a wide screen is not left
    * empty on both sides. The classic console's rule (admin.css: 2400 px from 1600 px). The `wide-page:` variant and the

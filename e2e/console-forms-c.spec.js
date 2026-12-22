@@ -73,7 +73,7 @@ test("Operator hours: times in the 24-hour clock with midnight as 24:00, and the
   await expect(zone).toHaveJSProperty("tagName", "SELECT");
   await expect(zone).toHaveValue("Europe/Rome");
   expect(await zone.locator("option").count()).toBeGreaterThan(300);
-  await expect(zone.locator("option:checked")).toHaveText(/^Europe\/Rome \(UTC\+0[12]:00\)$/);
+  await expect(zone.locator("option:checked")).toHaveText(/^Europe\/Rome \(UTC\+[12]\)$/);
   await expect(zone).not.toHaveAccessibleDescription(/Europe\/Rome/);
   await zone.selectOption("America/New_York");
   // Midnight goes back as the server's 24:00, the time between quarters as it was.
@@ -258,7 +258,7 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
   }
 });
 
-test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, and its error details use the console's disclosure", async ({ page }) => {
+test("Knowledge: a row keeps every action on one line on a narrower screen, as icons, and its error details use the console's disclosure", async ({ page }) => {
   const made = [];
   try {
     const name = `Forms-c files ${Date.now()}`;
@@ -273,12 +273,12 @@ test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, a
     for (const width of [1024, 768]) {
       await page.setViewportSize({ width, height: 1024 });
       const actions = shownPage(page).locator("tr", { hasText: name }).locator("td.row");
-      // Only the main action (Edit, for one who may) and «⋯» show; the wide set is not shown, so Tab does not reach it.
-      await expect(actions.locator(".btn:visible")).toHaveCount(2);
-      await expect(actions.locator(".btn:visible").first()).toHaveText("Edit");
-      expect(await actions.locator(".row-wide").evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== "none").length), `${width} px`).toBe(0);
-      await actions.locator(".row-narrow").getByRole("button", { name: /^More actions/ }).click();
-      await expect(page.getByRole("menuitem")).toHaveText(["Documents", "Upload files", "Delete"]);
+      // In a narrow card (a tablet): the main action and Edit as icons named by their word (lib/ui.js rowAction,
+      // 1.0.56), «⋯» with Upload files and Delete.
+      await expect(actions.locator(".btn:visible")).toHaveCount(3);
+      for (const word of ["Documents", "Edit"]) await expect(actions.getByRole("button", { name: word, exact: true })).toBeVisible();
+      await actions.getByRole("button", { name: /^More actions/ }).click();
+      await expect(page.getByRole("menuitem")).toHaveText(["Upload files", "Delete"]);
       await page.keyboard.press("Escape");
       // One line.
       const tops = await actions.locator(".btn:visible").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
@@ -288,9 +288,16 @@ test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, a
     const brokenRow = shownPage(page).locator("tr", { hasText: broken });
     await expect(brokenRow.locator("details")).toHaveCount(1);
     await expect(brokenRow.locator("details.fm-more")).toHaveCount(1);
-    // In a wide card every action is a button again, Delete behind «⋯».
+    // On a large screen Upload files too is in the row, Delete behind «⋯».
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await expect(shownPage(page).locator("tr", { hasText: name }).locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Documents", "Upload files", "Edit"]);
+    const files = shownPage(page).locator("tr", { hasText: name });
+    await expect(files.locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Upload files", "Documents", "Edit"]);
+    // What only some rows have comes first, so the rest stands in one column down the list.
+    await expect(brokenRow.locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Sync", "Documents", "Edit"]);
+    for (const word of ["Documents", "Edit"]) {
+      const [a, b] = await Promise.all([files, brokenRow].map(async (row) => (await row.getByRole("button", { name: word, exact: true }).boundingBox()).x));
+      expect(Math.abs(a - b), word).toBeLessThanOrEqual(1);
+    }
   } finally {
     for (const id of made) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
   }
