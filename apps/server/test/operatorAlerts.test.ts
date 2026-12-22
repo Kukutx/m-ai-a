@@ -19,7 +19,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { streamAccess } from "../src/http/streamAccess.js";
 import { rotateSecrets, type RotationReport } from "../src/ops/rotateSecrets.js";
-import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, sealSubscription, type AlertDeps } from "../src/inbox/alerts.js";
+import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, sealSubscription, type AlertDeps, type BrowserSubscription } from "../src/inbox/alerts.js";
 import { generateVAPIDKeys } from "web-push";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring, sha256 } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
@@ -164,6 +164,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   /** What the push service of the test received, and the status it answers next. */
   const received: { path: string; headers: IncomingHttpHeaders; body: Buffer }[] = [];
   let answer = 201;
+  /** The seconds it asks to be left alone with that answer (Retry-After). */
+  let retryAfter: number | null = null;
   /** The ids the streams send for an event, and a position (lib/streamIds.ts). */
   const ids = streamIds(SECRET_KEY);
   const tok = (n: number) => ids.event(tenantId, n);
@@ -217,7 +219,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       r.on("data", (c: Buffer) => chunks.push(c));
       r.on("end", () => {
         received.push({ path: r.url ?? "", headers: r.headers, body: Buffer.concat(chunks) });
-        res.writeHead(answer).end();
+        if (r.url?.startsWith("/elsewhere/")) return res.writeHead(307, { location: "/followed" }).end();
+        res.writeHead(answer, retryAfter === null ? {} : { "retry-after": String(retryAfter) }).end();
       });
     });
     await new Promise<void>((ok) => pushService.listen(0, "127.0.0.1", ok));
@@ -375,6 +378,58 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
     expect(res.status).toBe(400);
     expect((await res.json()).error.details.reason).toBe("push_service");
+  });
+
+  it("refuses keys no push can be encrypted with, and one registered before costs nobody else the alert", async () => {
+    const anna = await person("anna31@shop.example", "agent");
+    const good = browser(`${pushUrl}/send/anna31`).subscription;
+    const point = Buffer.from(good.keys.p256dh, "base64url");
+    point[40]! ^= 1;
+    const offCurve = point.toString("base64url");
+    const put = (keys: BrowserSubscription["keys"]) => json(req("PUT", "/v1/admin/me/alerts/device", { token: anna.token, body: { subscription: { ...good, keys } } }), 400);
+    expect((await put({ ...good.keys, p256dh: offCurve })).error.details.reason).toBe("push_keys");
+    expect((await put({ ...good.keys, p256dh: "A".repeat(87) })).error.details.reason).toBe("push_keys");
+    expect((await put({ ...good.keys, auth: randomBytes(17).toString("base64url") })).error.details.reason).toBe("push_keys");
+    expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id}`).toHaveLength(0);
+
+    // Eight of one person, registered by a server that took them, all before a colleague's, at the same push service.
+    const keys = (await pushKeys(deps))!;
+    const bruno = await person("bruno31@shop.example", "agent");
+    for (let i = 0; i < 8; i++) {
+      const { token } = (await redeemLoginCode(sql, await createLoginCode(sql, bruno.id), 1, { ip: null, userAgent: null }))!;
+      const bad = { endpoint: `${pushUrl}/send/bruno31-${i}`, keys: { p256dh: offCurve, auth: good.keys.auth } };
+      await sql`INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription, language)
+        VALUES (${`opd_0000000000bad${i}`}, ${tenantId}, ${bruno.id}, ${sha256(token)}, ${sha256(bad.endpoint)}, ${sealSubscription(deps.key, bad, keys)}, 'it')`;
+    }
+    await register(anna.token, good);
+    received.length = 0;
+    const r = await request();
+    expect(await runAlerts()).toBe(1);
+    expect(received.map((x) => x.path)).toEqual(["/send/anna31"]);
+    // Nothing can ever reach them: forgotten.
+    expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${bruno.id}`).toHaveLength(0);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("neither addresses that fail at once nor others that answer nothing make a push service count as silent for a colleague", async () => {
+    const keys = (await pushKeys(deps))!;
+    const at = (host: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `opd_${host}_${i}`, subscription: sealSubscription(deps.key, browser(`https://${host}/${i}`).subscription, keys), language: "it" }));
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      const { hostname, pathname } = new URL(sub.endpoint);
+      to.push(hostname);
+      // The first eight fail at once; an address of the same browser's service that does not exist answers nothing.
+      return hostname.startsWith("none") ? 0 : hostname.startsWith("mixed") && Number(pathname.slice(1)) < 8 ? -1 : 201;
+    };
+    const devices = [...at("none.notify.windows.com", 8), ...at("mixed.push.example", 9), ...at("par02.notify.windows.com", 1)];
+    expect(await pushToDevices({ ...deps, send, services: new Map() }, keys, devices, (l) => alertPayload("test", l, ""))).toBe(2);
+    expect(to.filter((h) => h === "par02.notify.windows.com")).toHaveLength(1);
+    // For real: eight addresses at the good service that lead elsewhere, which is not followed.
+    const local = Array.from({ length: 9 }, (_, i) => ({ id: `opd_led_${i}`, subscription: sealSubscription(deps.key, browser(`${pushUrl}/${i < 8 ? "elsewhere" : "send"}/${i}`).subscription, keys), language: "it" }));
+    received.length = 0;
+    expect(await pushToDevices({ ...deps, services: new Map() }, keys, local, (l) => alertPayload("test", l, ""))).toBe(1);
+    expect(received.map((x) => x.path).sort()).toEqual([...Array.from({ length: 8 }, (_, i) => `/elsewhere/${i}`), "/send/8"]);
   });
 
   it("pushes a new request to the computers of those who may answer it, encrypted, signed and without the visitor's words", async () => {
@@ -537,6 +592,109 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     for (const { ms, after } of given) expect(ms).toBeLessThanOrEqual(Math.max(1, 3500 - after));
   });
 
+  /** The jobs of the alerts queued so far, in order, each claimed as the queue's worker claims it. */
+  const claimAll = async () =>
+    (
+      await sql<{ id: string; tenant_id: string; payload: Record<string, unknown>; attempts: number }[]>`
+        UPDATE jobs SET status = 'running', attempts = attempts + 1 WHERE type = 'operator_alert' AND status = 'queued' RETURNING id, tenant_id, payload, attempts`
+    ).sort((a, b) => a.id.localeCompare(b.id));
+  const until = async (what: () => boolean | Promise<boolean>, ms = 10_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((ok) => setTimeout(ok, 25))) if (await what()) return true;
+    return false;
+  };
+
+  it("a push service that hangs delays the next alerts to the others by a second at most, and still gets each of them", async () => {
+    const [anna, bruno] = [await person("anna32@shop.example", "agent"), await person("bruno32@shop.example", "agent")];
+    await register(anna.token, browser("http://hangs.example:81/anna32").subscription);
+    await register(bruno.token, browser("http://good.example:81/bruno32").subscription);
+    const requests = [];
+    for (let i = 0; i < 5; i++) requests.push(await request());
+    const jobs = await claimAll();
+    expect(jobs).toHaveLength(5);
+    const started = Date.now();
+    const told: number[] = [];
+    const hung: (() => void)[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      if (new URL(sub.endpoint).hostname === "good.example") return told.push(Date.now() - started), 201;
+      return new Promise((ok) => hung.push(() => ok(0)));
+    };
+    const services = new Map();
+    // One job at a time, as the worker runs them.
+    for (const job of jobs) await deliverOperatorAlert({ ...deps, send, services }, job);
+    expect(told).toHaveLength(5);
+    expect(Math.max(...told)).toBeLessThan(2000);
+    expect(await until(() => hung.length === 5)).toBe(true);
+    // What each job let go on is noted in its row: another attempt would pass over both computers.
+    const noted = await sql<{ told: string[] }[]>`SELECT payload->'told' AS told FROM jobs WHERE id = ANY(${jobs.map((j) => j.id)})`;
+    expect(noted.map((x) => x.told.length)).toEqual([2, 2, 2, 2, 2]);
+    hung.forEach((end) => end());
+    expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id} AND failures = 5`).length === 1)).toBe(true);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("a slow push service tells all its computers, also after the alert's job has ended", async () => {
+    for (let i = 0; i < 12; i++) await register((await person(`p${i}x33@shop.example`, "agent")).token, browser(`http://slow.example:81/${i}`).subscription);
+    const r = await request();
+    const [job] = await claimAll();
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      to.push(new URL(sub.endpoint).pathname);
+      await new Promise((ok) => setTimeout(ok, 1400));
+      return 201;
+    };
+    const started = Date.now();
+    await deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
+    expect(Date.now() - started).toBeLessThan(1400);
+    await sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${job!.id}`;
+    expect(to).toHaveLength(8);
+    expect(await until(() => to.length === 12)).toBe(true);
+    expect(new Set(to).size).toBe(12);
+    expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 12)).toBe(true);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("leaves a computer alone while its push service asks for it, then sends it what it did not take; that never counts as a failure", async () => {
+    const [anna, bruno] = [await person("anna34@shop.example", "agent"), await person("bruno34@shop.example", "agent")];
+    await register(anna.token, browser(`${pushUrl}/send/anna34`).subscription);
+    const requests = [await request(), await request()];
+    const jobs = await claimAll();
+    const services = new Map();
+    received.length = 0;
+    answer = 429;
+    retryAfter = 2;
+    const at = Date.now();
+    try {
+      await deliverOperatorAlert({ ...deps, services }, jobs[0]!);
+      expect(received).toHaveLength(1);
+      answer = 201;
+      // The next alert waits for it too, and tells a colleague at the same service meanwhile.
+      await register(bruno.token, browser(`${pushUrl}/send/bruno34`).subscription);
+      await deliverOperatorAlert({ ...deps, services }, jobs[1]!);
+      expect(await until(() => received.length === 2)).toBe(true);
+      expect(received[1]!.path).toBe("/send/bruno34");
+      expect(Date.now() - at).toBeLessThan(1900);
+      expect(await until(() => received.length > 2)).toBe(true);
+      expect(Date.now() - at).toBeGreaterThanOrEqual(1900);
+      expect(await until(() => received.length === 4)).toBe(true);
+      expect(new Set(received.filter((x) => x.path === "/send/anna34").map((x) => x.headers.topic)).size).toBe(2);
+      // Refused so again and again, without saying for how long: the computer stays, with no failure counted.
+      answer = 429;
+      retryAfter = null;
+      const keys = (await pushKeys(deps))!;
+      const devices = await liveDevices(sql, tenantId, [anna.id], 60);
+      expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 2)).toBe(true);
+      for (let i = 0; i < 11; i++) expect(await pushToDevices({ ...deps, services: new Map() }, keys, devices, (l) => alertPayload("test", l, ""))).toBe(0);
+      expect(await sql`SELECT failures FROM operator_push_devices WHERE user_id = ${anna.id}`).toEqual([{ failures: 0 }]);
+    } finally {
+      answer = 201;
+      retryAfter = null;
+    }
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("a job that runs again after the database failed tells the computers left, and none twice", async () => {
     const people = [];
     for (let i = 0; i < 10; i++) {
@@ -696,6 +854,60 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       expect(await json(req("GET", "/v1/admin/me/alerts", { token: bruno.token }), 200)).toMatchObject({ push: true, publicKey: after.publicKey, device: false });
       expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: bruno.token }), 200)).toEqual({ sent: false, reason: "no_device" });
       expect(await register(bruno.token, browser(`${pushUrl}/send/bruno12`).subscription)).toMatchObject({ device: true });
+    });
+
+    it("two servers starting together with a pair they cannot read end on the same new one", async () => {
+      await sql`UPDATE instance_settings SET value = jsonb_set(value, '{privateKey}', '"unreadable"') WHERE key = 'web-push'`;
+      // Another transaction holds the pair until both have found it unreadable and wait for it.
+      let release!: () => void;
+      let holds!: () => void;
+      const held = new Promise<void>((ok) => (holds = ok));
+      const other = sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM instance_settings WHERE key = 'web-push' FOR UPDATE`;
+        holds();
+        await new Promise<void>((ok) => (release = ok));
+      });
+      await held;
+      const both = Promise.all([pushKeys(deps, { make: true }), pushKeys(deps, { make: true })]);
+      try {
+        expect(await until(async () => Number((await sql`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.count) >= 2)).toBe(true);
+      } finally {
+        release();
+        await other;
+      }
+      const [a, b] = await both;
+      const now = await kept();
+      expect([a!.publicKey, b!.publicKey]).toEqual([now.publicKey, now.publicKey]);
+      expect(now.earlier).toEqual([{ publicKey: first.publicKey, privateKey: "unreadable" }]);
+    });
+
+    it("a server that cannot read the pair in use fails the alert's job and says what to set, instead of ending as if it had sent it", async () => {
+      const anna = await person("anna43@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna43`).subscription);
+      const r = await request();
+      const [job] = await claimAll();
+      const blind = { ...deps, key: next };
+      received.length = 0;
+      await expect(deliverOperatorAlert(blind, job!)).rejects.toThrow(/SECRET_KEY/);
+      expect(logged.join("").match(/operator alerts not sent: this server's SECRET_KEY.*SECRET_KEY_PREVIOUS/g)).toHaveLength(1);
+      expect(logged.join("")).not.toContain((await kept()).privateKey);
+      expect(received).toEqual([]);
+      // Nothing to fail for: alerts switched off, two halves that do not match, no pair made yet.
+      logged.length = 0;
+      expect(await deliverOperatorAlert({ ...blind, cfg: { ...deps.cfg, WEB_PUSH: false } }, job!)).toBe(0);
+      const other = createECDH("prime256v1");
+      other.generateKeys();
+      const halves = { WEB_PUSH_PUBLIC_KEY: (await kept()).publicKey, WEB_PUSH_PRIVATE_KEY: other.getPrivateKey("base64url") };
+      expect(await deliverOperatorAlert({ ...blind, cfg: { ...deps.cfg, ...halves } }, job!)).toBe(0);
+      await sql`UPDATE instance_settings SET key = 'web-push-aside' WHERE key = 'web-push'`;
+      expect(await deliverOperatorAlert(blind, job!)).toBe(0);
+      await sql`UPDATE instance_settings SET key = 'web-push' WHERE key = 'web-push-aside'`;
+      expect(logged.join("")).not.toMatch(/this server's SECRET_KEY/);
+      // A server that can read it still sends it; once the request has ended, one that cannot closes the job quietly.
+      expect(await deliverOperatorAlert(deps, job!)).toBe(1);
+      await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+      expect(await deliverOperatorAlert(blind, job!)).toBe(0);
+      await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
     });
 
     it("encrypts the computers' addresses and the kept pairs again, leaving what no key reads", async () => {

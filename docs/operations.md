@@ -473,7 +473,9 @@ verification**; a person who also used passkeys signs in with one.
 Operators' notifications need nothing entered: the server uses another key
 pair, says so once in the log, and each computer registers again when its
 person next opens the console there. Until then it gets none, unless the old
-key is in `SECRET_KEY_PREVIOUS`, which reaches every computer again.
+key is in `SECRET_KEY_PREVIOUS`, which reaches every computer again. If the
+server went back to 1.0.55 after that and was then upgraded again, a computer
+registered in between gets none until its person opens the console there.
 
 The server says which ones: at start the log has one warning per secret
 (`a saved secret cannot be read`, with its kind in `secret`, its `id` and

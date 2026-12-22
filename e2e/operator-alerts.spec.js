@@ -3,8 +3,10 @@
 // handles, with the channel's name and nothing the person wrote: also where push is registered, so an alert never
 // depends on the push service alone, and with the tag the worker's push uses, so the two make one notification. The
 // worker shows a push when no console tab is in front. A test says whether it reached the computer. A click goes to the
-// open tab of the person the alert is for. When the sign-in ends, «Sign in again» closed with Esc stays closed until the
-// person does something, and signing in again resumes the live updates and this computer's alerts without a reload.
+// open tab of the person the alert is for, and leaves a reply being written to that very request alone. When the sign-in
+// ends, «Sign in again» never cuts into what is being written, closed with Esc it stays closed until the person asks for
+// something, and signing in again opens what they asked for and resumes the live updates and this computer's alerts
+// without a reload.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -42,10 +44,10 @@ async function prepare(page, { push = "none" } = {}) {
     if (push === "none") delete window.PushManager;
     if (push === "fake" && window.PushManager) {
       let sub = null;
-      const make = (key, endpoint = "https://fcm.googleapis.com/fcm/send/e2e-alerts") => ({
+      const make = (key, endpoint = "https://push.invalid/e2e-alerts") => ({
         endpoint,
         options: { applicationServerKey: key.buffer },
-        toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: `B${"A".repeat(86)}`, auth: "A".repeat(22) } }),
+        toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", auth: "A".repeat(22) } }),
         unsubscribe: async () => ((sub = null), true),
       });
       PushManager.prototype.getSubscription = async () => sub;
@@ -291,7 +293,7 @@ test("a subscription the browser replaced is registered again at once, though th
   const dialog = await turnOn(page);
   await expect(dialog.getByText("They come also with the console closed, while you stay signed in here.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).first().click();
-  const renewed = "https://fcm.googleapis.com/fcm/send/e2e-alerts-renewed";
+  const renewed = "https://push.invalid/e2e-alerts-renewed";
   const sent = [];
   page.on("request", (r) => r.method() === "PUT" && r.url().includes("/me/alerts/device") && sent.push(r.postDataJSON()?.subscription?.endpoint));
   // The browser replaces it, and the alerts' worker tells the console's open tabs (its «pushsubscriptionchange»).
@@ -475,7 +477,64 @@ async function withPassword(request, baseURL) {
   return { id, email, code };
 }
 
-test("Sign in again closed with Esc stays closed while the Inbox refreshes; once signed in again the open request goes on live with the reply being written, without a reload, and so do this computer's alerts", async ({ page, context, request, baseURL }) => {
+/** Signs in with the password and a code, on the sign-in page or in «Sign in again». */
+async function passwordAndCode(form, p) {
+  const password = form.locator('input[autocomplete="current-password"]');
+  await password.fill(PW);
+  await form.locator("form.signin-form button[type=submit]").click();
+  await form.locator('input[autocomplete="one-time-code"]').fill(await p.code());
+  await form.locator("form button[type=submit]:visible").click();
+}
+/** Signed in on the sign-in page, with the notifications of this computer on. */
+async function start(page, p) {
+  await page.goto("/admin/");
+  await page.locator(".login input[type=email]").first().fill(p.email);
+  await passwordAndCode(page.locator(".login"), p);
+  await expect(title(page)).toBeVisible();
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+}
+/** A visitor's request in the waiting list, opened by the person who takes it over. */
+async function takenOver(page) {
+  const v = await visitor(page);
+  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${v.id}`);
+  const hash = `#/inbox?tab=waiting&c=${v.id}`;
+  await page.goto(`/admin/${hash}`);
+  const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
+  await shown.locator(".ib-actions").getByRole("button", { name: "Take over" }).click();
+  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Resolve");
+  return { v, hash, shown, reply: shown.locator(".ib-input") };
+}
+
+test("the sign-in ending while a reply is being written does not cut into it: «Sign in again» waits for a pause, and takes none of it", async ({ page }) => {
+  test.setTimeout(120_000);
+  allowConsoleError(page, /status of 401/);
+  await prepare(page);
+  const id = await signInAs(page, "agent");
+  const { v, reply } = await takenOver(page);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  await reply.click();
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
+  // The visitor writes: the page reads the request again, is refused, and goes on reading every 2.5 s.
+  const refused = page.waitForResponse((r) => r.url().includes(`/v1/admin/conversations/${v.id}`) && r.status() === 401, { timeout: 30_000 });
+  expect(await writes(page, v, "C'è qualcuno?")).toBe(201);
+  const text = "Buongiorno, la carta d'identità si rinnova allo sportello anagrafe, ogni mattina dalle nove a mezzogiorno. ";
+  await reply.pressSequentially(text, { delay: 130 });
+  await refused;
+  await expect(reply).toHaveValue(text);
+  await expect(again).toHaveCount(0);
+  // A pause: it asks now, and what is typed on goes nowhere, least of all into the key.
+  await expect(again).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.type("Porti una foto");
+  await expect(again.locator("input").first()).toHaveValue("");
+  // Closed, the person goes on writing where they were.
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+  await expect(reply).toBeFocused();
+  await page.keyboard.type("Porti una foto.");
+  await expect(reply).toHaveValue(`${text}Porti una foto.`);
+});
+
+test("a click on a notification leaves a reply to that very request alone; with the sign-in ended, it opens its request once signed in again", async ({ page, context, request, baseURL }) => {
   test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);
   await clearSignInLimits();
@@ -483,30 +542,71 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   await prepare(page, { push: "fake" });
   await page.addInitScript(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
   const p = await withPassword(request, baseURL);
-  await page.goto("/admin/");
-  await page.locator(".login input[type=email]").first().fill(p.email);
-  await page.locator('.login input[autocomplete="current-password"]').fill(PW);
-  await page.locator(".login form.signin-form button[type=submit]").click();
-  await page.locator('input[autocomplete="one-time-code"]').fill(await p.code());
-  await page.locator(".login form button[type=submit]:visible").click();
-  await expect(title(page)).toBeVisible();
-  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  await start(page, p);
+  const other = await visitor(page);
+  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${other.id}`);
+  const { v, hash, shown, reply } = await takenOver(page);
+  const worker = context.serviceWorkers().find((w) => w.url().endsWith("/admin/alerts/sw.js"));
+  /** What the browser's worker tells the tab it chose, after a click on the notification of `conversation`. */
+  const clicked = (conversation, view) =>
+    worker.evaluate(async (hash) => {
+      for (const tab of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) tab.postMessage({ type: "m-ai-a-open", hash });
+    }, `#/inbox?tab=${view}&c=${conversation}`);
+
+  // Opened from another list than the notification's: the reply stays, nothing is asked.
+  const text = "Sto controllando";
+  await reply.fill(text);
+  await clicked(v.id, "mine");
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe(hash);
+  await expect(reply).toHaveValue(text);
+  // Another request: asked first, as any other way out.
+  await clicked(other.id, "waiting");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(reply).toHaveValue(text);
+
+  // The sign-in ends, the dialog is closed with Esc; a click on the other request's notification asks again, and opens it
+  // once signed in.
+  await reply.fill("");
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(again).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+  await clicked(other.id, "waiting");
+  await expect(again).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(hash);
+  // Another click while it asks: the dialog stays, for the request asked last.
+  await clicked(v.id, "waiting");
+  await clicked(other.id, "waiting");
+  await expect(again).toBeVisible();
+  await passwordAndCode(again, p);
+  await expect(again).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`c=${other.id}$`));
+  await expect(page.locator(`section.page:not(.pending)[data-route$="c=${other.id}"] .ib-thread`)).toBeVisible();
+  await expect(shown).toHaveCount(0);
+});
+
+test("Sign in again closed with Esc stays closed while the person writes and the Inbox refreshes, and comes back when they send; signed in again, the reply goes once and the open request goes on live, without a reload, and so do this computer's alerts", async ({ page, context, request, baseURL }) => {
+  test.setTimeout(240_000);
+  allowConsoleError(page, /status of 401/);
+  await clearSignInLimits();
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  await prepare(page, { push: "fake" });
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+  const p = await withPassword(request, baseURL);
+  await start(page, p);
   /** This person's computers, each with the sign-in it is registered with. */
   const devices = () => withTestDatabase((sql) => sql`SELECT encode(session_hash, 'hex') AS session FROM operator_push_devices WHERE user_id = ${p.id}`);
   const before = await devices();
   expect(before).toHaveLength(1);
 
   // A request they handle, open in the Inbox, with a reply being written.
-  const v = await visitor(page);
-  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${v.id}`);
+  const { v, shown, reply } = await takenOver(page);
   const stream = (r) => r.url().endsWith(`/v1/admin/conversations/${v.id}/events`) && r.status() === 200;
-  const hash = `#/inbox?tab=waiting&c=${v.id}`;
-  await page.goto(`/admin/${hash}`);
-  const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
-  await shown.locator(".ib-actions").getByRole("button", { name: "Take over" }).click();
-  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Resolve");
   const draft = "Sto controllando, un attimo";
-  await shown.locator(".ib-input").fill(draft);
+  await reply.fill(draft);
   await page.evaluate(() => {
     window.__sameLoad = true;
     window.__asked = 0;
@@ -516,7 +616,8 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   });
 
   // The sign-in ends: the Inbox's own refresh asks to sign in again, once. After Esc it does not come back by itself,
-  // through the list's refreshes (8 s) and the open request's (2.5 s without its stream).
+  // through the list's refreshes (8 s) and the open request's (2.5 s without its stream), whatever the person clicks and
+  // types meanwhile.
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible({ timeout: 30_000 });
@@ -527,27 +628,40 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   const refused = page.waitForResponse((r) => r.url().endsWith(`/v1/admin/conversations/${v.id}/events`) && r.status() === 401, { timeout: 15_000 });
   expect(await writes(page, v, "C'è qualcuno?")).toBe(201);
   await refused;
-  await page.waitForTimeout(20_000);
+  let reads = 0;
+  page.on("response", (r) => r.status() === 401 && r.request().method() === "GET" && r.url().includes(`/v1/admin/conversations/${v.id}`) && reads++);
+  await shown.locator(".ib-thread").click();
+  await reply.click();
+  await page.keyboard.press("End");
+  const more = ", le rispondo subito: lo sportello è aperto domani mattina dalle nove. Porti con sé la carta d'identità, una foto e il codice fiscale; se manca qualcosa, passi comunque, la aiutiamo noi. ".repeat(2);
+  const typing = Date.now();
+  await reply.pressSequentially(more, { delay: Math.ceil(60_000 / more.length) });
+  expect(Date.now() - typing).toBeGreaterThan(55_000);
+  expect(reads).toBeGreaterThan(10);
   expect(await page.evaluate(() => window.__asked)).toBe(1);
+  await expect(reply).toHaveValue(draft + more);
   await expect(shown.locator(".ib-thread")).toBeVisible();
 
-  // The person does something in the page: it asks again. Signed in, the page is not drawn anew, for the reply in it, and
-  // the request open goes on live, with what was written meanwhile.
-  await shown.locator(".ib-thread").click();
-  await expect(again).toBeVisible({ timeout: 15_000 });
-  await again.locator('input[autocomplete="current-password"]').fill(PW);
-  await again.locator("form.signin-form button[type=submit]").click();
-  await again.locator('input[autocomplete="one-time-code"]').fill(await p.code());
-  const resumed = page.waitForResponse(stream, { timeout: 15_000 });
-  await again.locator("button[type=submit]:visible").click();
+  // They send: it asks again, ready for the password. Signed in, the page is not drawn anew, for the reply in it, and the
+  // request open goes on live, with what was written meanwhile.
+  await shown.locator(".ib-composer").getByRole("button", { name: "Send", exact: true }).click();
+  await expect(again).toBeVisible();
+  await expect(again.locator('input[autocomplete="current-password"]')).toBeFocused();
+  const resumed = page.waitForResponse(stream, { timeout: 60_000 });
+  await passwordAndCode(again, p);
   await expect(again).toHaveCount(0);
   await resumed;
   await expect(shown.locator(".ib-thread .ib-msg.visitor", { hasText: "C'è qualcuno?" })).toBeVisible({ timeout: 2000 });
+  // The reply is still there, sent with one more click, once.
+  await expect(reply).toHaveValue(draft + more);
+  await shown.locator(".ib-composer").getByRole("button", { name: "Send", exact: true }).click();
+  await expect(reply).toHaveValue("");
+  await expect(shown.locator(".ib-thread .ib-msg", { hasText: draft })).toHaveCount(1);
+  expect(await withTestDatabase((sql) => sql`SELECT content FROM messages WHERE conversation_id = ${v.id} AND content LIKE ${`${draft}%`}`)).toHaveLength(1);
   // Handed to a key first (a helpdesk's: it has no computer, so no alert leaves this test's server).
   expect((await request.post(`/v1/admin/conversations/${v.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Giulia", force: true } })).status()).toBe(200);
   expect(await writes(page, v, "Sono ancora qui")).toBe(201);
   await expect(page.locator("main > section.page:not(.pending) .ib-thread .ib-msg.visitor", { hasText: "Sono ancora qui" })).toBeVisible({ timeout: 2000 });
-  await expect(shown.locator(".ib-input")).toHaveValue(draft);
   expect(await page.evaluate(() => window.__sameLoad)).toBe(true);
   // This computer's alerts went with the sign-in before, and are registered with the new one.
   await expect.poll(async () => (await devices()).length, { timeout: 10_000 }).toBe(1);
