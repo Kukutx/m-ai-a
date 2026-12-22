@@ -22,6 +22,9 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
   const built: Services[] = [];
   let app: ReturnType<typeof createApp>;
   let platformApp: ReturnType<typeof createApp>;
+  /** PLATFORM_API decides over the token (1.0.55): off with a token set, on with none. */
+  let apiOffWithToken: ReturnType<typeof createApp>;
+  let apiOnWithoutToken: ReturnType<typeof createApp>;
 
   const services = (extra: Record<string, string> = {}) => {
     const cfg = loadConfig({ SECRET_KEY: SECRET, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", ...extra });
@@ -47,6 +50,8 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     await migrate(sql);
     app = services();
     platformApp = services({ PLATFORM_ADMIN_TOKEN: "platform-token-0123456789-abcdefghijklmnop" });
+    apiOffWithToken = services({ PLATFORM_API: "off", PLATFORM_ADMIN_TOKEN: "platform-token-0123456789-abcdefghijklmnop" });
+    apiOnWithoutToken = services({ PLATFORM_API: "on" });
   });
 
   afterAll(async () => {
@@ -84,6 +89,10 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     const key = await keyFor(only);
     expect(await me(key)).toMatchObject({ tenantNameFromSetup: true });
     expect(await me(key, platformApp)).toMatchObject({ tenantNameFromSetup: false });
+    // Whether the platform API is on is PLATFORM_API's to say, the token only when it is unset: off with a token set,
+    // the name is left out as with no platform API; on with no token (operators only), it may be a name of its own.
+    expect(await me(key, apiOffWithToken)).toMatchObject({ tenantNameFromSetup: true });
+    expect(await me(key, apiOnWithoutToken)).toMatchObject({ tenantNameFromSetup: false });
     // A second organization: no guess.
     await createTenant(sql, "Comune");
     expect(await me(key)).toMatchObject({ tenantNameFromSetup: false });

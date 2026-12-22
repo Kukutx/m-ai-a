@@ -24,6 +24,7 @@ import { recordAudit } from "../lib/audit.js";
 import { inBackground } from "../lib/background.js";
 import { conflictBecause } from "../lib/errors.js";
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
+import { platformApiOn } from "../platform/organization.js";
 import { trySend } from "../lib/mail.js";
 import { mailText } from "./mailTexts.js";
 
@@ -134,7 +135,7 @@ export async function passwordsTurnedOff(s: Services, tenantId: string, route: s
     WHERE u.tenant_id = ${tenantId} AND u.role = 'owner' AND NOT u.disabled`;
   const at = new Date();
   inBackground(s.log, "passwords-off notice", async () => {
-    const organisation = owners[0] ? await organizationForPeople(s.sql, { id: tenantId, name: owners[0].name }, !!s.cfg.PLATFORM_ADMIN_TOKEN) : "";
+    const organisation = owners[0] ? await organizationForPeople(s.sql, { id: tenantId, name: owners[0].name }, platformApiOn(s.cfg)) : "";
     for (const o of owners) await trySend(s.mailer, s.log, "passwords-off", { to: o.email, ...mailText({ kind: "passwords-off", organisation, at }) });
   });
 }

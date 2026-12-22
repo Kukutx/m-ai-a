@@ -22,6 +22,7 @@ import { readBrand } from "../lib/brand.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../lib/errors.js";
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
+import { platformApiOn } from "../platform/organization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
 import { readSecret } from "../lib/storedSecrets.js";
@@ -316,7 +317,7 @@ export class SecondFactors {
 
   /** The organization as e-mails and authenticator apps name it (organizationForPeople). */
   private organization(account: AccountRow): Promise<string> {
-    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, !!this.s.cfg.PLATFORM_ADMIN_TOKEN);
+    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, platformApiOn(this.s.cfg));
   }
 
   /** A new authenticator secret kept apart until a code confirms it; returns what the setup screen shows. */
