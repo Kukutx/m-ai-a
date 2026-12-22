@@ -413,8 +413,15 @@ export class Human {
                 return said === null ? x : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said];
               }),
         key,
-        // At the limit: the office's contacts after the text; after a move, as movedNotice says.
-        !joined && ended === "expired" ? { contacts: true } : moved && movedNotice(t, moved)[1],
+        // At the limit: the office's contacts after the text; after a move, as movedNotice says. Closed by the team: marked
+        // so (views/end.ts), not by its words.
+        !joined && ended === "expired"
+          ? { contacts: true }
+          : moved
+            ? movedNotice(t, moved)[1]
+            : !joined && ended === "resolved" && (!!key || !this.d.view.pausedOnScreen())
+              ? { resolved: true }
+              : undefined,
       );
     }
   }

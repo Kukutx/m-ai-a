@@ -40,6 +40,12 @@ export default {
     lawStep: "Branje predpisa",
     lawNotRead: "Veljavnega besedila predpisa, na katerem je temeljil del odgovora, nisem mogel prebrati, zato sem ta del izpustil.",
     lawNotReadLink: "Člen je na voljo tukaj: {link}",
+    listTotals: {
+      title: "Seznami spletnega mesta",
+      intro: "Koliko vnosov ima zdaj vsak seznam spletnega mesta, šteto med objavljenimi vnosi:",
+      current: "od tega {count} v teku ali načrtovanih od danes naprej",
+      atLeast: "vsaj {count}",
+    },
     quotesModeNotice: "Trenutno odgovarjam z navajanjem strani spletnega mesta, brez povzemanja.",
     handoffCard: {
       question: "Bi se želeli pogovoriti z operaterjem?",

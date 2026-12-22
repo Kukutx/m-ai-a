@@ -37,6 +37,7 @@ export default {
   searchOne: "1 rezultat",
   contactEmailInvalid: "Verificați adresa de e-mail.",
   contactPhoneInvalid: "Verificați numărul de telefon.",
+  disclaimerShort: "Răspunsuri IA: verificați-le",
   retry: "Încercați din nou",
   thinking: "Pregătesc răspunsul…",
   searching: "Caut în surse…",
