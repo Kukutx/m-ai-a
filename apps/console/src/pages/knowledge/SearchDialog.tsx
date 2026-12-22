@@ -46,7 +46,9 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
 
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
+      {/* The whole screen on a phone, as the source window: the question's example whole at large text, and the
+          passages found below it with the width they need. */}
+      <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("Test search")}</DialogTitle>
           <DialogDescription>
