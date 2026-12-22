@@ -271,6 +271,10 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(await host(["due", "--claim", "--now", "2026-12-25T01:00:00Z"], { now: "2026-12-25T01:00:00Z" })).toBe(3);
     expect(printed.at(-1)).toBe("not due: already_tried");
     expect(sent).toHaveLength(0);
+    // A dry run two and a half hours on changes nothing and e-mails nobody.
+    expect(await host(["due", "--now", "2026-12-25T02:30:00Z"], { now: "2026-12-25T02:30:00Z" })).toBe(3);
+    expect(sent).toHaveLength(0);
+    expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: later, outcome: "running" });
     // Two and a half hours on (03:30 in Rome, in the window): interrupted, e-mailed once, and claimed again.
     expect(await host(["due", "--claim", "--now", "2026-12-25T02:30:00Z"], { now: "2026-12-25T02:30:00Z" })).toBe(0);
     expect(printed.at(-1)).toBe(`version=${later}`);

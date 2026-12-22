@@ -330,8 +330,9 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
     // The real clock, not --now: the console tells whether a script asks at all.
     const real = d.now ?? new Date();
     await noteHostAsked(d.sql, real);
-    // A run that never told its outcome: the owners and admins hear of it, and the version is tried again.
-    const stale = await closeStaleNightRun(d.sql, real);
+    // A run that never told its outcome: the owners and admins hear of it, and the version is tried again. Not on a
+    // dry run, which changes nothing (Settings shows such a run as interrupted all the same).
+    const stale = o.claim ? await closeStaleNightRun(d.sql, real) : null;
     if (stale) await mailNightOutcome(d.sql, d.mailer, d.log, stale, d.version);
     const decision = nightDue({
       allowed: d.allowed,
