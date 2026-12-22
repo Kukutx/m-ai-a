@@ -85,8 +85,10 @@ function texts(o: WidgetOptions, base: Strings, lang: string, chosen = false): {
   const own = o.strings;
   if (!own) return { t: base, lang, aiLang: lang };
   const t = { ...base };
-  // The AI notice stays the widget's own (it must not be renamed or blanked).
-  for (const [k, v] of Object.entries(own)) if (k in t && k !== "aiTag" && k !== "aiAssistant" && typeof v === "string" && v.trim()) (t as unknown as Record<string, string>)[k] = v.slice(0, 500);
+  // The page's own AI notice shows as written: no short line before it, unless the page gives one too (ai-notice.ts).
+  if (own.disclaimerDefault) t.disclaimerShort = "";
+  // The AI tag stays the widget's own (it must not be renamed or blanked): aiTag, aiAssistant.
+  for (const [k, v] of Object.entries(own)) if (k in t && !/^ai/.test(k) && typeof v === "string" && v.trim()) (t as unknown as Record<string, string>)[k] = v.slice(0, 500);
   const asked = o.locale?.toLowerCase().split(/[-_]/)[0];
   return { t, lang: !chosen && asked && /^[a-z]{2,3}$/.test(asked) ? asked : lang, aiLang: lang };
 }
@@ -1041,7 +1043,7 @@ class App {
     // A headset: a lone figure reads as a personal area or a sign-in on many sites.
     this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.headset, hidden: true });
     // "More" menu: new conversation, history and the language, so the title keeps its room.
-    const item = (html: string, hidden = false) => h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html, hidden }, h("span"));
+    const item = (html: string, hidden?: boolean) => h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html, hidden }, h("span"));
     this.newBtn = item(I.compose);
     this.historyBtn = item(I.history);
     this.keepBtn = h(
@@ -1710,12 +1712,18 @@ class App {
               t.handoffRequested
             : t.handoffWaiting
           : null;
-    const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
+    const theme = env.cfg?.theme;
+    const text = main ? (status ?? theme?.subtitle?.trim() ?? "") : "";
     // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
-    // name (drawn by styles/panel.ts); what is read out is its meaning (aiDesc), with the tag as without it.
+    // name (drawn by styles/panel.ts), but not while a person answers; its meaning on hover, as on the answers' tag. What
+    // is read out is that meaning (aiDesc), with the tag as without it.
     const name = this.titleText;
-    if (main && env.cfg?.theme.aiNotice === "off") name.dataset.ai = env.t.aiTag;
+    const tag = main && human.mode !== "human" && theme?.aiNotice === "off";
+    if (tag) name.dataset.ai = env.t.aiTag;
     else delete name.dataset.ai;
+    name.parentElement!.title = tag ? env.t.aiAssistant : "";
+    // In a right-to-left chat the name is written in its own direction, and so the gap after its tag.
+    name.dir = this.panel.dir === "rtl" ? "auto" : "";
     // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
     name.classList.toggle("ga-long", name.textContent!.length > 24);
     this.subtitle.lang = status ? l : env.lang;

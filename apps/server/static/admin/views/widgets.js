@@ -1049,7 +1049,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
           ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), size: 34, radius: "var(--radius-small)", bg: headBg, typing: typing(f.headerIconUrl) })
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18, { bg: headBg })),
         // The name on up to two lines, as the chat's own header shows it, after the AI tag where the notice is not shown.
-        h("span", { class: "wl-name", style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }, told === "off" ? h("span", { class: "wl-tag", text: tx("AI") }) : null, name),
+        h("span", { class: "wl-name", style: `white-space:normal;display:-webkit-box;-webkit-line-clamp:${told === "off" ? 3 : 2};-webkit-box-orient:vertical;overflow-wrap:anywhere` }, told === "off" ? h("span", { class: "wl-tag", text: tx("AI") }) : null, name),
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. A picture at
       // an address the preview cannot show, or one of this server that fails to load, is a frame.

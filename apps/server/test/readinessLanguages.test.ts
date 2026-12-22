@@ -247,6 +247,8 @@ describe("readiness: what a version lacks of the main texts", () => {
     const en = assistant({ texts: { en: { greeting: "Hi!" } } });
     expect(assistantVersions(en, (l) => l === "en")).toEqual({ en: { missing: ["name", "disclaimer"], onScreen: true } });
     expect(assistantVersions(en, (l) => l === "de")).toEqual({ en: { missing: ["name", "suggestions", "disclaimer"], onScreen: true } });
+    // A widget with the AI notice off shows it in no language (1.0.56): a version is not asked for it.
+    expect(assistantVersions(en, undefined, false)).toEqual({ en: { missing: ["name", "suggestions"], onScreen: true } });
   });
 
   it("a version with only texts the server picks is not said to lack the texts the chat shows: the chat does not offer it", () => {
@@ -396,7 +398,7 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
 
   it("reads the saved assistant and widgets, and follows each fix", async () => {
     const a = await admin("POST", "/assistants", { name: "Sportello", greeting: "Ciao!", disclaimer: "Risposte generate dall'intelligenza artificiale.", mainLanguage: "it", texts: { en: { greeting: "Hi!" }, ru: { greeting: "Привет!" } } }, 201);
-    const it = (await admin("POST", "/widgets", { assistantId: a.id, name: "Sito", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget;
+    const it = (await admin("POST", "/widgets", { assistantId: a.id, name: "Sito", allowedOrigins: [ORIGIN], defaultLocale: "it", theme: { aiNotice: "always" } }, 201)).widget;
     const de = (await admin("POST", "/widgets", { assistantId: a.id, name: "Seite", allowedOrigins: [ORIGIN], defaultLocale: "de", texts: { en: { subtitle: "Town hall" } } }, 201)).widget;
 
     expect(await itemIn(it.id, "assistant_languages")).toMatchObject({
@@ -408,10 +410,10 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
       fix: { page: "assistants", id: a.id },
     });
     expect(await itemIn(it.id, "widget_languages")).toMatchObject({ state: "ok", params: { language: "it", languages: [] } });
-    // The German widget shows the Italian texts under a German interface.
+    // The German widget shows the Italian texts under a German interface, and, as a new one, no notice to translate (1.0.56).
     expect((await itemIn(de.id, "assistant_languages"))!.params.lines).toEqual([
       { reason: "no_version_for_widget", main: "it", widget: "de" },
-      { reason: "missing", language: "en", texts: ["name", "disclaimer"] },
+      { reason: "missing", language: "en", texts: ["name"] },
       { reason: "no_interface", language: "ru" },
     ]);
     expect(await itemIn(de.id, "widget_languages")).toMatchObject({ state: "ok", params: { language: "de", languages: ["en"] }, fix: { page: "widgets", id: de.id } });

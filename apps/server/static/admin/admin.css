@@ -633,7 +633,7 @@ input[type=color]{width:44px;height:34px;padding:2px;cursor:pointer}
 .wl-hero>.wl-lines{width:85%;justify-items:center;padding:0}
 .wl-hero>.wl-title i{height:12px;width:60%;opacity:.5}
 /* The AI notice: the tag before the name, or one short line under the greeting or the input box. */
-.wl-tag{display:inline-block;margin-inline-end:6px;padding:0 4px;border:1px solid;border-radius:4px;font-size:.75em;line-height:1.3;vertical-align:.1em}
+.wl-tag{display:inline-block;margin-inline-end:6px;padding:.25em 4px;border:1px solid;border-radius:4px;font-size:.75em;line-height:.8;text-box:trim-both cap alphabetic;vertical-align:.1em}
 .wl-ask{display:grid;gap:7px;justify-items:center}
 .wl-box{justify-self:stretch;height:26px;border:1px solid currentColor;border-radius:8px;opacity:.4}
 .wl-told{display:flex;align-items:center;gap:5px;width:50%}

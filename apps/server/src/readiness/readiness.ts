@@ -411,7 +411,8 @@ function contextOf(
       installation: defaultLanguage(),
       assistant: mainLanguageOf(a),
       interfaces: LANGUAGES,
-      assistantVersions: assistantVersions(a, suggests),
+      // A channel opens each conversation with the notice in any case.
+      assistantVersions: assistantVersions(a, suggests, w.kind === "channel" || w.theme.aiNotice !== "off"),
       widgetVersions: widgetVersions(w),
       answer: answerLanguagesOf(w),
     },
@@ -480,9 +481,10 @@ export function officialOn(a: AssistantRow): boolean {
  * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
  * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
  * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
- * verified-answer items there.
+ * verified-answer items there. `notice`: the AI notice shows (not on a widget with `theme.aiNotice` off, 1.0.56), so a
+ * version needs it.
  */
-export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false): Record<string, ReadinessVersion> {
+export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false, notice = true): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);
   const messages = Object.fromEntries(Object.entries(a.handoff.messages ?? {}).filter(([, m]) => filled(m)));
   const handoff = a.handoff.enabled;
@@ -491,7 +493,7 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
     ["greeting", filled(a.greeting), (v) => holds(v.greeting)],
     ["suggestions", a.suggestions.length > 0, (v, l) => holds(v.suggestions) || suggests(l)],
     ["placeholder", filled(a.placeholder), (v) => holds(v.placeholder)],
-    ["disclaimer", filled(a.disclaimer), (v) => holds(v.disclaimer)],
+    ["disclaimer", notice && filled(a.disclaimer), (v) => holds(v.disclaimer)],
     ["handoffLabel", handoff && filled(a.handoff.label), (v) => holds(v.handoffLabel)],
     ["handoffUrlLabel", handoff && !!a.handoff.url && filled(a.handoff.urlLabel), (v) => holds(v.handoffUrlLabel)],
     ["teamName", handoff && filled(a.handoff.agentName), (v) => holds(v.teamName)],

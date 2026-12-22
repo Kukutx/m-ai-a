@@ -70,7 +70,7 @@ export const COMPOSER = /* css */ `
    least 12px, also with a smaller text size, and larger with the visitor's text size and the larger text picked in the panel (1.0.55; 10.2px on a computer before, and
    capped at 11.75px). A long address or word in it wraps, so the footer never pans sideways. */
 .ga-disclaimer{margin:6px -8px 0;font-size:max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align);
-  overflow-wrap:anywhere}
+  overflow-wrap:anywhere;text-wrap:pretty}
 .ga-disclaimer a,.ga-ack-text a,.ga-keep-d a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
@@ -83,11 +83,11 @@ export const COMPOSER = /* css */ `
 /* files in the tray and on messages */
 .ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 16px;background:var(--ga-bg)}
 /* A notice the product wrote (1.0.56, ai-notice.ts): one short line and the privacy link beside it, or under it where one line is
-   too narrow for both, with no mark between them that could be left alone at a line's end; pressed, the whole text in its place. */
+   too narrow for both, with no mark between them that could be left alone at a line's end (nor a word of a line that wraps,
+   text-wrap); pressed, the whole text in its place. */
 .ga-brief{font:inherit;color:inherit;background:none;border:0;padding:0;margin-inline-end:4px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;text-align:inherit}
 .ga-brief svg{width:1.15em;height:1.15em;margin-inline-end:3px;vertical-align:-.25em}
 .ga-brief+.ga-full{display:none}
-.ga-full:focus{outline:0}
 /* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
 .ga-told{text-align:start;margin-inline:0!important}
 .ga-body>.ga-told{padding-bottom:14px}

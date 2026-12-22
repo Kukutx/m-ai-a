@@ -105,6 +105,18 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
     expect((await config(w.id)).theme).not.toHaveProperty("aiNotice");
   });
 
+  it("a theme sent without the setting keeps the widget's: what created a widget, sent again, changes nothing", async () => {
+    const body = { theme: { accentColor: "#0b5cad", preset: "institutional" } };
+    const w = await widget(body);
+    for (const value of ["off", "start", "always"]) {
+      await patch(w.id, { theme: { ...body.theme, aiNotice: value } });
+      expect((await patch(w.id, body)).theme).toMatchObject({ ...body.theme, aiNotice: value });
+      expect(await saved(w.id)).toMatchObject({ ...body.theme, aiNotice: value });
+    }
+    // Only that: another field left out is still taken away, as before.
+    expect((await patch(w.id, { theme: { preset: "institutional" } })).theme).not.toMatchObject({ accentColor: "#0b5cad" });
+  });
+
   it("each value is kept and served; another one is refused, naming the field", async () => {
     const w = await widget();
     for (const value of ["start", "always", "off", "start"]) {
@@ -147,5 +159,20 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
     }
     await json(req("PATCH", `/v1/admin/assistants/${a.id}`, { disclaimer: null }));
     expect(await check()).toMatchObject({ state: "ok", reason: "builtin" });
+  });
+
+  it("the check before publication asks for the notice's translation only while the notice shows; a channel starts with it whatever the setting", async () => {
+    const a = await json(req("POST", "/v1/admin/assistants", { name: "Sportello", greeting: "Ciao!", disclaimer: "Risposte dell'intelligenza artificiale del Comune.", mainLanguage: "it", texts: { en: { name: "Desk", greeting: "Hi!" } } }), 201);
+    const w = await widget({ assistantId: a.id, defaultLocale: "it" });
+    const asked = async () => (await json(req("GET", `/v1/admin/widgets/${w.id}/readiness`))).items.find((i: ReadinessItem) => i.id === "assistant_languages");
+    expect(await asked()).toMatchObject({ state: "ok" });
+    for (const aiNotice of ["start", "always"]) {
+      await patch(w.id, { theme: { aiNotice } });
+      expect(await asked()).toMatchObject({ state: "todo", params: { lines: [{ reason: "missing", language: "en", texts: ["disclaimer"] }] } });
+    }
+    await patch(w.id, { theme: { aiNotice: "off" } });
+    expect(await asked()).toMatchObject({ state: "ok" });
+    await sql`UPDATE widgets SET kind = 'channel' WHERE id = ${w.id}`;
+    expect(await asked()).toMatchObject({ state: "todo", params: { lines: [{ texts: ["disclaimer"] }] } });
   });
 });

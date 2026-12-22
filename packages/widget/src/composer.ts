@@ -341,8 +341,7 @@ export class Composer {
     if (line.firstChild && url) line.append(" ", link(t, url, "inline", {}, t.privacy));
     // Unchanged, nothing is drawn again: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
     // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
-    if (line.innerHTML === this.noticeDrawn) return;
-    this.noticeDrawn = line.innerHTML;
+    if (this.noticeDrawn === (this.noticeDrawn = line.innerHTML)) return;
     d.replaceChildren(...line.childNodes);
     d.hidden = this.notesBtn.hidden = !d.firstChild;
   }

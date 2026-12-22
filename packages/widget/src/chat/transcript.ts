@@ -138,6 +138,7 @@ export function downloadTranscript(env: Pick<Env, "t" | "lang" | "cfg">, message
   const now = new Date();
   const assistant = env.cfg?.assistant;
   const sources = env.cfg?.features.sources !== false;
+  // The file keeps the AI notice whatever `theme.aiNotice` says: it is read away from the chat and its AI tag.
   const text = transcriptText({ t: env.t, lang: env.lang, name: assistant?.name ?? "", notice: assistant?.disclaimer, site: location.host, messages, now, sources });
   saveTranscript(text, transcriptName(env.t, now), where);
 }

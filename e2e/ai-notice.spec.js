@@ -175,6 +175,38 @@ test("off: with the AI tag before it, a long name that is whole without the tag 
   }
 });
 
+test("off: the same gap between the AI tag and the name, of either direction, in a left-to-right and a right-to-left chat", async ({ page }) => {
+  const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const made = [];
+  try {
+    for (const name of ["Town desk", "مكتب البلدية"]) {
+      const { id } = await (await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name, sourceIds: assistant.sourceIds } })).json();
+      made.push(id);
+      const w = await town.widget(page.request, {}, { assistantId: id });
+      for (const [locale, dir] of [["en", "ltr"], ["ar", "rtl"]]) {
+        await open(page, w, `&locale=${locale}`);
+        const seen = await page.evaluate(() => {
+          const root = document.querySelector("[data-m-ai-a]").shadowRoot;
+          const name = root.querySelector(".ga-title h2");
+          const [box, tag] = [name.getBoundingClientRect(), getComputedStyle(name, "::before")];
+          const px = (...sides) => sides.reduce((sum, side) => sum + parseFloat(tag[side]), 0);
+          const wide = px("width") + (tag.boxSizing === "border-box" ? 0 : px("paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"));
+          const words = document.createRange();
+          words.selectNodeContents(name);
+          const text = words.getBoundingClientRect();
+          // The name starts at one side of its box, with the tag before it there.
+          const left = text.left - box.left < box.right - text.right;
+          const gap = left ? text.left - (box.left + px("marginLeft") + wide) : box.right - px("marginRight") - wide - text.right;
+          return { dir: root.querySelector(".ga-panel").dir, tag: !!name.dataset.ai, gap: Math.round(gap) };
+        });
+        expect(seen, `${name}, ${locale}`).toEqual({ dir, tag: true, gap: 6 });
+      }
+    }
+  } finally {
+    for (const id of made) await page.request.delete(`/v1/admin/assistants/${id}`, { headers: headers() });
+  }
+});
+
 test("a text of the site is shown word for word, not folded, at the start and under the input box", async ({ page }) => {
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
   const made = await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Own notice", sourceIds: assistant.sourceIds, disclaimer: OWN } });
@@ -231,9 +263,13 @@ test("the console: where the AI notice shows, saved; «Not shown», a new widget
   // The check before publication passes on the tag.
   const check = (await (await page.request.get(`/v1/admin/widgets/${w.id}/readiness`, { headers: headers() })).json()).items.find((i) => i.id === "ai_disclosure");
   expect(check).toMatchObject({ state: "ok", reason: "tag" });
-  // A theme sent without the setting, as a widget saved before 1.0.56 has it: under the input box, kept by a save.
+  // A theme sent without the setting, by a client that does not know it, keeps it.
   const { aiNotice: _, ...before } = await theme(w.id);
-  expect((await page.request.patch(`/v1/admin/widgets/${w.id}`, { headers: headers(), data: { theme: before } })).status()).toBe(200);
+  const send = async (data) => expect((await page.request.patch(`/v1/admin/widgets/${w.id}`, { headers: headers(), data: { theme: data } })).status()).toBe(200);
+  await send(before);
+  expect((await theme(w.id)).aiNotice).toBe("off");
+  // Under the input box, as a widget saved before 1.0.56 has it: kept by a save of another field.
+  await send({ ...before, aiNotice: "always" });
   await page.reload();
   await edit();
   await expect(field).toHaveValue("always");

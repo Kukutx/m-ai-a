@@ -1152,12 +1152,16 @@ export async function updateWidget(
   refuseOlderRevision("widget", patch.revision, c.revision ?? 0);
   check?.(c);
   const answer = patch.answerLanguages ? answerLanguageColumns(patch.answerLanguages) : { list: c.answer_languages ?? null, note: c.source_language_note ?? false };
+  // A theme sent without where the AI notice shows keeps the widget's (1.0.56): the client may not know the setting, and
+  // absent it means a widget of before, with the notice under the input box.
+  const aiNotice = patch.theme?.aiNotice ?? c.theme.aiNotice;
+  const theme = patch.theme && aiNotice ? { ...patch.theme, aiNotice } : (patch.theme ?? c.theme);
   const rows = await sql<WidgetRow[]>`
     UPDATE widgets SET
       assistant_id = ${patch.assistantId ?? c.assistant_id},
       name = ${patch.name ?? c.name},
       allowed_origins = ${patch.allowedOrigins ?? c.allowed_origins},
-      theme = ${sql.json(patch.theme ?? c.theme)},
+      theme = ${sql.json(theme)},
       default_locale = ${patch.defaultLocale !== undefined ? patch.defaultLocale : c.default_locale},
       features = ${sql.json(patch.features ?? c.features)},
       daily_token_budget = ${patch.dailyTokenBudget !== undefined ? patch.dailyTokenBudget : c.daily_token_budget},

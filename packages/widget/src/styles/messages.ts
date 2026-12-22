@@ -5,7 +5,7 @@
  */
 export const MESSAGES = /* css */ `
 .ga-msg{margin:0 0 18px;display:flex;flex-direction:column}
-.ga-body:focus,.ga-msg:focus{outline:none}
+.ga-body:focus,.ga-msg:focus,.ga-full:focus{outline:none}
 .ga-msg-user{align-items:flex-end}
 /* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
 .ga-msg.ga-with-icon,.ga-greet.ga-with-icon{position:relative;padding-inline-start:38px}

@@ -73,7 +73,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
         "div",
         { class: "ga-hello" },
         themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => (performance.now() - drawn < UNSEEN_MS ? img.remove() : void (img.style.visibility = "hidden"))),
-        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null, home ? null : startNotice(env)),
+        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null, home ? "" : startNotice(env)),
       ),
     );
   }
@@ -153,7 +153,7 @@ function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefine
     msg.appendChild(pic);
   }
   // Under the greeting, and with it above the conversation once a question is asked (1.0.56, theme.aiNotice).
-  msg.append(startNotice(d.env) ?? "");
+  msg.append(startNotice(d.env));
   return msg;
 }
 
