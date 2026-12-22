@@ -2,8 +2,9 @@
  * The answer check for law texts (1.0.54, «a wrong law cited with confidence is worse than none»). With law texts on,
  * every act and article an answer names must be one the run read (read_law_article) or one the organisation's own
  * sources name; every number, deadline or amount of a sentence that relies on a law must be in the passages read. A
- * sentence that fails goes, whole (the claim, not only its reference), with the list it introduces; the answer then
- * says, in the visitor's language, that the law's text was not found, with the link of an article that was read.
+ * sentence that fails goes, whole (the claim, not only its reference), with the list or the line it introduces; the
+ * answer then says, in the visitor's language, that the law's text was not found, with the link of an article that was
+ * read.
  * The check proves that the words were read, not that the law is the right one for the question: the chosen articles
  * and the tool's description steer that.
  */
@@ -15,8 +16,23 @@ import type { SourcePassage } from "../models/types.js";
 interface Unit {
   text: string;
   after: string;
-  /** Starts a line that is a list item («- …», «1. …»). */
+  /** Starts a line that is a list item («- …», «1. …», «a) …»). */
   item: boolean;
+  /** Starts a line. */
+  start: boolean;
+}
+
+/** A line that ends its sentence, or leads into what follows («…:»), citation marks and closing marks after it included. */
+const LINE_ENDS = /[.!?;:…](?:\s*\[\d+\]|["»”’)\]*_])*\s*$/;
+
+/**
+ * Whether a line break falls inside a sentence: the line before it ends none, and the next goes on in lower case (a
+ * list's letter, «a) …», starts an item). Null while too little of the next line is there to tell.
+ */
+function goesOn(line: string, next: string): boolean | null {
+  if (!line.trim() || LINE_ENDS.test(line) || /^\s*(?:#{1,6}\s|\|)/.test(line)) return false;
+  if (/^[^\S\n]*(?:\p{Ll}\)?)?$/u.test(next)) return null;
+  return /^[^\S\n]*(?!\p{Ll}\)\s)\p{Ll}/u.test(next);
 }
 
 /** Splits the answer into sentences and list items, keeping everything between them so it can be put back. */
@@ -24,17 +40,19 @@ export function answerUnits(text: string): Unit[] {
   const units: Unit[] = [];
   const lines = text.split(/(\n+)/);
   for (let i = 0; i < lines.length; i += 2) {
-    const line = lines[i] ?? "";
+    let line = lines[i] ?? "";
+    // A sentence cut by a line break is one sentence.
+    for (; lines[i + 1] === "\n" && goesOn(line.slice(line.lastIndexOf("\n") + 1), lines[i + 2] ?? ""); i += 2) line += `\n${lines[i + 2]}`;
     const gap = lines[i + 1] ?? "";
-    // A list item's marker («- », «1. ») stays with its first sentence: «1.» is not a sentence.
-    const marker = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/.exec(line)?.[0] ?? "";
+    // A list item's marker («- », «1. », «a) ») stays with its first sentence: «1.» is not a sentence.
+    const marker = /^\s*(?:[-*•]|\d{1,2}[.)]|\p{Ll}\))\s+/u.exec(line)?.[0] ?? "";
     const item = !!marker;
     // A sentence ends at . ! ? followed by a space and a capital, a quote or a bracket (not «art. 3», «n. 241», «D.Lgs. 33»).
     const parts = line.slice(marker.length).split(/(?<=[.!?])(\s+)(?=[A-ZÀ-ÖØ-Þ«"“(*\[])/);
     parts[0] = marker + (parts[0] ?? "");
     for (let j = 0; j < parts.length; j += 2) {
       const last = j + 2 >= parts.length;
-      units.push({ text: parts[j] ?? "", after: last ? gap : (parts[j + 1] ?? " "), item: item && j === 0 });
+      units.push({ text: parts[j] ?? "", after: last ? gap : (parts[j + 1] ?? " "), item: item && j === 0, start: j === 0 });
     }
   }
   return units;
@@ -232,10 +250,13 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   const drop = new Set<number>();
   const verdicts = units.map((u) => judge(u.text));
   verdicts.forEach((v, i) => v === "fails" && drop.add(i));
-  // A sentence that introduces a list («Secondo l'art. 22 …:») takes the list with it.
+  // A sentence that leads into what follows («Secondo l'art. 22 …:») takes it along: the list, each item whole, or the
+  // sentence on the next line.
   for (const i of [...drop]) {
-    if (!/:\s*$/.test(units[i]!.text)) continue;
-    for (let j = i + 1; j < units.length && units[j]!.item; j++) drop.add(j);
+    if (!/[:—–]["»”’)\]*_]*\s*$/.test(units[i]!.text)) continue;
+    const next = units[i + 1];
+    if (next?.item) for (let j = i + 1; j < units.length && (units[j]!.item || !units[j]!.start); j++) drop.add(j);
+    else if (next?.start && next.text.trim()) drop.add(i + 1);
   }
   const failed = drop.size;
   const lawLeft = verdicts.filter((v, i) => v === "law" && !drop.has(i)).length;
@@ -262,13 +283,22 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   return { text: out ? `${out}\n\n${notice}` : notice, dropped };
 }
 
-/** Where the first sentence (or line) of a text ends, after its full stop or line break; -1 when none has ended yet. */
+/**
+ * Where the first sentence (or line) of a text ends, after its full stop or line break; -1 when none has ended yet, or
+ * when what comes after its line break is still to be seen (answerUnits: a sentence can go on in the next line).
+ */
 function sentenceEnd(text: string): number {
   const ends = /[.!?](?=\s+[A-ZÀ-ÖØ-Þ«"“(*\[])|\n/g;
   for (let m = ends.exec(text); m; m = ends.exec(text)) {
     // «1. » at the start of a line is a numbered list's marker, not a sentence.
-    if (m[0] !== "\n" && /^\s*\d{1,2}$/.test(text.slice(text.lastIndexOf("\n", m.index) + 1, m.index))) continue;
-    return m.index + 1;
+    const line = text.slice(text.lastIndexOf("\n", m.index - 1) + 1, m.index);
+    if (m[0] !== "\n") {
+      if (/^\s*\d{1,2}$/.test(line)) continue;
+      return m.index + 1;
+    }
+    const inside = m.index > 0 && goesOn(line, text.slice(m.index + 1));
+    if (inside === null) return -1;
+    if (!inside) return m.index + 1;
   }
   return -1;
 }
