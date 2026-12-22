@@ -87,3 +87,51 @@ async function periods(page, first, second) {
   await expect(other).toHaveCount(0);
   await expect(range).toHaveText(firstRange);
 }
+
+// A report made up here: its texts are as long as real ones, and nothing is written to the database.
+const report = (more) => ({
+  id: "made-up", assistantId: null, days: 30, from: "2026-11-01T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z", status: "completed", trigger: "manual", method: "model", questionCount: 1273,
+  topics: [
+    { name: "Renewing the identity card and the documents for people under age", namedBy: "model", questions: 48, problemRate: 0.63, unanswered: 30, downvoted: 3, handoffs: 5, examples: ["Which documents do I need?", "How much does it cost?"], relatedDocuments: [{ id: "d1", title: "Electronic identity card" }], suggestion: { action: "update", title: "Electronic identity card", outline: ["Documentation for grown-ups and underage people", "Appointments and opening hours"] } },
+  ],
+  summary: null, error: null, createdAt: "2026-12-01T00:00:00.000Z", completedAt: "2026-12-01T00:01:00.000Z", ...more,
+});
+
+test("the topics' table gives the article to write its room and breaks no word; a failed analysis is said first", async ({ page }) => {
+  await page.route("**/v1/admin/insights/topics", (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: { items: [report({ id: "newest", status: "failed", topics: [], error: "timeout" }), report()] } }) : route.continue(),
+  );
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await signIn(page);
+  await page.goto("/admin/#/insights");
+  const card = page.locator("section.page:not(.pending) .card", { has: page.getByRole("heading", { name: "Topics", exact: true }) });
+  const failed = card.getByText("The last analysis failed.");
+  await expect(failed).toBeVisible();
+  const top = async (locator) => (await locator.boundingBox()).y;
+  expect(await top(failed)).toBeLessThan(await top(card.getByText(/ distinct questions · grouped /)));
+
+  // The title and the button beside it share one middle.
+  const middle = async (locator) => { const box = await locator.boundingBox(); return box.y + box.height / 2; };
+  expect(Math.abs((await middle(card.getByRole("heading", { name: "Topics", exact: true }))) - (await middle(card.getByRole("button", { name: /^Analyze the last/ }))))).toBeLessThan(1.6);
+
+  // Each word of the outline is on one line: a word broken in two has two boxes.
+  const broken = await card.locator("table li").evaluateAll((items) =>
+    items.flatMap((li) => {
+      const text = li.firstChild;
+      return [...text.data.matchAll(/[\p{L}]+/gu)].filter((word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        return range.getClientRects().length > 1;
+      }).map((word) => word[0]);
+    }),
+  );
+  expect(broken).toEqual([]);
+  const width = (n) => card.locator("thead th").nth(n).evaluate((th) => th.getBoundingClientRect().width);
+  expect(await width(3)).toBeGreaterThan(await width(2));
+
+  // On a phone the filters under the period are one as wide as the other.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const widths = await page.locator("section.page:not(.pending) .source-filters>select").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().width)));
+  for (const w of widths) expect(w).toBeGreaterThan(330);
+});

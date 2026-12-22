@@ -11,6 +11,8 @@
   the console uses for them is chosen beside the main button instead of in a card of its own.
 - **Insights**: the sentence that explains «Resolved» is right under the figures, the cards stand in two columns that end
   together on a wide screen, and the date of a question is under it, so the actions stay on one line.
+  In the topics' table the suggested article has its room and no word is broken in two; an analysis that failed is said
+  before the earlier one, not under its last row; on a phone the two filters are as wide as the page.
 - **Users**: a person without a name shows the address once; on a wide screen the single sign-on card has its texts beside
   its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
 - **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of

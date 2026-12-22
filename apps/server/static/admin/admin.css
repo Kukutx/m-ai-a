@@ -135,6 +135,8 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
     radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--fg) 22%,transparent),transparent) right center/14px 100% no-repeat scroll,
     var(--panel)}
 .card>h2:first-child,.card>.top:first-child h2{margin-top:0}
+/* Beside a button the title is level with it. */
+.card>.top>h2{margin-block:0}
 /* The card's padding is the space around its content: a first paragraph (an empty list's line) or a last notice adds none. */
 .card>:first-child{margin-top:0}.card>:last-child{margin-bottom:0}
 /* A row of tiles: as many as fit, each at least 170 px; a last row with fewer tiles shares the whole width, so no row
@@ -1317,6 +1319,17 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 /* Leaving with unsaved changes: Leave without saving on the left, Keep editing and Save on the right (VS Code, Google Docs). */
 .leave-choice{flex-wrap:wrap;gap:8px}
 .leave-gap{flex:1 1 0}
+/* The topics of the questions (1.0.56): the article to write has as much to say as the topic, so it gets its share of the
+   width, its outline starts near its title, and no word is broken in two. */
+@media (min-width:761px){
+  .topics-table td{overflow-wrap:break-word}
+  .topics-table th:nth-child(1){width:42%}
+  .topics-table th:nth-child(3){width:20%}
+  .topics-table th:nth-child(4){width:32%}
+}
+.topics-table td ul{margin:4px 0 0;padding-inline-start:1.25em}
+/* The filters of a page on a phone, one under the other: all as wide as the page. */
+@media (max-width:600px){.source-filters>select{flex:1 1 auto;max-width:none!important}}
 /* A row's details on a phone (1.0.55, ui.js rowDetails): its name, status and actions show; what it marks data-detail
    shows once «Details» opens it, on its own line under the name whatever its length. Wider screens show every column and no button. */
 .row-details{display:none}

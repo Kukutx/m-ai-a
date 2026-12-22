@@ -278,7 +278,7 @@ test("in a window the first line, the choices and the boxes under them stand on 
         return null;
       });
     const seen = {};
-    for (const [view, name] of [["webhooks", "New webhook"], ["team", "Invite"], ["inbox", "Unanswered after"], ["team", /^Sites of Lines/]]) {
+    for (const [view, name] of [["webhooks", "New webhook"], ["assistants", "Quick setup"], ["widgets", "Embed"], ["team", "Invite"], ["inbox", "Unanswered after"], ["team", /^Sites of Lines/]]) {
       await openPage(page, view);
       await page.locator("section.page:not(.pending)").getByRole("button", { name }).first().click();
       await expect(dlg).toHaveCount(1);

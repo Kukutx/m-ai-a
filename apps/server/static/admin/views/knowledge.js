@@ -448,11 +448,12 @@ export async function topicsCard(days) {
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
       helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
       // replaceChildren() would write a null as the text "null": nothing is spread instead.
+      // The newest thing to know comes first; the analysis under it is an earlier one.
+      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
       ...(done && done.days !== days
         ? [h("p", { class: "small notice", text: plural(done.days, tx("This analysis covers 1 day, not the period chosen."), tx("This analysis covers {0} days, not the period chosen.", fmtNumber(done.days))) })]
         : []),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
-      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
     if (running) setTimeout(() => card.isConnected && draw(), 3000);
   };
@@ -484,7 +485,7 @@ function topicsTable(r) {
       ? h(
           "table",
           // On phones each topic becomes a card, each value under its column's name.
-          { class: "stacked" },
+          { class: "stacked topics-table" },
           headRow(tx("Topic"), tx("Questions"), tx("Problems"), tx("Suggested article")),
           h(
             "tbody",
