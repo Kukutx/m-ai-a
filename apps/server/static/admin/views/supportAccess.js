@@ -212,7 +212,7 @@ function grantFacts(g) {
   return h(
     "div",
     { class: "small" },
-    h("div", {}, h("strong", { dir: "auto", text: g.operator.name }), ` · ${SCOPE_NAME()[g.scope]} · ${sitesText(g)} · ${hours(g.hours)}`),
+    h("div", {}, h("strong", { dir: "auto", text: g.operator.name }), h("span", { text: ` · ${SCOPE_NAME()[g.scope]} · ${sitesText(g)} · ${hours(g.hours)}` })),
     h("div", { dir: "auto", text: tx("Reason: {0}", g.reason) }),
     g.ticket ? h("div", { dir: "auto", text: tx("Ticket: {0}", g.ticket) }) : null,
     m
@@ -330,7 +330,7 @@ function activeTable(list, reload) {
     });
     return h(
       "tr",
-      {},
+      { "data-id": g.id },
       h("td", { "data-label": tx("Who and why") }, grantFacts(g), extension, msg),
       h("td", { class: "small", "data-label": tx("Until"), text: fmtDate(g.expiresAt) }),
       h("td", { class: "small", "data-label": tx("In the console now"), text: g.openSessions ? tx("Yes") : tx("No") }),
@@ -351,7 +351,7 @@ function historyTable(list) {
       list.map((g) =>
         h(
           "tr",
-          {},
+          { "data-id": g.id },
           h("td", { "data-label": tx("Who and why") }, grantFacts(g)),
           h("td", { class: "small", "data-label": tx("Status"), text: STATUS_NAME()[g.status] ?? g.status }),
           h("td", { class: "small", "data-label": tx("Asked"), text: fmtDate(g.requestedAt) }),

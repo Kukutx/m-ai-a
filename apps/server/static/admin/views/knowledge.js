@@ -84,7 +84,7 @@ export async function knowledge(main) {
               list.map((s) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": s.id },
                   h(
                     "td",
                     { "data-label": tx("Source") },
@@ -1481,7 +1481,7 @@ async function documentsDialog(s) {
   const docRow = (d) =>
     h(
       "tr",
-      {},
+      { "data-id": d.id },
       h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
       h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
       h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),

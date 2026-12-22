@@ -102,7 +102,7 @@ export async function auditLog(main) {
     const type = targetType(e);
     return h(
       "tr",
-      {},
+      { "data-id": e.id },
       h("td", { class: "small", "data-label": tx("When"), text: fmtDate(e.at) }),
       h("td", { "data-label": tx("Action") }, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
       // The name when it is known, else what kind of thing it is: the ID is in Details.

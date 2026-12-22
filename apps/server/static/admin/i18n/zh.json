@@ -546,6 +546,7 @@
 "Use Load more to search older ones.": "点击“加载更多”可搜索更早的对话。",
 "Any time": "任何时间",
 "Today": "今天",
+"Today, {0}": "今天 {0}",
 "Last 7 days": "最近 7 天",
 "Last 30 days": "最近 30 天",
 "This conversation has no messages.": "此对话没有消息。",

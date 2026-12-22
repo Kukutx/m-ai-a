@@ -69,8 +69,8 @@ test("the audit log on a phone with larger text: closed, an entry says what was 
     const line = row.locator(".row-head-line");
     const says = async () => {
       await expect(title).toHaveText("Playbook: update");
-      await expect(line).toHaveText(`Mensa scolastica ${t} · ${time}`);
-      await expect(row.getByRole("button", { name: new RegExp(`^Playbook: update Mensa scolastica ${t} · ${time.replace(" ", "\\s")}$`) })).toBeVisible();
+      await expect(line).toHaveText(`Mensa scolastica ${t} · Today, ${time}`);
+      await expect(row.getByRole("button", { name: new RegExp(`^Playbook: update Mensa scolastica ${t} · Today, ${time.replace(" ", "\\s")}$`) })).toBeVisible();
     };
     await says();
     const values = () =>

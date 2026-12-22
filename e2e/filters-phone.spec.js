@@ -4,6 +4,9 @@
 import { expect, seed, signIn, test } from "./helpers.js";
 import { goTo, openRow, pressInRow, rowSources } from "./dialog-actions.js";
 
+/** A document in the source, so its list and the filter over it are there. */
+const oneDocument = (page) =>
+  page.route(/\/v1\/admin\/sources\/[^/]+\/documents\?/, (route) => route.fulfill({ json: [{ id: "doc_1", title: "Opening hours", url: null, chunkCount: 3, updatedAt: new Date().toISOString() }] }));
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
 const textSize = async (page, standard) => {
@@ -64,6 +67,7 @@ test("each filter's name over its field, every field as wide as the list, nothin
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await twoOfEach(page);
+  await oneDocument(page);
   const sources = await rowSources(request);
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
   const suite = await (await request.post("/v1/admin/evals", { headers: headers(), data: { name: `Filters e2e ${Date.now().toString(36)}`, assistantId: assistant.id } })).json();
@@ -123,14 +127,14 @@ test("the audit log's two days share a line where both show whole, in equal colu
   const to = shown(page).getByLabel("To", { exact: true });
   await from.fill("2026-12-20");
   await to.fill("2026-12-22");
-  /** The two fields, and the width each would take for its date and its calendar mark. */
+  /** The two fields, and the width each needs for its date and its calendar mark. */
   const days = () =>
     Promise.all([from, to].map((f) => f.evaluate((el) => {
       const { left, right, top, width } = el.getBoundingClientRect();
-      const kept = el.style.cssText;
-      el.style.cssText = "width:max-content!important;justify-self:start";
-      const needs = el.getBoundingClientRect().width;
-      el.style.cssText = kept;
+      const style = getComputedStyle(el);
+      const ruler = document.createElement("canvas").getContext("2d");
+      ruler.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const needs = ruler.measureText("mm/dd/yyyy").width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 1.75 * parseFloat(style.fontSize);
       return { left, right, top, width, needs };
     })));
   for (const [width, size, together] of [[390, 16, true], [390, 20, true], [390, 32, false], [360, 32, false]]) {
@@ -182,7 +186,7 @@ test("an entry of the audit log says its day without being opened, the time when
     return at.map((x) => ({ whole: fmtDate(x), day: fmtDate(x).split(",")[0], time: fmtDate(x).split(/,\s/)[1] }));
   }, at);
   for (const [i, { day, time }] of said.entries()) {
-    await expect(rows.nth(i).locator(".row-head-line")).toHaveText(`School canteen ${i} · ${i ? day : time}`);
+    await expect(rows.nth(i).locator(".row-head-line")).toHaveText(`School canteen ${i} · ${i ? day : `Today, ${time}`}`);
   }
   await openRow(rows.nth(1));
   await expect(rows.nth(1).locator('td[data-label="When"]')).toHaveText(said[1].whole);

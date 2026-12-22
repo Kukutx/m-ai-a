@@ -84,7 +84,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
         const [main, ...more] = a.question.split("\n");
         return h(
           "tr",
-          {},
+          { "data-id": a.id },
           h(
             "td",
             { "data-label": tx("Question and answer") },
