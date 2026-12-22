@@ -226,6 +226,76 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(sentTo(off, "+391011")[1]).toContain("Answer to: export my data");
   }, 60_000);
 
+  it("never brings an erased person back: a press arriving during the erasure, or one answering no option, starts nothing", async () => {
+    const w = await channelWidget("Erase race desk", { dataCommands: true });
+    await play(w, [msg("+391060", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391060").length === 1, 10_000, "answer");
+    await play(w, [msg("+391060", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391060").length === 2, 10_000, "confirmation");
+    const yes = optionsOf(w, "+391060").find((c) => c.label === T.more.eraseYes)!;
+    const t = (await threadOf(w, "+391060"))!;
+    // An erasure in progress (as eraseData: the address held, the thread deleted, not yet committed) when a second tap
+    // on Yes arrives: the tap waits for it and then finds no thread.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let ready!: () => void;
+    const holding = new Promise<void>((r) => (ready = r));
+    const erasing = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel:${w.id}\n+391060`}, 0))`;
+      await tx`DELETE FROM channel_threads WHERE id = ${t.id}`;
+      ready();
+      await held;
+    });
+    await holding;
+    const tap = play(w, [msg("+391060", yes.id, { kind: "choice" })]);
+    await sleep(400);
+    release();
+    await erasing;
+    await tap;
+    await sleep(600);
+    expect(await threadOf(w, "+391060")).toBeUndefined();
+
+    // A press that answers no option of the chat, after a day of silence: no new conversation is made for it.
+    await play(w, [msg("+391061", "Hello")]);
+    await waitFor(() => sentTo(w, "+391061").length === 1, 10_000, "answer");
+    const t2 = (await threadOf(w, "+391061"))!;
+    await sql`UPDATE messages SET created_at = now() - interval '2 days' WHERE conversation_id = ${t2.conversation_id}`;
+    await play(w, [msg("+391061", "no-such-option", { kind: "choice" })]);
+    await sleep(800);
+    expect(await sql`SELECT id FROM conversations WHERE subject_id = ${`channel:${t2.id}`}`).toHaveLength(1);
+    expect((await threadOf(w, "+391061"))!.conversation_id).toBe(t2.conversation_id);
+  }, 60_000);
+
+  it("copies only the last 30 days, the most recent lines within its byte limit", async () => {
+    const w = await channelWidget("Copy limits desk", { dataCommands: true });
+    await play(w, [msg("+391050", "First question")]);
+    await waitFor(() => sentTo(w, "+391050").length === 1, 10_000, "answer");
+    const t = (await threadOf(w, "+391050"))!;
+    const [{ tenant_id }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM conversations WHERE id = ${t.conversation_id}`;
+    // The thread began 60 days ago; a message of 31 days ago (outside the window), then 40 of 1 KB each in the last hour.
+    await sql`UPDATE channel_threads SET created_at = now() - interval '60 days' WHERE id = ${t.id}`;
+    await sql`
+      INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
+      VALUES (${`msg_old_${t.id}`}, ${tenant_id}, ${t.conversation_id}, 'user', 'A question from long ago', 'complete', now() - interval '31 days')`;
+    for (let n = 0; n < 40; n++) {
+      await sql`
+        INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
+        VALUES (${`msg_kb_${t.id}_${n}`}, ${tenant_id}, ${t.conversation_id}, 'user', ${`Line ${n} ${"x".repeat(1000)}`}, 'complete', now() - make_interval(mins => ${50 - n}))`;
+    }
+    await play(w, [msg("+391050", "export")]);
+    await waitFor(() => sentTo(w, "+391050").length >= 2 && sentTo(w, "+391050").join("\n").includes(T.more.exportRecent.split("{count}")[0]), 10_000, "copy");
+    const copy = sentTo(w, "+391050").slice(1).join("\n");
+    expect(copy).not.toContain("A question from long ago");
+    // The newest lines are there, the oldest of the 40 are not: at most 16,000 bytes of lines.
+    expect(copy).toContain("Line 39 ");
+    expect(copy).not.toContain("Line 0 ");
+    const shown = (copy.match(/Line \d+ /g) ?? []).length;
+    expect(shown).toBeGreaterThan(10);
+    expect(shown).toBeLessThan(17);
+    // With the first question and its answer, the newest of all.
+    expect(copy).toContain(T.more.exportRecent.replace("{count}", String(shown + 2)));
+  }, 60_000);
+
   it("asks again when an erase confirmation is old or another question came after it; what follows Yes starts afresh", async () => {
     const w = await channelWidget("Erase twice desk", { dataCommands: true });
     await play(w, [msg("+391030", "When is the office open?")]);
@@ -272,7 +342,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(optionsOf(w, "group7:+391020")).toEqual([]);
 
     // Asked to erase, then the setting goes off: Yes erases nothing.
-    await play(w, [msg("+391021", "When is the office open?")]);
+    const before = msg("+391021", "When is the office open?", { sentAt: new Date().toISOString() });
+    await play(w, [before]);
     await waitFor(() => sentTo(w, "+391021").length === 1, 10_000, "answer");
     await play(w, [msg("+391021", "delete my data")]);
     await waitFor(() => sentTo(w, "+391021").length === 2, 10_000, "confirmation");
@@ -288,6 +359,12 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [msg("+391021", null, { kind: "moved" })]);
     await waitFor(async () => !(await threadOf(w, "+391021")), 10_000, "thread ended");
     expect(await sql`SELECT 1 FROM conversations WHERE id = ${kept.conversation_id}`).toHaveLength(1);
+    // What the old number sent, delivered again, is not answered again.
+    const lines = sentTo(w, "+391021").length;
+    await play(w, [before]);
+    await sleep(600);
+    expect(await threadOf(w, "+391021")).toBeUndefined();
+    expect(sentTo(w, "+391021")).toHaveLength(lines);
 
     // Another provider: the old one's people are not this one's; their threads end, their conversations stay.
     await play(w, [msg("+391022", "Hello")]);
