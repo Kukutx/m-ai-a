@@ -236,7 +236,7 @@ test("the chart fills its card beside a list up to a height that reads as a char
     const body = await response.json();
     const daily = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${10 + i}`, conversations: talks ? 4 + i : 0, resolved: 0, handoffs: 0 }));
     const mcp = Array.from({ length: listed }, (_, i) => ({ id: `mcp_${i}`, name: `Diary of the offices ${i + 1}`, error: "ENOTFOUND diary.invalid" }));
-    const none = { waitingHandoffs: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: [], expiringModels: [], pausedWidgets: [] };
+    const none = { waitingHandoffs: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: [], expiringModels: [], pausedWidgets: [], nobodyAlerted: false };
     await route.fulfill({ response, json: { ...body, daily, attention: { ...body.attention, ...none, failedMcpServers: mcp } } });
   });
   await page.setViewportSize({ width: 1526, height: 790 });
