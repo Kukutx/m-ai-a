@@ -300,13 +300,14 @@ export class Composer {
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
    * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
-   * answers; the notice comes back when the assistant does (1.0.54).
+   * answers, in the widget's own words when it has them (`theme.humanNotice`, 1.0.55); the notice comes back when the
+   * assistant does (1.0.54).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
     const person = this.d.chat.human.mode === "human";
-    // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = person ? t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    // Not set in the console: the widget's own line or notice, in the visitor's language.
+    const text = person ? cfg?.theme?.humanNotice?.trim() || t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     // Unchanged, nothing is redrawn: the privacy link may have the focus (the settings are read again each minute, 1.0.55).
     const key = [person, text, privacy, t.privacy, t.newTab].join("\n");

@@ -2616,6 +2616,26 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     await until(() => footer() === OWN);
   });
 
+  it("while a person answers, the footer says the widget's own line when it has one (theme.humanNotice, 1.0.55)", async () => {
+    const LINE = "Ti risponde l'Ufficio anagrafe: invia solo i documenti richiesti.";
+    const cfg = config({ confirm: false });
+    (cfg.theme as Json).humanNotice = LINE;
+    const s = server({ config: cfg });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    const footer = () => w.$(".ga-disclaimer")!.firstChild!.textContent;
+    // Only while a person answers: the assistant keeps its AI notice.
+    expect(footer()).toBe(IT.disclaimerDefault);
+    w.person()!.click();
+    await until(() => s.handoffs().length === 1 && s.follows.length === 1);
+    s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => footer() === LINE);
+    expect(w.$(".ga-disclaimer")!.textContent).not.toContain(IT.personFooter);
+    expect(w.$(".ga-disclaimer-text")).toBeNull();
+    s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => footer() === IT.disclaimerDefault);
+  });
+
   it("the contact link by the assistant's own name, in the request's notice and with the office's contacts", async () => {
     const NAME = "Modulo di richiesta assistenza";
     server({

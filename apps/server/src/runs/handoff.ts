@@ -350,7 +350,7 @@ async function conversationLanguage(sql: Tx, tenantId: string, conversationId: s
 }
 
 /** A stored conversation's language: the visitor's latest messages, else the page of its latest answer, else the widget's default. */
-async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id">): Promise<VisitorLanguage> {
+export async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id">): Promise<VisitorLanguage> {
   const [where] = await sql<{ locale: string | null; default_locale: string | null }[]>`
     SELECT (SELECT r.context->>'locale' FROM runs r WHERE r.conversation_id = ${conv.id} ORDER BY r.created_at DESC LIMIT 1) AS locale,
       (SELECT default_locale FROM widgets WHERE id = ${conv.widget_id}) AS default_locale`;

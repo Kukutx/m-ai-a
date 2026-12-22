@@ -16,6 +16,7 @@ import { outsideHoursBanner } from "./hours.js";
 import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
+import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
@@ -1426,6 +1427,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               { class: "ib-msg-who" },
               h("span", { dir: "auto", text: who(m) }),
               h("time", { datetime: m.createdAt, title: fmtDate(m.createdAt), text: timeOf(m.createdAt) }),
+              mailReplyMark(m),
               // The answer's buttons as one group: on a narrow screen they go under who wrote together, not one by one.
               answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id), msgs.corrections)),
             ),
@@ -1833,6 +1835,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           { class: "ib-tools" },
           replies?.button,
           draftButton,
+          mailReplyButton(id, state, input),
           sendHint,
           h("button", { class: "btn primary", type: "submit", text: tx("Send") }),
         ),
