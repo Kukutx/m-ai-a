@@ -159,18 +159,17 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
 
   /** Goes on with the browser's session, if there is one: the console opened, or someone signed in in another tab. */
   const find = React.useCallback(async (): Promise<void> => {
-    const move = ++moves.current;
+    let move = ++moves.current;
     // Under the sign-in of an ended session the pages stay, whatever is found missing: the person can sign in there.
     const covered = now.current.status === "signed-in";
-    const show = (next: SessionState) => (move === moves.current && !covered ? leaveTo(next) : undefined);
     try {
       const { session } = await api<ConsoleSessionProbe>("/auth/console-session");
       if (move !== moves.current) return;
-      if (!session) return show({ status: "signed-out", ended: false });
+      if (!session) return covered ? undefined : leaveTo({ status: "signed-out", ended: false });
+      move = moves.current + 1; // the one `take` makes now
       await take(session.id, session.idleMinutes);
     } catch (err) {
-      if (move !== moves.current && move + 1 !== moves.current) return;
-      if (covered) return;
+      if (move !== moves.current || covered) return;
       const refused = err instanceof ApiError ? err : null;
       // Ended between the two questions, or this server has no such session: the sign-in.
       if (refused?.status === 401 || refused?.status === 404) return leaveTo({ status: "signed-out", ended: false });
@@ -256,7 +255,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       }
       // This tab's session was replaced (asking tells it by whom), or it has none and there is one now.
       if (s.status === "signed-in" && !s.expired) void keepAlive();
-      else if (!own.current() && !(s.status === "signed-out" && s.support)) void find();
+      else if (!own.current() && !supportTab.name() && !(s.status === "signed-out" && s.support)) void find();
     };
     return () => {
       bus.close();

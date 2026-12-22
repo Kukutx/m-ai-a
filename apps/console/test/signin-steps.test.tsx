@@ -10,7 +10,7 @@ import type { AuthMethods } from "@m-ai-a/protocol";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
-import { bridgeSignOut } from "../src/session/api";
+import { runOn } from "../src/session/api";
 import { SessionProvider } from "../src/session/session";
 import { AuthLayout, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
 import { SignIn } from "../src/signin/SignIn";
@@ -66,7 +66,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  bridgeSignOut();
+  runOn(null);
   sessionStorage.clear();
   history.replaceState(null, "", "/console/");
 });
