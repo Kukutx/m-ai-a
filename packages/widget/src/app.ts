@@ -55,6 +55,7 @@ import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
 import { fitViewport, watchRoom } from "./viewport-fit.js";
 import { syncTeamRows } from "./views/availability.js";
+import { endRow, lookAgainIn, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -149,6 +150,12 @@ class App {
   private choice: string | null = null;
   /** Replies not seen yet, in the tab's title (1.0.55). */
   private readonly note = new TitleNote(() => this.env.t.titleReply);
+  /** When «Nuova conversazione» comes at the end of an answered conversation left alone (views/end.ts). */
+  private endTimer = 0;
+  /** The last answer whole, and when this page first had it so (Date.now()), for the idle time of syncEnd. */
+  private endSince: [string, number] = ["", 0];
+  /** The visitor's last activity before this open (`active`, their own clock), for an answer the open finds there. */
+  private restored = 0;
 
   // Built on first open
   private composer!: Composer;
@@ -243,6 +250,8 @@ class App {
     const emit = ctx.emit;
     ctx.emit = (event, detail) => {
       if (event === "message" && (!this.opened || document.hidden)) this.note.add();
+      // A reply, a vote or a new conversation: the end of the conversation is looked at again (syncEnd).
+      if (event === "message" || event === "feedback" || event === "reset") queueMicrotask(() => this.syncEnd());
       emit(event, detail);
     };
     const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage, o.preset));
@@ -333,6 +342,7 @@ class App {
     if (v === "home") this.showHome();
     else if (v === "chat") {
       if (!this.chat.messages.length && !this.chat.running) this.renderChat();
+      else this.syncEnd();
     } else if (v === "signin") this.showSignIn(true);
     else if (v === "paused") this.showPaused(true);
     else if (v === "history") void showHistory(this.screen, this.chat, false);
@@ -392,6 +402,7 @@ class App {
     destroy: () => {
       this.stopWatching();
       this.note.clear();
+      clearTimeout(this.endTimer);
       clearInterval(this.waitTick);
       cancelAnimationFrame(this.latestFrame);
       this.chat.destroy();
@@ -426,11 +437,16 @@ class App {
         // A message after a request left for the team: the input's invitation to write what is needed goes (1.0.54).
         this.composer.syncPlaceholder();
         this.syncLatest();
+        this.syncEnd();
       },
-      removed: (vm) => this.keepFocus(() => this.list.remove(vm)),
+      removed: (vm) => {
+        this.keepFocus(() => this.list.remove(vm));
+        this.syncEnd();
+      },
       changed: (vm) => {
         this.keepFocus(() => this.list.update(vm));
         this.syncLatest();
+        this.syncEnd();
       },
       showChat: () => this.renderChat(),
       inChat: () => this.nav.view === "chat",
@@ -1598,6 +1614,7 @@ class App {
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();
+    this.syncEnd();
   }
 
   /**
@@ -1910,6 +1927,36 @@ class App {
     // Held behind the question whether to continue (1.0.50): the question, until the visitor chooses.
     if (this.chat.isHeld) this.drawResume(false);
     else this.list.render();
+    this.syncEnd();
+  }
+
+  /**
+   * «Nuova conversazione» under a conversation that is over (1.0.55, views/end.ts): not while an answer is written or
+   * waited for, a person handles it or was asked for, or this open decides whether to ask first; at the time an answer
+   * left alone counts as over, looked at again then.
+   */
+  private syncEnd() {
+    clearTimeout(this.endTimer);
+    if (!this.built) return;
+    const { chat, body } = this;
+    const { human } = chat;
+    const row = body.querySelector(":scope > .ga-end");
+    const busy = this.nav.view !== "chat" || this.deciding || chat.isHeld || !!chat.running || chat.sendWaiting || human.pending || human.mode === "human";
+    const now = Date.now();
+    const last = chat.messages[chat.messages.length - 1];
+    const key = last?.status === "complete" ? `${last.id}|${last.createdAt}` : "";
+    // An answer this open found (a tab restored, a conversation kept): from the visitor's last activity before it.
+    if (key !== this.endSince[0]) this.endSince = [key, key && this.restored ? Math.min(now, this.restored) : now];
+    if (key || chat.running) this.restored = 0;
+    const at = overAt(chat.messages, busy, this.endSince[1]);
+    // Looked at again then, never later than IDLE_MS (a timer longer than 2^31 ms would run at once, again and again).
+    if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), lookAgainIn(at, now));
+    if (at === null || at > now) return void row?.remove();
+    // The label in the language now shown (a switch keeps the conversation on screen).
+    const label = row?.querySelector(".ga-end-btn > span");
+    if (label) label.textContent = this.env.t.newChat;
+    // Last in the conversation, also when something came under it (a notice).
+    if (row !== body.lastElementChild) body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
   }
 
   private showChat() {
@@ -2135,6 +2182,7 @@ class App {
     this.body.removeAttribute("aria-busy");
     this.composer.footer.inert = false;
     this.decisionMade();
+    this.syncEnd();
   }
 
   /**
@@ -2152,6 +2200,7 @@ class App {
     const theme = this.env.cfg?.theme;
     const id = chat.conversationId;
     const at = parseInt(this.client.get("active") ?? "", 10) || 0;
+    this.restored = at;
     // This tab had the chat open on its last page, or the visitor chose to keep this conversation on the device (1.0.49,
     // where its notice says that anyone using this browser can open it): shown as before.
     const leftOpen = this.client.get("open", "session") === "1" || (!!id && this.client.keptUntil(id) !== null);
@@ -2228,6 +2277,8 @@ class App {
       // Busy while it loads; Send waits too (Composer.submit): the draft comes back on screen before anything is sent.
       go.setAttribute("aria-busy", "true");
       go.setAttribute("aria-disabled", "true");
+      // The visitor's own choice now: its answer's idle time starts here, not at the activity before (syncEnd).
+      this.restored = 0;
       const loading = chat.load(id, () => nav.view === "chat");
       this.composer.syncSendButton();
       void loading.then(() => {

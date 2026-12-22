@@ -277,4 +277,10 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 
 /* A soft box, no coloured rule (1.0.50: the rule made every answer loud). */
 :host([data-ga-messages=boxed]) :is(.ga-msg-assistant,.ga-greet) .ga-content{width:auto;border-radius:var(--ga-radius-md)}
+
+/* «Nuova conversazione» under a conversation that is over (1.0.55, views/end.ts). */
+.ga-end{display:flex;justify-content:center;margin:4px 0 12px}
+.ga-end-btn{display:inline-flex;align-items:center;gap:8px;min-height:36px}
+.ga-end-btn svg{flex:none;width:16px;height:16px}
+@media (pointer:coarse){.ga-end-btn{min-height:44px}}
 `;

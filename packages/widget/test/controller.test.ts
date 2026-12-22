@@ -1296,7 +1296,8 @@ describe("a person on the team", () => {
     s.conversation.push(closed);
     expect(s.chat.human).toMatchObject({ mode: "assistant", pending: false });
     expect(s.view.modeChanged).toHaveBeenCalled();
-    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed }));
+    // Marked as the team's close (views/end.ts reads the mark, not the words).
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed, resolved: true }));
     expect(s.view.announce).toHaveBeenLastCalledWith(T.handoffClosed);
     // The same state again (after a reconnect): nothing new.
     s.conversation.push(closed);
@@ -1315,6 +1316,7 @@ describe("a person on the team", () => {
     expect(s.chat.human.pending).toBe(true);
     // Its text once the settings are read again (a pause since the chat opened changes it).
     await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffReleased }));
+    expect(s.chat.messages.at(-1)!.resolved).toBeUndefined();
     expect(s.view.readPaused).toHaveBeenCalledOnce();
     // The same state again (after a reconnect): nothing new.
     s.conversation.push(released);
@@ -2726,6 +2728,22 @@ describe("a request for a person, across pages and reloads", () => {
       ["notice", null, T.agentJoined.replace("{name}", "Maria"), null],
       ["assistant", "msg_h", "Hi", null],
     ]);
+  });
+
+  it("the team's close keeps its mark after a reload (views/end.ts reads it)", async () => {
+    const s = setup();
+    await s.chat.send("Q1");
+    await s.chat.human.request();
+    s.conversation.push(cev("conversation.updated", { conversation: conv({ mode: "assistant", handoffRequestedAt: NOW, handoffEnded: "resolved" }) }));
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed, resolved: true }));
+    const again = setup();
+    for (const [k, v] of s.store) again.store.set(k, v);
+    again.client.listMessages.mockResolvedValueOnce({ items: [msg({ id: "msg_u", role: "user", content: "Q1" }), msg({ id: "msg_a", role: "assistant", content: TEXT })], nextCursor: null });
+    again.client.getConversation.mockResolvedValueOnce(conv({ mode: "assistant", handoffRequestedAt: NOW, handoffEnded: "resolved" }));
+    await again.chat.load("conv_1");
+    const closed = again.chat.messages.filter((m) => m.content === T.handoffClosed);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]!.resolved).toBe(true);
   });
 
   it("an assistant's own request keeps its box on the answer after a reload", async () => {
