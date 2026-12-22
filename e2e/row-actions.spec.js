@@ -159,7 +159,8 @@ test("My account: a passkey's actions are as tall as each other, with words and 
       for (const button of await rename.all()) {
         await expect(button).toHaveAccessibleName("Rename");
         await expect(button.locator(".icon")).toBeVisible({ visible: small });
-        const [box, next] = await button.evaluate((el) => [el, el.nextElementSibling].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, height: r.height }; }));
+        const [box, next] = await button.evaluate((el) => [el, el.nextElementSibling].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, height: r.height, text: getComputedStyle(b).fontSize }; }));
+        expect(next.text, `${width} px`).toBe(box.text);
         expect(next.height, `${width} px`).toBeCloseTo(box.height, 0);
         expect(next.top, `${width} px`).toBeCloseTo(box.top, 0);
       }
