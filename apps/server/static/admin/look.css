@@ -94,19 +94,22 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 
 /* A row's action with an icon and a word (lib/ui.js rowAction), by the size of the screen: the icon on a phone and on a
    small laptop (1366 px), the word from 90rem (a 1526 px laptop); in rem, so a larger text size counts as a smaller
-   screen. Over the icon its word shows on keyboard focus (on hover, the browser's tip). A finger gets 44 px. */
+   screen. Over the icon, or a shorter word (`short`), its whole name shows on keyboard focus (on hover, the browser's tip).
+   A finger gets 44 px. */
 .btn.row-act,td.row .btn.row-act{position:relative;justify-content:center;gap:0;min-width:2rem;padding:4px 6px;line-height:1.35}
 /* As tall as the words beside it, as «⋯» (admin.css .row-more). */
 .btn.row-act::after{content:"\200b"}
 .btn.row-act>.icon{margin-block:-1px}
 .row-act-name{position:absolute;inset-inline-end:0;bottom:calc(100% + 2px);z-index:3;padding:2px 8px;border-radius:var(--radius-small);background:var(--fg);color:var(--panel);font-size:var(--text-xs);white-space:nowrap;opacity:0;pointer-events:none}
+.row-act-short{display:none}
 .row-act-start>.row-act-name{inset-inline:0 auto}
 .row-act:focus-visible:not(.row-act-quiet)>.row-act-name{opacity:1}
 @media (pointer:coarse){.btn.row-act,td.row .btn.row-act{min-width:44px}}
 @media (min-width:90rem){
   .btn.row-act,td.row .btn.row-act{padding:4px 10px}
   .btn.row-act>.icon,.btn.row-act::after{display:none}
-  .btn.row-act>.row-act-name{position:static;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
+  .btn.row-act>.row-act-name:last-child{position:static;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
+  .btn.row-act>.row-act-short{display:inline}
 }
 
 /* On a phone a row's only action sits beside what it acts on, not on a line of its own under it. */

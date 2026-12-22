@@ -91,6 +91,34 @@ for (const [width, height, small] of [
   });
 }
 
+for (const [width, small] of [
+  [1366, true],
+  [1526, false],
+])
+  test(`an action with a shorter word is named by its whole text at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 790 });
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.evaluate(async (sel) => {
+      const { rowAction } = await import("/admin/lib/ui.js");
+      document.querySelector(`${sel} td.row`).prepend(rowAction("upload", "Upload files", { short: "Upload" }));
+    }, PAGE);
+    const button = shown(page).getByRole("button", { name: "Upload files", exact: true });
+    const [name, short] = [button.locator(".row-act-name"), button.locator(".row-act-short")];
+    await expect(short).toBeVisible({ visible: !small });
+    await expect(button.locator(".icon")).toBeVisible({ visible: small });
+    await expect(name).toHaveCSS("opacity", "0");
+    const [box, beside] = [await button.boundingBox(), await shown(page).locator("tbody>tr").first().getByRole("button", { name: "Edit", exact: true }).boundingBox()];
+    expect(Math.abs(box.height - beside.height)).toBeLessThan(1);
+    expect(Math.abs(box.y - beside.y)).toBeLessThan(1);
+    await button.hover();
+    await expect(button).toHaveAttribute("title", "Upload files");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await button.focus();
+    await expect(name).toHaveCSS("opacity", "1");
+  });
+
 test.describe("with the keyboard on a small laptop", () => {
   test.use({ viewport: { width: 1366, height: 768 } });
 
