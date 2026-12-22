@@ -293,6 +293,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- On a phone every window with a form or a list takes the whole screen (`DialogContent size="reader"`); only a
+  confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
