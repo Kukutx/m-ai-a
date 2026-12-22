@@ -45,12 +45,12 @@ import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitSubjectErased, emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
-import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
+import { movedAway, requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
 
 /** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
 const teamGone = (err: unknown): boolean =>
   err instanceof ApiError && err.code === ErrorCode.Conflict && (err.details as { reason?: unknown } | undefined)?.reason === "team_not_offered";
-import { contactsOfTeam, getTeam, hoursForTeam, listTeams, teamsNow } from "../inbox/teams.js";
+import { contactsOfTeam, getTeam, hoursForTeam, listTeams, offeredTeams, teamsNow } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
@@ -145,6 +145,13 @@ export interface OutboundRow {
   created_at: Date;
   sent_at: Date | null;
 }
+
+/** The source of a reply's text number `i` (from 0), when one went in several. */
+const pieceSource = (source: string, i: number): string => (i === 0 ? source : `${source}#${i + 1}`);
+
+/** The source of the line of a request's latest move, while the person waits after it (1.0.55); null: no such line to tell. */
+const movedSource = (conv: ConversationRow): string | null =>
+  conv.handoff_transferred_at && visitorWaitingSince(conv) ? `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}` : null;
 
 /** Which line tells the person that a kind of message is not read (one per conversation for each). */
 const UNREAD_GROUP: Record<UnreadKind, "audio" | "image" | "file" | "other"> = {
@@ -1313,10 +1320,9 @@ export class ChannelService {
     };
   }
 
-  /** The organization's groups as the card offers them, with whether someone of each can answer now (none without groups). */
+  /** The groups the assistant offers, as the card shows them, with whether someone of each can answer now (none without groups). */
   private async groupsNow(ctx: Ctx): Promise<PublicTeam[]> {
-    if (!handoffOf(ctx.assistant.handoff).confirm) return [];
-    const rows = await listTeams(this.s.sql, ctx.t.tenant_id);
+    const rows = await offeredTeams(this.s.sql, ctx.assistant);
     if (!rows.length) return [];
     const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows, new Date(), ctx.widget.id);
     return rows.map((r) => ({ id: r.id, name: r.name, open: now.get(r.id)?.open ?? true }));
@@ -1805,11 +1811,13 @@ export class ChannelService {
       return;
     }
     const ended = handoffEnded(conv);
-    // Moved to another group while a person had it (1.0.55): told once, with the group's name; the person waits for it.
-    if (!ended && conv.handoff_transferred_at && visitorWaitingSince(conv)) {
-      const [g] = conv.team_id ? await this.s.sql<{ name: string }[]>`SELECT name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
-      const text = g ? t.moved.replace("{team}", g.name) : t.movedQueue;
-      await this.queue(ctx, { source: `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}`, kind: "note", parts: [{ text, convert: plain }] });
+    // Moved to another group (1.0.55): told once, with the group's name; the person waits for it. While nobody of it can
+    // answer (1.0.56), when someone is back and the group's contacts too, as the widget.
+    const moved = movedSource(conv);
+    if (moved) {
+      // Each pass while they wait comes here: what the line says is read only for the first (and again as it is sent).
+      if ((await this.s.sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND source = ${moved}`).length) return;
+      await this.queue(ctx, { source: moved, kind: "note", parts: await this.movedParts(ctx, conv) });
       return;
     }
     if (!ctx.t.handoff_open || !ended) return;
@@ -1835,6 +1843,45 @@ export class ChannelService {
     if (ended !== "released") await this.saveThread(ctx, { handoff_open: false });
   }
 
+  /** A request's move as the person reads it now: where it went and, while nobody of it can answer, when someone is back and its contacts. */
+  private async movedParts(ctx: Ctx, conv: ConversationRow): Promise<Part[]> {
+    const t = (await this.texts(ctx)).channel;
+    const plain = this.plain(ctx);
+    const g = conv.team_id ? await getTeam(this.s.sql, conv.tenant_id, conv.team_id) : null;
+    const away = await movedAway(this.s.sql, conv, g, await this.language(ctx));
+    const contacts = away ? await this.contactLines(ctx, t, away) : [];
+    const text = away?.message ?? (g ? t.moved.replace("{team}", () => g.name) : t.movedQueue);
+    return [{ text, convert: plain }, ...(contacts.length ? [{ text: contacts.join("\n"), convert: plain }] : [])];
+  }
+
+  /**
+   * The line of a move about to be sent, written again as things are now (1.0.56): it says when the group is back, and may
+   * have waited for days (the reply window closed, a failed send, the organization suspended). Withdrawn once the person no
+   * longer waits after that move: someone joined, the request ended or moved again, which has a line of its own.
+   */
+  private async refreshMoved(ctx: Ctx, row: OutboundRow): Promise<void> {
+    const conv = row.conversation_id ? await this.conversation(ctx.t.tenant_id, row.conversation_id) : null;
+    const pieces = conv && movedSource(conv) === row.source ? this.pieces(ctx, await this.movedParts(ctx, conv)) : [];
+    const sources = pieces.map((_, i) => pieceSource(row.source, i));
+    await this.s.sql.begin(async (tx) => {
+      for (const [i, text] of pieces.entries()) {
+        await tx`
+          INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text)
+          VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${row.conversation_id}, ${sources[i]!}, ${row.kind}, ${text})
+          ON CONFLICT (thread_id, source) DO UPDATE SET text = EXCLUDED.text WHERE channel_outbound.state = 'waiting'`;
+      }
+      const rest = tx`thread_id = ${ctx.t.id} AND state = 'waiting' AND split_part(source, '#', 1) = ${row.source} AND NOT (source = ANY(${sources}))`;
+      // A shorter line needs fewer texts: those left over were never sent, and are not «withdrawn» in the Inbox.
+      if (pieces.length) await tx`DELETE FROM channel_outbound WHERE ${rest}`;
+      else await tx`UPDATE channel_outbound SET state = 'cancelled' WHERE ${rest}`;
+    });
+  }
+
+  /** Texts as the channel takes them, split between paragraphs when longer than it allows, with room for a `prefix` ("Name: ") the first one starts with. */
+  private pieces(ctx: Ctx, parts: Part[], prefix = ""): string[] {
+    return composeForChannel(parts, ctx.maxText - prefix.length, ctx.maxTextBytes === null ? null : ctx.maxTextBytes - Buffer.byteLength(prefix, "utf8"));
+  }
+
   /** Queue one outgoing text (split between paragraphs when longer than the channel takes), once per source. */
   private async queue(
     ctx: Ctx,
@@ -1847,15 +1894,14 @@ export class ChannelService {
       choices = choices.map((c) => ({ ...c, numbered: true }));
       parts.push({ text: choices.map((c, i) => `${i + 1}. ${c.label}`).join("\n"), convert: this.plain(ctx) }, { text: (await this.texts(ctx)).channel.chooseNumber, convert: this.plain(ctx) });
     }
-    // A prefix ("Name: ") starts the first message: room is kept for it.
     const prefix = o.prefix ?? "";
-    const pieces = composeForChannel(parts, ctx.maxText - prefix.length, ctx.maxTextBytes === null ? null : ctx.maxTextBytes - Buffer.byteLength(prefix, "utf8"));
+    const pieces = this.pieces(ctx, parts, prefix);
     if (!pieces.length) return;
     pieces[0] = prefix + pieces[0];
     const inserted = await this.s.sql.begin(async (tx) => {
       let first = true;
       for (const [i, text] of pieces.entries()) {
-        const source = i === 0 ? o.source : `${o.source}#${i + 1}`;
+        const source = pieceSource(o.source, i);
         const [row] = await tx<{ id: string }[]>`
           INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, choices)
           VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${ctx.conv?.id ?? null}, ${source}, ${o.kind}, ${text},
@@ -1954,8 +2000,14 @@ export class ChannelService {
   private async send(ctx: Ctx): Promise<void> {
     const { sql } = this.s;
     await this.sendReopen(ctx);
-    const rows = await sql<OutboundRow[]>`
+    const waiting = () => sql<OutboundRow[]>`
       SELECT * FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state IN ('waiting', 'kept') AND kind <> 'reopen' ORDER BY seq`;
+    let rows = await waiting();
+    const moves = this.windowOpen(ctx) ? rows.filter((r) => r.state === "waiting" && r.source.startsWith("moved:") && !r.source.includes("#")) : [];
+    if (moves.length) {
+      for (const row of moves) await this.refreshMoved(ctx, row);
+      rows = await waiting();
+    }
     for (const row of rows) {
       if (this.abort.signal.aborted) return;
       // A text kept for the person's next message holds back the ones after it: they go together, in order.
