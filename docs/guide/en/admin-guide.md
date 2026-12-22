@@ -646,7 +646,7 @@ They show as "invited" until their first sign-in, then "active". The **Sign-in**
 
 For people who may answer requests, a line under the status says whether they get alerts with the console closed:
 
-- **Alerts on**, with the date of the last computer added: at least one of their computers gets the notifications.
+- **Alerts on**: at least one of their computers gets the notifications.
 - **Alerts off**: none of their computers does. They never turned them on, or their sign-in to the console on that computer has ended: they come back by themselves when the person signs in there again.
 
 Each person turns notifications on from their own computer (see [Inbox](#inbox)): you cannot do it for them. When visitors may ask for a person and nobody who answers has alerts on, **Needs attention** in the **Overview** says so too.

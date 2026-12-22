@@ -4519,11 +4519,11 @@ export const ConsoleUser = z.object({
    */
   widgetScope: z.array(Id).nullable().optional(),
   /**
-   * In the list of people (1.0.56), for those who may answer requests: whether alerts reach a computer of theirs while the
-   * console is closed (their sign-in there still lasts), and when the last such computer was registered. Never through
-   * support access; absent when the server sends no alerts.
+   * In the list of people (1.0.56), for those who may answer requests: whether alerts reach a computer of theirs now with
+   * the console closed (they turned them on there, and their sign-in there still lasts). Never through support access;
+   * absent when the server sends no alerts.
    */
-  alerts: z.object({ on: z.boolean(), lastComputerAt: Timestamp.nullable() }).optional(),
+  alertsOn: z.boolean().optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */

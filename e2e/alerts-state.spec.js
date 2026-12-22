@@ -3,30 +3,28 @@
 // server's part is in apps/server/test/alertsState.test.ts; here its answers are given, so no other test changes them.
 import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
 
-const LAST = "2026-12-17T09:32:00.000Z";
 const person = async (request, name, role) => {
   const res = await request.post("/v1/admin/users", { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { email: `${name.split(" ")[0].toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`, name, role } });
   expect(res.status(), await res.text()).toBe(201);
   return (await res.json()).id;
 };
-/** The list of people as the server gives it, with `alerts` for those of `state` and for nobody else. */
+/** The list of people as the server gives it, with `alertsOn` for those of `state` and for nobody else. */
 const alertsAre = (page, state) =>
   page.route(/\/v1\/admin\/users$/, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const response = await route.fetch();
-    const people = (await response.json()).map(({ alerts: _, ...u }) => (state[u.id] ? { ...u, alerts: state[u.id] } : u));
+    const people = (await response.json()).map(({ alertsOn: _, ...u }) => (u.id in state ? { ...u, alertsOn: state[u.id] } : u));
     return route.fulfill({ response, json: people });
   });
 
-test("Team says of each person who may answer whether alerts are on, with the day of the last computer; on a laptop and on a phone with larger text", async ({ page, request }) => {
+test("Team says of each person who may answer whether alerts are on; on a laptop and on a phone with larger text", async ({ page, request }) => {
   const [on, off, viewer] = [await person(request, "Ada Example", "agent"), await person(request, "Bruno Example", "agent"), await person(request, "Vera Example", "viewer")];
-  await alertsAre(page, { [on]: { on: true, lastComputerAt: LAST }, [off]: { on: false, lastComputerAt: null } });
+  await alertsAre(page, { [on]: true, [off]: false });
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page, { lang: "it" });
   await openPage(page, "team");
   const status = (id) => page.locator(`section.page:not(.pending) tr[data-user="${id}"] td[data-label="Stato"]`);
-  const day = await page.evaluate((at) => new Date(at).toLocaleDateString("it"), LAST);
-  await expect(status(on)).toContainText(`Avvisi attivi, ultimo computer: ${day}`);
+  await expect(status(on)).toContainText("Avvisi attivi");
   await expect(status(off)).toContainText("Avvisi non attivi");
   await expect(status(viewer)).toContainText("invitato");
   await expect(status(viewer)).not.toContainText("Avvisi");

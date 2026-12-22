@@ -365,15 +365,15 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/admin/users", tag: A, summary: "List console users",
       description:
-        "`alerts` (1.0.56), for people who may answer requests: whether alerts reach a computer of theirs while the console is closed (`on`) and when the " +
-        "last such computer was registered (`lastComputerAt`). Left out through support access, and when the server sends no alerts.",
+        "`alertsOn` (1.0.56), for people who may answer requests: whether alerts reach a computer of theirs now with the console closed. " +
+        "Left out through support access, and when the server sends no alerts.",
       auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) },
     },
     async (c) => {
       const users = await listUsers(sql, c.get("tenantId"));
       const held = await signIns(s).heldUsers(users);
       const alerts = toldOfAlerts(c.get("actor")) ? await peopleAlerts({ sql, cfg, key: s.secretsKey, log: s.log }, c.get("tenantId")) : null;
-      return c.json(users.map((u) => ({ ...toConsoleUser({ ...u, held: held.has(u.id) }), ...(alerts?.has(u.id) ? { alerts: alerts.get(u.id)! } : {}) })));
+      return c.json(users.map((u) => ({ ...toConsoleUser({ ...u, held: held.has(u.id) }), ...(alerts?.has(u.id) ? { alertsOn: alerts.get(u.id)! } : {}) })));
     });
 
   route(app, {

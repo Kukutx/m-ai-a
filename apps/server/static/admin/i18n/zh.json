@@ -3032,7 +3032,7 @@
 "Sound when a request comes, while the console is open": "控制台打开时，有新请求播放提示音",
 "Alerts: on for this computer": "提醒：此电脑已开启",
 "Alerts: off for this computer": "提醒：此电脑已关闭",
-"Alerts on, last computer: {0}": "提醒已开启，最近一台电脑：{0}",
+"Alerts on": "提醒已开启",
 "Alerts off": "提醒未开启",
 "Nobody who answers requests has alerts on now": "目前没有任何负责答复请求的人开启了提醒",
 "Each person turns them on from their own computer and gets them while signed in there.": "每个人在自己的电脑上开启提醒，并在该电脑保持登录期间收到提醒。",

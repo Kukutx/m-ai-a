@@ -6,10 +6,11 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, endSession, redeemLoginCode } from "../src/auth/console.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { pushKeys } from "../src/inbox/alerts.js";
-import { deriveKey, encrypt, sha256 } from "../src/lib/crypto.js";
+import { deriveKey, encrypt } from "../src/lib/crypto.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -31,7 +32,7 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
   const alertsOf = async (token: string) => {
     const r = await t.call(token, "GET", "/users");
     expect(r.status).toBe(200);
-    return new Map((r.body as { id: string; alerts?: { on: boolean; lastComputerAt: string | null } }[]).map((u) => [u.id, u.alerts]));
+    return new Map((r.body as { id: string; alertsOn?: boolean }[]).map((u) => [u.id, u.alertsOn]));
   };
   /** `attention.nobodyAlerted`, or "absent". */
   const nobody = async (token: string) => {
@@ -63,50 +64,38 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     await t?.close();
   });
 
-  it("says of each person who may answer whether their alerts are on, and when their last computer was registered", async () => {
+  it("says of each person who may answer whether their alerts are on", async () => {
     const owner = await t.user("owner");
     const [anna, bruno, editor, gone] = [await t.user("agent"), await t.user("agent"), await t.user("editor"), await t.user("agent")];
     await t.sql`UPDATE console_users SET disabled = true WHERE id = ${gone.id}`;
     await turnOn(anna.token);
-    const [first] = await t.sql<{ created_at: Date }[]>`UPDATE operator_push_devices SET created_at = now() - interval '3 days' RETURNING created_at`;
-    const off = { on: false, lastComputerAt: null };
     const seen = await alertsOf(owner.token);
-    expect(seen.get(anna.id)).toEqual({ on: true, lastComputerAt: first!.created_at.toISOString() });
-    expect(seen.get(bruno.id)).toEqual(off);
-    expect(seen.get(owner.id)).toEqual(off);
-    // Not for who cannot answer: another role, a disabled account.
-    expect([seen.get(editor.id), seen.get(gone.id)]).toEqual([undefined, undefined]);
-
-    // A second computer (another sign-in of hers): the later of the two, whichever is read first.
-    const [session] = await t.sql<{ token_hash: Buffer }[]>`
-      INSERT INTO console_sessions (token_hash, user_id, expires_at) VALUES (${sha256("second-sign-in")}, ${anna.id}, now() + interval '1 hour') RETURNING token_hash`;
-    for (const [id, days] of [["opd_0", 1], ["opd_zzz", 2]] as const) {
-      await t.sql`
-        INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription, language, created_at)
-        SELECT ${id}, tenant_id, user_id, ${session!.token_hash}, ${sha256(id)}, subscription, language, now() - make_interval(days => ${days}) FROM operator_push_devices`;
-      const [d] = await t.sql<{ created_at: Date }[]>`SELECT created_at FROM operator_push_devices WHERE id = ${id}`;
-      expect((await alertsOf(owner.token)).get(anna.id), id).toEqual({ on: true, lastComputerAt: d!.created_at.toISOString() });
-      await t.sql`DELETE FROM operator_push_devices WHERE id = ${id}`;
-    }
-    // Nothing of the computer itself.
-    expect(Object.keys(seen.get(anna.id)!).sort()).toEqual(["lastComputerAt", "on"]);
+    // Undefined for who cannot answer: another role, a disabled account.
+    expect([anna, bruno, owner, editor, gone].map((p) => seen.get(p.id))).toEqual([true, false, false, undefined, undefined]);
     // The administrator's key sees it too: it manages the same organization's people.
-    expect((await alertsOf(t.adminKey)).get(anna.id)?.on).toBe(true);
+    expect((await alertsOf(t.adminKey)).get(anna.id)).toBe(true);
+    // Two computers, and then one of them gone (signed out there): still on.
+    const other = (await redeemLoginCode(t.sql, await createLoginCode(t.sql, anna.id), 1, { ip: null, userAgent: null }))!.token;
+    await turnOn(other);
+    await endSession(t.sql, anna.token);
+    expect((await alertsOf(owner.token)).get(anna.id)).toBe(true);
+    await endSession(t.sql, other);
+    expect((await alertsOf(owner.token)).get(anna.id)).toBe(false);
   });
 
   it("counts only the computers alerts reach now", async () => {
     const owner = await t.user("owner");
     const anna = await t.user("agent");
     await turnOn(anna.token);
-    expect([(await alertsOf(owner.token)).get(anna.id)?.on, await nobody(owner.token)]).toEqual([true, false]);
+    expect([(await alertsOf(owner.token)).get(anna.id), await nobody(owner.token)]).toEqual([true, false]);
     // Her sign-in there ended by itself.
     await t.sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE user_id = ${anna.id}`;
-    expect([(await alertsOf(owner.token)).get(anna.id), await nobody(owner.token)]).toEqual([{ on: false, lastComputerAt: null }, true]);
+    expect([(await alertsOf(owner.token)).get(anna.id), await nobody(owner.token)]).toEqual([false, true]);
     await t.sql`UPDATE console_sessions SET expires_at = now() + interval '1 hour' WHERE user_id = ${anna.id}`;
     expect(await nobody(owner.token)).toBe(false);
     // Her computer saved under a SECRET_KEY this server does not have.
     await t.sql`UPDATE operator_push_devices SET subscription = ${encrypt(deriveKey("another-secret-key-0123456789abcdefgh", "x"), "{}")}`;
-    expect([(await alertsOf(owner.token)).get(anna.id), await nobody(owner.token)]).toEqual([{ on: false, lastComputerAt: null }, true]);
+    expect([(await alertsOf(owner.token)).get(anna.id), await nobody(owner.token)]).toEqual([false, true]);
   });
 
   it("says that nobody has alerts on only while visitors may ask for a person", async () => {
@@ -145,9 +134,9 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     await turnOn(theirAgent.token);
     const here = await alertsOf(owner.token);
     expect([...here.keys()].sort()).toEqual([owner.id, agent.id].sort());
-    expect([...here.values()].map((a) => a?.on)).toEqual([false, false]);
+    expect([...here.values()]).toEqual([false, false]);
     expect([await nobody(owner.token), await nobody(theirOwner.token)]).toEqual([true, false]);
-    expect((await alertsOf(theirOwner.token)).get(theirAgent.id)?.on).toBe(true);
+    expect((await alertsOf(theirOwner.token)).get(theirAgent.id)).toBe(true);
     // Requests on elsewhere only: nothing to say here.
     await requests(false);
     await t.sql`DELETE FROM operator_push_devices`;
@@ -163,7 +152,7 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     await turnOn(agent.token);
     const quiet = createApp({ ...t.s, cfg: { ...t.s.cfg, WEB_PUSH: false } });
     const get = async (path: string) => (await quiet.request(`/v1/admin${path}`, { headers: { authorization: `Bearer ${owner.token}` } })).json() as Promise<any>;
-    expect((await get("/users")).filter((u: object) => "alerts" in u)).toEqual([]);
+    expect((await get("/users")).filter((u: object) => "alertsOn" in u)).toEqual([]);
     expect("nobodyAlerted" in (await get("/overview?days=7&tz=UTC")).attention).toBe(false);
   });
 });
