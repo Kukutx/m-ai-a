@@ -97,16 +97,11 @@ export const coversQuestion = (hit: number, words: number) => words > 0 && hit *
 /**
  * Whether a passage holds enough of the terms (coversQuestion), matched as the keyword search matches them. `credit`:
  * the terms it holds through the search glossary (glossaryCredit), for the glossary's own search. A word it holds only
- * in its other number counts only when it holds all the others too: "certificates" is one of the two words of
- * "certificate of residence", and a page on university certificates does not answer it. `third`: exactly a third is
- * enough too, when that is two words or more.
+ * in its other number counts only when it holds all the others too: "tasse" is one of the two words of "tassa di
+ * soggiorno" (tourist tax), and a page on "Tasse universitarie" (university fees) does not answer it.
  */
-const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>, third = false) => {
-  const held = termsHeld(c, terms, credit, termMatches);
-  return coversQuestion(held, terms.size) || (third && held > 1 && held * 3 === terms.size) || holdsAll(c, terms, credit);
-};
-/** Whether a passage holds every term, in either number; never when there is none. */
-const holdsAll = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => terms.size > 0 && termsHeld(c, terms, credit) === terms.size;
+const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) =>
+  coversQuestion(termsHeld(c, terms, credit, termMatches), terms.size) || (terms.size > 0 && termsHeld(c, terms, credit) === terms.size);
 /**
  * How many of the terms a passage holds, as coversTerms counts them. A term of several words (a glossary term the
  * question holds, unitKey) is held when all its words are, or through the glossary (`credit`). `holds`: how one word is
@@ -533,9 +528,7 @@ export async function retrieve(
       LIMIT ${most}`;
     return byTermsHeld(found, counting).slice(0, PER_SOURCE_LIMIT);
   };
-  const asWritten = searchTerms(p.query);
-  const terms = countingTerms(asWritten);
-  const keywordP = keywordSearch(asWritten);
+  const keywordP = keywordSearch(searchTerms(p.query));
   // The organization's search glossary (1.0.55), read beside the question's own search: when the question holds a term of a
   // group, the group's other terms are searched on their own (passages holding one, ranked with the question's other
   // words), so they never take the places of the question's own hits. A failure searches without it (logged).
@@ -566,11 +559,10 @@ export async function retrieve(
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
-  const folded = searchTerms(p.query, foldLanguage(p.query));
-  const forms = countingTerms(folded);
-  const wordsOnly = (list: SearchTerm[]) => list.map((t) => t.word);
-  const folds = wordsOnly(forms).join(" ") !== wordsOnly(terms).join(" ");
-  const foldsP = folds && !embeddings ? keywordSearch(folded) : null;
+  const forms = queryTokens(p.query, foldLanguage(p.query));
+  const folds = forms.join(" ") !== tokens.join(" ");
+  const searchForms = () => keywordSearch(searchTerms(p.query, foldLanguage(p.query)));
+  const foldsP = folds && !embeddings ? searchForms() : null;
   // Awaited below; when the other searches fail first, its own failure is theirs.
   foldsP?.catch(() => {});
 
@@ -643,7 +635,8 @@ export async function retrieve(
 
   const [keyword, { hits: vector, offTopic }, described] = await Promise.all([keywordP, vectorP, describedP]);
 
-  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(folded));
+  const queryTokenSet = new Set(tokens);
+  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? searchForms());
   const scores = new Map<string, { c: Candidate; score: number }>();
   const add = (list: Candidate[], filter: (c: Candidate) => boolean) =>
     list.forEach((c, rank) => {
@@ -652,19 +645,12 @@ export async function retrieve(
       scores.set(c.id, { c, score: (prev?.score ?? 0) + 1 / (RRF_K + rank + 1) });
     });
   add(vector, () => true);
-  // With a similarity threshold, keyword hits must cover the question too, so an off-topic question finds nothing; without
-  // vectors, weak keyword matches (e.g. a single common word) are dropped. A passage covers what the question is about,
-  // here a third too when that is two words or more ("I live alone, can I pay less waste tax?": waste, tax)…
-  const about = (list: Candidate[], of: SearchTerm[]) => {
-    const words = new Set(wordsOnly(of));
-    return list.filter((c) => coversTerms(c, words, undefined, true));
-  };
-  const [byWords, byForms] = [about(keyword, terms), formsFound && about(formsFound, forms)];
-  const covering = (words: string[], formWords: string[]) => withWordForms(byWords, words, byForms ?? [], formWords);
-  // …and all its words. A long question in everyday words finds nothing then, though a page may hold the words it is
-  // about: those alone do not tell that page from another ("How do I get an identity card for my dog?").
-  const own = vector.length && !minSimilarity ? keyword : covering(tokens, queryTokens(p.query, foldLanguage(p.query)));
-  add(own, () => true);
+  const own = formsFound ? withWordForms(keyword, tokens, formsFound, forms) : keyword;
+  const ownFilter = (c: Candidate) =>
+    // Word forms' hits are filtered already. With a similarity threshold, keyword hits must cover the question too, so an
+    // off-topic question finds nothing; without vectors, weak keyword matches (e.g. a single common word) are dropped.
+    !!formsFound || (vector.length > 0 && !minSimilarity) || coversTerms(c, queryTokenSet);
+  add(own, ownFilter);
   // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;
   const extra = glossary ? glossaryHits(glossary.found, glossary.terms, glossary.credit) : [];

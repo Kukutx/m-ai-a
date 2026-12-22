@@ -6,8 +6,8 @@
   what it asks of it (hours, cost, documents…) half, words without a topic nothing, and a word in the page's title
   twice. A word is also searched in its other number ("orario" and "orari"). In every language; nothing to configure and
   nothing indexed again ([knowledge guide](docs/knowledge.md)).
-  - A page that shares only words without a topic with the question is no longer kept, and neither is one that shares
-    only the plural of one of its words: "certificate of residence" does not find a page on university certificates.
+  - A page that shares only words without a topic with the question is no longer found. The other number of a word is
+    not enough alone: "tassa di soggiorno" (tourist tax) does not find "Tasse universitarie" (university fees).
   - A verified answer goes before a page for its question's words only when more than half of its question is asked: "Is
     the old town permit valid for motorbikes?" no longer answers "old town permit" in the page's place.
 
@@ -26,7 +26,7 @@
 
 ### Modifiche
 
-- **La ricerca per parole mette per prima la pagina giusta.** Con domande brevi come «orari anagrafe» poteva comparire
+- **La ricerca per parole mette per prima la pagina giusta.** Con domande brevi come «orari biblioteca» poteva comparire
   prima una pagina che ripete la parola «orari», o un testo lungo che cita l'ufficio. Ora viene prima la pagina che
   contiene di più di ciò che si chiede, a cominciare da quella intitolata all'ufficio o al servizio. Non c'è nulla da
   impostare.

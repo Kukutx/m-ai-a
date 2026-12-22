@@ -159,13 +159,6 @@ describe.skipIf(!DB)("an office's hours (postgres)", () => {
     }
   }
 
-  it("does not keep a page for the words without a topic it shares with the question", async () => {
-    // "serve", "sapere" and "fare" are four of the six words with "giardino", but only one of the three the question is about.
-    const { tenantId, source } = places.it!;
-    await upsertDocument({ sql, embeddings: null, log, allowPrivate: false }, { id: source, tenant_id: tenantId, access: ["public"] }, { externalId: "garden", title: "Corso di primavera", url: null, content: "Cosa serve sapere e cosa fare in giardino." });
-    expect(await titles("it", "Mi serve sapere cosa fare per la recinzione della piscina in giardino")).toEqual([]);
-  });
-
   it("still finds nothing for a question about something else", async () => {
     expect(await titles("it", "Qual è la ricetta della carbonara?")).toEqual([]);
   });

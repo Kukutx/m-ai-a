@@ -96,10 +96,18 @@ describe.skipIf(!DB)("a search that is unsure (postgres)", () => {
     for (const question of ["tassa di soggiorno", "certificato di residenza", "certificato elettorale"]) expect((await find(question, OFF_TOPIC)).found, question).toEqual([]);
     // Every word in its other number is the question itself.
     expect((await find("tassa")).found).toEqual(["fees"]);
+    // A page the question's words find as written loses no place by it: the order counts either number.
+    const desk = await site("Registry", [["registry", "Anagrafe", "All'anagrafe gli appuntamenti si fissano online: anagrafe, anagrafe."], ["office", "Ufficio scuola", "Per prendere un appuntamento allo sportello."]], pages);
+    expect((await desk("come prendere un appuntamento all'anagrafe")).found).toEqual(["registry", "office"]);
   });
 
-  it("answers by a third of the words when they are two of the subject", async () => {
+  it("still answers a long question whose page holds two words of its subject", async () => {
     expect((await town("vivo da sola posso pagare meno la tassa sui rifiuti?")).quoted[0]).toBe("tari");
+  });
+
+  it("finds no page by words without a topic alone", async () => {
+    const find = await site("How", [["how", "Come si fa", "Qui si spiega come si fa per avere tutto questo."], ["home", "Residenza", "La residenza si chiede online."]], pages);
+    expect((await find("come si fa per avere la residenza?")).found).not.toContain("how");
   });
 
   it("tells apart pages that hold as much of the question by a word that is a common one in another language", async () => {
