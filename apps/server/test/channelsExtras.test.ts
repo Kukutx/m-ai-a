@@ -69,19 +69,19 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false> | T | 
 describe("a no to the question whether to erase", () => {
   /** In each language: what is a no, and what is not. */
   const SAID: Record<Language, [no: string[], other: string[]]> = {
-    it: [["No", "no grazie", "No, grazie!", "Non cancellare"], ["Grazie", "Non serve altro, grazie", "Quando aprite?", "Normale"]],
-    en: [["No", "No, thank you.", "nope", "Don\u2019t delete"], ["Thanks", "Nothing else, thank you", "When is the office open?", "Now"]],
-    de: [["Nein", "Nein danke", "Nicht löschen!"], ["Danke", "Nichts weiter, danke", "Wann haben Sie geöffnet?"]],
-    fr: [["Non", "Non merci", "Ne supprimez pas"], ["Merci", "Rien d'autre, merci", "Quand ouvrez-vous ?"]],
-    es: [["No", "No, gracias", "¡No!"], ["Gracias", "Nada más, gracias", "¿Cuándo abren?"]],
-    pt: [["Não", "nao obrigado", "Na\u0303o"], ["Obrigado", "Mais nada, obrigado", "Quando abrem?"]],
-    ro: [["Nu", "Nu, mulțumesc"], ["Mulțumesc", "Altceva nimic, mulțumesc", "Când deschideți?", "Numai bine"]],
-    sl: [["Ne", "Ne, hvala"], ["Hvala", "Nič drugega, hvala", "Kdaj odprete?", "Nekaj"]],
-    sq: [["Jo", "Jo, faleminderit", "Mos i fshi"], ["Faleminderit", "Asgjë tjetër, faleminderit", "Kur hapni?"]],
-    uk: [["Ні", "Ні, дякую", "Не видаляйте"], ["Дякую", "Нічого більше, дякую", "Коли ви відчинені?"]],
-    ja: [["いいえ", "いいえ、結構です", "いいえ結構です", "削除しないで"], ["ありがとう", "他にはありません", "何時に開きますか？"]],
+    it: [["No", "no grazie", "No, grazie!", "Non cancellare", "Non cancellate, grazie"], ["Grazie", "Non serve altro, grazie", "Quando aprite?", "Normale"]],
+    en: [["No", "No, thank you.", "nope", "Don\u2019t delete"], ["Thanks", "Nothing else, thank you", "When is the office open?", "Now", "Don\u2019t worry, thank you", "Do it, thanks"]],
+    de: [["Nein", "Nein danke", "Nicht löschen!", "Bitte nicht löschen", "Bitte nicht löschen, danke"], ["Danke", "Nichts weiter, danke", "Wann haben Sie geöffnet?", "Bitte", "Bitte löschen, danke", "Nicht nötig, danke"]],
+    fr: [["Non", "Non merci", "Ne supprimez pas", "Ne pas supprimer, merci"], ["Merci", "Rien d'autre, merci", "Quand ouvrez-vous ?", "Ne vous inquiétez pas, merci"]],
+    es: [["No", "No, gracias", "¡No!", "No borres", "No borre nada", "No eliminar"], ["Gracias", "Nada más, gracias", "¿Cuándo abren?", "Nos vemos, gracias"]],
+    pt: [["Não", "nao obrigado", "Na\u0303o", "Não apagar", "Não apague, obrigado"], ["Obrigado", "Mais nada, obrigado", "Quando abrem?"]],
+    ro: [["Nu", "Nu, mulțumesc", "Nu șterge", "Nu ștergeți", "Nu le șterge"], ["Mulțumesc", "Altceva nimic, mulțumesc", "Când deschideți?", "Numai bine"]],
+    sl: [["Ne", "Ne, hvala", "Ne briši", "Ne izbriši", "Ne brišite, hvala"], ["Hvala", "Nič drugega, hvala", "Kdaj odprete?", "Nekaj"]],
+    sq: [["Jo", "Jo, faleminderit", "Mos i fshi", "Mos i fshini, faleminderit"], ["Faleminderit", "Asgjë tjetër, faleminderit", "Kur hapni?", "Mos u shqetësoni, faleminderit"]],
+    uk: [["Ні", "Ні, дякую", "Не видаляйте"], ["Дякую", "Нічого більше, дякую", "Коли ви відчинені?", "Не хвилюйтеся, дякую"]],
+    ja: [["いいえ", "いいえ、結構です", "いいえ結構です", "削除しないで", "消さないで", "消さないでください"], ["ありがとう", "他にはありません", "何時に開きますか？", "消してください", "削除してください"]],
     zh: [["不", "不要", "不用了，谢谢", "别删"], ["谢谢", "没有别的了，谢谢", "几点开门？", "不客气"]],
-    ar: [["لا", "لا شكرا", "لا، شكرا"], ["شكرا", "هذا كل شيء، شكرا", "متى تفتحون؟", "لاحقا"]],
+    ar: [["لا", "لا شكرا", "لا، شكرا", "لا تحذف", "لا تحذفها، شكرا"], ["شكرا", "هذا كل شيء، شكرا", "متى تفتحون؟", "لاحقا"]],
   };
   it.each(LANGUAGES)("%s", (lang) => {
     const { eraseYes, eraseNo } = messages(lang).channel.more;
@@ -90,6 +90,16 @@ describe("a no to the question whether to erase", () => {
     for (const text of [eraseYes, ...other, "", "2", "OK"]) expect(saysNo(text, lang), text).toBeNull();
     // Alone it is a no whatever language the chat is thought to be in.
     for (const l of LANGUAGES) expect(saysNo(no[0]!, l), l).toEqual({ more: false });
+  });
+  it("is also a sentence that begins with it, where no and not are one word", () => {
+    const thanks: Partial<Record<Language, string>> = {
+      es: "No necesito nada más, gracias",
+      pt: "Não preciso de mais nada, obrigado",
+      ro: "Nu mai am nevoie de nimic, mulțumesc",
+      sl: "Ne potrebujem nič drugega, hvala",
+      ar: "لا أحتاج شيئا آخر، شكرا",
+    };
+    for (const [lang, text] of Object.entries(thanks)) expect(saysNo(text, lang as Language), text).not.toBeNull();
   });
   it("tells when it says something else too", () => {
     expect(saysNo("No, quando aprite?", "it")).toEqual({ more: true });
@@ -897,7 +907,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
   /** Another server process: it takes a chat over once the lease of the pass that holds it has run out. */
   const anotherProcess = () => new ChannelService(s) as unknown as { pass(threadId: string): Promise<boolean> };
   /** The parts of the service these tests step into: a pass's own picture of the chat is `ctx.t`. */
-  type Inside = Record<"pace" | "eraseData" | "collect" | "send" | "pick", (ctx: { t: { id: string; last_in_at: Date | null } }, ...rest: unknown[]) => Promise<unknown>>;
+  type Inside = Record<"pace" | "eraseData" | "queue" | "collect" | "send" | "pick", (ctx: { t: { id: string; last_in_at: Date | null } }, ...rest: unknown[]) => Promise<unknown>>;
   const leaseOut = (threadId: string) => sql`UPDATE channel_threads SET lease_until = now() - interval '1 second' WHERE id = ${threadId}`;
   const closeWindow = (threadId: string) => sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${threadId}`;
   /** The chat as another pass holds it for the next minute. */
@@ -1122,8 +1132,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const other = anotherProcess();
     const warn = vi.spyOn(s.log, "warn");
     const reply = (t: { conversation_id: string | null }, content: string) => admin("POST", `/conversations/${t.conversation_id}/reply`, { content, displayName: "Marco" }, 201);
-    /** `then` happens once, before a pass follows the conversation (collect) or sends what waits (send). */
-    const before = async (step: "collect" | "send", threadId: string, start: () => Promise<unknown>, then: (ctx: Parameters<Inside["collect"]>[0]) => Promise<unknown>, ready: () => Promise<boolean> = async () => true) => {
+    /** `then` happens once, before a pass writes a line (queue), follows the conversation (collect) or sends what waits (send). */
+    const before = async (step: "queue" | "collect" | "send", threadId: string, start: () => Promise<unknown>, then: (ctx: Parameters<Inside["collect"]>[0]) => Promise<unknown>, ready: () => Promise<boolean> = async () => true) => {
       const real = channels[step];
       let reached = false;
       const spy = vi.spyOn(channels, step).mockImplementation(async (...args) => {
@@ -1163,6 +1173,19 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const stop = await askPerson(w, "+391120");
     await before("collect", stop.id, () => reply(stop, "Your document is ready."), () => stopElsewhere("+391120", stop.id), replied(stop));
     await expectStopped("+391120", stop);
+
+    // Read by a pass that loses the chat before it is saved, a STOP waits for the pass that has the chat.
+    const unsaved = await askPerson(w, "+391125");
+    const waiting = () => sql<{ state: string }[]>`SELECT state FROM channel_inbound WHERE thread_id = ${unsaved.id} AND text = 'STOP'`;
+    await before("queue", unsaved.id, () => play(w, [msg("+391125", "STOP")]), () => takenOver(unsaved.id), async () => (await waiting()).length > 0);
+    expect((await threadOf(w, "+391125"))!.opted_out_at).toBeNull();
+    expect([...(await waiting())]).toEqual([{ state: "waiting" }]);
+    await leaseOut(unsaved.id);
+    s.channels!.wake(unsaved.id);
+    await waitFor(async () => !!(await threadOf(w, "+391125"))!.opted_out_at, 10_000, "the STOP saved");
+    await s.channels!.idle();
+    await expectStopped("+391125", unsaved);
+    expect(sentTo(w, "+391125").filter((line) => line === T.stopped)).toHaveLength(1);
 
     // While this pass fetches a photo for the person of the team.
     const photo = await askPerson(w, "+391121");
@@ -1411,6 +1434,16 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const meanwhile = await askToErase(w, "+391112");
     await beforeErasing([press("+391112", meanwhile.yes)], () => play(w, [press("+391112", meanwhile.no)]));
     await expectKept("+391112", meanwhile.t);
+    // Where a press has the time it arrived (Telegram), that time does not say that the No came before the Yes.
+    const untimed = await askToErase(w, "+391116");
+    const adapter = adapterOf("simulator") as unknown as { pressesUntimed?: boolean };
+    adapter.pressesUntimed = true;
+    try {
+      await beforeErasing([msg("+391116", T.more.eraseYes)], () => play(w, [press("+391116", untimed.no, ago(60))]));
+    } finally {
+      delete adapter.pressesUntimed;
+    }
+    await expectKept("+391116", untimed.t);
     // The thread ends (the person moved to another number) with both read.
     const warn = vi.spyOn(s.log, "warn");
     const ended = await askToErase(w, "+391113");
@@ -1450,9 +1483,17 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const kept = async (t: { id: string }) => expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([1, 0]);
     const erased = async (t: { id: string }) => expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([0, 1]);
 
+    // Not asked as well, with the moment of quiet after it over.
     const plain = await askToErase(w, "+391130");
-    await play(w, [press("+391130", plain.yes, ago(2)), msg("+391130", "No thanks", ago(1))]);
-    expect(await lines("+391130", 1)).toEqual([T.more.eraseKept]);
+    const { timing } = s.channels!;
+    s.channels!.timing = { ...timing, quietMs: 0 };
+    try {
+      await play(w, [press("+391130", plain.yes, ago(2)), msg("+391130", "No thanks", ago(1))]);
+      expect(await lines("+391130", 1)).toEqual([T.more.eraseKept]);
+    } finally {
+      s.channels!.timing = timing;
+    }
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${plain.t.conversation_id} AND content = 'No thanks'`).toHaveLength(0);
     await kept(plain.t);
     // A question with it is answered too.
     const asking = await askToErase(w, "+391131");
@@ -1469,11 +1510,19 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(await lines("+391132", 2, 4)).toEqual([T.more.eraseKept, expect.stringContaining("Answer to: No, I only wanted to know when the office is open")]);
     await kept(alone.t);
     // What is not a No does not stop it, and starts afresh.
-    for (const [address, words] of [["+391133", "Thanks"], ["+391134", "Nothing else, thank you"]] as const) {
+    for (const [address, words] of [["+391133", "Thanks"], ["+391134", "Nothing else, thank you"], ["+391141", "Bitte löschen, danke"], ["+391142", "消してください"]] as const) {
       const { t, yes } = await askToErase(w, address);
       await play(w, [press(address, yes, ago(2)), msg(address, words, ago(1))]);
       expect(await lines(address, 2)).toEqual([T.more.erased, expect.stringContaining(`Answer to: ${words}`)]);
       await erased(t);
+    }
+
+    // A no in another language than the chat's, which begins as the last two.
+    for (const [address, words] of [["+391143", "Bitte nicht löschen"], ["+391144", "消さないで"]] as const) {
+      const { t, yes } = await askToErase(w, address);
+      await play(w, [press(address, yes, ago(2)), msg(address, words, ago(1))]);
+      expect(await lines(address, 1)).toEqual([T.more.eraseKept]);
+      await kept(t);
     }
 
     // Given in the same instant, as far as the provider's clock tells.
@@ -1510,10 +1559,6 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       await play(w, [msg("+391138", "No", ago(60)), press("+391138", both.yes)]);
       expect(await lines("+391138", 1)).toEqual([T.more.eraseKept]);
       await kept(both.t);
-      const words = await askToErase(w, "+391140");
-      await play(w, [press("+391140", words.no, ago(2)), msg("+391140", T.more.eraseYes, ago(1))]);
-      expect(await lines("+391140", 1)).toEqual([T.more.eraseKept]);
-      await kept(words.t);
       const { t, yes: first } = await askToErase(w, "+391139");
       await play(w, [msg("+391139", "No", ago(60))]);
       await lines("+391139", 1);
