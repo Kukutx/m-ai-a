@@ -91,7 +91,8 @@
   .nav-label{height:calc(1lh + 4px)}
 
   /* On its way to the rail or back. The menu is cut where the edge is; until its words have gone it keeps its width. */
-  [data-moves]>.side-col>.side{overflow-x:clip}
+  [data-resize]>.side-col>.side{overflow-x:clip}
+  [data-resize] .side .nav-label{overflow:hidden}
   [data-curtain]>.side>*{width:calc(var(--side-in) - 1px)}
   [data-curtain] :is(.nav-item>span,.nav-label,.brand-text,.who-text,.side-fold){opacity:var(--side-words,1)}
 
@@ -101,7 +102,8 @@
   [data-side="rail"] .side .nav-item{gap:0;padding-inline:calc((var(--rail-in) - 1.125rem) / 2)}
   [data-side="rail"] .side :is(.nav-item>span:not(.nav-count),.brand-text,.who-text){flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;opacity:0}
   [data-side="rail"] .side .nav-group{grid-template-columns:minmax(0,1fr)}
-  [data-side="rail"] .side .nav-label{height:1px;margin-bottom:calc(var(--space-2) - 1px);padding:0;overflow:hidden;background:var(--border);color:transparent}
+  [data-side="rail"] .side .nav-group:has(>.nav-label){border-top:1px solid var(--border)}
+  [data-side="rail"] .side .nav-label{height:0;margin-bottom:calc(var(--space-2) - 1px);padding:0;overflow:hidden;opacity:0}
   [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
@@ -121,10 +123,14 @@
   .side-edge:is(:hover,:has(:focus-visible))::before,[data-pulling] .side-edge::before{background:Highlight!important}
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
-  [data-moves="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
-  [data-moves] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
-  [data-moves="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
+  [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
+  [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
+  [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}
+  /* The number changes place between the entry's end and its icon once the words have gone from there. */
+  [data-resize~="folds"] .side .nav-count{animation:side-count .18s}
 }
+@keyframes side-count{from,60%{opacity:0}}
 
 /* ---------------------------------------------------------------- page header: slim, it stays at the top while the
    page scrolls, with a line under it once something passes beneath. */

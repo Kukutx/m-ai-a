@@ -78,7 +78,7 @@ export function mountSide() {
   let timer = 0;
   const rest = () => {
     clearTimeout(timer);
-    layout.removeAttribute("data-moves");
+    layout.removeAttribute("data-resize");
     layout.style.gridTemplateColumns = "";
     column.removeAttribute("data-curtain");
     column.style.removeProperty("--side-in");
@@ -87,8 +87,9 @@ export function mountSide() {
   /** From where the edge is now to the choice, in one move. */
   const settle = () => {
     clearTimeout(timer);
-    // Before anything changes: the browser moves the edge from where it is once it is told to (look.css).
-    layout.dataset.moves = "alone";
+    // Before anything changes: the browser moves the edge from where it is once it is told to (look.css). `folds`: the menu
+    // changes its form on the way (let go after a pull it has it already).
+    layout.dataset.resize = (root.dataset.side === "rail") === Boolean(kept.rail) ? "alone" : "alone folds";
     put();
     keep();
     say();
@@ -131,7 +132,7 @@ export function mountSide() {
         if (Math.abs(x - start) < STILL) return;
         pulled = true;
         root.toggleAttribute("data-pulling", true);
-        layout.dataset.moves = "pulled";
+        layout.dataset.resize = "pulled";
         menu.querySelector(".account[open]")?.removeAttribute("open");
       }
       frame ||= requestAnimationFrame(draw);

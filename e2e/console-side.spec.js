@@ -23,7 +23,7 @@ const button = (page) => page.locator(".side .side-fold");
 const kept = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null"), KEPT);
 /** The menu's width, once nothing of it moves. */
 async function width(page) {
-  await expect(page.locator(".layout[data-moves]")).toHaveCount(0);
+  await expect(page.locator(".layout[data-resize]")).toHaveCount(0);
   return page.locator(".side-col").evaluate((el) => el.getBoundingClientRect().width);
 }
 /** The edge taken with the mouse at 500 px down the window and pulled to where the menu is `to` px wide; `hold`: not let go. */
@@ -392,21 +392,33 @@ for (const frame of [true, false]) {
 
 test("folding takes about 180 ms, and none for a person who asked for less motion", async ({ page, request }) => {
   await setFrame(request, false);
+  await withWaiting(page, 3);
   await signIn(page);
+  await expect(page.locator(".side .nav-count")).toBeVisible();
   const widths = () =>
     page.evaluate(async () => {
       const column = document.querySelector(".side-col");
+      const [count, word, label] = ["[data-view=inbox] .nav-count", "[data-view=inbox]>span:not(.nav-count)", ".nav-label"].map((q) => document.querySelector(`.side ${q}`));
+      const range = document.createRange();
       const seen = [];
+      const clash = new Set();
       const from = performance.now();
       document.querySelector(".side-fold").click();
       while (performance.now() - from < 400) {
         await new Promise(requestAnimationFrame);
         seen.push([Math.round(performance.now() - from), column.getBoundingClientRect().width]);
+        // On the way the number is not over the entry's words, nor a group's name over the entry under it.
+        const shown = (el) => Number(getComputedStyle(el).opacity) > 0.2;
+        const [n, w] = [count.getBoundingClientRect(), word.getBoundingClientRect()];
+        if (shown(count) && shown(word) && n.left < w.right - 1 && n.right > w.left + 1) clash.add("number over the words");
+        range.selectNodeContents(label);
+        if (shown(label) && getComputedStyle(label).overflow !== "hidden" && range.getBoundingClientRect().bottom > label.getBoundingClientRect().bottom + 1) clash.add("group's name over an entry");
       }
       const end = seen.at(-1)[1];
-      return { takes: seen.find(([, w]) => w === end)[0], steps: new Set(seen.map(([, w]) => w)).size, end };
+      return { takes: seen.find(([, w]) => w === end)[0], steps: new Set(seen.map(([, w]) => w)).size, end, clash: [...clash] };
     });
   const moving = await widths();
+  expect(moving.clash).toEqual([]);
   expect(moving.end).toBe(RAIL);
   expect(moving.steps, JSON.stringify(moving)).toBeGreaterThan(4);
   expect(moving.takes, JSON.stringify(moving)).toBeGreaterThan(100);
@@ -414,6 +426,7 @@ test("folding takes about 180 ms, and none for a person who asked for less motio
   const back = await widths();
   expect(back.end).toBe(USUAL);
   expect(back.steps, JSON.stringify(back)).toBeGreaterThan(4);
+  expect(back.clash).toEqual([]);
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await widths()).toMatchObject({ steps: 1, end: RAIL });
 });
