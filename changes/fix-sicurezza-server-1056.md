@@ -4,4 +4,8 @@
 - **On a messaging channel, the message that asks a person to write again waits while the organization is suspended.** It goes once after the reactivation, or not at all when the person has been silent for longer than a reply is kept (`CHANNEL_KEPT_DAYS`).
 - **The provider's operators reach their own account through a list of routes.** `/v1/admin/me/…` routes answer a person of the platform organization when they are on that list; the ones both consoles call today are. A route added later is refused (403 `platform_route`) until it is listed.
 
+### Fixes
+
+- **A channel's text that was sent stays sent.** A try that fails changes a text only while it still waits. When another server process has taken the chat over and sent the text meanwhile, the text keeps its state, the console offers no **Try again** for it, and the log does not say that it could not be sent.
+
 ## Per i clienti
