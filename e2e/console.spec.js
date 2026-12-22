@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { adminKeyForm, allowConsoleError, expect, expectAccessible, menuViews, openCategory, openPage, seed, signIn, signInAs, storeUnreadableSecret, test, title, withTestDatabase } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 test("refuses a wrong admin key and stays on the sign-in page", async ({ page }) => {
   await page.goto("/admin/");
@@ -1728,6 +1729,8 @@ test("keeps lists readable when the window is not wide (Italian)", async ({ page
       await openPage(page, view);
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
+        // At a phone's width the rows are closed: measured open.
+        for (const row of await page.locator("section.page:not(.pending) table").first().locator("tbody>tr").all()) await openRow(row);
         const { rows, fits } = await page.locator("section.page:not(.pending) table").first().evaluate(measureList);
         expect(rows.length).toBeGreaterThan(0);
         for (const row of rows) {

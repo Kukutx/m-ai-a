@@ -3,6 +3,7 @@
 // who moves with the keys, never left on the last thing clicked by a key that moves nothing (Shift, a screenshot's keys);
 // in a Windows contrast theme, which drops shadows, fields and rows show it too.
 import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openCards, openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -109,6 +110,7 @@ test("pills that go to the next line do not touch the ones above, on a laptop an
   let lower = 0;
   for (const width of [1526, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
+    await openRow(page.locator("section.page:not(.pending) tbody tr").first());
     lower += await pills.evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().top > 5).length);
     expect((await wrong(page)).filter((x) => x.startsWith("two pills")), `${width} px`).toEqual([]);
   }
@@ -153,6 +155,7 @@ test("on a phone with a text twice as large a tick box's or a choice's words on 
       await openPage(page, view);
       await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
       await page.setViewportSize({ width: 390, height: 844 });
+      if (view === "settings") await openCards(page);
       const lines = await page.locator("section.page:not(.pending) .fm-check-label>span").evaluateAll((all) =>
         all
           .filter((el) => el.checkVisibility())
@@ -568,6 +571,7 @@ test("on a phone in Italian with a text twice as large the periods, the lists to
   for (const view of ["overview", "insights", "settings", "audit"]) {
     await openPage(page, view);
     await page.setViewportSize({ width: 390, height: 844 });
+    if (view === "settings") await openCards(page);
     // What stands past the page's edge, unless its own box scrolls (a table).
     const past = () => page.evaluate(() => {
       const edge = document.documentElement.getBoundingClientRect().width;
@@ -577,7 +581,7 @@ test("on a phone in Italian with a text twice as large the periods, the lists to
     await expect.poll(past, view).toEqual([]);
     // Nor is a figure's name cut in its tile: two to a row only where the words fit.
     expect(await page.locator("section.page:not(.pending) .grid>.stat").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), view).toEqual([]);
-    if (view === "insights") expect(await page.locator("section.page:not(.pending) .source-filters>select").count()).toBeGreaterThan(0);
+    if (view === "insights") expect(await page.locator("section.page:not(.pending) .source-filters select").count()).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.getBoundingClientRect().width), view).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1366, height: 768 });
   }
@@ -615,15 +619,23 @@ test("on a phone a list's card starts with the name of its row, as far from the 
       const range = document.createRange();
       range.selectNodeContents(rows[0].querySelector("strong"));
       const name = range.getBoundingClientRect();
-      return { top: name.top - box.top, side: name.left - box.left, bottom: box.bottom - rows.at(-1).querySelector("td:last-child .btn:last-child").getBoundingClientRect().bottom };
+      return { top: name.top - box.top, side: name.left - box.left, bottom: box.bottom - rows.at(-1).querySelector(".row-head").lastElementChild.getBoundingClientRect().bottom };
     });
     expect(Math.abs(at.top - at.side), JSON.stringify(at)).toBeLessThan(6);
     expect(Math.abs(at.bottom - at.side), JSON.stringify(at)).toBeLessThan(6);
+    // So it does under the actions of the last row once that is open.
+    const last = await openRow(card.locator("tbody>tr").last());
+    const under = await last.evaluate((tr) => tr.closest(".card").getBoundingClientRect().bottom - tr.querySelector("td:last-child .btn:last-child").getBoundingClientRect().bottom);
+    expect(Math.abs(under - at.side), `${under}`).toBeLessThan(6);
     const row = card.locator("tr", { hasText: "Lines of a card" });
     expect(await row.locator("td").first().evaluate((td) => getComputedStyle(td, "::before").content)).toBe("none");
-    // The state beside the name does not touch it.
-    const gap = await row.locator("td").first().evaluate((td) => td.querySelector(".badge").getBoundingClientRect().left - td.querySelector("strong").getBoundingClientRect().right);
-    expect(gap).toBeGreaterThan(4);
+    // The state stands under the name, from the same edge, and does not touch it.
+    const state = await row.locator("td").first().evaluate((td) => {
+      const [name, badge] = [td.querySelector("strong").getBoundingClientRect(), td.querySelector(".row-head-line .badge").getBoundingClientRect()];
+      return { under: badge.top - name.bottom, left: Math.round(badge.left - name.left) };
+    });
+    expect(state.under, JSON.stringify(state)).toBeGreaterThan(0);
+    expect(state.left, JSON.stringify(state)).toBe(0);
   } finally {
     await request.delete(`/v1/admin/playbooks/${(await made.json()).id}`, { headers: auth() });
   }

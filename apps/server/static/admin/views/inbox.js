@@ -911,7 +911,7 @@ export async function inbox(main) {
   // marked in the column of views. Once opened it stays open while the page changes with what is chosen in it.
   const filters = h(
     "div",
-    { class: "ib-filters", hidden: !filtersOpen },
+    { class: "filters ib-filters", hidden: !filtersOpen },
     ...sourceSelects(src, { site, assistant }, (change) => go({ ...change, c: null }), { channels: true }),
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Save as a view"), onclick: () => ((saveView.hidden = false), saveName.focus()) }) : null,
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "", c: null }) }) : null,

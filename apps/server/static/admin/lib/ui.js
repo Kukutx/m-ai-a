@@ -1496,20 +1496,6 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
  * `items`: { label, glyph, run, danger }, null ones left out (`glyph`: the icon the same action has in a row); `run` gets the «⋯» button. Null when no item is left.
  */
-/**
- * On a phone, where a table is a list of cards (table.stacked), a row shows its name, its status and its actions; what
- * it marks `data-detail` shows once this button opens the row (aria-expanded), as Gmail's and Linear's mobile lists
- * open an item. Wider screens show every column and no button (admin.css).
- */
-export function rowDetails(name) {
-  const button = h("button", { class: "btn small row-details", type: "button", "aria-expanded": "false", "aria-label": tx("Details of {0}", name) }, h("span", { text: tx("Details") }));
-  button.onclick = () => {
-    const open = button.closest("tr").classList.toggle("open");
-    button.setAttribute("aria-expanded", String(open));
-  };
-  return button;
-}
-
 export function rowMenu(label, items) {
   return menuButton(label, items);
 }

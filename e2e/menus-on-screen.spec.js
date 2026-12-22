@@ -2,6 +2,7 @@
 // a laptop (lib/ui.js placeMenu); on a phone «Filters» opens its panel under the row of buttons, which stays put, with
 // every filter on a line of its own inside the page's margins (admin.css).
 import { expect, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 /** Opens a page by its address: below the side menu's breakpoint the menu is a drawer. */
 async function go(page, view) {
@@ -61,6 +62,8 @@ for (const [width, height] of [
       let opened = 0;
       for (const view of ["conversations", "widgets", "knowledge"]) {
         await go(page, view);
+        // On a phone a row's «⋯» is in what the row opens (Conversations' rows aside).
+        if (view !== "conversations") for (const row of await page.locator("section.page:not(.pending) tbody>tr").all()) await openRow(row);
         const triggers = page.locator("section.page:not(.pending) button.row-more:visible");
         const n = await triggers.count();
         // The first row's and the last row's: by the start of a phone's card and at the foot of the page.

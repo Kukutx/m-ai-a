@@ -41,7 +41,7 @@ export async function evals(main) {
               suites.items.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), x.description ? h("div", { class: "small muted", dir: "auto", text: x.description }) : null),
                   h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: names.get(x.assistantId) ?? x.assistantId }),
                   h("td", { "data-label": tx("Questions"), text: fmtNumber(x.caseCount) }),
@@ -366,7 +366,7 @@ async function evalSuite(main, id) {
           h("h2", { text: tx("Run") }),
           h(
             "div",
-            { class: "row" },
+            { class: "row filters" },
             h("label", { class: "check" }, tx("Assistant"), target),
             h("label", { class: "check" }, tx("Version"), version),
             h("label", { class: "check" }, judge, tx("Let an AI model compare answers with the reference answers")),
@@ -402,8 +402,8 @@ async function evalSuite(main, id) {
               runs.items.map((r) =>
                 h(
                   "tr",
-                  {},
-                  h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", text: r.createdBy ?? "" })),
+                  { "data-id": r.id },
+                  h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", "data-label": tx("By"), text: r.createdBy ?? "" })),
                   h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
                   h("td", { "data-label": tx("Result") }, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
                   h("td", { "data-label": tx("Score"), text: pctOf(r.score) }),
@@ -453,7 +453,7 @@ async function evalSuite(main, id) {
               cases.items.map((c) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": c.id },
                   h("td", {}, h("div", { dir: "auto", text: c.question }), h("div", { class: "row", style: "margin-top:4px" }, expectations(c))),
                   canWrite
                     ? h(
@@ -597,7 +597,7 @@ async function evalRunDialog(runId) {
           failedFirst.map((r) =>
             h(
               "tr",
-              {},
+              { "data-id": r.caseId },
               h(
                 "td",
                 {},
