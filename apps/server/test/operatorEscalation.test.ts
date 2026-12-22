@@ -135,7 +135,7 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     sql = createSql(DB!, 6);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org", DEFAULT_DAILY_TOKEN_BUDGET: "0" });
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org", DEFAULT_DAILY_TOKEN_BUDGET: "0", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     const log = createLogger("silent");
     s = createServices(cfg, { sql, log, models });
