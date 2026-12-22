@@ -1139,6 +1139,7 @@
 "Removed with the deleted action \"{0}\"": "随动作“{0}”的删除而移除",
 "Removed with the deleted MCP server \"{0}\"": "随 MCP 服务器“{0}”的删除而移除",
 "Removed with the deleted playbook \"{0}\"": "随操作手册“{0}”的删除而移除",
+"Removed with the deleted group \"{0}\"": "随部门或小组“{0}”的删除而移除",
 "now passes": "现已通过",
 "follow-up ({0} earlier turns)": "追问（之前 {0} 轮）",
 "guardrail: {0}": "防护规则：{0}",

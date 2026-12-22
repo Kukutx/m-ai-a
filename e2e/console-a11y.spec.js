@@ -98,8 +98,6 @@ test("a busy button keeps the keyboard focus, after a save and when the dialog i
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  // Past Pause (or Resume), which is in the menu too (1.0.56).
-  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Rotate secret" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();

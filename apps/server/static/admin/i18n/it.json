@@ -1139,6 +1139,7 @@
 "Removed with the deleted action \"{0}\"": "Rimossa con l'eliminazione dell'azione «{0}»",
 "Removed with the deleted MCP server \"{0}\"": "Rimosso con l'eliminazione del server MCP «{0}»",
 "Removed with the deleted playbook \"{0}\"": "Rimossa con l'eliminazione della procedura «{0}»",
+"Removed with the deleted group \"{0}\"": "Rimosso con l'eliminazione dell'ufficio o gruppo «{0}»",
 "now passes": "ora superata",
 "follow-up ({0} earlier turns)": "domanda successiva ({0} turni precedenti)",
 "guardrail: {0}": "protezione: {0}",

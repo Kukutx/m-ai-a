@@ -3,7 +3,7 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
@@ -41,17 +41,15 @@ export async function widgets(main) {
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
   /**
    * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first, in one order in every
-   * list (GitHub's and Linear's rows): the main action first, then one frequent harmless action, then «⋯» with the rest,
-   * safe first and what changes or breaks something last. In a wide card: Edit, Embed and «⋯» with the test page, Pause or
-   * Resume, then Rotate secret and Delete, which ask first. In a narrow one (admin.css .row-wide/.row-narrow): Edit and
-   * «⋯» with Embed too. A paused widget also says so under its name, with Resume beside it.
+   * list (GitHub's and Linear's rows): the main action first in its word, then the frequent harmless ones (Embed, and
+   * Pause or Resume, looked for in a hurry), each its word on a large screen and its icon on a smaller one (ui.js
+   * rowAction), then «⋯» with the test page and, after a line, what breaks what a site uses and asks first (Rotate
+   * secret, Delete). The same at every width. A paused widget also says so under its name.
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
     const embed = opener((e, signal) => showSnippet(w, signal), forms);
-    // Pause and Resume run through their own button (its dialogs), from «⋯»; the button itself is not shown.
-    const pause = canWrite ? pauseButton(w, () => backToMenu(w.id), () => addTexts(w)) : null;
-    const pauseItem = pause ? { label: pause.textContent, run: () => pause.click() } : null;
+    const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w), false, true) : null;
     // In the widget's language, else the console's: the test page itself is in English.
     const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
@@ -82,37 +80,18 @@ export async function widgets(main) {
           }
         : null,
     ];
-    const wide = rowMenu(label, [tryIt, pauseItem, ...risky]);
-    wide?.classList.add("row-wide");
-    const narrow = rowMenu(label, [{ label: tx("Embed"), run: () => embed() }, tryIt, pauseItem, ...risky]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       { class: "row keep-line" },
       h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      h("button", { class: "btn row-wide", type: "button", onclick: embed, text: tx("Embed") }),
-      wide,
-      narrow,
+      rowAction("code", tx("Embed"), { onclick: embed }),
+      pause,
+      rowMenu(label, [tryIt, ...risky]),
     );
   };
-  /**
-   * A paused widget, under its name: the mark, what visitors see, and Resume right there (GitHub's disabled workflow
-   * shows its state with «Enable workflow» beside it), as well as in «⋯»: stopping and starting again are the actions
-   * looked for in a hurry.
-   */
-  const pausedLine = (w) => {
-    const resume = canWrite ? pauseButton(w, () => backToMenu(w.id)) : null;
-    resume?.classList.add("small");
-    return h(
-      "div",
-      { class: "small paused-line" },
-      h("span", { class: "badge warn", text: tx("Paused") }),
-      " ",
-      h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }),
-      resume ? " " : null,
-      resume,
-    );
-  };
+  // A paused widget, under its name: the mark and what visitors see; Resume is in the row's actions.
+  const pausedLine = (w) =>
+    h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }));
   main.append(
     canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistantsList.length, onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New widget") })) : "",
     h(
@@ -162,15 +141,13 @@ export async function widgets(main) {
 
 /**
  * After Pause or Resume in the list the page shows again (its row reads otherwise, so the page cannot tell it is the
- * same): the focus goes to that widget's «⋯», the one shown at this width, where Pause and Resume are (GitHub's and
- * Material's menus), unless the person moved it meanwhile.
+ * same): the focus goes to that widget's Resume or Pause, unless the person moved it meanwhile.
  */
-async function backToMenu(id) {
+async function backToToggle(id) {
   await route();
   const at = document.activeElement;
   if (at && at !== document.body && at.id !== "page-title") return;
-  const row = document.querySelector(`section.page:not(.pending) tr[data-widget="${CSS.escape(id)}"]`);
-  [...(row?.querySelectorAll(".row-more") ?? [])].find((b) => b.getClientRects().length)?.focus();
+  document.querySelector(`section.page:not(.pending) tr[data-widget="${CSS.escape(id)}"] [data-focus-key="pause"]`)?.focus();
 }
 
 /**
@@ -179,28 +156,27 @@ async function backToMenu(id) {
  * after "Pause and add a notice" in the pause dialog of a widget whose main texts have none (it pauses first). `inForm`:
  * in the widget's form, where Resume points to its fields rather than to Edit.
  */
-function pauseButton(w, done, addTexts = null, inForm = false) {
+function pauseButton(w, done, addTexts = null, inForm = false, inRow = false) {
+  // In a list's row: its word on a large screen, its icon on a smaller one (ui.js rowAction).
+  const button = (glyph, text, onclick) =>
+    inRow ? rowAction(glyph, text, { "data-focus-key": "pause", onclick }) : h("button", { class: "btn", type: "button", "data-focus-key": "pause", text, onclick });
   if (w.paused) {
-    return h("button", {
-      class: "btn",
-      type: "button",
-      // One toggle: Resume and Pause take each other's place, and the focus (see backToMenu and pauseBox).
-      "data-focus-key": "pause",
-      text: tx("Resume"),
-      onclick: safely(async () => {
+    // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
+    return button(
+      "play",
+      tx("Resume"),
+      safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
         if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
         done(await api("POST", `/widgets/${w.id}/resume`));
       }),
-    });
+    );
   }
-  return h("button", {
-    class: "btn",
-    type: "button",
-    "data-focus-key": "pause",
-    text: tx("Pause"),
-    onclick: safely(async () => {
+  return button(
+    "pause",
+    tx("Pause"),
+    safely(async () => {
       const mode = await pauseDialog(w, Boolean(addTexts));
       if (!mode) return;
       // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved.
@@ -208,7 +184,7 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       await done(paused);
       if (mode === ADD_TEXTS) addTexts();
     }),
-  });
+  );
 }
 
 /** What the pause dialog resolves with for "Pause and add a notice": the notice mode, then the form's Notice field. */

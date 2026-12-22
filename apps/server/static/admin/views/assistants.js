@@ -1,6 +1,6 @@
 import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu, unmarkField } from "../lib/ui.js";
+import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, rowMenu, unmarkField } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { zoneSelect } from "../lib/timezones.js";
@@ -66,9 +66,9 @@ export async function assistants(main) {
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions, in the order of every list (GitHub's and Linear's rows, as Widgets): the main action first, one
-   * frequent harmless action, then «⋯» with what deletes. In a wide card: Edit, History and «⋯» with Delete; in a narrow
-   * one (admin.css .row-wide/.row-narrow) Edit and «⋯» with History, then Delete after a line.
+   * A row's actions, in the order of every list (GitHub's and Linear's rows, as Widgets): the main action first in its
+   * word, History its word on a large screen and its icon on a smaller one (ui.js rowAction), then «⋯» with what
+   * deletes. The same at every width.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -82,20 +82,14 @@ export async function assistants(main) {
         showError(errorText(err));
       }
     };
-    const label = tx("More actions for {0}", a.name);
     const del = canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null;
-    const wide = rowMenu(label, [del]);
-    wide?.classList.add("row-wide");
-    const narrow = rowMenu(label, [{ label: tx("History"), run: history }, del]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
       h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
-      wide,
-      narrow,
+      rowAction("list", tx("History"), { onclick: history }),
+      rowMenu(tx("More actions for {0}", a.name), [del]),
     );
   };
   main.append(
@@ -980,6 +974,8 @@ const SERVER_NOTES = [
   [/^Removed with the deleted action "(.*)"$/s, (n) => tx("Removed with the deleted action \"{0}\"", n)],
   [/^Removed with the deleted MCP server "(.*)"$/s, (n) => tx("Removed with the deleted MCP server \"{0}\"", n)],
   [/^Removed with the deleted playbook "(.*)"$/s, (n) => tx("Removed with the deleted playbook \"{0}\"", n)],
+  // A group of people who answer requests, deleted while an assistant offered it (handoff.teamIds, 1.0.56).
+  [/^Removed with the deleted group "(.*)"$/s, (n) => tx("Removed with the deleted group \"{0}\"", n)],
 ];
 function noteText(note) {
   for (const [re, say] of SERVER_NOTES) {
@@ -1088,9 +1084,13 @@ function offeredTeams(a, teams, confirm) {
   };
 }
 
-/** The groups offered, as the version comparison reads them: all, their names, or none. */
+/** The groups offered, as the version comparison reads them: all, their names one a line (a deleted one by its id, as the lists), or none. */
 const offeredText = (v, refs) =>
-  v == null ? tx("All") : v.length ? v.map((id) => refs?.teams?.teams?.find((t) => t.id === id)?.name ?? id).join(" · ") : tx("None (general queue)");
+  v == null
+    ? tx("All")
+    : v.length
+      ? v.map((id) => refs?.teams?.teams?.find((t) => t.id === id)?.name ?? tx("{0} (deleted)", id)).join("\n")
+      : tx("None (general queue)");
 
 /** The settings grouped in one field of the configuration: each part's label and how its value reads. */
 const CONFIG_PARTS = (refs = null) => ({
