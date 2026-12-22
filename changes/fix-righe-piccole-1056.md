@@ -10,10 +10,11 @@
   always needs, also one emptied after saving (a saved secret's empty box keeps it), and follows the settings: with the
   header check the app secret is not needed, with a template that reopens the chat its language is. Secrets the server
   cannot read count as missing until entered again; a saved secret that a new provider address would clear counts as
-  missing too, judged against the address last saved (also after «Switch on» saved a new one), and a provider address
-  saved empty is its default, not a new one. What the server makes itself (a simulator's signing secret) is never
-  asked for. Pressed, it still checks by itself. The line «To fill in before switching on» above it names only what is
-  missing now, and goes when nothing is; a field needed only with some settings is named optional or not as they stand.
+  missing too, judged against the address last saved (also after «Switch on» saved a new one); a provider address
+  saved empty is asked for, and its default typed in is not a move. What the server makes itself (a simulator's signing
+  secret) is never asked for. Pressed, it still checks by itself. The line «To fill in before switching on» above it
+  names only what is missing now, and goes when nothing is; a field needed only with some settings is named optional
+  or not as they stand.
 - **Dialogs: a field focused after a refused save stops with its name above it**, not right under the dialog's head with
   its name hidden, when the name, the field and its message fit together; otherwise the field and its message win. A
   long group's name is never what is shown: in Operator hours on a phone, a special day saved without its date no

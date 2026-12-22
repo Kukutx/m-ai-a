@@ -783,7 +783,7 @@ function reveal(el) {
     // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
     const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
     const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-    const { name, said } = shownPart(el, (scroller ? scroller.clientHeight : (globalThis.innerHeight ?? 0)) - covered - 16);
+    const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
     said?.scrollIntoView?.({ block: "nearest" });
     (name ?? el).scrollIntoView?.({ block: "nearest" });
   }

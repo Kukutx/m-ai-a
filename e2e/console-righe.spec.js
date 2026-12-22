@@ -857,9 +857,10 @@ test("Channels: a moved provider address names the saved secrets it clears, judg
   }
 });
 
-test("Channels: a provider address saved empty is its default: not moved, nothing cleared, «Switch on» the main action", async ({ page, request }) => {
+test("Channels: a provider address saved empty is asked for, and its default typed in moves nothing: no warning, the token kept", async ({ page, request }) => {
+  // Required, so saved empty it is missing; for what saving clears the server reads it as its default.
   const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header", apiBaseUrl: null }, secrets: { accessToken: "righe-test-token" } });
-  expect(ch.missing).toEqual([]);
+  expect(ch.missing).toEqual(["apiBaseUrl"]);
   try {
     await page.setViewportSize({ width: 1600, height: 900 });
     await signIn(page);
@@ -867,12 +868,15 @@ test("Channels: a provider address saved empty is its default: not moved, nothin
     await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
     const dlg = page.locator("dialog[open]");
     const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator(`#missing-${ch.widget.id}`);
     const address = dlg.locator('input[name="settings.apiBaseUrl"]');
     await address.evaluate((el) => (el.closest("details").open = true));
-    await expect(on).toHaveClass(/primary/);
-    await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
+    await expect(address).toHaveValue("");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: Provider address");
     await address.fill("https://graph.facebook.com");
     await expect(dlg.locator("p.warn", { hasText: "With this address" })).toBeHidden();
+    await expect(line).toBeHidden();
     await expect(on).toHaveClass(/primary/);
   } finally {
     await ch.done();
