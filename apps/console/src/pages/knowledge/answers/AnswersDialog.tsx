@@ -187,7 +187,8 @@ export function AnswersDialog({
                     source={s}
                     items={answers.data ?? []}
                     gone={!!onOne && !onOne.answer}
-                    initialFilter={onOne?.answer && !rights.edit ? firstQuestion(onOne.answer.question) : ""}
+                    // Read when the list first shows, with the answers: before the effect above has run.
+                    initialFilter={answerId && !rights.edit ? firstQuestion(answers.data?.find((x) => x.id === answerId)?.question ?? "") : ""}
                     write={rights.edit}
                     saved={saved}
                     onAdd={() => edit(null)}
