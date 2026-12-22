@@ -23,6 +23,16 @@
   console, and the card says how many open gaps it does not list; the rating says «Salvata come risposta verificata».
   A site or an assistant chosen in a shared address shows in the filters even when it was deleted since or is the only
   one, so it can be taken off; the page said «Tutti i siti» while it was filtered.
+- **The new console (preview): an answer written for a question counts for that question.** «Scrivi la risposta» and
+  «Correggi questa risposta» now save what the answer is for, as the classic console does: a gap goes to «Risolte» and
+  a reply reads «Corretta il 22/12/2026, 10:30» even when the question was rewritten, which the window asks for. The
+  assistants the question was asked in (or the one that gave the reply) are ticked, and the window says what happens
+  when one is left out. Everyone who reads a conversation or Insights sees that a reply was corrected.
+- **The new console (preview): a request for a person says how it stands.** A request the team closed or took over
+  still read «Operatore richiesto» in the warning colour; it is now «Richiesta risolta» or «In carico a Maria», the
+  conversation says when and by whom, and an open request links to its page. «Correggi questa risposta» is only on
+  replies the assistant wrote, not on fixed lines such as the one that says the request was passed on. A title cut in
+  the list is whole on hover.
 - **The new console (preview): small things in Conversations and Insights.** A share of 0 has no ring (it read as an
   empty radio button); an anonymous visitor is said to be so once; a title takes three lines on a phone; the count of
   the filtered list reads «2 conversazioni su 2»; a test case's phrases are «Frasi attese nella risposta (facoltativo)»;

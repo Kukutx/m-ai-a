@@ -2,8 +2,9 @@
 // Conversations and Insights after their look review: the export covers the period chosen in its window, which starts
 // at the list's; both pages choose their period in a select like their other filters; a figure at 0 or without data
 // has no ring; how «Resolved» is counted waits behind its «?»; a suggested article shows its first two points, the rest
-// behind «Show all». The layout at each width is measured in a browser: e2e/console-next-filters.spec.js,
-// e2e/console-next-insights.spec.js.
+// behind «Show all». A request for a person says how it stands, a reply or a rating that was corrected says when, to
+// everyone who reads it, and an answer is saved with what it is written for. The layout at each width is measured in a
+// browser: e2e/console-next-filters.spec.js, e2e/console-next-insights.spec.js.
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,9 +17,10 @@ import { pageSearch } from "../src/period";
 
 const api = vi.hoisted(() => vi.fn());
 const download = vi.hoisted(() => vi.fn());
+const can = vi.hoisted(() => vi.fn((_perm: string) => true));
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api, download }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can: () => true }),
+  useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can }),
   useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
 }));
@@ -79,16 +81,38 @@ const report = (over: Partial<TopicReport>) =>
 
 let reports: TopicReport[];
 let quoted: Record<string, unknown>;
+/** The conversations listed, and what each one's messages answer. */
+let listed: Record<string, unknown>[];
+let thread: Record<string, unknown>;
+/** What the server answers to a verified answer's save, and what each save sent. */
+let saves: Record<string, unknown>;
+let sent: Record<string, unknown>[];
+const conversation = (over: Record<string, unknown>) => ({ id: "c1", assistantId: "a1", widgetId: "w1", subjectId: "anon:7f3a", subjectKind: "anonymous", title: "Orari dello sportello?", messageCount: 2, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...over });
 beforeEach(() => {
   quoted = {};
+  listed = [];
+  thread = { items: [] };
+  saves = {};
+  sent = [];
+  can.mockReset().mockImplementation(() => true);
   api.mockReset();
   download.mockReset().mockResolvedValue(undefined);
   reports = [report({})];
-  api.mockImplementation((path: unknown) => {
+  api.mockImplementation((path: unknown, opts: { method?: string; body?: Record<string, unknown> } = {}) => {
     if (typeof path !== "string") return Promise.resolve({});
-    if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: [], nextCursor: null });
+    if (/^\/v1\/admin\/conversations\/[^/]+\/messages/.test(path)) return Promise.resolve({ nextCursor: null, ...thread });
+    if (/^\/v1\/admin\/conversations\/[^/]+\/runs/.test(path)) return Promise.resolve({ items: [] });
+    if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: listed, nextCursor: null });
+    if (path === "/v1/admin/sources") return Promise.resolve([{ id: "s1", name: "Risposte verificate", type: "answers" }]);
+    if (path === "/v1/admin/sources/s1/answers") {
+      if (opts.method !== "PUT") return Promise.resolve([]);
+      sent.push(opts.body!);
+      return Promise.resolve(saves);
+    }
+    if (path === "/v1/admin/assistants/a2/sources") return Promise.resolve({ id: "a2", name: "Anagrafe", sourceIds: ["s1"] });
+    if (path === "/v1/admin/evals") return Promise.resolve({ items: [] });
     if (path === "/v1/admin/widgets") return Promise.resolve([{ id: "w1", name: "Sito del Comune" }, { id: "w2", name: "Sito della scuola" }]);
-    if (path === "/v1/admin/assistants") return Promise.resolve([{ id: "a1", name: "Sportello" }, { id: "a2", name: "Anagrafe" }]);
+    if (path === "/v1/admin/assistants") return Promise.resolve([{ id: "a1", name: "Sportello", sourceIds: ["s1"] }, { id: "a2", name: "Anagrafe", sourceIds: [] }]);
     if (path === "/v1/admin/insights/topics") return Promise.resolve({ items: reports });
     if (path.startsWith("/v1/admin/insights")) return Promise.resolve({ ...insights, ...quoted });
     return Promise.resolve({});
@@ -135,6 +159,80 @@ describe("Conversations: the export", () => {
     const dialog = await open();
     expect(period(dialog).value).toBe("30");
     expect(await exported(dialog)).toBe("30");
+  });
+});
+
+describe("Conversations: a request for a person", () => {
+  const asked = { handoffRequestedAt: "2026-12-20T10:00:00Z" };
+  const cell = async () => (await screen.findAllByRole("button", { name: "Orari dello sportello?" }))[0]!;
+
+  it("says in the list that it was closed, or who handles it, in no warning colour", async () => {
+    listed = [conversation({ ...asked, handoffEnded: "resolved", handoffResolvedAt: "2026-12-20T10:30:00Z", handoffResolvedBy: "Maria" })];
+    show(<ConversationsPage />, "/console/conversations");
+    const badge = () => [...document.querySelectorAll<HTMLElement>('[data-slot="badge"]')].map((b) => [b.textContent, b.dataset["variant"]]);
+    await cell();
+    expect(new Set(badge().map(String))).toEqual(new Set(["Richiesta risolta,success"]));
+    cleanup();
+    listed = [conversation({ ...asked, mode: "human", assignee: { id: "u1", name: "Maria" } })];
+    show(<ConversationsPage />, "/console/conversations");
+    await cell();
+    expect(new Set(badge().map(String))).toEqual(new Set(["In carico a Maria,neutral"]));
+  });
+
+  it("opens an open one in the Inbox from the conversation, and says when a closed one was, and by whom", async () => {
+    listed = [conversation({ ...asked, mode: "assistant", waitingSince: "2026-12-20T10:00:00Z" })];
+    show(<ConversationsPage />, "/console/conversations");
+    await act(async () => void fireEvent.click(await cell()));
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("link", { name: /^Apri nelle richieste/ }).getAttribute("href")).toBe("/admin/#/inbox?tab=waiting&c=c1");
+    cleanup();
+    listed = [conversation({ ...asked, handoffEnded: "resolved", handoffResolvedAt: "2026-12-20T10:30:00Z", handoffResolvedBy: "Maria" })];
+    show(<ConversationsPage />, "/console/conversations");
+    await act(async () => void fireEvent.click(await cell()));
+    dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/Richiesta di un operatore: Risolta da Maria: 20\/12\/2026/);
+    expect(within(dialog).queryByRole("link", { name: /^Apri nelle richieste/ })).toBeNull();
+  });
+
+  it("has a cut title whole on hover", async () => {
+    const title = "Vorrei sapere come si rinnova la carta d'identità ".repeat(4).trim();
+    listed = [conversation({ title })];
+    show(<ConversationsPage />, "/console/conversations");
+    expect((await screen.findAllByRole("button", { name: title }))[0]!.title).toBe(title);
+  });
+});
+
+describe("Conversations: a corrected reply", () => {
+  const message = (id: string, role: string, content: string, over: Record<string, unknown> = {}) => ({ id, role, content, status: "complete", author: null, citations: [], attachments: [], feedback: null, createdAt: "2026-12-20T10:00:00Z", ...(role === "assistant" ? { runId: "r1" } : {}), ...over });
+  const open = async () => {
+    listed = [conversation({})];
+    show(<ConversationsPage />, "/console/conversations");
+    await act(async () => void fireEvent.click((await screen.findAllByRole("button", { name: "Orari dello sportello?" }))[0]!));
+    await screen.findByText("Dalle 9 alle 12.");
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("says when it was corrected to everyone who reads the conversation, in place of the button", async () => {
+    can.mockImplementation((perm) => perm !== "knowledge:write");
+    thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")], corrections: [{ messageId: "m2", sourceId: "s1", answerId: "v1", at: "2026-12-21T09:00:00Z" }] };
+    let dialog = await open();
+    expect(dialog.getByText(/^Corretta il 21\/12\/2026/)).toBeTruthy();
+    cleanup();
+    can.mockImplementation(() => true);
+    dialog = await open();
+    expect(dialog.getByText(/^Corretta il 21\/12\/2026/)).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
+  });
+
+  it("is saved for that reply, whose assistant reads the answer: the button then says it was corrected", async () => {
+    thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")] };
+    saves = { id: "v1", sourceId: "s1", question: "Orari?", answer: "Dalle 9.", revision: 1, documentId: "d1", updatedAt: "2026-12-22T09:00:00Z", origin: { linked: true, corrected: true } };
+    const dialog = await open();
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    fireEvent.change(await screen.findByLabelText("Risposta"), { target: { value: "Dalle 9." } });
+    await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
+    expect(await screen.findByRole("button", { name: /^Corretta il 22\/12\/2026.*: Orari\?$/ })).toBeTruthy();
+    expect(sent.at(-1)).toMatchObject({ question: "Orari?", answer: "Dalle 9.", fromVisitor: true, origin: { messageId: "m2" } });
   });
 });
 
@@ -248,11 +346,46 @@ describe("Insights: the lists", () => {
     expect(none.queryByRole("button", { name: /^Risolte/ })).toBeNull();
   });
 
-  it("offers nothing more on a rating the server knows an answer was saved for", async () => {
-    quoted = { downvoted: [{ conversationId: "c1", messageId: "m1", question: "Orari?", answer: "Dalle 9.", comment: null, createdAt: at, corrected: saved }] };
+  const rated = (over: Record<string, unknown> = {}) => ({ conversationId: "c1", messageId: "m1", assistantId: "a2", question: "Orari?", answer: "Dalle 9.", comment: null, createdAt: at, ...over });
+
+  it("says when a rating the server knows an answer was saved for was corrected, to everyone, and offers nothing more", async () => {
+    quoted = { downvoted: [rated({ corrected: saved })] };
     show(<InsightsPage />, "/console/insights");
-    expect((await screen.findByRole("button", { name: "Salvata come risposta verificata: Orari?" })).getAttribute("aria-disabled")).toBe("true");
+    expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Correggi/ })).toBeNull();
+    cleanup();
+    can.mockImplementation((perm) => perm !== "knowledge:write");
+    show(<InsightsPage />, "/console/insights");
+    expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
+  });
+
+  it("saves a gap's answer for that gap and the assistants it was asked in; where one will not read it, it says only that it is saved", async () => {
+    quoted = { knowledgeGaps: [{ ...gap("Dove si paga la mensa?", 2), gapKey: "abc123", assistantIds: ["a1", "a2"] }], knowledgeGapsOpen: 1 };
+    saves = { id: "v1", sourceId: "s1", question: "Dove si paga la mensa?", answer: "Online.", revision: 1, documentId: "d1", updatedAt: "2026-12-22T09:00:00Z", origin: { linked: true } };
+    const write = async (untick: boolean) => {
+      show(<InsightsPage />, "/console/insights");
+      await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Scrivi la risposta: Dove si paga la mensa?" })));
+      fireEvent.change(await screen.findByLabelText("Risposta"), { target: { value: "Online." } });
+      if (untick) fireEvent.click(screen.getByRole("checkbox", { name: "Anagrafe" }));
+      await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
+    };
+    await write(false);
+    expect(await screen.findByRole("button", { name: /^Risposta scritta il 22\/12\/2026.*: Dove si paga la mensa\?$/ })).toBeTruthy();
+    expect(sent.at(-1)).toMatchObject({ origin: { gapKey: "abc123" }, fromVisitor: true });
+    cleanup();
+    await write(true);
+    expect(await screen.findByRole("button", { name: "Salvata come risposta verificata: Dove si paga la mensa?" })).toBeTruthy();
+  });
+
+  it("ticks the assistant that gave a rated reply, and saves the correction for that reply", async () => {
+    quoted = { downvoted: [rated()] };
+    saves = { id: "v1", sourceId: "s1", question: "Orari?", answer: "Dalle 9.", revision: 1, documentId: "d1", updatedAt: "2026-12-22T09:00:00Z", origin: { linked: true, corrected: true } };
+    show(<InsightsPage />, "/console/insights");
+    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    expect((await screen.findByRole("checkbox", { name: "Anagrafe" })).getAttribute("aria-checked")).toBe("true");
+    await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
+    expect(await screen.findByRole("button", { name: /^Corretta il 22\/12\/2026.*: Orari\?$/ })).toBeTruthy();
+    expect(sent.at(-1)).toMatchObject({ origin: { messageId: "m1" } });
   });
 });
 

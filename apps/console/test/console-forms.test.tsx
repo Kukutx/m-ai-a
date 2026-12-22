@@ -181,7 +181,7 @@ describe("Conversations: the filters", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     // Folded on a narrow page only: wider, the container query shows the filters in the row and hides the button.
     expect(fold.className).toMatch(/(^|\s)hidden(\s|$)/);
-    expect(fold.className).toContain("@lg/filters:flex");
+    expect(fold.className).toContain("@lg/filters:contents");
     expect(button.className).toContain("@lg/filters:hidden");
     await waitFor(() => expect(within(fold).getByRole("combobox", { name: "Site" })).toBeTruthy());
     expect(within(fold).getByRole("combobox", { name: "Assistant" })).toBeTruthy();

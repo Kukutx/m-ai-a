@@ -5,12 +5,13 @@
  * questions (topicsCard), the tools called and what the guardrails blocked. From GET /insights and /insights/topics.
  * The topics come right under the figures, as on the classic page; each list shows its first five rows, the rest one
  * click away. A gap gets "Write the answer" and a rated answer "Correct this answer": both open the verified-answer
- * dialog here (VerifyAnswerDialog, design §9.2), with the visitor's words saved masked.
+ * dialog here (VerifyAnswerDialog, design §9.2), with the visitor's words saved masked and what the answer is written
+ * for, so the gap goes to «Answered» and the rating says when it was corrected, to everyone who reads the page.
  */
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { Insights } from "@m-ai-a/protocol";
+import type { AnswerWritten, Insights, VerifiedAnswerInput } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -33,6 +34,7 @@ import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sit
 import { actionName, dateTime, isOne, maskedText } from "../../words";
 import { GUARDRAIL_LABELS } from "../conversations/conversationText";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
+import { WrittenMark } from "../knowledge/answers/WrittenMark";
 import { CardColumns } from "./CardColumns";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
@@ -302,7 +304,7 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
             <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
               <Asked text={maskedText(t, q.question)} />
               <Times count={q.count} f={f} />
-              <span className="text-sm text-muted-foreground">{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</span>
+              <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
             </li>
           ))}
         </ul>
@@ -315,7 +317,7 @@ type Open =
   | { kind: "suite"; question: string }
   | { kind: "suggestion"; question: string }
   /** A verified answer for a gap (the question only) or a rated answer (with the reply as a starting point). */
-  | { kind: "verify"; row: string; question: string; answer: string }
+  | { kind: "verify"; row: string; question: string; answer: string; origin: VerifiedAnswerInput["origin"]; assistantId?: string | null; askedIn?: readonly string[] }
   | null;
 
 /**
@@ -364,8 +366,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const { t, lang } = useI18n();
   const { can } = useSession();
   const [open, setOpen] = React.useState<Open>(null);
-  // What was done in this visit, by row and action: each row says so, so nobody does it twice.
-  const [done, setDone] = React.useState<ReadonlySet<string>>(new Set());
+  // What was done in this visit, by row and action, in words: each row says so, so nobody does it twice.
+  const [done, setDone] = React.useState<ReadonlyMap<string, string>>(new Map());
   const config = can("config:write");
   const corrects = can("knowledge:write");
   const most = Math.max(0, ...ins.topQuestions.map((q) => q.count));
@@ -376,8 +378,12 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const unlisted = Math.max(0, (ins.knowledgeGapsOpen ?? 0) - gaps.length);
   const still = unlisted ? t("Gaps still open, asked less often: {0}.", f.num(unlisted)) : null;
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
-  const said = (row: string, words: string) => (done.has(row) ? words : null);
-  const mark = (row: string) => setDone((was) => new Set(was).add(row));
+  const said = (row: string) => done.get(row) ?? null;
+  const mark = (row: string, words: string) => setDone((was) => new Map(was).set(row, words));
+  // A saved answer counts for its gap or reply once every assistant concerned reads it: then it is said as the server
+  // will say it, else only that it is saved.
+  const savedWords = (rated: boolean, written: AnswerWritten, inUse: boolean | null) =>
+    !inUse ? t("Saved as a verified answer") : rated ? t("Corrected on {0}", dateTime(lang, written.at)) : t("Answer written on {0}", dateTime(lang, written.at));
   // What visitors wrote, for the roles that can read it; else why it is not shown.
   const quotes = ins.quotesWithheld
     ? [<Withheld key="withheld" ins={ins} f={f} />]
@@ -408,15 +414,15 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                     {corrects ? (
                       <AddButton
                         label={t("Write the answer")}
-                        done={said(`gap:${text}`, t("Saved as a verified answer"))}
+                        done={said(`gap:${text}`)}
                         question={text}
-                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
+                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "", origin: q.gapKey ? { gapKey: q.gapKey } : undefined, askedIn: q.assistantIds ?? [] })}
                       />
                     ) : null}
                     {config ? (
                       <AddButton
                         label={t("Add to a test set")}
-                        done={said(`suite:${text}`, t("Added to a test set"))}
+                        done={said(`suite:${text}`)}
                         question={text}
                         icon={corrects ? FlaskConical : undefined}
                         onClick={() => setOpen({ kind: "suite", question: text })}
@@ -445,14 +451,19 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                   </p>
                 ) : null}
                 <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
-                {/* The reply without its citation marks as the starting point, as in the classic console. */}
-                {asked && corrects ? (
+                {/* Corrected since: said to everyone. Else the reply without its citation marks as the starting point,
+                    as in the classic console. */}
+                {d.corrected ? (
+                  <WrittenMark className="mt-1">{t("Corrected on {0}", dateTime(lang, d.corrected.at))}</WrittenMark>
+                ) : asked && corrects ? (
                   <AddButton
                     label={t("Correct this answer")}
-                    done={d.corrected ? t("Saved as a verified answer") : said(`rated:${d.messageId}`, t("Saved as a verified answer"))}
+                    done={said(`rated:${d.messageId}`)}
                     question={asked}
                     className="mt-1"
-                    onClick={() => setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer) })}
+                    onClick={() =>
+                      setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
+                    }
                   />
                 ) : null}
               </li>
@@ -469,7 +480,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
-                  <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`, t("Added to suggested questions"))} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
+                  <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`)} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
                 ) : null}
               </li>
             );
@@ -498,10 +509,21 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
         <Tools ins={ins} f={f} />
         <Guardrails ins={ins} f={f} />
       </CardColumns>
-      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} assistant={assistant} onAdded={() => mark(`suite:${open.question}`)} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} assistant={assistant} onAdded={() => mark(`suggestion:${open.question}`)} onClose={() => setOpen(null)} /> : null}
-      {/* The rated answers carry no assistant (GET /insights), so none is ticked beforehand, as in the classic console. */}
-      {open?.kind === "verify" ? <VerifyAnswerDialog question={open.question} answer={open.answer} fromVisitor onSaved={() => mark(open.row)} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} assistant={assistant} onAdded={() => mark(`suite:${open.question}`, t("Added to a test set"))} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} assistant={assistant} onAdded={() => mark(`suggestion:${open.question}`, t("Added to suggested questions"))} onClose={() => setOpen(null)} /> : null}
+      {/* The assistants concerned (the one that gave the reply, those the question was asked in) are ticked beforehand. */}
+      {open?.kind === "verify" ? (
+        <VerifyAnswerDialog
+          question={open.question}
+          answer={open.answer}
+          assistantId={open.assistantId ?? null}
+          askedIn={open.askedIn ?? []}
+          origin={open.origin}
+          fromVisitor
+          onSaved={(written, { inUse }) => mark(open.row, savedWords(open.row.startsWith("rated:"), written, inUse))}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -14,7 +14,7 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, loadedText, offeredPerson, visitorKind, waitState } from "../src/pages/conversations/conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, offeredPerson, requestState, visitorKind, waitState } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -154,6 +154,36 @@ describe("conversations in words", () => {
     expect(waitState({ t, lang: "en" }, conv({ handoffEnded: "expired", handoffWaitedSeconds: 30 }), now)).toBe("Nobody joined in time · waited less than a minute");
     expect(waitState({ t, lang: "en" }, conv({ handoffEnded: "cancelled", handoffWaitedSeconds: 300 }), now)).toBe("Cancelled by the visitor · waited 5 min");
     expect(waitState({ t, lang: "en" }, conv({}), now)).toBe("");
+    // Taken over: who handles it; closed by the team: when and by whom, when known.
+    expect(waitState({ t, lang: "en" }, conv({ mode: "human", assignee: { id: "u1", name: "Maria" }, handoffWaitedSeconds: 300 }), now)).toBe("handled by Maria · waited 5 min");
+    expect(waitState({ t, lang: "en" }, conv({ mode: "human", assignee: null }), now)).toBe("handled by someone on the team");
+    const closed = { handoffEnded: "resolved" as const, handoffResolvedAt: "2026-12-16T10:25:00Z" };
+    expect(waitState({ t, lang: "en" }, conv({ ...closed, handoffResolvedBy: "Maria" }), now)).toMatch(/^Resolved by Maria: 12\/16\/2026/);
+    expect(waitState({ t, lang: "en" }, conv({ ...closed, handoffResolvedBy: null }), now)).toMatch(/^Resolved: 12\/16\/2026/);
+  });
+
+  it("says a request in the list as it stands: it waits for a person only while nobody closed or took it", () => {
+    const asked = { handoffRequestedAt: "2026-12-16T10:18:00Z" };
+    const state = (over: Partial<AdminConversation>) => {
+      const s = requestState(t, conv({ ...asked, ...over }));
+      return s && `${s.text} (${s.tone})`;
+    };
+    expect(requestState(t, conv({}))).toBeNull();
+    expect(state({ mode: "assistant", waitingSince: asked.handoffRequestedAt })).toBe("Handoff requested (warning)");
+    // Handed back by the team: it waits again.
+    expect(state({ mode: "assistant", handoffEnded: "released", waitingSince: "2026-12-16T10:30:00Z" })).toBe("Handoff requested (warning)");
+    expect(state({ mode: "human", assignee: { id: "u1", name: "Maria" } })).toBe("Handled by Maria (neutral)");
+    expect(state({ mode: "human", assignee: null })).toBe("Handled by someone on the team (neutral)");
+    expect(state({ handoffEnded: "resolved", handoffResolvedAt: "2026-12-16T10:25:00Z", handoffResolvedBy: "Maria" })).toBe("Resolved request (success)");
+    expect(state({ handoffEnded: "expired" })).toBe("Nobody joined in time (warning)");
+    expect(state({ handoffEnded: "cancelled" })).toBe("Cancelled by the visitor (neutral)");
+  });
+
+  it("knows the Inbox's view of an open request, and none for one that ended", () => {
+    expect(inboxTab(conv({ waitingSince: "2026-12-16T10:18:00Z", mode: "assistant" }))).toBe("waiting");
+    expect(inboxTab(conv({ waitingSince: null, mode: "human" }))).toBe("active");
+    expect(inboxTab(conv({ waitingSince: null, mode: "assistant", handoffEnded: "resolved" }))).toBeNull();
+    expect(inboxTab(conv({}))).toBeNull();
   });
 
   it("tells a stop by the widget's pause from the visitor's", () => {
@@ -194,7 +224,7 @@ describe("conversations in words", () => {
 describe("Correct this answer on a reply (views/answers.js correctButton)", () => {
   let n = 0;
   const m = (role: Message["role"], content: string, over: Partial<Message> = {}) =>
-    ({ id: `m${++n}`, role, content, status: "complete", author: null, citations: [], feedback: null, ...over }) as Message;
+    ({ id: `m${++n}`, role, content, status: "complete", author: null, citations: [], feedback: null, ...(role === "assistant" ? { runId: "r1" } : {}), ...over }) as Message;
   const cited = [{ index: 1, title: "Opening hours" }] as Message["citations"];
   const at = (messages: Message[], target: Message, trace?: RunTrace) => correction(t, messages, messages.indexOf(target), trace);
 
@@ -209,6 +239,12 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     expect(at(all, reply)).toEqual({ question: "When is the office open?", answer: "" });
     for (const x of [asked, team, streaming, failed, stopped]) expect(at(all, x), x.content).toBeNull();
     expect(correction(t, all, 99, undefined)).toBeNull();
+  });
+
+  it("is not on a line no run wrote: a fixed one answers no question", () => {
+    const asked = m("user", "Can I talk to someone?");
+    const fixed = m("assistant", "I passed your request on to the team.", { runId: undefined });
+    expect(at([asked, fixed], fixed)).toBeNull();
   });
 
   it("is not on a reply that only handed over to a person, nor on an offer of a person", () => {

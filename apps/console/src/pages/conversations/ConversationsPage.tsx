@@ -35,7 +35,7 @@ import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences } from "../../words";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, endedText, exportDays, loadedText, visitorKind } from "./conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
 import { Transcript } from "./Transcript";
 
 export interface ConversationPage {
@@ -127,13 +127,14 @@ export function ConversationsPage() {
       cell: (c) => (
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" onClick={() => setReading(c)}>
-              {/* A visitor's words: a long one (an address) breaks anywhere, so it never sets the table's width. */}
+            <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
+              {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
+                  never sets the table's width. */}
               <span dir="auto" className="line-clamp-3 wrap-anywhere sm:line-clamp-2">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>
-            {c.handoffRequestedAt ? <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"}>{endedText(t, c) ?? t("Handoff requested")}</Badge> : null}
+            <RequestBadge conversation={c} />
           </div>
           <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
             {visitorKind(t, c) ? `${visitorKind(t, c)} · ` : null}
@@ -279,6 +280,20 @@ export function ConversationsPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/** A request for a person beside the title: how it stands. A long name of who handles it is cut, whole on hover. */
+function RequestBadge({ conversation }: { conversation: AdminConversation }) {
+  const { t } = useI18n();
+  const request = requestState(t, conversation);
+  if (!request) return null;
+  return (
+    <Badge variant={request.tone} className="max-w-full" title={request.text}>
+      <span dir="auto" className="truncate">
+        {request.text}
+      </span>
+    </Badge>
   );
 }
 

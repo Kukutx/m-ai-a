@@ -7,7 +7,7 @@ import type { AdminConversation, Attachment, Message, RunTrace } from "@m-ai-a/p
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
-import { elapsed, isOne, maskedText, sentences } from "../../words";
+import { dateTime, elapsed, isOne, maskedText, sentences } from "../../words";
 
 type Words = Pick<I18n, "t" | "lang">;
 
@@ -28,9 +28,39 @@ export function answerState(t: I18n["t"], status: string, trace: RunTrace | unde
   return MESSAGE_STATUS[status] ? t(MESSAGE_STATUS[status]) : status;
 }
 
-/** How the latest request for a person ended without one (1.0.47), in words; null otherwise. */
-export function endedText(t: I18n["t"], c: Pick<AdminConversation, "handoffEnded">): string | null {
+/**
+ * How the latest request for a person ended, in words: closed by the team, with when and by whom (1.0.55), else that
+ * nobody joined or the visitor cancelled it (1.0.47); null while it is open (also handed back: it waits again).
+ */
+export function endedText({ t, lang }: Words, c: Pick<AdminConversation, "handoffEnded" | "handoffResolvedAt" | "handoffResolvedBy">): string | null {
+  if (c.handoffEnded === "resolved") {
+    if (!c.handoffResolvedAt) return t("Resolved request");
+    const at = dateTime(lang, c.handoffResolvedAt);
+    return c.handoffResolvedBy ? t("Resolved by {0}: {1}", c.handoffResolvedBy, at) : t("Resolved: {0}", at);
+  }
   return c.handoffEnded === "expired" ? t("Nobody joined in time") : c.handoffEnded === "cancelled" ? t("Cancelled by the visitor") : null;
+}
+
+/**
+ * A request for a person in the list, short (when and by whom are in the conversation): how it ended, else who handles
+ * it, else that it waits for a person, in the warning colour only when nobody came. Null without a request.
+ */
+export function requestState(
+  t: I18n["t"],
+  c: Pick<AdminConversation, "handoffRequestedAt" | "handoffEnded" | "mode" | "assignee">,
+): { text: string; tone: "success" | "neutral" | "warning" } | null {
+  if (!c.handoffRequestedAt) return null;
+  if (c.handoffEnded === "resolved") return { text: t("Resolved request"), tone: "success" };
+  if (c.handoffEnded === "cancelled") return { text: t("Cancelled by the visitor"), tone: "neutral" };
+  if (c.handoffEnded === "expired") return { text: t("Nobody joined in time"), tone: "warning" };
+  if (c.mode === "human") return { text: c.assignee?.name ? t("Handled by {0}", c.assignee.name) : t("Handled by someone on the team"), tone: "neutral" };
+  return { text: t("Handoff requested"), tone: "warning" };
+}
+
+/** The Inbox's view an open request is in (waiting for a person, or taken over); null for none, or one that ended. */
+export function inboxTab(c: Pick<AdminConversation, "waitingSince" | "mode" | "handoffEnded">): "waiting" | "active" | null {
+  if (c.mode === "human") return c.handoffEnded ? null : "active";
+  return c.waitingSince ? "waiting" : null;
 }
 
 /** How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. */
@@ -48,7 +78,10 @@ export function waitedSince(c: AdminConversation): string | null {
   return (!c.handoffEnded && c.handoffExpiresAt && c.handoffAskedAt) || c.waitingSince || null;
 }
 
-/** The wait of the latest request in words: how long so far and when it ends, else how it ended and how long it took. */
+/**
+ * The latest request in words: how long it has waited so far and when that ends; else who handles it, or how it ended,
+ * and how long the visitor waited.
+ */
 export function waitState(w: Words, c: AdminConversation, now = Date.now()): string {
   const since = waitedSince(c);
   if (c.waitingSince && c.mode !== "human" && since) {
@@ -57,7 +90,8 @@ export function waitState(w: Words, c: AdminConversation, now = Date.now()): str
       : null;
     return [w.t("waiting for {0}", elapsed(w.lang, now - Date.parse(since))), ends].filter(Boolean).join(" · ");
   }
-  return [endedText(w.t, c), waitedText(w, c)].filter(Boolean).join(" · ");
+  const by = c.mode === "human" ? (c.assignee?.name ? w.t("handled by {0}", c.assignee.name) : w.t("handled by someone on the team")) : null;
+  return [by, endedText(w, c), waitedText(w, c)].filter(Boolean).join(" · ");
 }
 
 /** An answer without text whose run handed the conversation to a person: the visitor saw only the handoff message. */
@@ -70,14 +104,15 @@ export const offeredPerson = (m: Message): boolean => m.role === "assistant" && 
 /**
  * What "Correct this answer" starts from on the message at `i`, as the classic console's correctButton
  * (views/answers.js), for Conversations and the Inbox; null where a message has no such button. Only an assistant's own
- * reply (not a person's of the team) that completed, neither a handoff alone nor an offer of a person. The question is
+ * reply (not a person's of the team) that a run wrote and that completed, neither a handoff alone nor an offer of a
+ * person: a line no run wrote is fixed («I passed your request on…»), and answers no question. The question is
  * the visitor's message nearest before it, in readable words ("" when there is none: the button still shows); the
  * reply is a starting point only when it cites the knowledge, without its citation marks. The caller checks
  * knowledge:write, and saves the question as a visitor's words (fromVisitor), which the server masks.
  */
 export function correction(t: I18n["t"], messages: readonly Message[], i: number, trace: RunTrace | undefined): { question: string; answer: string } | null {
   const m = messages[i];
-  if (!m || m.role !== "assistant" || m.author || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m)) return null;
+  if (!m || m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m)) return null;
   const asked = messages.slice(0, i).findLast((x) => x.role === "user")?.content ?? "";
   return { question: maskedText(t, asked), answer: m.citations.length ? withoutCitations(m.content) : "" };
 }
