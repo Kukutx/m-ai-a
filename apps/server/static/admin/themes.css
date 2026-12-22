@@ -84,6 +84,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 :root[data-theme="dark"]{
@@ -143,6 +146,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -202,6 +208,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }}
 /* The theme "institutional". */
@@ -286,6 +295,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 0 #0000;
 }
 :root:where([data-console-theme="institutional"])[data-theme="dark"]{
@@ -345,6 +357,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 0 #0000;
 }
 @media (prefers-color-scheme:dark){:root:where([data-console-theme="institutional"]):not([data-theme="light"]){
@@ -404,5 +419,8 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 0 #0000;
 }}

@@ -7,9 +7,11 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink } from "lucide-react";
+import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
-import { findPage } from "./shell/nav";
+import { bridgeSignedIn } from "./session/api";
+import { useSession } from "./session/session";
+import { findPage, type Page } from "./shell/nav";
 
 export interface PageRef {
   pageId: string;
@@ -73,3 +75,35 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
     </a>
   );
 });
+
+/**
+ * Whether the classic console opens signed in as this one: the session is in the browser's cookie. While it is kept in
+ * this page alone (session/api.ts's bridge), a classic page opens in a new tab, or going there would sign the person out.
+ */
+const sharedSession = (): boolean => !bridgeSignedIn();
+
+type EntryLinkProps = { page: Page } & Omit<React.ComponentProps<"a">, "href" | "target" | "rel" | "title">;
+
+/**
+ * An entry of the side menu or the account's menu: the page here once it is built (pages/registry.ts), until then the
+ * classic console's page, in this tab, with a sign that it leaves (the way back is in the classic console's menu, and the
+ * browser's Back). Inside a customer's console a support session is this console's alone: the page here says where it is.
+ */
+export function EntryLink({ page, children, ...rest }: EntryLinkProps) {
+  const { t } = useI18n();
+  const { state } = useSession();
+  if (page.built || (state.status === "signed-in" && state.me.type === "support")) {
+    return (
+      <Link {...rest} to="/$pageId" params={{ pageId: page.id }}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a {...rest} href={classicHref({ pageId: page.id })} {...(sharedSession() ? {} : { target: "_blank", rel: "noopener" })} title={t("Opens in the classic console")}>
+      {/* First in the text and last in the row: the entry's name stays the row's last word. */}
+      <ArrowUpRight className="order-last ms-auto size-3.5!" aria-hidden="true" />
+      {children}
+    </a>
+  );
+}
