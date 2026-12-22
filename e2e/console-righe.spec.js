@@ -698,10 +698,12 @@ test("A long dialog saved from its end with its first field empty: the field sho
       await dialog.locator(".form-actions button[type=submit]").click();
       const at = await dialog.evaluate((d) => {
         const el = document.activeElement;
-        const label = el.labels?.[0] ?? el.closest("label, .field");
-        const name = label.querySelector?.(".fm-label, legend, span") ?? label;
-        return { field: el.name || el.id, gap: Math.round(name.getBoundingClientRect().top - d.querySelector(".dlg-body").getBoundingClientRect().top), scrolled: d.querySelector(".dlg-body").scrollTop };
+        const field = el.closest(".fm-field") ?? el.labels?.[0] ?? null;
+        const name = field?.querySelector(".fm-label") ?? field;
+        const top = d.querySelector(".dlg-body").getBoundingClientRect().top;
+        return { field: `${el.tagName} ${el.name || el.id || el.className}`, gap: name ? Math.round(name.getBoundingClientRect().top - top) : null };
       });
+      expect(at.gap, `${view}, text ${text} px: ${at.field} is focused, with its name`).not.toBeNull();
       expect(at.gap, `${view}, text ${text} px: the name of ${at.field} under the dialog's head`).toBeGreaterThanOrEqual(0);
       await page.keyboard.press("Escape");
       const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
