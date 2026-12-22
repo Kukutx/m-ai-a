@@ -48,7 +48,8 @@ export type UnreadKind = (typeof UNREAD_KINDS)[number];
  * was kept for them goes out, and nothing is asked. A kind not read (a photo, a file…) may carry the person's words with
  * it (`text`: a caption): they are answered, and the attachment itself is said not to be read.
  */
-export type InboundKind = "text" | "start" | "choice" | "reopen" | UnreadKind;
+/** `moved`: the person moved to another number (WhatsApp `user_changed_number`): the old address's thread ends (1.0.55). */
+export type InboundKind = "text" | "start" | "choice" | "reopen" | "moved" | UnreadKind;
 
 export interface InboundMessage {
   /** The provider's id of the message: a call repeated by the provider carries the same one. */
@@ -185,7 +186,8 @@ export const EVIDENCE_TOPICS = ["verify", "receive", "send", "markup", "split", 
  *   until someone of the team answers, and the person is told the answer comes in this chat, so they may close the app:
  *   someone on a messaging app is not watching a page.
  * - `dataCommands`: the person may ask in the chat for a copy of their conversations or erase them (after a
- *   confirmation), as the website chat lets a visitor delete a conversation.
+ *   confirmation), as the website chat lets a visitor delete a conversation. Off unless switched on (also for
+ *   connections saved before 1.0.55). `exportsPerDay`: copies one person may ask for in 24 hours (1).
  */
 export const CHANNEL_FIELDS: readonly ChannelField[] = [
   {
@@ -202,8 +204,16 @@ export const CHANNEL_FIELDS: readonly ChannelField[] = [
     kind: "boolean",
     label: "Copy and erasure by chat command",
     required: false,
-    default: true,
-    help: "The person may write «export» for a copy of their conversations, or «delete my data» to erase them after a confirmation.",
+    default: false,
+    help: "The person may write «export» for a copy of their conversations in this chat (the last 30 days), or «delete my data» to erase them and their contact after a confirmation.",
+  },
+  {
+    name: "exportsPerDay",
+    kind: "number",
+    label: "Copies a day per person",
+    required: false,
+    default: 1,
+    help: "With copy and erasure by chat command: how many copies one person can ask for in 24 hours.",
   },
 ];
 

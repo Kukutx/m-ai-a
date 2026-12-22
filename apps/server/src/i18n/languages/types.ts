@@ -115,11 +115,13 @@ export interface ChannelMessages {
     /** Whole messages that ask for a copy of the person's conversations, and for their erasure (compared as stopWords). */
     exportWords: string[];
     eraseWords: string[];
-    /** Before the copy: `{count}` messages. */
+    /** Before the copy: `{count}` messages of this chat from the last `{days}` days. */
     exportHeader: string;
     exportNone: string;
     /** After a copy cut to the most recent `{count}` messages. */
     exportRecent: string;
+    /** Instead of a copy when the person had the copies allowed today (exportsPerDay). */
+    exportLimit: string;
     /** Who wrote each line of the copy: the person, the assistant (a person of the team by their name). */
     you: string;
     assistant: string;

@@ -244,7 +244,8 @@ const FIELD_TEXT = () => ({
   "messenger.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
   "instagram.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
   handoffWait: [tx("Waiting for a person"), tx("Within the wait limit: after the assistant's limit the person is told the team is busy, with the office's contacts, as on the website. Until someone answers: the request stays in the Inbox, and the person is told the answer comes in this chat.")],
-  dataCommands: [tx("Copy and erasure by chat command"), tx("The person can write «export» for a copy of their conversations, or «delete my data» to erase them after confirming.")],
+  dataCommands: [tx("Copy and erasure by chat command"), tx("Off by default. When on, the person can write «export» for a copy of their conversations in this chat from the last 30 days, or «delete my data» to erase them and their contact after confirming.")],
+  exportsPerDay: [tx("Copies a day per person"), tx("With copy and erasure by chat command on: how many copies one person can ask for in 24 hours.")],
 });
 /** A field's label and help in words, for the adapter `adapterId`. */
 const fieldText = (f, adapterId) => FIELD_TEXT()[`${adapterId}.${f.name}`] ?? FIELD_TEXT()[f.name] ?? [f.label, f.help];

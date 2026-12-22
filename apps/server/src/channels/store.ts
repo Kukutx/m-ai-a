@@ -209,6 +209,11 @@ export async function saveConnection(
       last_error_at = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error_at END,
       registered = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.registered END
     RETURNING *`;
+  // Another provider (1.0.55): the people of the old one are not this one's. An address there (a phone number) can be
+  // another person's address here (a Telegram id with the same digits), so their threads go (their conversations stay,
+  // in the Inbox): someone who writes on the new provider starts a thread of their own and never gets an earlier
+  // person's conversations or copy.
+  if (before && before.provider !== input.provider) await sql`DELETE FROM channel_threads WHERE tenant_id = ${widget.tenant_id} AND widget_id = ${widget.id}`;
   return { row: row!, before };
 }
 

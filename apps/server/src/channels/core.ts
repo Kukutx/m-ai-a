@@ -10,7 +10,7 @@
  * signal (a webhook call, a finished answer, a conversation event) and by a sweep every minute for what a signal
  * missed. A crash between sending and writing "sent" can send one text twice; nothing is lost.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffResult } from "@m-ai-a/protocol";
 import {
@@ -157,6 +157,12 @@ export const isExportWord = (text: string | null) => !!text && EXPORT_WORDS.has(
 export const isEraseWord = (text: string | null) => !!text && ERASE_WORDS.has(asWords(text));
 /** The messages a copy carries at most: the most recent. */
 const EXPORT_MAX_MESSAGES = 300;
+/** A copy covers the last EXPORT_DAYS days, at most EXPORT_MAX_BYTES of text (1.0.55). */
+const EXPORT_DAYS = 30;
+const EXPORT_MAX_BYTES = 16_000;
+
+/** An erased person's address as their erasure keeps it (channel_erasures): a hash, salted with the channel. */
+const addressHash = (widgetId: string, address: string) => createHash("sha256").update(`${widgetId}\n${address.slice(0, 200)}`).digest("hex");
 
 /** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -210,6 +216,7 @@ interface Ctx {
   queued: boolean;
   /** The person may ask for a copy or the erasure of their data by chat command. */
   dataCommands: boolean;
+  exportsPerDay: number;
   /** The person's data was erased in this pass: nothing more is done with the thread. */
   erased?: boolean;
   conv: ConversationRow | null;
@@ -427,6 +434,21 @@ export class ChannelService {
       // A provider's repeated call is dropped before the limit is counted: its retries are not the person's messages.
       const [known] = await this.s.sql`SELECT 1 FROM channel_inbound WHERE widget_id = ${widget.id} AND provider_message_id = ${m.id.slice(0, 300)}`;
       if (known) continue;
+      // The person moved to another number: the old one's thread ends, so whoever is given that number later starts
+      // afresh and never gets the earlier person's conversations or copy (their conversations stay, in the Inbox; 1.0.55).
+      if (m.kind === "moved") {
+        await this.s.sql`DELETE FROM channel_threads WHERE widget_id = ${widget.id} AND address = ${m.address.slice(0, 200)}`;
+        continue;
+      }
+      // A button answers a message of its thread: with no thread (never one, or erased) it starts nothing (1.0.55).
+      if (m.kind === "choice" || m.kind === "reopen") {
+        const [thread] = await this.s.sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widget.id} AND address = ${m.address.slice(0, 200)}`;
+        if (!thread) continue;
+      }
+      // A person erased by chat command: what they sent before the erasure, delivered again, is dropped (1.0.55).
+      const [erased] = await this.s.sql`
+        SELECT 1 FROM channel_erasures WHERE widget_id = ${widget.id} AND address_hash = ${addressHash(widget.id, m.address)} AND erased_at >= ${m.sentAt}`;
+      if (erased) continue;
       // A person who floods the channel: what is over the limit is not stored (nor answered).
       const limited = await this.s.limiter
         .hit(`channel:in:${widget.id}:${m.address}`, INBOUND_PER_MINUTE, 60)
@@ -517,7 +539,8 @@ export class ChannelService {
       reopen: caps.reopen === true && !!adapter.reopen,
       media: caps.media === true && !!adapter.fetchMedia,
       queued: conn.settings.handoffWait === "queue",
-      dataCommands: conn.settings.dataCommands !== false,
+      dataCommands: conn.settings.dataCommands === true,
+      exportsPerDay: typeof conn.settings.exportsPerDay === "number" && conn.settings.exportsPerDay >= 1 ? Math.floor(conn.settings.exportsPerDay) : 1,
       conv,
       ack: privacyAckOf(widget as WidgetRow),
     };
@@ -676,7 +699,7 @@ export class ChannelService {
         } else await this.mark([r.id], "late");
         continue;
       }
-      if (r.kind === "text" && isStopWord(r.text)) {
+      if ((r.kind === "text" || r.kind === "reopen") && isStopWord(r.text)) {
         // Nothing waiting is asked, and nothing more is sent until the person writes again.
         await this.mark(texts.map((x) => x.row.id), "dropped");
         texts.length = 0;
@@ -1159,30 +1182,52 @@ export class ChannelService {
     const { sql } = this.s;
     const lang = await this.language(ctx);
     const t = this.textsIn(ctx, lang).channel.more;
+    const plain = this.plain(ctx);
+    // A copy is many messages: at most `exportsPerDay` a day for one person (1.0.55).
+    const limited = await this.s.limiter
+      .hit(`channel:export:${ctx.widget.id}:${ctx.t.id}`, ctx.exportsPerDay, 86_400)
+      .then(() => false)
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return true;
+        throw err;
+      });
+    if (limited) {
+      await this.queue(ctx, { source: `in:${inboundId}`, kind: "export", parts: [{ text: t.exportLimit, convert: plain }] });
+      return;
+    }
+    // This thread's only (this address on this channel since its thread began; a change of provider ends the old
+    // threads), of the last EXPORT_DAYS days: a number that later passes to someone else does not bring back an earlier
+    // holder's conversations.
     const rows = await sql<{ role: string; content: string; author_name: string | null; attachments: Attachment[] | null; created_at: Date }[]>`
       SELECT * FROM (
         SELECT m.role, m.content, m.author_name, m.attachments, m.created_at, m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
         WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${channelSubject(ctx.t.id)} AND c.widget_id = ${ctx.widget.id} AND c.deleted_at IS NULL
-          AND m.status = 'complete'
+          AND m.status = 'complete' AND m.created_at >= ${ctx.t.created_at} AND m.created_at >= now() - make_interval(days => ${EXPORT_DAYS})
         ORDER BY m.created_at DESC, m.id DESC LIMIT ${EXPORT_MAX_MESSAGES + 1}) x
       ORDER BY created_at, id`;
-    const plain = this.plain(ctx);
     if (!rows.length) {
       await this.queue(ctx, { source: `in:${inboundId}`, kind: "export", parts: [{ text: t.exportNone, convert: plain }] });
       return;
     }
-    const cut = rows.length > EXPORT_MAX_MESSAGES;
-    const shown = cut ? rows.slice(1) : rows;
     const hours = await tenantOperatorHours(sql, ctx.t.tenant_id);
     const fmt = new Intl.DateTimeFormat(lang, { dateStyle: "short", timeStyle: "short", timeZone: hours?.timeZone ?? "UTC" });
-    const lines = shown.map((m) => {
+    const all = rows.slice(-EXPORT_MAX_MESSAGES).map((m) => {
       const who = m.role === "user" ? t.you : m.author_name?.trim() || t.assistant;
       const files = (m.attachments ?? []).map((a) => t.file.replace("{name}", a.name ?? a.mediaType));
       return `${fmt.format(m.created_at)} ${who}: ${[m.content.trim(), ...files].filter(Boolean).join(" ")}`;
     });
-    const head = t.exportHeader.replace("{count}", String(shown.length)) + (hours ? "" : " (UTC)");
+    // The most recent lines within EXPORT_MAX_BYTES (a few messages on any channel).
+    let kept = 0;
+    for (let i = all.length - 1, bytes = 0; i >= 0; i--) {
+      bytes += Buffer.byteLength(all[i]!, "utf8") + 1;
+      if (bytes > EXPORT_MAX_BYTES && kept > 0) break;
+      kept++;
+    }
+    const lines = all.slice(all.length - kept);
+    const cut = rows.length > lines.length;
+    const head = t.exportHeader.replace("{days}", String(EXPORT_DAYS)).replace("{count}", String(lines.length)) + (hours ? "" : " (UTC)");
     const parts: Part[] = [{ text: head, convert: plain }, ...lines.map((l) => ({ text: l, convert: plain }))];
-    if (cut) parts.push({ text: t.exportRecent.replace("{count}", String(shown.length)), convert: plain });
+    if (cut) parts.push({ text: t.exportRecent.replace("{count}", String(lines.length)), convert: plain });
     await this.queue(ctx, { source: `in:${inboundId}`, kind: "export", parts });
   }
 
@@ -1214,30 +1259,36 @@ export class ChannelService {
       SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
       WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
     for (const r of running) this.s.executor.cancelLocal(r.id);
-    const [conversations] = await sql.begin(async (tx) => [
-      await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`,
-      await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject}`,
+    // In one transaction with its audit row: erased and recorded, or neither.
+    await sql.begin(async (tx) => {
+      const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
+      await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject}`;
       // Its incoming and outgoing rows go with it (cascade).
-      await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id}`,
-    ]);
-    ctx.erased = true;
-    await recordAudit(sql, {
-      tenant_id: ctx.t.tenant_id,
-      actor_type: "system",
-      actor_id: null,
-      actor_name: "channels",
-      action: "subjects.erase",
-      method: "DELETE",
-      route: "/v1/admin/subjects/:subjectId",
-      target_type: "subjects",
-      target_id: subject,
-      status: 200,
-      ip: null,
-      user_agent: null,
-      request_id: null,
-      trace_id: null,
-      changes: { by: "the person, by chat command", widgetId: ctx.widget.id, deletedConversations: conversations?.length ?? 0 },
+      await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id}`;
+      // A hash of the address and the time, no content: what the person sent before now, delivered again (a second tap,
+      // a provider's repeat), is dropped on arrival and brings nothing back (storeIncoming).
+      await tx`
+        INSERT INTO channel_erasures (tenant_id, widget_id, address_hash) VALUES (${ctx.t.tenant_id}, ${ctx.widget.id}, ${addressHash(ctx.widget.id, ctx.t.address)})
+        ON CONFLICT (widget_id, address_hash) DO UPDATE SET erased_at = now()`;
+      await recordAudit(tx, {
+        tenant_id: ctx.t.tenant_id,
+        actor_type: "system",
+        actor_id: null,
+        actor_name: "channels",
+        action: "subjects.erase",
+        method: "DELETE",
+        route: "/v1/admin/subjects/:subjectId",
+        target_type: "subjects",
+        target_id: subject,
+        status: 200,
+        ip: null,
+        user_agent: null,
+        request_id: null,
+        trace_id: null,
+        changes: { by: "the person, by chat command", widgetId: ctx.widget.id, deletedConversations: conversations.length },
+      });
     });
+    ctx.erased = true;
     await this.pace(ctx);
     const r = await ctx.adapter
       .send(ctx.conn, { address: ctx.t.address, text: plainForMarkup(t.erased, ctx.markup) }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))

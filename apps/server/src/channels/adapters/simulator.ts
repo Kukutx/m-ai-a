@@ -4,7 +4,7 @@
  *
  * Incoming call: POST the webhook with `X-Simulator-Signature: sha256=<hex HMAC-SHA256 of the body with the secret>`
  * and a body `{"messages":[{"id","from","name"?,"text"?,"kind"?,"sentAt"?,"media"?}]}`; `media` (`{"ref","mime"?,"name"?}`)
- * names a file put with simulatorLog.putMedia (tests), and `text` is then its caption.
+ * names a file put with simulatorLog.putMedia (tests), and `text` is then its caption. An address with ":" is a group.
  */
 import { randomUUID } from "node:crypto";
 import type { ChannelAdapter, Choice, InboundKind, InboundMessage, SendResult } from "../adapter.js";
@@ -58,12 +58,14 @@ export const simulatorLog = {
   cleared: (widgetId: string): string[] => [...(cleared.get(widgetId) ?? [])],
 };
 
-const KINDS = new Set<string>(["text", "start", "choice", "reopen", ...UNREAD_KINDS]);
+const KINDS = new Set<string>(["text", "start", "choice", "reopen", "moved", ...UNREAD_KINDS]);
 
 export const simulator: ChannelAdapter = {
   id: "simulator",
   title: "Simulator (no outside account)",
   local: true,
+  // An address with ":" stands for a group chat, as Telegram's chat:person (data commands are refused there).
+  shared: (address) => address.includes(":"),
   docsUrl: "https://github.com/Kukutx/m-ai-a/blob/main/docs/channels.md#the-simulator",
   fields: [
     { name: "secret", kind: "generated", label: "Signing secret", required: true, default: null, shown: true, help: "Signs the calls that play incoming messages (X-Simulator-Signature)." },

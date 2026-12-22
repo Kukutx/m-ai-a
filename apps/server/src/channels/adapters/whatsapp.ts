@@ -20,7 +20,8 @@
  * - error codes: https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes
  */
 import type { ChannelAdapter, Choice, InboundKind, InboundMessage, SendResult } from "../adapter.js";
-import { callProvider, downloadFromProvider, networkFailure, providerText, sameSecret, str } from "./http.js";
+import { hostAllowed } from "../hosts.js";
+import { callProvider, downloadFromProvider, networkFailure, ProviderAddressRefused, providerText, sameSecret, str } from "./http.js";
 import { graphSend, META_MEDIA_HOSTS, metaHandshake, metaSignatureValid, type GraphErrorCodes } from "./meta.js";
 
 const ERRORS: GraphErrorCodes = {
@@ -68,6 +69,14 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
 const arr = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : []);
 type Settings = Record<string, string | number | boolean | null>;
 
+/** Whether `url` is on the same origin (scheme, host, port) as `base`. */
+const sameOrigin = (url: string, base: URL) => {
+  try {
+    return new URL(url).origin === base.origin;
+  } catch {
+    return false;
+  }
+};
 const baseOf = (settings: Settings) => str(settings.apiBaseUrl, "https://graph.facebook.com").replace(/\/+$/, "");
 
 function messagesUrl(settings: Settings): string {
@@ -93,7 +102,7 @@ export const whatsapp: ChannelAdapter = {
   docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
   fields: [
     { name: "phoneNumberId", kind: "text", label: "Phone number ID", required: true, default: null, help: "The number's ID in WhatsApp Manager (not the phone number itself).", helpUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" },
-    { name: "accessToken", kind: "secret", label: "Access token", required: true, default: null, help: "A system user's permanent token with whatsapp_business_messaging, or the partner's API key.", helpUrl: "https://developers.facebook.com/docs/whatsapp/business-management-api/get-started" },
+    { name: "accessToken", kind: "secret", label: "Access token", required: true, default: null, sentTo: ["apiBaseUrl"], help: "A system user's permanent token with whatsapp_business_messaging, or the partner's API key.", helpUrl: "https://developers.facebook.com/docs/whatsapp/business-management-api/get-started" },
     { name: "appSecret", kind: "secret", label: "App secret", required: false, default: null, sentTo: [], help: "The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.", helpUrl: "https://developers.facebook.com/docs/graph-api/webhooks/getting-started" },
     { name: "verifyToken", kind: "generated", label: "Verify token", required: true, default: null, shown: true, sentTo: [], help: "Paste it with the callback address in the app's WhatsApp webhook settings.", helpUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api/guides/set-up-webhooks" },
     { name: "typing", kind: "boolean", label: "Show \"typing…\"", required: false, default: true, help: "While an answer is written the person sees the typing sign; WhatsApp then also marks their message read." },
@@ -138,7 +147,7 @@ export const whatsapp: ChannelAdapter = {
     { capability: "register", kind: "blocked", note: "the callback address is set in the Meta app's dashboard, not from the server" },
     { capability: "check", kind: "unit_test", note: "GET of the phone number id" },
     { capability: "typing", kind: "unit_test", note: "status read with typing_indicator on the person's latest message" },
-    { capability: "media", kind: "unit_test", note: "an image or document: GET of the media id for its address, then the file with the token from Meta's hosts" },
+    { capability: "media", kind: "unit_test", note: "an image or document: GET of the media id for its address, then the file with the token, only from the saved address or, with Meta's API, Meta's file hosts" },
     { capability: "reopen", kind: "unit_test", note: "the template named in the settings, in its language, once per closed window when a reply the person waits for is kept, tried again when it fails for now; its quick-reply button releases what was kept, unasked" },
   ],
   requiredFor: (settings) => [
@@ -183,8 +192,13 @@ export const whatsapp: ChannelAdapter = {
             kind = "text";
             text = str(obj(m.text).body);
           } else if (type === "button") {
-            // A template's quick-reply button: the only template this server sends asks the person to write again.
+            // A template's quick-reply button: the template this server sends asks the person to write again. Its words go
+            // with it: a stop word (a button another tool's template has) stops, as the person writing it (1.0.55).
             kind = "reopen";
+            text = str(obj(m.button).text) || null;
+          } else if (type === "system" && str(obj(m.system).type) === "user_changed_number") {
+            // The person moved to another number: the old number's thread ends (whoever gets it later starts afresh).
+            kind = "moved";
           } else if (type === "interactive") {
             const i = obj(m.interactive);
             const reply = obj(i.button_reply ?? i.list_reply);
@@ -241,7 +255,12 @@ export const whatsapp: ChannelAdapter = {
     if (!url) return null;
     const size = Number(obj(info.json).file_size);
     if (Number.isFinite(size) && size > maxBytes) throw new Error(`the file is larger than ${maxBytes} bytes`);
-    const got = await downloadFromProvider(conn, url, { headers, maxBytes, hosts: META_MEDIA_HOSTS }, signal);
+    // The token goes to the provider's own host only, in every environment (1.0.55): the address saved (a partner
+    // gateway serves the files itself), and with Meta's own API also Meta's file hosts. A file elsewhere is not fetched.
+    const base = new URL(baseOf(conn.settings));
+    const meta = base.hostname.toLowerCase() === "graph.facebook.com";
+    if (!sameOrigin(url, base) && !(meta && hostAllowed(url, META_MEDIA_HOSTS))) throw new ProviderAddressRefused();
+    const got = await downloadFromProvider(conn, url, { headers, maxBytes, hosts: meta ? META_MEDIA_HOSTS : [] }, signal);
     return got ? { data: got.data, mime: got.mime ?? (str(obj(info.json).mime_type) || null) } : null;
   },
   check: async (conn, signal) => {

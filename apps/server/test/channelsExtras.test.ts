@@ -154,18 +154,28 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
   });
 
   it("sends a person's copy of their conversation on «export», erases it after a yes, and keeps it after a no", async () => {
-    const w = await channelWidget("Data desk");
-    await play(w, [msg("+391010", "When is the office open?")]);
+    const w = await channelWidget("Data desk", { dataCommands: true });
+    const first = msg("+391010", "When is the office open?", { sentAt: new Date().toISOString() });
+    await play(w, [first]);
     await waitFor(() => sentTo(w, "+391010").length === 1, 10_000, "answer");
+    // Another person on the same channel: nothing of theirs is in the first one's copy.
+    await play(w, [msg("+391012", "My tax code is on file")]);
+    await waitFor(() => sentTo(w, "+391012").length === 1, 10_000, "other person's answer");
     const asked = model.requests.length;
 
     await play(w, [msg("+391010", "Export")]);
     const copy = await waitFor(() => sentTo(w, "+391010").length >= 2 && sentTo(w, "+391010").slice(1).join("\n"), 10_000, "copy");
-    expect(copy).toContain(T.more.exportHeader.replace("{count}", "2"));
+    expect(copy).toContain(T.more.exportHeader.replace("{days}", "30").replace("{count}", "2"));
     expect(copy).toContain("When is the office open?");
     expect(copy).toContain("Answer to: When is the office open?");
+    expect(copy).not.toContain("tax code");
     // A command, not a question.
     expect(model.requests.length).toBe(asked);
+    // One copy a day by default: a second ask gets that line, not another copy.
+    const copies = sentTo(w, "+391010").length;
+    await play(w, [msg("+391010", "export")]);
+    await waitFor(() => sentTo(w, "+391010").length === copies + 1, 10_000, "limit line");
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.exportLimit);
 
     const before = sentTo(w, "+391010").length;
     await play(w, [msg("+391010", "delete my data!")]);
@@ -180,12 +190,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     await play(w, [msg("+391010", "delete my data")]);
     await waitFor(() => sentTo(w, "+391010").length === before + 3, 10_000, "confirmation again");
-    // Yes, with another message in the same call: nothing is read or queued after the erasure.
     const yes = optionsOf(w, "+391010").find((c) => c.label === T.more.eraseYes)!;
-    await play(w, [msg("+391010", yes.id, { kind: "choice" }), msg("+391010", "One more question")]);
+    await play(w, [msg("+391010", yes.id, { kind: "choice" })]);
     await waitFor(() => sentTo(w, "+391010").at(-1) === T.more.erased, 10_000, "erased line");
-    await sleep(600);
-    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.erased);
     await waitFor(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id}`).length === 0, 10_000, "thread gone");
     expect(await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${t.id}`}`).toHaveLength(0);
     expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id}`).toHaveLength(0);
@@ -193,11 +200,69 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(audit).toMatchObject({ action: "subjects.erase", actor_name: "channels" });
     expect(model.requests.length).toBe(asked);
 
-    // Switched off in the channel's settings: the same words are a question.
-    const off = await channelWidget("No commands desk", { dataCommands: false });
+    // A second tap on Yes, and the provider repeating the first message: neither brings the person back.
+    const erasedLines = sentTo(w, "+391010").length;
+    await play(w, [msg("+391010", yes.id, { kind: "choice" })]);
+    await play(w, [first]);
+    await sleep(800);
+    expect(await threadOf(w, "+391010")).toBeUndefined();
+    expect(await sql`SELECT 1 FROM messages WHERE content = 'When is the office open?'`).toHaveLength(0);
+    expect(sentTo(w, "+391010")).toHaveLength(erasedLines);
+    expect(model.requests.length).toBe(asked);
+    // Writing again afterwards starts afresh.
+    await play(w, [msg("+391010", "Hello again")]);
+    await waitFor(() => sentTo(w, "+391010").length > erasedLines, 10_000, "a fresh start");
+    expect((await threadOf(w, "+391010"))!.id).not.toBe(t.id);
+
+    // Off by default: the same words are a question.
+    const off = await channelWidget("No commands desk");
     await play(off, [msg("+391011", "export")]);
     await waitFor(() => sentTo(off, "+391011").length === 1, 10_000, "answer");
     expect(sentTo(off, "+391011")[0]).toContain("Answer to: export");
+    // A connection saved before the setting existed (no value): off too.
+    await sql`UPDATE channel_connections SET settings = settings - 'dataCommands' WHERE widget_id = ${off.id}`;
+    await play(off, [msg("+391011", "export my data")]);
+    await waitFor(() => sentTo(off, "+391011").length === 2, 10_000, "second answer");
+    expect(sentTo(off, "+391011")[1]).toContain("Answer to: export my data");
+  }, 60_000);
+
+  it("keeps a person's data to their own private chat: a group is refused, a confirmation after the switch-off erases nothing, a new provider or number starts afresh", async () => {
+    const w = await channelWidget("Private data desk", { dataCommands: true });
+    // A group chat: no copy and no question there, one line saying to write privately.
+    await play(w, [msg("group7:+391020", "export")]);
+    await waitFor(() => sentTo(w, "group7:+391020").length === 1, 10_000, "private only");
+    expect(sentTo(w, "group7:+391020")[0]).toBe(T.more.privateOnly);
+    await play(w, [msg("group7:+391020", "delete my data")]);
+    await waitFor(() => sentTo(w, "group7:+391020").length === 2, 10_000, "private only again");
+    expect(sentTo(w, "group7:+391020")[1]).toBe(T.more.privateOnly);
+    expect(optionsOf(w, "group7:+391020")).toEqual([]);
+
+    // Asked to erase, then the setting goes off: Yes erases nothing.
+    await play(w, [msg("+391021", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391021").length === 1, 10_000, "answer");
+    await play(w, [msg("+391021", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391021").length === 2, 10_000, "confirmation");
+    await admin("PUT", `/widgets/${w.id}/channel`, { provider: "simulator", settings: { markup: "stars", dataCommands: false } }, 200);
+    await pickOption(w, "+391021", T.more.eraseYes);
+    await sleep(800);
+    const kept = (await threadOf(w, "+391021"))!;
+    expect(kept).toBeDefined();
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${kept.conversation_id}`).toHaveLength(1);
+    expect(sentTo(w, "+391021")).not.toContain(T.more.erased);
+
+    // The person moved to another number: the old number's thread ends (its conversation stays).
+    await play(w, [msg("+391021", null, { kind: "moved" })]);
+    await waitFor(async () => !(await threadOf(w, "+391021")), 10_000, "thread ended");
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${kept.conversation_id}`).toHaveLength(1);
+
+    // Another provider: the old one's people are not this one's; their threads end, their conversations stay.
+    await play(w, [msg("+391022", "Hello")]);
+    await waitFor(() => sentTo(w, "+391022").length === 1, 10_000, "answer");
+    const old = (await threadOf(w, "+391022"))!;
+    await admin("POST", `/widgets/${w.id}/pause`, { mode: "notice" }, 200);
+    await admin("PUT", `/widgets/${w.id}/channel`, { provider: "messenger", settings: { pageId: "100200300" }, secrets: { pageAccessToken: "PAGE-TOKEN", appSecret: "APP-SECRET" } }, 200);
+    expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${w.id}`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${old.conversation_id}`).toHaveLength(1);
   }, 60_000);
 
   it("shows options as buttons only when every label fits, else numbered; a number picks only numbered options", async () => {

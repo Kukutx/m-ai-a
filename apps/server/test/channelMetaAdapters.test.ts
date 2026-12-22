@@ -438,7 +438,17 @@ describe("whatsapp: buttons, lists, typing, the template and files", () => {
       }),
     );
     const parsed = whatsapp.parse(post(body), whatsappConn());
-    expect(parsed.messages).toEqual([expect.objectContaining({ id: "wamid.BTN1", address: "393331234567", kind: "reopen", text: null })]);
+    expect(parsed.messages).toEqual([expect.objectContaining({ id: "wamid.BTN1", address: "393331234567", kind: "reopen", text: "Leggi la risposta" })]);
+  });
+
+  it("reads a change of number as the end of the old number's thread", () => {
+    const body = new TextEncoder().encode(
+      JSON.stringify({
+        object: "whatsapp_business_account",
+        entry: [{ id: "1", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: PHONE }, messages: [{ from: "393331234567", id: "wamid.SYS1", timestamp: "1766300000", type: "system", system: { body: "changed", wa_id: "393339999999", type: "user_changed_number" } }] } }] }],
+      }),
+    );
+    expect(whatsapp.parse(post(body), whatsappConn()).messages).toEqual([expect.objectContaining({ id: "wamid.SYS1", address: "393331234567", kind: "moved" })]);
   });
 
   it("fetches a file by its media id, with the token, from the address Meta gives", async () => {
@@ -456,6 +466,16 @@ describe("whatsapp: buttons, lists, typing, the template and files", () => {
     expect(graph.calls.filter((c) => c.path.startsWith("/files/"))).toHaveLength(0);
     // Gone at Meta: null.
     expect(await whatsapp.fetchMedia!(whatsappConn(), { ref: "1003383421387258", mime: null, name: null }, 1024, AbortSignal.timeout(5000))).toBeNull();
+  });
+
+  it("sends the token only to the provider's own host: a file elsewhere (Meta's hosts behind a partner) is not fetched", async () => {
+    // The saved address is a partner's gateway (here the stand-in); its lookup names a file on Meta's host.
+    graph.script.push({ match: (c) => c.method === "GET" && c.path.startsWith("/v24.0/1003383421387259"), reply: { status: 200, body: { url: "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1", mime_type: "image/jpeg", file_size: 7 } } });
+    await expect(whatsapp.fetchMedia!(whatsappConn({ authHeader: "D360-API-KEY" }), { ref: "1003383421387259", mime: null, name: null }, 1024, AbortSignal.timeout(5000))).rejects.toThrow(/not one this server calls/);
+    // Another host than the saved address: refused the same way, outside production too (hosts: null).
+    graph.script.push({ match: (c) => c.method === "GET" && c.path.startsWith("/v24.0/1003383421387260"), reply: { status: 200, body: { url: "http://127.0.0.2:9/files/photo.jpg", mime_type: "image/jpeg", file_size: 7 } } });
+    await expect(whatsapp.fetchMedia!(whatsappConn(), { ref: "1003383421387260", mime: null, name: null }, 1024, AbortSignal.timeout(5000))).rejects.toThrow(/not one this server calls/);
+    expect(whatsapp.fields.find((f) => f.name === "accessToken")?.sentTo).toEqual(["apiBaseUrl"]);
   });
 });
 
