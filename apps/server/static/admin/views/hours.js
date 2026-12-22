@@ -132,10 +132,9 @@ export function typedTime(text, end = false) {
 export function timeSelect(value, end, attrs) {
   const minutes = (t) => (end && t === "00:00" ? 1440 : Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
   const times = end ? [...QUARTERS.slice(1), "00:00"] : QUARTERS;
-  // As wide as a time («24:00»: 5ch, the padding, the border and the arrow), not as «Other time…», the longest choice,
-  // which shows only in the open list; never narrower, so the time reads whole: where its range has not the room, the
-  // range wraps (admin.css .hours-range).
-  const el = h("select", { ...attrs, style: "width:calc(5ch + 48px);flex:none" });
+  // As wide as a time, not as «Other time…», the longest choice, which shows only in the open list (admin.css
+  // .hours-time); never narrower, so the time reads whole.
+  const el = h("select", { ...attrs, class: "hours-time" });
   const fill = (v) => {
     const list = v && !times.includes(v) ? [...times, v].sort((a, b) => minutes(a) - minutes(b)) : times;
     el.replaceChildren(
@@ -322,13 +321,17 @@ export function weekBox(s, { write, changed }) {
             // Its refusals are said and focused here (markIncomplete), not by the console's general handler (lib/ui.js).
             // One line on a phone with larger text (390 px at 125 %); on a narrower one it wraps, its times whole.
             { class: "hours-range", "data-own-validity": "" },
-            from,
-            h("span", { "aria-hidden": "true", text: "–" }),
-            to,
-            // A × after the range, as working hours are edited elsewhere (Google Calendar, Calendly): one line with its
-            // times on a phone, where the word went under the end time alone and read as removing only that.
-            write
-              ? h("button", {
+            // Two parts that each keep together: where the range has not the room for one line, its end goes under
+            // its start with the × beside it, never the × alone.
+            h("span", {}, from, h("span", { "aria-hidden": "true", text: "–" })),
+            h(
+              "span",
+              {},
+              to,
+              // A × after the range, as working hours are edited elsewhere (Google Calendar, Calendly): one line with its
+              // times on a phone, where the word went under the end time alone and read as removing only that.
+              write
+                ? h("button", {
                   class: "btn ghost small icon-btn",
                   type: "button",
                   title: tx("Remove"),
@@ -340,7 +343,8 @@ export function weekBox(s, { write, changed }) {
                     box.querySelector("select, button")?.focus();
                   },
                 }, icon("close"))
-              : null,
+                : null,
+            ),
           );
         }),
         ranges.length ? null : h("span", { class: "muted", text: tx("Closed") }),
@@ -425,8 +429,9 @@ function draw(main, view, savedAt = null, orgZone = null) {
 
   const { el: days, rangesBox } = weekBox(s, { write, changed });
 
-  // Special days (holidays, days with other hours).
-  const exceptionList = h("div");
+  // Special days (holidays, days with other hours): each in the same columns (admin.css .hours-special), so the dates,
+  // the hours, the notes and the remove buttons line up from one day to the next; one line where the list is wide enough.
+  const exceptionList = h("div", { class: "hours-exceptions" });
   const addException = h("button", {
     class: "btn small",
     type: "button",
@@ -448,35 +453,29 @@ function draw(main, view, savedAt = null, orgZone = null) {
         yearly.addEventListener("change", () => (e.yearly = yearly.checked));
         const note = h("input", { name: `hours.exceptions.${i}.note`, value: e.note, maxlength: 100, placeholder: tx("e.g. Christmas"), "aria-label": tx("Special day {0}: note for the team (optional)", i + 1), "data-label": tx("Special day {0}: note for the team", i + 1) });
         note.addEventListener("input", () => (e.note = note.value));
+        note.classList.add("hours-note");
         return h(
           "div",
-          { class: "hours-day" },
-          h("div", { class: "hours-date" }, date, h("label", { class: "check small" }, yearly, tx("Every year"))),
-          h(
-            "div",
-            { class: "hours-date" },
-            rangesBox(e.ranges, `hours.exceptions.${i}.ranges`, label).el,
-            h(
-              "div",
-              { class: "row" },
-              h("span", { style: "flex:1 1 200px" }, note),
-              write
-                ? h("button", {
-                    class: "btn ghost small",
-                    type: "button",
-                    text: tx("Remove the day"),
-                    // Its name starts with what it shows (WCAG 2.5.3), then which day.
-                    "aria-label": tx("Remove the day: {0}", label),
-                    onclick: () => {
-                      s.exceptions.splice(i, 1);
-                      drawExceptions();
-                      changed();
-                      addException.focus();
-                    },
-                  })
-                : null,
-            ),
-          ),
+          { class: "hours-day hours-special" },
+          date,
+          h("label", { class: "check small hours-yearly" }, yearly, tx("Every year")),
+          rangesBox(e.ranges, `hours.exceptions.${i}.ranges`, label).el,
+          note,
+          write
+            ? h("button", {
+                class: "btn ghost small hours-remove",
+                type: "button",
+                text: tx("Remove the day"),
+                // Its name starts with what it shows (WCAG 2.5.3), then which day.
+                "aria-label": tx("Remove the day: {0}", label),
+                onclick: () => {
+                  s.exceptions.splice(i, 1);
+                  drawExceptions();
+                  changed();
+                  addException.focus();
+                },
+              })
+            : null,
         );
       }),
       s.exceptions.length ? null : h("p", { class: "muted small", style: "margin:0", text: tx("No special days.") }),
@@ -553,6 +552,7 @@ function draw(main, view, savedAt = null, orgZone = null) {
   const form = h(
     "form",
     {
+      class: "hours-form",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
@@ -576,7 +576,7 @@ function draw(main, view, savedAt = null, orgZone = null) {
     },
     h(
       "fieldset",
-      { class: "field" },
+      { class: "field hours-mode" },
       h("legend", { text: tx("When requests for a person are answered") }),
       h(
         "div",

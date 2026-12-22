@@ -903,20 +903,52 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .rerun li{border-bottom:1px solid var(--border);padding-bottom:8px}
 .rerun li>.row{justify-content:space-between}
 .rerun li .notice{margin:6px 0 0}
-/* Operator hours (views/hours.js): a day and its ranges on one line; a range's two times side by side. */
+/* Operator hours (views/hours.js): a day and its ranges on one line, the day's name on the baseline of its first range;
+   a range's two times side by side. */
 .hours-schedule{display:grid;gap:12px;margin-top:12px}
 .hours-schedule[hidden]{display:none}
-.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) minmax(0,1fr);gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
+.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) minmax(0,1fr);gap:8px 12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--border)}
 .hours-day:first-of-type{border-top:0}
 .hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
-.hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hours-range,.hours-range>span{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* A time's list (timeSelect): as wide as «24:00» (5ch), its padding, border and arrow; on a narrow schedule (a phone)
+   16 px less room between the time and the arrow, so that a range keeps one line at 390 px with text at 125 %. */
+select.hours-time{width:calc(5ch + 48px);flex:none}
 .hours-range input[type=time]{width:auto}
 /* A time typed to the minute in place of the list (timeSelect); a range's error on its own line under it. */
 .hours-range .hours-typed{width:6.5ch;min-width:0;box-sizing:content-box}
 .hours-ranges>[data-field-error]{flex-basis:100%;margin-top:-2px}
-.hours-date{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
-.hours-date input[type=date]{width:auto;max-width:100%}
-@container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}}
+/* A special day (1.0.56): its date, «Every year», hours, note and Remove in the same columns in every row, so they line
+   up from one day to the next. Two lines (the date and the hours; «Every year», the note and Remove); one line where the
+   list is wide enough; one column on a phone. The list is their container: its own width decides. */
+.hours-exceptions{container-type:inline-size}
+.hours-special{grid-template-columns:minmax(7rem,11rem) minmax(0,24rem) auto minmax(0,1fr);grid-template-areas:"date hours hours hours" "yearly note remove ."}
+.hours-special>input[type=date]{grid-area:date;width:auto;max-width:100%;justify-self:start}
+.hours-special>.hours-yearly{grid-area:yearly}
+.hours-special>.hours-ranges{grid-area:hours}
+.hours-special>.hours-note{grid-area:note}
+.hours-special>.hours-remove{grid-area:remove;justify-self:start}
+@container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}select.hours-time{width:calc(5ch + 32px)}}
+@container (min-width:64rem){.hours-special{grid-template-columns:11rem minmax(0,1fr) minmax(10rem,16rem) auto;grid-template-areas:"date hours note remove" "yearly hours . ."}}
+@container (max-width:520px){.hours-special{grid-template-areas:"date" "yearly" "hours" "note" "remove"}}
+/* The schedule takes its columns from the room it has, not from the window. Operator hours' form, as wide as its
+   schedule, is their container: from 76rem (a window of about 1600 px at the usual text size, later with larger text)
+   the time zone and the week on the left, the special days and the outside hours on the right, the two columns ending
+   close together, the extra height of a longer one under its last part; the two choices above stand over the two
+   columns, those of the outside hours share their column's width. A group's dialog, with the week alone, keeps one
+   column at any width: its form is no container. The schedule is the container of its days: a day goes above its
+   hours where the schedule is narrow (a phone), in the card and in the dialog alike. */
+.hours-schedule,.hours-form{container-type:inline-size}
+@container (min-width:76rem){
+  .hours-schedule{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto 1fr;grid-template-areas:"zone special" "week special" "week outside";column-gap:var(--space-4);align-items:start}
+  .hours-schedule>.two{grid-area:zone}
+  .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
+  .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
+  .hours-schedule>fieldset:not([name]){grid-area:outside}
+  .hours-mode .choices{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4)}
+  .hours-schedule .choices{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+  .hours-schedule textarea{max-width:48rem}
+}
 /* A button of the schedule («Copy Monday's hours to Tuesday–Friday») wraps where its line is too short, as GOV.UK's and
    Material's do, instead of running past the card on a phone. */
 .hours-schedule .btn{white-space:normal;text-align:start;max-width:100%}
@@ -1138,21 +1170,18 @@ tbody tr td{transition:background-color .1s}
    gutter, the same on both sides (centred only on a screen wider still), so a large monitor gives lists, tables and the
    overview's tiles more room instead of an empty band. A page of separate forms shows them side by side, each a form's
    width: the cards of Settings in two columns, three from 2200 px (look.css), those of My account in two (a card with a
-   list goes across both), the operator hours' week beside the special days and what happens outside the hours (three
-   columns from 2200 px). Every card runs to the right gutter (1.0.55): a form in it puts its fields in columns of a
-   field's width instead of leaving the card's right half, or the page's, empty. Texts keep a readable line (about 85
+   list goes across both), the operator hours' week beside the special days and what happens outside the hours. Every
+   card runs to the right gutter (1.0.55): a form in it puts its fields in columns of a field's width instead of leaving
+   the card's right half, or the page's, empty. Texts keep a readable line (about 85
    characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
   .page,.update-slot{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
   .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
-  /* The week on the left, the special days and the outside hours on the right: the extra height of a longer column goes
-     under the last part, not between two. */
-  .hours-schedule{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto 1fr;grid-template-areas:"zone zone" "week special" "week outside";column-gap:var(--space-4);align-items:start}
-  .hours-schedule>.two{grid-area:zone}
-  .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
-  .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
-  .hours-schedule>fieldset:not([name]){grid-area:outside}
+  /* The e-mail to the office puts its words beside its two fields, not above them with the card's right half empty. */
+  #handoff-mail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);grid-template-rows:auto auto auto 1fr;column-gap:var(--space-5);align-items:start}
+  #handoff-mail>:not(form){grid-column:1}
+  #handoff-mail>form{grid-column:2;grid-row:1/-1}
   /* A form in a card lays out its fields in columns of a form field's width (26rem at least), as many as the card holds,
      read row by row; texts, groups of choices and the buttons go across. Settings and My account keep their own
      columns of cards, each a form's width. */
@@ -1164,11 +1193,6 @@ tbody tr td{transition:background-color .1s}
   .card p.owner-note{max-width:none;padding-inline-end:max(0px,calc(100% - 66ch))}
   dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
-}
-/* From 2200 px the operator hours take three columns: the week (with the time zone over it), the special days, and what
-   happens outside the hours. */
-@media (min-width:2200px){
-  .hours-schedule{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"zone special outside" "week special outside"}
 }
 
 /* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
