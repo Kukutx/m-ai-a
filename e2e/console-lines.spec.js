@@ -110,6 +110,11 @@ test("fields, lists and buttons have one height on every page, a table's actions
       }
     }
     expect([...heights].map(([height, who]) => `${height} px: ${who.slice(0, 5).join(", ")}`)).toHaveLength(1);
+    // The scroll bar's room is kept on every page, the one that fits the window too: going from one to another moves nothing.
+    for (const view of ["overview", "inbox"]) {
+      await openPage(page, view);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter), view).toBe("stable");
+    }
     // The model list's actions, a third one in words, stay side by side on a laptop.
     await page.setViewportSize({ width: 1280, height: 800 });
     await openPage(page, "models");
@@ -353,7 +358,10 @@ test("with a text twice as large no name of a figure is cut", async ({ page }) =
   await page.addStyleTag({ content: "html{font-size:200%!important}" });
   const figures = page.locator("section.page:not(.pending) .grid>.stat");
   await expect(figures.first()).toBeVisible();
-  await expect.poll(() => figures.evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent))).toEqual([]);
+  for (const width of [1024, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect.poll(() => figures.evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), `${width} px`).toEqual([]);
+  }
 });
 
 test("on a phone a list's card starts with the name of its row, as far from the card's top and bottom as from its sides", async ({ page, request }) => {
@@ -363,10 +371,11 @@ test("on a phone a list's card starts with the name of its row, as far from the 
   });
   expect(made.status(), await made.text()).toBe(201);
   try {
-    await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
     await openPage(page, "playbooks");
+    await page.setViewportSize({ width: 390, height: 844 });
     const card = page.locator("section.page:not(.pending) .card", { has: page.locator("table.stacked") }).first();
+    await expect(card.locator("tr", { hasText: "Lines of a card" })).toBeVisible();
     const at = await card.evaluate((el) => {
       const box = el.getBoundingClientRect();
       const rows = [...el.querySelectorAll("tbody>tr")];

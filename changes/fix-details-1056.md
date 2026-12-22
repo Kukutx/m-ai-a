@@ -18,7 +18,8 @@
 - **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of
   «Needs attention» stand in a column of their own.
 - **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
-- **Nothing moves sideways** when a page becomes longer than the window: the scroll bar keeps its room. The mark of a
+- **Nothing moves sideways** when a page becomes longer than the window, nor from one page to another: the scroll bar keeps
+  its room. The mark of a
   changed section no longer makes its tab taller.
   Conversations and the activity log are drawn once, with their first rows (while they loaded the page jumped up by the
   height of «Loading…» and the columns moved).
@@ -47,6 +48,8 @@
   squeezes the circle of its choice.
 - **A fault of the console itself** says so in a plain sentence, with what broke under «Technical details» and in the
   browser's log (it showed the browser's own words, such as «Cannot read properties of undefined»).
+- **The chat on a phone**: after sending with the keyboard's Enter one ring shows, the message box's; Send, where the focus
+  goes, had a second one beside it. A key pressed on it brings its ring back.
 
 ## Per i clienti
 

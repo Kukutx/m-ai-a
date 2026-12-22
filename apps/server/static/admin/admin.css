@@ -20,10 +20,9 @@
   --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
 *{box-sizing:border-box}
-/* The scroll bar keeps its room, so nothing moves sideways when a page grows past the window or gets shorter. */
+/* The scroll bar keeps its room, so nothing moves sideways when a page grows past the
+   window or gets shorter, nor from one page to another. */
 html{background:var(--bg);scrollbar-gutter:stable}
-/* The Inbox fits the window: nothing to scroll, no room to keep. */
-html:has(main>.ib-page:not(.pending)){scrollbar-gutter:auto}
 body{margin:0;background:var(--bg);color:var(--fg);font:var(--text-sm)/1.5 var(--font-text);-webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-underline-offset:2px}
 code,pre,.mono{font-family:var(--font-mono);font-size:.78125rem}
