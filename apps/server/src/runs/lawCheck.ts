@@ -163,8 +163,17 @@ function lawContext(o: CheckInput) {
   /** The organisation's own passages that name the same act and article (as that page says it, it stays). */
   const ownFor = (r: LawReference) => own.filter((p) => p.refs.some((x) => (r.unknownAct ? !!x.article && key(x.article) === key(r.article ?? "") : sameArticle(r, x) && (!r.actKey ? !!x.article : true))));
 
+  // The official pages read (not laws): a link to one carries the page's name, which may name a law («Accesso
+  // documentale - Legge 241/1990») without the sentence stating it.
+  const pageKey = (u: string) => u.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+  const officialPages = new Set(o.sources.flatMap((s) => (s.official && !s.law && s.url ? [pageKey(s.url)] : [])));
+  /** The text with the names of the official pages it links blanked, its length kept. */
+  const unlinked = (text: string) =>
+    officialPages.size ? text.replace(/\[([^\]\n]*)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => (officialPages.has(pageKey(url)) ? `[${" ".repeat(label.length)}${m.slice(label.length + 1)}` : m)) : text;
+
   /** "law": a sentence that relies on a law and passes; "fails": it names a law not read, or a number or month its passages do not state; "plain": it names no law. */
-  const judge = (text: string): "law" | "fails" | "plain" => {
+  const judge = (sentence: string): "law" | "fails" | "plain" => {
+    const text = unlinked(sentence);
     const refs = o.provider.references(text);
     const marks = [...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
     if (!refs.length && !marks.some((n) => lawIndexes.has(n))) return "plain";
@@ -192,7 +201,7 @@ function lawContext(o: CheckInput) {
   /** The link of an article a sentence names or cites that was read, for the notice when the sentence goes. */
   const linkFor = (text: string): string | null => {
     const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
-    const named = o.provider.references(text).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
+    const named = o.provider.references(unlinked(text)).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
     return (named[0] ?? read.find((x) => marks.has(x.index)))?.link ?? null;
   };
   return { judge, linkFor };
