@@ -58,6 +58,8 @@ export default {
   stepHandoff: "Team wird kontaktiert",
   stepPlaybook: "Anleitung wird gelesen",
   stepPage: "Seite wird gelesen",
+  stepOfficial: "Offizielle Websites werden geprüft",
+  stepLaw: "Gesetzestext wird gelesen",
   memoryTitle: "Was ich mir merke",
   memoryHint: "Was du mir erzählt hast und ich mir über Unterhaltungen hinweg merke. Lösche, was ich nicht wissen soll.",
   memoryEmpty: "Noch nichts gemerkt.",

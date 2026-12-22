@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
-import { PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
+import { AnswerWritten, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
 import { Text } from "./text.js";
 
 export const PROTOCOL_VERSION = "1";
@@ -623,6 +623,16 @@ export const MessageList = z.object({
   nextCursor: z.string().nullable(),
 });
 export type MessageList = z.infer<typeof MessageList>;
+
+/**
+ * A conversation as the console reads it (GET /v1/admin/conversations/{id}/messages): `corrections` (1.0.55) lists the
+ * assistant replies of this page that a verified answer was saved for afterwards, from «Correct this answer» or with
+ * the same question, so the console can say so. Absent when there are none, and from older servers.
+ */
+export const AdminMessageList = MessageList.extend({
+  corrections: z.array(AnswerWritten.extend({ messageId: z.string().min(1).max(64) })).optional(),
+});
+export type AdminMessageList = z.infer<typeof AdminMessageList>;
 
 /** Context the host page passes along (current page, product area...). */
 export const PageContext = z
