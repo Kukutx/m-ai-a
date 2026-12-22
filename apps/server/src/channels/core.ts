@@ -13,6 +13,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffCard, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
+import { liftStatementLimit } from "../db/pool.js";
 import {
   channelSubject,
   createConversation,
@@ -1495,6 +1496,7 @@ export class ChannelService {
     await sql.begin(async (tx) => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
+      await liftStatementLimit(tx);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).
