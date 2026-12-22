@@ -979,6 +979,7 @@
 "The daily token budget is used up.": "Il limite giornaliero di token è esaurito.",
 "No AI model can answer right now. Try again in a moment, or check AI models.": "In questo momento nessun modello di IA può rispondere. Riprova tra un momento oppure controlla Modelli di IA.",
 "Something went wrong on the server. Try again; if it keeps happening, tell whoever runs the server.": "Si è verificato un errore sul server. Riprova; se succede ancora, avvisa chi gestisce il server.",
+"This part of the console did not work. Reload the page; if it keeps happening, tell whoever runs the server.": "Questa parte della console non ha funzionato. Ricarica la pagina; se succede ancora, avvisa chi gestisce il server.",
 "The server could not do this (error {0}). Try again; if it keeps happening, tell whoever runs the server.": "Il server non è riuscito a completare l'operazione (errore {0}). Riprova; se succede ancora, avvisa chi gestisce il server.",
 "Technical details": "Dettagli tecnici",
 "Signed-in users only": "Solo utenti autenticati",

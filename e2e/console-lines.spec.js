@@ -2,7 +2,7 @@
 // a choice); every table starts and ends at the same place in its card; two pills never touch; and the focus ring is for
 // who moves with the keys, never left on the last thing clicked by a key that moves nothing (Shift, a screenshot's keys);
 // in a Windows contrast theme, which drops shadows, fields and rows show it too.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -236,6 +236,21 @@ test("no page shows code: a function, an object or a missing value written as te
   } finally {
     await undo();
   }
+});
+
+test("a fault of the console itself is a plain sentence; what broke, in code, is folded away and goes to the browser's log", async ({ page }) => {
+  allowConsoleError(page, /TypeError/);
+  const logged = [];
+  page.on("console", (msg) => msg.type() === "error" && logged.push(msg.text()));
+  await page.route(/\/v1\/admin\/webhooks$/, (route) => route.fulfill({ json: [null] }));
+  await signIn(page);
+  await openPage(page, "webhooks");
+  const said = page.locator("section.page:not(.pending)").getByRole("alert");
+  await expect(said).toContainText("This part of the console did not work. Reload the page");
+  await expect(said.locator("code")).toBeHidden();
+  await said.getByText("Technical details").click();
+  await expect(said.locator("code")).toContainText(/^TypeError: /);
+  expect(logged.some((line) => line.includes("TypeError"))).toBe(true);
 });
 
 test("every form of Settings saves from the same place: at the end of its card, and reads «No changes» until something changes", async ({ page }) => {

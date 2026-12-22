@@ -542,12 +542,19 @@ function issueText(d, label) {
   }
 }
 
+/** An error the browser threw at the console's own code, not one written for the person (those are plain Errors). */
+export const isFault = (err) => [TypeError, ReferenceError, RangeError, SyntaxError].some((kind) => err instanceof kind) && !err.field;
+
 /**
  * An error in words for the person: the sentence to show, the fields at fault, and the server's own
  * text (English, technical) when the sentence had to be a generic one.
  */
 function errorParts(err, form) {
-  if (!(err instanceof ApiError)) return { text: err?.message ?? String(err), fields: [], technical: null };
+  if (!(err instanceof ApiError)) {
+    // A fault of the console itself says what broke in code: a plain sentence, and its own words folded away.
+    if (isFault(err)) return { text: tx("This part of the console did not work. Reload the page; if it keeps happening, tell whoever runs the server."), fields: [], technical: `${err.name}: ${err.message}` };
+    return { text: err?.message ?? String(err), fields: [], technical: null };
+  }
   const texts = ERROR_TEXTS();
   const d = err.details;
   const raw = [err.message, d && typeof d === "object" ? JSON.stringify(d) : d].filter(Boolean).join("\n");

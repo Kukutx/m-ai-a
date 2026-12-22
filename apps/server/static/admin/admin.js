@@ -8,7 +8,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
-import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -93,6 +93,7 @@ async function route() {
       page.remove();
       return;
     }
+    if (isFault(err)) console.error(err);
     // A refresh of the same page that fails (a poll, Sync, the server busy for a moment) keeps the page on screen, with
     // what was typed in it, and says at its top that it could not be updated.
     const current = changed ? null : [...main.children].find((child) => child !== page && child.matches(".page:not(.pending)") && child.dataset.route === page.dataset.route);
@@ -105,7 +106,7 @@ async function route() {
       current.querySelector(".content")?.prepend(line);
       return;
     }
-    content.replaceChildren(notice(errorText(err), true));
+    content.replaceChildren(errorNotice(err));
   }
   clearTimeout(slow);
   loading.remove();

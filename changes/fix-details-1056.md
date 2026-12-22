@@ -29,6 +29,8 @@
   ends and lines without a number).
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
+- **A fault of the console itself** says so in a plain sentence, with what broke under «Technical details» and in the
+  browser's log (it showed the browser's own words, such as «Cannot read properties of undefined»).
 
 ## Per i clienti
 

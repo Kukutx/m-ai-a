@@ -979,6 +979,7 @@
 "The daily token budget is used up.": "每日 token 上限已用完。",
 "No AI model can answer right now. Try again in a moment, or check AI models.": "目前没有可用的 AI 模型。请稍后再试，或检查“AI 模型”。",
 "Something went wrong on the server. Try again; if it keeps happening, tell whoever runs the server.": "服务器出错了。请重试；如果问题持续，请告知服务器管理员。",
+"This part of the console did not work. Reload the page; if it keeps happening, tell whoever runs the server.": "控制台的这一部分出错了。请重新加载页面；如果问题持续，请告知服务器管理员。",
 "The server could not do this (error {0}). Try again; if it keeps happening, tell whoever runs the server.": "服务器无法完成此操作（错误 {0}）。请重试；如果问题持续，请告知服务器维护人员。",
 "Technical details": "技术细节",
 "Signed-in users only": "仅限已登录用户",
