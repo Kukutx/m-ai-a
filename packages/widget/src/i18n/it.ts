@@ -11,7 +11,7 @@ export default {
   resumeFirst: "Per allegare un file occorre prima scegliere «{continue}» o «{new}».",
   clearChat: "Cancella conversazione",
   chatCleared: "Conversazione cancellata da questo dispositivo.",
-  chatClearedHere: "Conversazione cancellata da questo dispositivo, ma il server non è raggiungibile: un'altra scheda aperta su di essa può ancora mostrarla.",
+  chatClearedHere: "Conversazione cancellata da questo dispositivo, ma un'altra scheda aperta su di essa può ancora mostrarla.",
   history: "Conversazioni",
   back: "Indietro",
   placeholder: "Scrivi una domanda…",

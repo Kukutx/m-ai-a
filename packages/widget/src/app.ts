@@ -795,6 +795,12 @@ class App {
     return human.mode === "human" || human.requesting || (human.pending && !human.left);
   }
 
+  /** A request for a person is open in this tab's conversation, also one left or on its way, or a person answers. */
+  private personHere(): boolean {
+    const { human, conversationId } = this.chat;
+    return human.mode === "human" || human.pending || human.requesting || (!!conversationId && human.note()?.c === conversationId);
+  }
+
   /** The question removed with the banners of a view the visitor left: a Yes still waiting writes nothing. */
   private keepCardGone() {
     if (this.keepCard && !this.keepCard.isConnected) this.keepCard = null;
@@ -852,9 +858,11 @@ class App {
 
   /**
    * The conversation on screen went from this device in another tab: it goes here too, with its words not sent, what
-   * follows it and, where it had its own (`id`), this tab's visitor id and session.
+   * follows it and, where it had its own (`id`), this tab's visitor id and session. Not while a person is asked for or
+   * answers here (1.0.56): the server ends no id then, and the reply comes to this tab.
    */
   private dropHere(id = true) {
+    if (id && this.personHere()) return;
     if (id) this.client.dropIdentity();
     if (this.built) this.composer.discard();
     this.newChat();
@@ -2109,7 +2117,7 @@ class App {
     this.newChat();
     if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
     this.announce(this.env.t.chatCleared);
-    // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
+    // The server did not end the conversation's id (Client.endIdentity): said, as a copy of it (another tab) may still open it.
     void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));
   }
 
@@ -2222,7 +2230,7 @@ class App {
     const minutes = theme?.resumeAfterMinutes ?? 30;
     const mode = theme?.resumeConversation ?? "new";
     // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
-    const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
+    const human = this.personHere();
     if (!human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000) {
       chat.reset(false);
       this.markActive();

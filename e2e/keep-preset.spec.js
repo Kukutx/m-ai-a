@@ -276,6 +276,52 @@ for (const choice of ["No", "Sì, conserva"])
     } else await expect(panel2.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
   });
 
+for (const choice of ["No", "Cancella conversazione", "Non conservare più"])
+  test(`two tabs on one conversation, a request left in one: «${choice}» in the other, which does not know, ends nothing on the server, and the person's reply comes to the tab that asked`, async ({ page, w }) => {
+    noDialogs(page);
+    // This tab hears of nothing that happens in the other one, and the server refuses to end the id.
+    await page.route("**/v1/conversations/*/events*", (r) => r.abort());
+    allowConsoleError(page, /ERR_FAILED|status of 409/);
+    const panel = await openChat(page, w.id);
+    await ask(panel, FIRST);
+    const id = await inTab(page, w.id, "conversation");
+    if (choice !== "No") {
+      await menu(panel, /^Conserva per 7 giorni/);
+      await expect.poll(() => onDevice(page)).toEqual([`m-ai-a:${w.id}:kept`]);
+    }
+    // The browser gives a page opened by this one a copy of the tab's storage, as «Duplicate tab» does.
+    const opened = page.context().waitForEvent("page");
+    await page.evaluate(() => void window.open(location.href));
+    const other = await opened;
+    noDialogs(other);
+    const panelB = await openChat(other, w.id);
+    await expect(question(panelB, FIRST)).toBeVisible();
+    expect(await inTab(other, w.id, "anon")).toBe(await inTab(page, w.id, "anon"));
+    if (choice === "No") {
+      await closeButton(panel).click();
+      await expect(card(panel)).toBeVisible();
+    }
+    await leaveRequest(w, panelB);
+
+    const told = page.waitForResponse((r) => r.url().endsWith("/v1/sessions/end"));
+    if (choice === "No") await answer(panel, "No").click();
+    else if (choice === "Cancella conversazione") {
+      await menu(panel, choice);
+      await panel.locator(".ga-banner").getByRole("button", { name: choice }).click();
+    } else await menu(panel, /^Non conservare più/);
+    expect((await told).status()).toBe(409);
+    expect(await onDevice(page)).toEqual([]);
+    if (choice !== "Non conservare più") expect(await inTab(page, w.id, "anon")).toBeNull();
+
+    await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+    await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
+    await expect(panelB.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+    // Also on the tab's next page.
+    await other.reload();
+    const again = await openChat(other, w.id);
+    await expect(again.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.");
+  });
+
 test.describe("a phone, 390 px with the text at 125 % (Chrome zooms the page by it), the browser's bars in sight", () => {
   test.use({ viewport: { width: 312, height: 531 }, deviceScaleFactor: 2.5, isMobile: true, hasTouch: true });
 

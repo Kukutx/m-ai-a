@@ -536,8 +536,8 @@ export class Client {
   /**
    * This device keeps conversation `id`, on screen in this tab, no more (1.0.56): the server ends the id it was kept
    * with, so no copy of it reads anything, and the conversation goes on here under a new one, until the tab closes. What
-   * this tab asks the server meanwhile waits. Where the server cannot be told now, the id goes on here, and ends with
-   * the days it was kept for.
+   * this tab asks the server meanwhile waits. Where the server cannot be told now, or a person is asked for (the reply
+   * comes to that id, also in another tab), the id goes on here, and ends with the days it was kept for.
    */
   async stopKeeping(id: string): Promise<void> {
     const a = this.get("anon");
@@ -558,8 +558,8 @@ export class Client {
     const moved = move(this.sessionPromise);
     this.session = this.sessionPromise = null;
     await this.ensureSession(moved);
-    // Noted under the new id: the conversation, and a request for a person followed in it (see set).
-    if (gen === this.gen && this.get("conversation") === id) for (const k of ["conversation", "handoff"]) this.set(k, this.get(k));
+    // Noted under the new id (see set).
+    if (gen === this.gen && this.get("conversation") === id) this.set("conversation", id);
   }
 
   /**
@@ -568,8 +568,8 @@ export class Client {
    * no record keeps it and the visitor id that reaches it goes (the next conversation starts under a new one), so no
    * later page lists it either. `gone` false only when even that could not be checked.
    * Where conversations are kept on their own (isolated), its id goes from this tab at once, and the server ends it
-   * (`ended`: true once it says so, false when it could not be told): a copy of the id or its session, another tab's
-   * too, reads nothing more. An id that also reaches a conversation a person was asked for in stays for that one: this
+   * (`ended`: true once it says so, false when it did not, see endIdentity): a copy of the id or its session, another
+   * tab's too, reads nothing more. An id that also reaches a conversation a person was asked for in stays for that one: this
    * one is hidden here.
    */
   forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
@@ -601,8 +601,8 @@ export class Client {
    * The server ends anonymous id `a`, the one of conversation `id` (POST /v1/sessions/end, 1.0.55): its sessions, copies
    * too, read nothing more and it gets no new one. A plain-text body without a session, kept alive: no preflight, so a
    * page being left still sends it. Told again after a failure (END_RETRY_MS). True once the server says it is ended
-   * (now or before) or that the id has nothing to end there; false when it could not be told. `next`: the new id the
-   * conversation goes on under (stopKeeping).
+   * (now or before) or that the id has nothing to end there; false when it could not be told, or ends nothing as a
+   * person is asked for (whichever tab asked). `next`: the new id the conversation goes on under (stopKeeping).
    */
   private async endIdentity(id: string, a: string, next?: string): Promise<boolean> {
     for (const wait of [0, ...END_RETRY_MS]) {

@@ -96,7 +96,7 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "ci", k.hash, k.prefix);
     adminKey = k.key;
-    const a = await admin("POST", "/assistants", { name: "Assistant" }, 201);
+    const a = await admin("POST", "/assistants", { name: "Assistant", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null } }, 201);
     const w = await admin("POST", "/widgets", { assistantId: a.id, name: "Site", allowedOrigins: [ORIGIN] }, 201);
     widgetId = w.widget.id;
     identitySecret = w.identitySecret;
@@ -524,6 +524,84 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       expect(await rowsOf(v.anonymousId)).toEqual([]);
       expect(await rowsOf(next)).toEqual([]);
       expect(await links(next)).toEqual([]);
+    });
+  });
+
+  describe("not while a person is asked for (1.0.56), whichever tab asked: the reply comes to the id", () => {
+    const next = () => `nextidwait${String(++n).padStart(14, "0")}`;
+    const handoff = (token: string, id: string) => json(req("POST", `/v1/conversations/${id}/handoff`, { token, body: {} }), 200);
+    /** A visitor's conversation, in two tabs (two sessions of its id), and the ways a tab ends the id. */
+    const twoTabs = async () => {
+      const v = await visitor();
+      const a = await json(create(v.token), 201);
+      const other = (await json(session(v.anonymousId), 201)).token as string;
+      const body = { widgetId, anonymousId: v.anonymousId, conversationId: a.id as string };
+      const ways = { "No or Delete": () => end(body), "Stop keeping": () => end({ ...body, nextAnonymousId: next() }), "with its session": () => revoke(v.token, a.id) };
+      return { v, id: a.id as string, other, ways };
+    };
+
+    it("a request left, taken up, or handed back and still in the inbox: no way ends the id, and the tab that asked reads the reply; closed by the team, it ends", async () => {
+      for (const kept of [false, true]) {
+        const { v, id, other, ways } = await twoTabs();
+        if (kept) await json(close(v.token, id), 200);
+        const before = await rowsOf(v.anonymousId);
+        await handoff(other, id);
+        const refused = async (when: string) => {
+          for (const [how, run] of Object.entries(ways)) expect(await reason(run(), 409), `${when}: ${how}`).toBe("request_waiting");
+          expect(await rowsOf(v.anonymousId), when).toEqual(before);
+          await json(req("GET", `/v1/conversations/${id}`, { token: other }), 200);
+          await json(session(v.anonymousId), 201);
+        };
+        await refused("waits");
+        await admin("POST", `/conversations/${id}/assign`, { displayName: "Ada" }, 200);
+        await admin("POST", `/conversations/${id}/reply`, { content: "Your papers are ready." }, 201);
+        await refused("answers");
+        const read = await json(req("GET", `/v1/conversations/${id}/messages`, { token: other }), 200);
+        expect(read.items.map((m: { content: string }) => m.content)).toContain("Your papers are ready.");
+        await admin("POST", `/conversations/${id}/release`, { resolve: false }, 200);
+        await refused("handed back");
+        await admin("POST", `/conversations/${id}/release`, { resolve: true }, 200);
+        await json(ways["No or Delete"](), 204);
+        expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: id, ended: true }]);
+        // Told again, whatever the conversation is by then: ended already.
+        await sql`UPDATE conversations SET handoff_at = now(), handoff_resolved_at = NULL WHERE id = ${id}`;
+        await json(ways["No or Delete"](), 204);
+      }
+    });
+
+    it("the request is in another conversation of the id: the one deleted ends nothing either", async () => {
+      const { v, id, ways } = await twoTabs();
+      const b = await json(create(v.token), 201);
+      await handoff(v.token, b.id);
+      expect(await reason(ways["No or Delete"](), 409)).toBe("request_waiting");
+      expect(await reason(ways["with its session"](), 409)).toBe("request_waiting");
+      expect(await rowsOf(v.anonymousId)).toEqual([]);
+      await json(req("GET", `/v1/conversations/${id}`, { token: v.token }), 200);
+    });
+
+    it("a request being recorded while the id ends is waited for, and counted", async () => {
+      for (const how of ["No or Delete", "Stop keeping"] as const) {
+        const { v, id, ways } = await twoTabs();
+        let record!: () => void;
+        const recorded = new Promise<void>((ok) => (record = ok));
+        let begun!: () => void;
+        const writing = new Promise<void>((ok) => (begun = ok));
+        // As the request does (runs/handoff.ts): the conversation's row changed, not committed yet.
+        const request = sql.begin(async (tx) => {
+          await tx`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${id}`;
+          begun();
+          await recorded;
+        });
+        await writing;
+        let answered = false;
+        const ending = Promise.resolve(ways[how]()).then((r) => ((answered = true), r));
+        await new Promise((ok) => setTimeout(ok, 400));
+        expect(answered, how).toBe(false);
+        record();
+        await request;
+        expect(await reason(ending, 409), how).toBe("request_waiting");
+        expect(await rowsOf(v.anonymousId)).toEqual([]);
+      }
     });
   });
 

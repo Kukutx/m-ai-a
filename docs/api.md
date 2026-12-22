@@ -194,8 +194,10 @@ still delivers it), the widget's origin is checked as for a session, and it answ
 before, `404` when it does not own the conversation. With `nextAnonymousId` (1.0.56) the conversation goes on under that
 new id and the one it had ends: the visitor keeps it on the device no more, and the open tab still shows it. A closure
 goes with it: the new id is closed to the conversation until the same end. Only while the id owns that conversation and
-no other, and the new one was never used: otherwise `409 conflict` and nothing changes. An id past its closure's days,
-or ended so, never opens again:
+no other, and the new one was never used: otherwise `409 conflict` and nothing changes. From 1.0.56 both routes answer
+`409 conflict` with `details.reason` `request_waiting`, and nothing changes, while a request for a person waits in the
+inbox (also handed back) or a person answers in a conversation of the id, whichever tab or session asked: the reply
+comes to that id. An id past its closure's days, or ended so, never opens again:
 
 - `POST /v1/sessions` answers `409 conflict` with `details.reason` `identity_ended`.
 - Every route of a session it already has answers `401 unauthorized` with `details.reason` `identity_ended`, and an

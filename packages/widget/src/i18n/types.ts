@@ -17,7 +17,7 @@ export interface Strings {
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
   clearChat: string;
   chatCleared: string;
-  /** Deleted from the device, but the server could not be told to end the conversation's id (1.0.55). */
+  /** Deleted from the device, but the conversation's id goes on: the server could not be told, or a person was asked for (1.0.56). */
   chatClearedHere: string;
   history: string;
   back: string;

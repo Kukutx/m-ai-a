@@ -12,7 +12,7 @@ export default {
   resumeFirst: "Për të bashkëngjitur një skedar, zgjidhni fillimisht «{continue}» ose «{new}».",
   clearChat: "Fshi bisedën",
   chatCleared: "Biseda u fshi nga kjo pajisje.",
-  chatClearedHere: "Biseda u fshi nga kjo pajisje, por serveri nuk mund të kontaktohej: një skedë tjetër ku është e hapur mund ta shfaqë ende.",
+  chatClearedHere: "Biseda u fshi nga kjo pajisje, por një skedë tjetër ku është e hapur mund ta shfaqë ende.",
   back: "Prapa",
   placeholder: "Shkruani pyetjen tuaj…",
   send: "Dërgo",

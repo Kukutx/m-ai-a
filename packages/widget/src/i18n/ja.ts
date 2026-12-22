@@ -11,7 +11,7 @@ export default {
   resumeFirst: "ファイルを添付するには、先に「{continue}」か「{new}」を選んでください。",
   clearChat: "会話を削除",
   chatCleared: "この端末から会話を削除しました。",
-  chatClearedHere: "この端末から会話を削除しましたが、サーバーに接続できませんでした。この会話を開いている別のタブには、まだ表示される場合があります。",
+  chatClearedHere: "この端末から会話を削除しましたが、この会話を開いている別のタブには、まだ表示される場合があります。",
   history: "会話履歴",
   back: "戻る",
   placeholder: "質問を入力…",

@@ -46,7 +46,7 @@ let endedIds: string[] = [];
 let closeGate: Promise<void> | null = null;
 /** More of the public config (a person on call). */
 let configExtra: Json = {};
-/** The next answers to ending an id (POST /v1/sessions/end), in turn (0: no network; 503: the server busy); then it ends the id. */
+/** The next answers to ending an id (POST /v1/sessions/end), in turn (0: no network; 503: the server busy; 409: a person was asked for); then it ends the id. */
 let revokeFails: number[] = [];
 /** A request for a person is answered when this resolves, else at once; `handoffFails`: refused (a server error). */
 let handoffGate: Promise<void> | null = null;
@@ -103,6 +103,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
       if (path === "/v1/sessions/end") {
         const fail = revokeFails.shift();
         if (fail === 0) throw new TypeError("offline");
+        if (fail === 409) return json({ error: { code: "conflict", message: "asked", details: { reason: "request_waiting" } } }, 409);
         if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
         const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
         if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
@@ -1340,6 +1341,51 @@ describe("deleted from this device in another tab, or while the page was in the 
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:session")).toBeNull();
   });
 
+  /** The record goes in another tab: seen at once, or when the page is back from the back/forward cache; `w` goes on as it was. */
+  const gone = async (w: W, how: string) => {
+    const box = typed(w, "Una domanda non inviata");
+    const anon = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
+    const before = window.localStorage.getItem(KEPT_KEY);
+    if (how === "pageshow") window.dispatchEvent(new Event("pagehide"));
+    window.localStorage.removeItem(KEPT_KEY);
+    if (how === "pageshow") window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    else storageEvent(KEPT_KEY, before, window.localStorage);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-msg-assistant"), how).not.toBeNull();
+    expect(box.value).toBe("Una domanda non inviata");
+    expect(anon).not.toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBe(anon);
+    w.handle.destroy();
+  };
+
+  it("the kept conversation deleted, or kept no more, in another tab while a person is asked for or answers here: it stays here, with the words not sent, for the reply", async () => {
+    for (const how of ["storage", "pageshow", "answers"]) {
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+      closedIds = {};
+      configExtra = { handoff: { enabled: true, url: null, label: null } };
+      const conv: Json = {};
+      const sent = server(ASK, conv);
+      const w = mount();
+      await ask(w);
+      await keepFromMenu(w);
+      if (how === "answers") {
+        // A person took it over unasked: read at the next open.
+        Object.assign(conv, { mode: "human", agentName: "Laura" });
+        w.handle.close();
+        w.handle.destroy();
+        const again = mount();
+        again.handle.open();
+        await until(() => again.root.textContent!.includes("Laura"));
+        await gone(again, "storage");
+        continue;
+      }
+      w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+      await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+      await gone(w, how);
+    }
+  });
+
   it("another conversation kept instead in another tab: this one goes on here, kept no more", async () => {
     server(ASK);
     const w = mount();
@@ -1542,7 +1588,7 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     expect(revokes(sent)).toEqual([anon]);
   });
 
-  it("Delete conversation offline: gone from the device at once, told again, and then said that the server could not be told", async () => {
+  it("Delete conversation offline: gone from the device at once, told again, and then said that another tab may still show it", async () => {
     server(ASK);
     revokeFails = [0, 0, 0];
     const w = mount();
@@ -1553,6 +1599,27 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     await until(() => w.$(".ga-banner")?.textContent?.includes(IT.chatClearedHere), 6000);
     expect(endedIds).toEqual([]);
     expect(revokeFails).toEqual([]);
+  });
+
+  it("Delete conversation, or No, while a person was asked for in another tab: the server ends nothing, told once; gone here, and said that another tab may still show it", async () => {
+    for (const how of ["delete", "no"]) {
+      window.sessionStorage.clear();
+      const sent = server(ASK);
+      revokeFails = [409];
+      const w = mount();
+      await ask(w);
+      if (how === "delete") deleteChat(w);
+      else {
+        closeBtn(w).click();
+        await until(() => card(w));
+        no(w).click();
+      }
+      expect(window.sessionStorage.getItem(ANON)).toBeNull();
+      await until(() => w.$(".ga-banner")?.textContent?.includes(IT.chatClearedHere));
+      expect(revokes(sent)).toHaveLength(1);
+      expect(endedIds).toEqual([]);
+      w.handle.destroy();
+    }
   });
 
   it("Delete conversation with the network back on the next try: ended, nothing more said", async () => {

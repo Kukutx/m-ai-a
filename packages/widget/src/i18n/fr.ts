@@ -11,7 +11,7 @@ export default {
   resumeFirst: "Pour joindre un fichier, choisissez d’abord « {continue} » ou « {new} ».",
   clearChat: "Supprimer la conversation",
   chatCleared: "Conversation supprimée de cet appareil.",
-  chatClearedHere: "Conversation supprimée de cet appareil, mais le serveur est injoignable : un autre onglet ouvert sur elle peut encore l'afficher.",
+  chatClearedHere: "Conversation supprimée de cet appareil, mais un autre onglet ouvert sur elle peut encore l'afficher.",
   history: "Conversations",
   back: "Retour",
   placeholder: "Posez une question…",

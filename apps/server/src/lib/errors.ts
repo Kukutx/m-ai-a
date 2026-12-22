@@ -53,6 +53,8 @@ export const forbidden = (message = "not allowed", details?: unknown) => new Api
 export const conflictBecause = (message: string, reason: string, extra: Record<string, unknown> = {}) =>
   new ApiError(ErrorCode.Conflict, message, { reason, ...extra });
 export const conflict = (message: string) => new ApiError(ErrorCode.Conflict, message);
+/** A visitor's anonymous id does not end while a person is asked for in a conversation of it (store.ts personAsked). */
+export const requestWaiting = () => conflictBecause("a person was asked for in a conversation of this visitor id: it does not end meanwhile", "request_waiting");
 /**
  * Refuses an edit made from an older read (409 `changed`, with the stored `revision`): `sent` is the revision the
  * client read, `stored` the one read under the row lock the write holds. Nothing to check when nothing was sent.

@@ -12,7 +12,7 @@ export default {
   resumeFirst: "Za prilaganje datoteke najprej izberite »{continue}« ali »{new}«.",
   clearChat: "Izbriši pogovor",
   chatCleared: "Pogovor je izbrisan iz te naprave.",
-  chatClearedHere: "Pogovor je izbrisan iz te naprave, vendar strežnik ni dosegljiv: drug zavihek, v katerem je odprt, ga lahko še prikaže.",
+  chatClearedHere: "Pogovor je izbrisan iz te naprave, vendar ga lahko drug zavihek, v katerem je odprt, še prikaže.",
   back: "Nazaj",
   placeholder: "Vpišite svoje vprašanje …",
   send: "Pošlji",

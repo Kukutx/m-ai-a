@@ -11,7 +11,7 @@ export default {
   resumeFirst: "要添加文件，请先选择“{continue}”或“{new}”。",
   clearChat: "删除对话",
   chatCleared: "已从此设备删除对话。",
-  chatClearedHere: "已从此设备删除对话，但无法连接服务器：打开该对话的其他标签页可能仍会显示它。",
+  chatClearedHere: "已从此设备删除对话，但打开该对话的其他标签页可能仍会显示它。",
   history: "对话记录",
   back: "返回",
   placeholder: "输入你的问题…",

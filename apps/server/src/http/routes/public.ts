@@ -26,7 +26,7 @@ import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
-import { ApiError, conflictBecause, notFound, signInRequired } from "../../lib/errors.js";
+import { ApiError, conflictBecause, notFound, requestWaiting, signInRequired } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
@@ -396,7 +396,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "`nextAnonymousId` (1.0.56) the conversation goes on under that new id, in the tab that still shows it: the id " +
         "kept on the device ends, and nothing is lost for the visitor. Where the id was closed to the conversation, the " +
         "new one is too, until the same end. Only while the id owns that conversation and no other, and the new one was " +
-        "never used: otherwise 409 `conflict` and nothing changes.",
+        "never used: otherwise 409 `conflict` and nothing changes. With or without it, 409 with `details.reason` " +
+        "`request_waiting` (1.0.56) and nothing changes while a request for a person waits, or a person answers, in a " +
+        "conversation of the id: the reply comes to it.",
       auth: "none",
       body: EndIdentityRequest,
       response: { status: 204, description: "Ended" },
@@ -409,9 +411,12 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
       const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
       if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
-      if (!body.nextAnonymousId) await revokeIdentity(s.sql, owner, body.conversationId);
-      else if (!(await moveIdentity(s.sql, owner, body.conversationId, `anon:${body.nextAnonymousId}`)))
-        throw conflictBecause("this visitor id has other conversations, or the new one was used before", "other_conversations");
+      const why = body.nextAnonymousId
+        ? await moveIdentity(s.sql, owner, body.conversationId, `anon:${body.nextAnonymousId}`)
+        : (await revokeIdentity(s.sql, owner, body.conversationId))
+          ? null
+          : "request_waiting";
+      if (why) throw why === "request_waiting" ? requestWaiting() : conflictBecause("this visitor id has other conversations, or the new one was used before", why);
       return c.body(null, 204);
     },
   );

@@ -43,6 +43,8 @@ let local: MemoryStorage;
 let owners: Record<string, string>;
 let closed: Record<string, string>;
 let ended: string[];
+/** The conversations with a request for a person waiting: their id does not end. */
+let asked: string[];
 let sent: { method: string; path: string; anon: string; body: Record<string, string | undefined> }[];
 /** The status every request but the config gets while set (0: no network). */
 let failing: number | null;
@@ -52,6 +54,7 @@ beforeEach(() => {
   owners = { conv_0: ANON, conv_1: ANON };
   closed = {};
   ended = [];
+  asked = [];
   sent = [];
   failing = null;
   vi.stubGlobal("localStorage", local);
@@ -89,6 +92,7 @@ const configWith = (features: object, extra: object = {}) =>
       if (path === "/v1/sessions/end") {
         const { anonymousId: a, conversationId: c, nextAnonymousId: next } = body;
         if (owners[c!] !== a) return refused(404, "not_found");
+        if (owned(a!).some((x) => asked.includes(x))) return refused(409, "conflict", "request_waiting");
         if (next) {
           owners[c!] = next;
           // The closure goes with it.
@@ -291,18 +295,33 @@ describe("conversations kept on this device", () => {
     expect((await fetch("https://a.example/v1/conversations/conv_1", { headers: { authorization: `Bearer ${session.token}` } })).status).toBe(401);
   });
 
-  it("stopping while a person is followed in it: after New conversation, History still finds that request, under the new id", async () => {
+  it("stopping or deleting while a person was asked for in it, in another tab: the server ends nothing, and that tab still reads the reply", async () => {
     const c = await tab();
     await c.keep("conv_1");
-    c.set("handoff", JSON.stringify({ c: "conv_1", t: Date.now() }));
+    // The other tab took the kept one up, and asked for a person: this one does not know.
+    const here = sessionStorage;
+    reopen();
+    const other = await tab(KEEP, null);
+    const there = sessionStorage;
+    expect(other.get("anon")).toBe(ANON);
+    asked = ["conv_1"];
+
+    vi.stubGlobal("sessionStorage", here);
     await c.stopKeeping("conv_1");
-    const next = c.get("anon")!;
-    expect(JSON.parse(c.get("helped")!)).toMatchObject({ c: "conv_1", a: next });
-    await c.createConversation();
-    expect(c.get("anon")).not.toBe(next);
-    expect((await c.heldConversations()).map((x) => x.id)).toEqual(["conv_1"]);
+    // Kept on the device no more; the id it has goes on, told once.
+    expect(local.getItem(KEY("kept"))).toBeNull();
+    expect(sent.filter((r) => r.path === "/v1/sessions/end")).toHaveLength(1);
+    expect([c.get("anon"), c.get("conversation"), owners.conv_1]).toEqual([ANON, "conv_1", ANON]);
     await c.listMessages("conv_1");
-    expect(sent.at(-1)).toMatchObject({ path: "/v1/conversations/conv_1/messages", anon: next });
+    // Deleted here: said that another tab may still show it.
+    expect(await c.forget("conv_1").ended).toBe(false);
+    expect(c.get("anon")).toBeNull();
+    expect(ended).toEqual([]);
+
+    vi.stubGlobal("sessionStorage", there);
+    await other.listMessages("conv_1");
+    expect(sent.at(-1)).toMatchObject({ path: "/v1/conversations/conv_1/messages", anon: ANON });
+    expect(other.get("anon")).toBe(ANON);
   });
 
   it("stopping, and New conversation before the server answers: History finds the one kept no more under its new id, and opens it", async () => {

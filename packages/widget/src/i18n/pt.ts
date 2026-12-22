@@ -11,7 +11,7 @@ export default {
   resumeFirst: "Para anexar um arquivo, escolha primeiro “{continue}” ou “{new}”.",
   clearChat: "Apagar conversa",
   chatCleared: "Conversa apagada deste dispositivo.",
-  chatClearedHere: "Conversa apagada deste dispositivo, mas não foi possível contactar o servidor: outro separador aberto nela ainda a pode mostrar.",
+  chatClearedHere: "Conversa apagada deste dispositivo, mas outro separador aberto nela ainda a pode mostrar.",
   history: "Conversas",
   back: "Voltar",
   placeholder: "Faça uma pergunta…",
