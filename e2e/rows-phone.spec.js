@@ -66,6 +66,7 @@ test("a tap, Enter and Space open and close a row; what it opens follows its hea
     const access = row.locator('td[data-label="Access"]');
     await expect(head).toHaveAccessibleName(new RegExp(`^${sources.manual.name}`));
     // Anywhere on the head, also at its end, where the arrow is.
+    await head.scrollIntoViewIfNeeded();
     const box = await head.boundingBox();
     await page.touchscreen.tap(box.x + box.width - 12, box.y + box.height - 6);
     await expect(head).toHaveAttribute("aria-expanded", "true");
