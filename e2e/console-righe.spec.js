@@ -63,7 +63,7 @@ test("row actions: icons with their words as names, at every width", async ({ pa
 
 test("API keys: Rename and Revoke on one line at every width", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/keys", { headers: auth(), data: { name: `Agent checks ${stamp()}` } })).json();
-  const id = made.id ?? made.key?.id;
+  const { id } = made.apiKey;
   try {
     await signIn(page);
     // Opened from the menu at a laptop's width (on a phone the menu folds away), then each width.
@@ -80,7 +80,7 @@ test("API keys: Rename and Revoke on one line at every width", async ({ page, re
       expect(Math.abs(a.y - b.y), `${width}: ${JSON.stringify([a, b])}`).toBeLessThanOrEqual(1);
     }
   } finally {
-    if (id) await request.delete(`/v1/admin/keys/${id}`, { headers: auth() });
+    await request.delete(`/v1/admin/keys/${id}`, { headers: auth() });
   }
 });
 
