@@ -60,8 +60,14 @@ export function cardTexts(
 /** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
 export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: string }, said: "y" | "n" | "l") => (said === "n" ? t.offerNo : said === "l" ? t.offerLeft : t.offerYes);
 
-/** Where a person moved the request (1.0.55): to a group, or to another person of the team. */
-const movedText = (t: { handoffMoved: string; handoffMovedQueue: string }, team?: string | null) => (team ? t.handoffMoved.replace("{team}", team) : t.handoffMovedQueue);
+/**
+ * Where a person moved the request (1.0.55): to a group, or to another person of the team; while nobody of it can answer
+ * now, its contacts and the leave-a-contact form follow, as under a request passed on then.
+ */
+const movedNotice = (t: { handoffMoved: string; handoffMovedQueue: string }, m: NonNullable<Conversation["handoffTransfer"]>): [string, Partial<ViewMessage>?] => {
+  const text = m.team ? t.handoffMoved.replace("{team}", m.team) : t.handoffMovedQueue;
+  return [text, m.available === false ? { handoff: { message: text, url: m.url ?? null, available: false, contacts: m.contacts } } : undefined];
+};
 
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */
 export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)[1]?.handoff;
@@ -299,7 +305,8 @@ export class Human {
     // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
     // told as it comes back from them (setMode).
     if (transfer && movedKey && was && this.mode === "assistant" && transfer.at !== movedAt && !this.chat.noted(movedKey)) {
-      this.notice(movedText(this.d.env.t, transfer.team), movedKey);
+      const [text, extra] = movedNotice(this.d.env.t, transfer);
+      this.notice(text, movedKey, extra);
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
@@ -376,7 +383,7 @@ export class Human {
         joined
           ? t.agentJoined.replace("{name}", agentName ?? "")
           : moved
-            ? movedText(t, moved.team)
+            ? movedNotice(t, moved)[0]
           : ended === "resolved"
             ? t.handoffClosed
             : ended === "released"
@@ -406,8 +413,8 @@ export class Human {
                 return said === null ? x : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said];
               }),
         key,
-        // At the limit: the office's contacts after the text.
-        !joined && ended === "expired" ? { contacts: true } : undefined,
+        // At the limit: the office's contacts after the text; after a move, as movedNotice says.
+        !joined && ended === "expired" ? { contacts: true } : moved && movedNotice(t, moved)[1],
       );
     }
   }

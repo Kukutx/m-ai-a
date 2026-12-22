@@ -2774,6 +2774,27 @@ describe("groups to write to (1.0.55)", () => {
     expect(sent()).toEqual([{ email: "mario.rossi@example.com" }]);
   });
 
+  it("a waiting request moved to a group nobody of which can answer now: where it went, that group's contacts and the form, which sends no group", async () => {
+    const s = server({ config: withForm(), conversation: conv(), messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(waitTeam()) : path === CONTACT && method === "POST" ? json({ message: "Grazie", url: null, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null }) : undefined) });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const sent = () => s.sent.filter((r) => r.path === CONTACT).map((r) => r.body);
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    await choose(w, "Tributi");
+    await until(() => !w.waitBar().hidden);
+    expect(w.$(".ga-contact-form")).toBeNull();
+    // The event of the move: nobody of Anagrafe can answer now, its phone and no page of its own.
+    s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: "Anagrafe", available: false, opensAt: null, url: null, contacts: { phone: "+39 06 3333 4444", email: null } } });
+    await until(() => w.$(".ga-contact-form"));
+    const box = w.$$(".ga-handoff").at(-1)!;
+    expect(box.textContent).toContain(IT.handoffMoved.replace("{team}", "Anagrafe"));
+    expect(box.querySelector(".ga-contacts")!.textContent).toContain("+39 06 3333 4444");
+    expect(box.textContent).not.toContain("5555 0101");
+    fill(w);
+    await until(() => sent().length === 1);
+    expect(sent()).toEqual([{ email: "mario.rossi@example.com" }]);
+  });
+
   it("a request the person moves to another group: the visitor reads where it went, then waits again", async () => {
     const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
     const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };

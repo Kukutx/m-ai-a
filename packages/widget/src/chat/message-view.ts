@@ -686,23 +686,25 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   // its notice has them then.
   if (!p.open && !(cards && p.said !== "l")) return h("div", { class: "ga-system", ...inLang(said ? l : x.lang), text: said || x.question });
   const q = h("p", { class: "ga-propose-q", id: `ga-pq-${vm.key}`, text: x.question });
-  const line = away && !cards ? null : h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: away ? away.lead : x.line });
+  // A line of the card, its id by letter `k` (aria-describedby names it).
+  const para = (k: string, text: string, cls = "", more = {}) => h("p", { class: "ga-propose-line" + cls, id: `ga-p${k}-${vm.key}`, ...more, text });
+  const line = away && !cards ? null : para("l", away ? away.lead : x.line);
   const icon = h("span", { class: "ga-propose-icon", "aria-hidden": "true", html: I.person });
   if (!p.open) return h("div", { class: "ga-propose", ...inLang(x.lang) }, icon, h("div", { class: "ga-propose-body" }, q, line, cards, said ? h("p", { class: "ga-propose-line ga-propose-note", ...inLang(l), text: said }) : null));
   // Nobody can answer, from an older card: that line under the question, in the card's language.
-  const back = x.back && !away ? h("p", { class: "ga-propose-line", id: `ga-pb-${vm.key}`, text: x.back }) : null;
+  const back = x.back && !away ? para("b", x.back) : null;
   // The group chosen before is no longer offered (1.0.55): said first, in the widget's words in the card's language.
-  const gone = p.gone ? h("p", { class: "ga-propose-line", id: `ga-pg-${vm.key}`, ...(l !== x.lang ? inLang(l) : {}), text: t.teamGone }) : null;
+  const gone = p.gone ? para("g", t.teamGone, "", l !== x.lang ? inLang(l) : {}) : null;
   // What leaving the request leads to, a small note under the buttons (they come first on a small screen): if it is left,
   // the team answers here once someone is there.
-  const note = away?.note ? h("p", { class: "ga-propose-line ga-propose-note", id: `ga-pn-${vm.key}`, text: away.note }) : null;
+  const note = away?.note ? para("n", away.note, " ga-propose-note") : null;
   // While Yes is sent both wait (answerOffer ignores them), still focusable: a disabled button would drop the focus.
   const button = (text: string, k: string, primary?: boolean, marks: (string | false)[] = []) =>
     h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...marks.flatMap((m) => (m ? [" ", h("small", { text: m })] : [])));
   // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No. A
   // group nobody of which can answer now says so, the proposed one too.
   const g = x.groups;
-  const pick = g ? h("p", { class: "ga-propose-line ga-team-pick", id: `ga-pp-${vm.key}`, text: g.words.pick }) : null;
+  const pick = g ? para("p", g.words.pick, " ga-team-pick") : null;
   const choices = g
     ? [...g.list].sort((a, b) => +(b.id === g.proposed) - +(a.id === g.proposed)).map((team) => {
         const b = button(team.name, `t:${team.id}`, team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
@@ -767,7 +769,7 @@ const requestOf = (d: MessageDeps, vm: ViewMessage): Handoff | null =>
  */
 function busyBox(env: Env, text: string, ho: Handoff | null): HTMLElement {
   const box = h("div", { class: "ga-handoff ga-busy" }, h("span", { text }));
-  const cards = env.cfg?.handoff?.afterWait === "contacts" ? (ho?.contacts ? contactCards(env, ho.url, undefined, ho.contacts) : contactCards(env)) : null;
+  const cards = env.cfg?.handoff?.afterWait === "contacts" ? contactCards(env, ho?.contacts && ho.url, undefined, ho?.contacts) : null;
   if (cards) box.appendChild(cards);
   return box;
 }
