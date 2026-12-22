@@ -4,8 +4,8 @@
 // sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations' and Settings' tables.
 // A table of short names is as wide as its content, with the room after its card, so a name stays near its values on
 // a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width, its spare room
-// shared among its columns on a very wide screen. On a tablet it is a table too, the columns that do not fit under the
-// name (1.0.56).
+// shared among its columns on a very wide screen. On a tablet it is a table too, the columns that do not fit in a line
+// under the row (1.0.56).
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
