@@ -17,6 +17,7 @@
 .fm-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:var(--space-4);row-gap:0;align-items:start;margin-bottom:calc(-1 * var(--space-4))}
 .fm-row>*{grid-row:span 6;display:grid;grid-template-rows:subgrid;row-gap:0;align-content:start;min-width:0;margin:0 0 var(--space-4)}
 .fm-row>*>*+*{margin-top:6px}
+.fm-row>fieldset.field>legend{margin-bottom:0}
 /* Each part keeps its own height: a list beside a taller text box is not stretched to it. */
 .fm-row>*>*{align-self:start}
 /* A field for a short value (GOV.UK's fixed-width inputs): one column of a row of two, so it ends where the first of
@@ -154,6 +155,9 @@ fieldset{min-width:0}
 .card:has(.save-bar.sticky){overflow:visible}
 :is(form[data-dirty],.dlg-body) .save-bar.sticky,.save-bar.sticky:is(.just-saved,:focus-within){position:sticky}
 .save-bar.sticky{bottom:0;z-index:4;padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--border)}
+/* At rest the bar ends its card with the card's own space, not with both. */
+.card .save-bar.sticky{margin-bottom:calc(-1 * var(--space-3))}
+.card>form>p:first-child{margin-top:0}
 /* A dialog's actions (ui.js formActions, or a form's last row of buttons) stay at the bottom edge of the dialog while its
    body scrolls, across its width, with «Unsaved changes» on their left while the form has some (guardUnsaved's
    data-dirty). The body's padding (--dlg-pad-*) is where they reach to. */

@@ -152,20 +152,20 @@ function dailyChart(daily) {
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
     return el;
   };
-  const max = Math.max(1, ...daily.map((d) => d.conversations));
+  const { step, most } = chartScale(Math.max(1, ...daily.map((d) => d.conversations)));
   const W = 600;
   const H = 140;
-  const top = 4;
   const slot = W / daily.length;
   const bar = Math.max(2, Math.min(28, slot - 4));
   const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(LANG, { day: "numeric", month: "short" });
   const tip = h("div", { class: "chart-tip", hidden: true });
-  const wrap = h("div", { class: "chart-wrap" });
+  const plot = h("div", { class: "chart-plot" });
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "chart", role: "group", "aria-label": tx("Conversations per day") });
-  svg.append(s("line", { x1: 0, x2: W, y1: H - 0.5, y2: H - 0.5, class: "axis", "vector-effect": "non-scaling-stroke" }));
+  const marks = Array.from({ length: most / step + 1 }, (_, i) => i * step);
+  for (const n of marks) svg.append(s("line", { x1: 0, x2: W, y1: H * (1 - n / most), y2: H * (1 - n / most), class: "axis", "vector-effect": "non-scaling-stroke" }));
   daily.forEach((d, i) => {
     const x = i * slot + (slot - bar) / 2;
-    const hgt = (d.conversations / max) * (H - top);
+    const hgt = (d.conversations / most) * H;
     const lines = [[tx("Conversations"), d.conversations], [tx("Resolved by the assistant"), d.resolved], [tx("Handed to a person"), d.handoffs]];
     const g = s("g", { class: "col", tabindex: 0, role: "img", "aria-label": `${day(d.date)}: ${lines.map(([k, v]) => `${k} ${v}`).join(", ")}` });
     g.append(s("rect", { x: i * slot, y: 0, width: slot, height: H, class: "hit" }));
@@ -173,7 +173,7 @@ function dailyChart(daily) {
     const show = () => {
       tip.replaceChildren(h("strong", { text: day(d.date) }), ...lines.map(([k, v]) => h("div", {}, `${k}: `, h("b", { text: String(v) }))));
       tip.hidden = false;
-      const room = wrap.clientWidth;
+      const room = plot.clientWidth;
       const center = ((i + 0.5) / daily.length) * room;
       tip.style.left = `${Math.max(0, Math.min(room - tip.offsetWidth, center - tip.offsetWidth / 2))}px`;
     };
@@ -183,9 +183,27 @@ function dailyChart(daily) {
     g.addEventListener("blur", () => (tip.hidden = true));
     svg.append(g);
   });
-  wrap.append(h("div", { class: "chart-max", text: String(max) }), svg, tip, h("div", { class: "chart-ticks" }, h("span", { text: day(daily[0].date) }), h("span", { text: day(daily.at(-1).date) })));
+  plot.append(svg, tip);
+  // Under the bars, each date below its own: every day of a week, about six over a longer period.
+  const every = daily.length > 10 ? Math.ceil(daily.length / 6) : 1;
+  const ticks = daily.map((d, i) => (i % every === Math.floor(every / 2) ? h("span", { style: `left:${((i + 0.5) / daily.length) * 100}%`, text: day(d.date) }) : null));
+  // The scale and the dates are for the eye: each column says its day and its figures.
+  const wrap = h(
+    "div",
+    { class: "chart-wrap" },
+    h("div", { class: "chart-scale", "aria-hidden": "true" }, marks.map((n) => h("span", { text: fmtNumber(n) }))),
+    plot,
+    h("div", { class: "chart-ticks", "aria-hidden": "true" }, ticks),
+  );
   const total = daily.reduce((n, d) => n + d.conversations, 0);
   return h("div", { class: "card" }, h("h2", { text: tx("Conversations per day") }), total ? wrap : h("p", { class: "muted", text: tx("No conversations in this period yet.") }));
+}
+
+/** The chart's scale: whole numbers in steps of 1, 2, 5, 10, 20… and at most four of them up to the highest day. */
+export function chartScale(max) {
+  let step = 1;
+  for (let i = 0; max / step > 4; i++) step = [2, 5, 10][i % 3] * 10 ** Math.floor(i / 3);
+  return { step, most: Math.ceil(max / step) * step };
 }
 
 /** A bar from the baseline up, rounded only at its data end. */

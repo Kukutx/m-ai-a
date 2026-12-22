@@ -525,7 +525,7 @@ function ssoCard(sso, { passwords }) {
       "div",
       {},
       h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
-      helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
+      helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), "muted"),
       helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
       h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
     ),

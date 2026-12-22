@@ -7,7 +7,7 @@ import { expect, openPage, seed, signIn, test } from "./helpers.js";
 test.describe.configure({ timeout: 120_000 });
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
-const VIEWS = ["assistants", "models", "knowledge", "widgets", "webhooks", "team", "teams", "audit", "conversations"];
+const VIEWS = ["assistants", "models", "knowledge", "widgets", "webhooks", "team", "teams", "audit", "conversations", "settings"];
 
 /** People, a webhook, a group and a second pill in a row, so the lists have what they are read for; returns how to undo it. */
 async function fill(request) {
@@ -74,7 +74,7 @@ const wrong = (page) =>
     return out;
   });
 
-for (const width of [1526, 1920, 2576]) {
+for (const width of [1024, 1526, 1920, 2576]) {
   test(`${width} px: a row's values stand on one line, tables start with their card's text, pills do not touch`, async ({ page, request }) => {
     const undo = await fill(request);
     try {
@@ -95,6 +95,30 @@ for (const width of [1526, 1920, 2576]) {
     }
   });
 }
+
+test("fields, lists and buttons have one height on every page, a table's actions theirs", async ({ page, request }) => {
+  const undo = await fill(request);
+  try {
+    await signIn(page);
+    const heights = new Map();
+    for (const view of ["overview", "insights", "hours", "evals", ...VIEWS]) {
+      await openPage(page, view);
+      const controls = "input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=hidden]),select,.btn:not(.small,.icon-btn,.cell-btn,.row-act,td.row *)";
+      for (const [height, name] of await page.locator("section.page:not(.pending)").evaluate((el, css) => [...el.querySelectorAll(css)].filter((x) => x.checkVisibility()).map((x) => [x.getBoundingClientRect().height, x.name || x.textContent.trim().slice(0, 30)]), controls)) {
+        const at = Math.round(height * 10) / 10;
+        heights.set(at, [...(heights.get(at) ?? []), `${view}: ${name}`]);
+      }
+    }
+    expect([...heights].map(([height, who]) => `${height} px: ${who.slice(0, 5).join(", ")}`)).toHaveLength(1);
+    // The model list's actions, a third one in words, stay side by side on a laptop.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openPage(page, "models");
+    const tops = await page.locator("section.page:not(.pending) tbody tr:first-child td.row .btn:visible").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBeLessThanOrEqual(1);
+  } finally {
+    await undo();
+  }
+});
 
 test("the focus ring: none on a click, nor when a key that moves nothing goes down; back with Tab and the arrows", async ({ page }) => {
   await signIn(page);

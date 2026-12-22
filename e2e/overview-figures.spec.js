@@ -1,6 +1,6 @@
 // Overview's five figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where
 // five in a row cut the Italian ones; and one of something said as one, in Overview and Insights.
-import { expect, signIn, test } from "./helpers.js";
+import { expect, openPage, signIn, test } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
 const TILES = "section.page:not(.pending) .grid>.kpi";
@@ -86,4 +86,44 @@ test("several are said as several", async ({ page }) => {
     "Domande senza risposta": "1 su 9 domande senza risposta",
     "Valutazioni positive": "Utili: 2 · non utili: 1",
   });
+});
+
+test("the chart of the days: whole numbers on its lines, a date under its own bar", async ({ page }) => {
+  let days = [];
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const res = await route.fetch();
+    const daily = days.map((conversations, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), conversations, resolved: 0, handoffs: 0 }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), daily } });
+  });
+  await signIn(page);
+  for (const [counts, scale, dates] of [
+    [[0, 1, 0, 0, 0, 0, 1], ["0", "1"], 7],
+    [[0, 0, 3, 0, 0, 0, 3], ["0", "1", "2", "3"], 7],
+    [[9, 4, 0, 0, 0, 1, 2], ["0", "5", "10"], 7],
+    [Array.from({ length: 30 }, (_, i) => i + 12), ["0", "20", "40", "60"], 6],
+    [Array.from({ length: 90 }, () => 100), ["0", "50", "100"], 6],
+  ]) {
+    days = counts;
+    await openPage(page, "insights");
+    await openPage(page, "overview");
+    const chart = page.locator("section.page:not(.pending) .chart-wrap");
+    await expect(chart.locator(".chart-scale>span")).toHaveText(scale);
+    await expect(chart.locator(".chart-ticks>span:visible")).toHaveCount(dates);
+    const off = await chart.evaluate((el) => {
+      const cols = [...el.querySelectorAll(".chart .hit")].map((c) => c.getBoundingClientRect()).map((b) => (b.left + b.right) / 2);
+      const middle = (b) => (b.left + b.right) / 2;
+      const names = [...el.querySelectorAll(".chart .col")].map((c) => c.getAttribute("aria-label").split(":")[0]);
+      return [...el.querySelectorAll(".chart-ticks>span")].map((t) => Math.abs(middle(t.getBoundingClientRect()) - cols[names.indexOf(t.textContent)]));
+    });
+    expect(Math.max(...off)).toBeLessThan(1);
+    // Each number on its line, and no bar above the last one.
+    const lines = await chart.evaluate((el) => {
+      const y = (all) => all.map((x) => x.getBoundingClientRect()).map((b) => (b.top + b.bottom) / 2).sort((a, b) => a - b);
+      const top = el.querySelector(".chart").getBoundingClientRect().top;
+      return { numbers: y([...el.querySelectorAll(".chart-scale>span")]), lines: y([...el.querySelectorAll(".chart .axis")]), over: Math.max(...[...el.querySelectorAll(".chart .bar")].map((b) => top - b.getBoundingClientRect().top)) };
+    });
+    expect(lines.lines).toHaveLength(scale.length);
+    lines.numbers.forEach((n, i) => expect(Math.abs(n - lines.lines[i]), `${scale} at ${i}`).toBeLessThan(1.5));
+    expect(lines.over).toBeLessThan(1);
+  }
 });

@@ -166,7 +166,6 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 .attention a{text-decoration:none;font-weight:500}
 .attention a:is(:hover,:focus-visible){text-decoration:underline}
 /* The chart: rounded bars on a light grid. */
-.chart{background:repeating-linear-gradient(to top,var(--chart-grid) 0 1px,transparent 1px 25%)}
 .chart .bar{rx:3px}
 .chart .axis{stroke:var(--chart-grid)}
 

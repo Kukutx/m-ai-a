@@ -20,6 +20,10 @@
 - **Settings**: every card saves from the same bar, at the end of the card, with «No changes» until something changes and
   the time of the last save (type of organization, language and organization, nightly updates, support access had a button
   of their own on the other side). MCP servers: the folded part is a card like the others.
+- **Fields, lists and buttons side by side have one height** (they differed by one or two pixels), a form's bar ends its
+  card with the card's own space, and a picture's button stands level with the field beside it.
+- **The Overview's chart** has whole numbers on its lines and each date under its own bar (it showed two dates at the two
+  ends and lines without a number).
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
 
@@ -31,4 +35,5 @@
   toccano più.
 - **I gruppi sono in una tabella** come gli altri elenchi: stato, persone e orari a colpo d'occhio, le azioni in un menu.
 - **Analisi** più ordinata: due colonne sugli schermi grandi, la data sotto ogni domanda, le azioni su una sola riga.
+- **Il grafico della Panoramica** ha i numeri accanto alle linee e ogni data sotto la sua barra.
 - **Il contorno intorno all'ultimo pulsante premuto** compare solo a chi usa la tastiera.

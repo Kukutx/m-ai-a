@@ -158,7 +158,7 @@ export async function models(main) {
                   ),
                   h(
                     "td",
-                    { class: "row" },
+                    { class: "row keep-line" },
                     write ? rowAction("play", tx("Test"), { onclick: () => testDialog(x) }) : null,
                     write ? rowAction("edit", tx("Edit"), { onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)) }) : null,
                     write
