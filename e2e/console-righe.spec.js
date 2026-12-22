@@ -922,16 +922,23 @@ test("Times: every list holds its longest time at 390 and 360 px, text 100 and 1
     let m = await measure(shownPage(page));
     expect(m.count, `hours, ${size}`).toBeGreaterThan(0);
     expect(m.cut, `hours, ${size}`).toEqual([]);
-    // A range at 360 px with text at 125 %: when its × does not fit beside the times, it goes under them, whole.
+    // A range keeps its times whole (the measure above) and inside the card, its × beside the end time, never alone. At
+    // 390 px start and end stand on one line; on a narrower phone with larger text the end may go under the start (hours.js).
     const ranges = await shownPage(page).locator(".hours-range").evaluateAll((rs) =>
       rs.filter((r) => r.getClientRects().length).map((r) => {
         const [from, to] = r.querySelectorAll("select");
         const x = r.querySelector("button");
         const box = r.closest(".card").getBoundingClientRect();
-        return { times: Math.abs(from.getBoundingClientRect().top - to.getBoundingClientRect().top) < 2, inside: !x || x.getBoundingClientRect().right <= box.right + 1 };
+        const mid = (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+        return {
+          times: Math.abs(from.getBoundingClientRect().top - to.getBoundingClientRect().top) < 2,
+          beside: !x || Math.abs(mid(x) - mid(to)) < 4,
+          inside: [from, to, x].filter(Boolean).every((el) => el.getBoundingClientRect().right <= box.right + 1),
+        };
       }),
     );
-    expect(ranges.filter((r) => !r.times || !r.inside), `hours, ${size}`).toEqual([]);
+    expect(ranges.length, `hours, ${size}`).toBeGreaterThan(0);
+    expect(ranges.filter((r) => (width === 390 && !r.times) || !r.beside || !r.inside), `hours, ${size}`).toEqual([]);
     // A group's own hours, in its dialog.
     await page.evaluate(() => (location.hash = "#/teams"));
     await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/teams/);
