@@ -172,7 +172,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
                 handoff: { ...messages(l, address).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
-                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
+                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, address) } : {}),
               },
             ]),
           )

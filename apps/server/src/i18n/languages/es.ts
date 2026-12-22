@@ -140,4 +140,5 @@ export default {
     suggestions: ["¿Cómo se integra el asistente en un sitio?", "¿Cómo funcionan los usuarios con sesión iniciada?", "¿Qué modelos de IA se admiten?"],
     disclaimer: "Las respuestas de la IA pueden contener errores. Comprueba la información importante.",
   },
+  seedNames: { organization: "Mi organización", widget: "Widget de demostración", source: "Primeros pasos (demostración)" },
 } satisfies ServerLanguage;
