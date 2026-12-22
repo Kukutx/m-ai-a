@@ -133,6 +133,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-history{display:flex;flex-direction:column;gap:2px}
 .ga-history-item{display:flex;align-items:center;gap:4px;border-radius:var(--ga-radius-md)}
 .ga-history-item:hover{background:var(--ga-surface-2)}
+.ga-history-del{margin-inline-start:12px}
 .ga-history-open{flex:1;min-width:0;text-align:start;font:inherit;color:var(--ga-fg);background:none;border:0;padding:10px 12px;cursor:pointer;border-radius:var(--ga-radius-md)}
 .ga-history-open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ga-history-open small{display:block;color:var(--ga-faint);font-size:var(--ga-fs-xs)}

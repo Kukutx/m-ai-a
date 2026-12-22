@@ -166,6 +166,13 @@ const menuItem = (w: W, text: string) => {
   w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
   return w.$$("[role=menuitem]").find((b) => b.textContent === text)!;
 };
+/** Yes in the notice that asks before deleting (the menu's Delete conversation, a History row's bin). */
+const confirmDelete = (w: W) => w.$$(".ga-banner-text button")[0]!.click();
+/** The menu's Delete conversation, confirmed. */
+const deleteChat = (w: W) => {
+  menuItem(w, IT.clearChat).click();
+  confirmDelete(w);
+};
 const kept = () => JSON.parse(window.localStorage.getItem(KEPT_KEY) ?? "[]") as { c: string }[];
 const esc = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
 /** The phone's Back: the entry the chat added is gone. */
@@ -429,7 +436,7 @@ describe("the question at the first close whether to keep the conversation (keep
         no(w).click();
         w.handle.open();
         await until(() => w.$(".ga-suggestion"));
-      } else menuItem(w, IT.clearChat).click();
+      } else deleteChat(w);
       expect(w.$<HTMLTextAreaElement>(".ga-input")!.value).toBe("");
     });
 
@@ -860,7 +867,8 @@ describe("the way back to the conversation an open left for a new one (theme.res
     route("DELETE", "/v1/conversations/conv_1", () => json(undefined, 204));
     menuItem(w, IT.history).click();
     await until(() => w.$(".ga-history-item"));
-    w.$<HTMLButtonElement>(".ga-history-item .ga-icon-btn")!.click();
+    w.$<HTMLButtonElement>(".ga-history-item .ga-history-del")!.click();
+    confirmDelete(w);
     await until(() => !w.$(".ga-history-item"));
     expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
     w.handle.close();
@@ -915,7 +923,7 @@ describe("No when the browser does not take the record of it (storage full or bl
     const now = Date.now();
     const rec = (c: string) => ({ c, a: "b".repeat(24), w: "a0", t: now, u: now + 86_400_000 });
     REAL.localStorage!.get!.call(window).setItem(KEPT_KEY, JSON.stringify([rec("conv_0"), rec("conv_1")]));
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
   });
 });
@@ -960,7 +968,7 @@ describe("the choice to keep, answered late by the server (1.0.55)", () => {
 
   it("Yes, then Delete conversation before the answer: nothing is written", async () => {
     const { w, release } = await yesPending();
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     release();
     await settle();
     expect(kept()).toEqual([]);
@@ -990,7 +998,7 @@ describe("the choice to keep, answered late by the server (1.0.55)", () => {
     await ask(w);
     (await keepItem(w)).click();
     await until(() => closing(sent) === 1);
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     release();
     await settle();
     expect(kept()).toEqual([]);
@@ -1308,7 +1316,7 @@ describe("deleted from this device in another tab, or while the page was in the 
     const w = mount();
     await ask(w);
     await keepFromMenu(w);
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     await until(() => sent.some((r) => r.path === "/v1/sessions/end"));
     expect(sent.filter((r) => r.method === "DELETE")).toEqual([]);
     expect(kept()).toEqual([]);
@@ -1390,7 +1398,7 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     const w = mount();
     await ask(w);
     const anon = window.sessionStorage.getItem(ANON)!;
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     await until(() => endedIds.length === 1);
     expect(endedIds).toEqual([anon]);
     const [, init] = calls.find(([url]) => new URL(url).pathname === "/v1/sessions/end")!;
@@ -1410,7 +1418,7 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     const w = mount();
     await ask(w);
     const anon = window.sessionStorage.getItem(ANON)!;
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     await until(() => endedIds.length === 1, 3000);
     expect(endedIds).toEqual([anon]);
     expect(w.$(".ga-banner")).toBeNull();
@@ -1422,7 +1430,7 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     const w = mount();
     await ask(w);
     const anon = window.sessionStorage.getItem(ANON)!;
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     expect(window.sessionStorage.getItem(ANON)).toBeNull();
     await until(() => revokeFails.length === 0, 3000);
     await new Promise((r) => setTimeout(r, 100));
@@ -1435,7 +1443,7 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     revokeFails = [0, 0, 0];
     const w = mount();
     await ask(w);
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     expect(window.sessionStorage.getItem(ANON)).toBeNull();
     expect(w.$(".ga-msg-assistant")).toBeNull();
     await until(() => w.$(".ga-banner")?.textContent?.includes(IT.chatClearedHere), 6000);
@@ -1449,7 +1457,7 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     const w = mount();
     await ask(w);
     const anon = window.sessionStorage.getItem(ANON)!;
-    menuItem(w, IT.clearChat).click();
+    deleteChat(w);
     await until(() => endedIds.length === 1, 3000);
     expect(endedIds).toEqual([anon]);
     await new Promise((r) => setTimeout(r, 50));

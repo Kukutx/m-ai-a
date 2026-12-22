@@ -144,10 +144,12 @@ export class Composer {
   filesOff = false;
   /** The send button has the focus. */
   private sendFocused = false;
+  /** The last submit() sent something (see the Enter key). */
+  private sentNow = false;
 
   constructor(private readonly d: ComposerDeps) {
     const { chat } = d;
-    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto" }));
+    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto", enterkeyhint: "send" }));
     this.count = h("p", { class: "ga-count", hidden: true });
     this.sendBtn = h("button", { class: "ga-send", type: "button", html: I.send, disabled: true });
     this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes" });
@@ -240,7 +242,10 @@ export class Composer {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        if (!chat.answering) this.submit();
+        if (chat.answering) return;
+        this.sentNow = false;
+        this.submit();
+        if (this.sentNow) this.sent();
       }
     });
   }
@@ -255,6 +260,19 @@ export class Composer {
     this.footer.style.setProperty("--ga-footer-min", `${high + pad}px`);
     // No room for a control above the row (about 44px).
     this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + pad);
+  }
+
+  /**
+   * After sending with the keyboard's Enter on a touch screen the on-screen keyboard goes down, as when Send is tapped
+   * (1.0.55): the focus moves to Send (Stop while the answer comes), so the answer is not half hidden. With a mouse and
+   * keyboard the box keeps the focus.
+   */
+  private sent() {
+    if (!window.matchMedia?.("(pointer: coarse)")?.matches) return;
+    // Focusable while it is still off, until the answer starts (see syncSendButton).
+    this.sendFocused = true;
+    this.syncSendButton();
+    this.sendBtn.focus({ preventScroll: true });
   }
 
   /** Files dropped anywhere on the panel. */
@@ -608,6 +626,7 @@ export class Composer {
     this.renderTray();
     this.onInput();
     this.d.clearBanner();
+    this.sentNow = true;
     void chat.send(text, false, images);
   }
 
