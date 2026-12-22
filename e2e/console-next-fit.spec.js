@@ -105,9 +105,9 @@ for (const [width, height, text] of [
       tables += seen.tables;
       out.push(...seen.out.map((x) => `${id}: ${x}`));
     }
-    // The three pages' lists are tables at each of these widths, never tall cards.
-    expect(tables, "tables were measured").toBeGreaterThan(2);
     expect(out).toEqual([]);
+    // The pages' lists are tables at each of these widths, never tall cards (Usage has none before the first answers).
+    expect(tables, "tables were measured").toBeGreaterThan(1);
   });
 }
 

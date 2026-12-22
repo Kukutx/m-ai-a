@@ -399,6 +399,10 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
   }
 }
 
+/** What the list says of a customer: its row, with the line under it where the columns that do not fit stand. */
+const said = (page, name) =>
+  page.getByRole("row").filter({ hasText: name }).first().evaluate((tr) => tr.textContent + (tr.nextElementSibling?.querySelector("dl") ? tr.nextElementSibling.textContent : ""));
+
 test.describe("the provider console's customers", () => {
   test.use({ locale: "it-IT" });
 
@@ -407,11 +411,11 @@ test.describe("the provider console's customers", () => {
     await signIn(page, "/console/");
     await go(page, "/console/platform?view=list");
     const row = (name) => page.getByRole("row").filter({ hasText: name }).first();
-    await expect(row("Comune di esempio")).toContainText("1 proprietario senza verifica in due passaggi");
-    await expect(row("Comune di esempio")).toContainText("1 sito non pronto");
-    await expect(row("Azienda sanitaria di esempio")).toContainText("Verifica non disponibile");
-    await expect(row("Unione dei comuni di esempio")).toContainText("Tutto in ordine");
-    await row("Comune di esempio").getByRole("link", { name: "1 sito non pronto" }).click();
+    await expect.poll(() => said(page, "Comune di esempio")).toContain("1 proprietario senza verifica in due passaggi");
+    await expect.poll(() => said(page, "Comune di esempio")).toContain("1 sito non pronto");
+    await expect.poll(() => said(page, "Azienda sanitaria di esempio")).toContain("Verifica non disponibile");
+    await expect.poll(() => said(page, "Unione dei comuni di esempio")).toContain("Tutto in ordine");
+    await page.getByRole("table", { name: "Clienti" }).getByRole("link", { name: "1 sito non pronto" }).first().click();
     await expect(page).toHaveURL(/\/console\/platform\/customers\/ten_e2e_1\/sites$/);
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");
   });
@@ -447,8 +451,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(page.getByRole("link", { name: "Comune di esempio", exact: true })).toHaveCount(0);
     // The list says it too.
     await page.getByRole("radio", { name: "Elenco" }).click();
-    // In its row, or in the line under it when the columns do not all fit.
-    await expect(page.getByRole("table", { name: "Clienti" })).toContainText(/Unione dei comuni di esempio[^:]*Solo stato/);
+    await expect.poll(() => said(page, "Unione dei comuni di esempio")).toContain("Solo stato");
   });
 
   test("an operator changes it: opening the customer's console to us asks for a code, closing it does not", async ({ page }) => {

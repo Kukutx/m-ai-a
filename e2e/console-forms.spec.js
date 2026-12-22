@@ -119,7 +119,7 @@ test.describe("the form pattern", () => {
       try {
         await signIn(page);
         await goTo(page, "models");
-        for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), () => page.locator("main tr", { hasText: `Forms ${width}` }).getByRole("button", { name: "Edit" }).click()]) {
+        for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), async () => (await openRow(page.locator("main tr", { hasText: `Forms ${width}` }))).getByRole("button", { name: "Edit" }).click()]) {
           await open();
           const dialog = page.locator("dialog[open]");
           await expectFolded(dialog);
