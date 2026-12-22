@@ -797,8 +797,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
   it("leaves a text as sent when another pass sent it while this one's try was failing", async () => {
     const w = await channelWidget("Two passes desk", { reopen: true });
     const adapter = adapterOf("simulator") as unknown as Record<"send" | "reopen", (...args: unknown[]) => Promise<SendResult>>;
-    /** Another process, which takes a thread over once its lease has run out. */
-    const other = new ChannelService(s) as unknown as { pass(threadId: string): Promise<boolean> };
+    const other = anotherProcess();
     const warn = vi.spyOn(s.log, "warn");
     const complaints = () => warn.mock.calls.filter((c) => c.some((x) => typeof x === "string" && x.includes("could not be sent")));
     const rowsOf = async (id: string, reopen: boolean) => [
@@ -862,6 +861,245 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       warn.mockRestore();
     }
   }, 90_000);
+
+  /** Another server process: it takes a chat over once the lease of the pass that holds it has run out. */
+  const anotherProcess = () => new ChannelService(s) as unknown as { pass(threadId: string): Promise<boolean> };
+  /** The parts of the service these tests step into: a pass's own picture of the chat is `ctx.t`. */
+  type Inside = Record<"pace" | "eraseData", (ctx: { t: { id: string; last_in_at: Date | null } }) => Promise<void>>;
+  const leaseOut = (threadId: string) => sql`UPDATE channel_threads SET lease_until = now() - interval '1 second' WHERE id = ${threadId}`;
+  const closeWindow = (threadId: string) => sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${threadId}`;
+  const outgoing = async (threadId: string) => [
+    ...(await sql<{ kind: string; state: string; error: string | null }[]>`
+      SELECT kind, state, error FROM channel_outbound WHERE thread_id = ${threadId} AND kind IN ('note', 'reply', 'reopen') ORDER BY seq`),
+  ];
+
+  it("sends a text and a request to write again once, from the pass that holds the chat after the wait for its turn", async () => {
+    const w = await channelWidget("One pass desk", { reopen: true });
+    const channels = s.channels as unknown as Inside;
+    const other = anotherProcess();
+    /** The wait for this pass's first send in the chat outlives its lease; `meanwhile` is what happens then. */
+    const longWait = async (address: string, closed: boolean, meanwhile: (threadId: string) => Promise<unknown>) => {
+      const t = await askPerson(w, address);
+      if (closed) await closeWindow(t.id);
+      const pace = channels.pace;
+      let waited = 0;
+      const spy = vi.spyOn(channels, "pace").mockImplementation(async (ctx) => {
+        await pace.call(channels, ctx);
+        if (ctx.t.id !== t.id || waited++) return;
+        await leaseOut(t.id);
+        await meanwhile(t.id);
+      });
+      try {
+        await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+        await waitFor(() => waited > 0, 10_000, "the wait for its turn");
+        await s.channels!.idle();
+      } finally {
+        spy.mockRestore();
+      }
+      return t.id;
+    };
+    const texts = [T.joined.replace("{name}", "Marco"), "Marco: Your document is ready."];
+
+    // Another pass took the chat and sent what waited: this one sends nothing.
+    const text = await longWait("+391055", false, (id) => other.pass(id));
+    expect(sentTo(w, "+391055").slice(2)).toEqual(texts);
+    expect((await outgoing(text)).map((o) => o.state)).toEqual(["sent", "sent"]);
+    await longWait("+391056", true, (id) => other.pass(id));
+    expect(simulatorLog.reopened(w.id)).toEqual(["+391056"]);
+
+    // Nobody took it: this pass sends, with a lease that covers the send.
+    const adapter = adapterOf("simulator") as unknown as Record<"send" | "reopen", (...args: unknown[]) => Promise<SendResult>>;
+    const covered: boolean[] = [];
+    const spies = (["send", "reopen"] as const).map((method) => {
+      const real = adapter[method];
+      return vi.spyOn(adapter, method).mockImplementation(async (...args) => {
+        const to = typeof args[1] === "string" ? args[1] : (args[1] as { address: string }).address;
+        if (to === "+391057" || to === "+391058") {
+          const [r] = await sql<{ ok: boolean }[]>`SELECT lease_until > now() + interval '30 seconds' AS ok FROM channel_threads WHERE widget_id = ${w.id} AND address = ${to}`;
+          // The person's request for the team was sent before the wait: only what follows it counts.
+          covered.push(r!.ok);
+        }
+        return real(...args);
+      });
+    });
+    try {
+      await longWait("+391057", false, async () => (covered.length = 0));
+      expect(sentTo(w, "+391057").slice(2)).toEqual(texts);
+      expect(covered).toEqual([true, true]);
+      await longWait("+391058", true, async () => (covered.length = 0));
+      expect(simulatorLog.reopened(w.id)).toEqual(["+391056", "+391058"]);
+      expect(covered).toEqual([true]);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  }, 90_000);
+
+  it("asks the person to write again only while a reply is kept for them, and asks for the next one kept", async () => {
+    const w = await channelWidget("Reply withdrawn desk", { reopen: true });
+    const channels = s.channels as unknown as Inside;
+    const status = (value: "active" | "suspended") => sql`UPDATE tenants SET status = ${value} WHERE id = (SELECT tenant_id FROM widgets WHERE id = ${w.id})`;
+    const t = await askPerson(w, "+391059");
+    await closeWindow(t.id);
+    const reply = (content: string) => admin("POST", `/conversations/${t.conversation_id}/reply`, { content, displayName: "Marco" }, 201);
+    const withdrawReply = async () => {
+      const [kept] = await sql<{ id: string }[]>`SELECT id FROM channel_outbound WHERE thread_id = ${t.id} AND state = 'kept' AND kind = 'reply'`;
+      await admin("POST", `/conversations/${t.conversation_id}/channel/outgoing/${kept!.id}/cancel`, undefined, 200);
+    };
+    const requests = async () => (await outgoing(t.id)).filter((o) => o.kind === "reopen").map((o) => o.state);
+    /** `then` runs in the wait for the request's turn. */
+    const inTheWait = async (content: string, then: () => Promise<unknown>) => {
+      const pace = channels.pace;
+      let waited = 0;
+      const spy = vi.spyOn(channels, "pace").mockImplementation(async (ctx) => {
+        await pace.call(channels, ctx);
+        if (ctx.t.id !== t.id) return;
+        await then();
+        waited++;
+      });
+      try {
+        await reply(content);
+        await waitFor(() => waited > 0, 10_000, "the wait for its turn");
+        await s.channels!.idle();
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    try {
+      // The request waits for the reactivation; the reply it was for is withdrawn before it goes.
+      await inTheWait("Your document is ready.", () => status("suspended"));
+      expect(await requests()).toEqual(["waiting"]);
+      await status("active");
+      await withdrawReply();
+      await s.channels!.sweep();
+      await waitFor(async () => !(await requests()).includes("waiting"), 10_000, "the request withdrawn");
+      expect(await requests()).toEqual(["cancelled"]);
+      // Withdrawn while the request waits its turn: the same.
+      await inTheWait("Come on Monday.", withdrawReply);
+      expect(await requests()).toEqual(["cancelled", "cancelled"]);
+      expect(simulatorLog.reopened(w.id)).toEqual([]);
+      // The next reply kept in the same closed window is asked for, once.
+      await reply("Come on Tuesday.");
+      await waitFor(async () => (await requests()).includes("sent"), 10_000, "asked to write again");
+      await reply("And bring a document.");
+      await sleep(600);
+      await s.channels!.idle();
+      expect(await requests()).toEqual(["cancelled", "cancelled", "sent"]);
+      expect(simulatorLog.reopened(w.id)).toEqual(["+391059"]);
+    } finally {
+      await status("active");
+    }
+  }, 90_000);
+
+  it("leaves the chat as the pass that took it over has it", async () => {
+    const w = await channelWidget("Taken over desk", { reopen: true });
+    const channels = s.channels as unknown as Inside;
+    const adapter = adapterOf("simulator") as unknown as Record<"send", (...args: unknown[]) => Promise<SendResult>>;
+    const other = anotherProcess();
+    /**
+     * This pass sends the first of two texts, and its reply window closes meanwhile, as it knows the chat; the person
+     * wrote again, and the pass that took the chat over sent the first text and tries the second one again in a minute.
+     * Then the provider answers this one.
+     */
+    const lateAnswer = async (address: string, answer: SendResult) => {
+      const t = await askPerson(w, address);
+      let known: { last_in_at: Date | null } | undefined;
+      const pace = channels.pace;
+      const paced = vi.spyOn(channels, "pace").mockImplementation(async (ctx) => {
+        await pace.call(channels, ctx);
+        if (ctx.t.id === t.id) known = ctx.t;
+      });
+      const real = adapter.send;
+      let calls = 0;
+      let took: boolean | null = null;
+      const sending = vi.spyOn(adapter, "send").mockImplementation(async (...args) => {
+        if ((args[1] as { address: string }).address !== address) return real(...args);
+        calls++;
+        if (calls === 2) return real(...args);
+        if (calls > 2) return { ok: false, retry: true, retryAfterMs: 60_000, error: "HTTP 429" };
+        await leaseOut(t.id);
+        took = await other.pass(t.id);
+        known!.last_in_at = new Date(Date.now() - 25 * 3600_000);
+        return answer;
+      });
+      try {
+        await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+        await waitFor(() => took !== null, 10_000, "the other pass");
+        await s.channels!.idle();
+      } finally {
+        sending.mockRestore();
+        paced.mockRestore();
+      }
+      const why = JSON.stringify(answer);
+      expect(took, why).toBe(true);
+      expect(calls, why).toBe(3);
+      expect(await outgoing(t.id), why).toEqual([
+        { kind: "note", state: "sent", error: null },
+        { kind: "reply", state: "waiting", error: "HTTP 429" },
+      ]);
+      expect((await threadOf(w, address))!.opted_out_at, why).toBeNull();
+    };
+    await lateAnswer("+391064", { ok: false, retry: true, error: "HTTP 503" });
+    await lateAnswer("+391065", { ok: false, retry: false, error: "HTTP 400" });
+    await lateAnswer("+391066", { ok: false, retry: false, optedOut: true, error: "HTTP 403" });
+    await lateAnswer("+391067", { ok: false, retry: false, windowClosed: true, error: "HTTP 400" });
+    await lateAnswer("+391068", { ok: true, id: "late" });
+    expect(simulatorLog.reopened(w.id)).toEqual([]);
+
+    // The request to write again: the person who got it from the other pass is not taken for one who wants no more.
+    const t = await askPerson(w, "+391069");
+    await closeWindow(t.id);
+    const reopener = adapter as unknown as Record<"reopen", (...args: unknown[]) => Promise<SendResult>>;
+    const real = reopener.reopen;
+    let took: boolean | null = null;
+    const spy = vi.spyOn(reopener, "reopen").mockImplementation(async (...args) => {
+      if (took !== null) return real(...args);
+      took = false;
+      await leaseOut(t.id);
+      took = await other.pass(t.id);
+      return { ok: false, retry: false, optedOut: true, error: "HTTP 403" };
+    });
+    try {
+      await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+      await waitFor(() => took === true, 10_000, "the other pass");
+      await s.channels!.idle();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(simulatorLog.reopened(w.id)).toEqual(["+391069"]);
+    expect((await threadOf(w, "+391069"))!.opted_out_at).toBeNull();
+    expect((await outgoing(t.id)).map((o) => `${o.kind} ${o.state}`)).toEqual(["note kept", "reply kept", "reopen sent"]);
+  }, 90_000);
+
+  it("erases a person and confirms it once, from the pass that holds the chat", async () => {
+    await hookErased();
+    const w = await channelWidget("Erase once desk", { dataCommands: true });
+    const channels = s.channels as unknown as Inside;
+    const other = anotherProcess();
+    await play(w, [msg("+391063", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391063").length === 1, 10_000, "answer");
+    await play(w, [msg("+391063", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391063").length === 2, 10_000, "confirmation");
+    const t = (await threadOf(w, "+391063"))!;
+    const erase = channels.eraseData;
+    let took: boolean | null = null;
+    const spy = vi.spyOn(channels, "eraseData").mockImplementation(async (ctx) => {
+      await leaseOut(t.id);
+      took = await other.pass(t.id);
+      await erase.call(channels, ctx);
+    });
+    try {
+      await pickOption(w, "+391063", T.more.eraseYes);
+      await waitFor(() => took !== null, 10_000, "the other pass");
+      await s.channels!.idle();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(took).toBe(true);
+    expect(await threadOf(w, "+391063")).toBeUndefined();
+    expect(sentTo(w, "+391063").slice(2)).toEqual([T.more.erased]);
+    expect(await sql`SELECT 1 FROM audit_log WHERE action = 'subjects.erase' AND target_id = ${`channel:${t.id}`}`).toHaveLength(1);
+    expect((await eventOf(`channel:${t.id}`)).data.deletedConversations).toBe(1);
+  }, 60_000);
 
   it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
     const w = await channelWidget("Caption desk");

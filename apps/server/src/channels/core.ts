@@ -1439,8 +1439,8 @@ export class ChannelService {
   /**
    * Erase the person, as `DELETE /v1/admin/subjects/channel:<thread>` does: every conversation of theirs (answers being
    * written are stopped), what assistants remember about them, their address and the channel's rows. The last line,
-   * that it is done, goes straight to the provider: nothing of theirs is kept to send it. In the audit log, without the
-   * address.
+   * that it is done, goes straight to the provider: nothing of theirs is kept to send it, so it also goes when the
+   * organization is suspended meanwhile. In the audit log, without the address.
    */
   private async eraseData(ctx: Ctx): Promise<void> {
     const { sql } = this.s;
@@ -1451,9 +1451,12 @@ export class ChannelService {
       WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
     for (const r of running) this.s.executor.cancelLocal(r.id);
     // In one transaction with its audit row: erased and recorded, or neither.
-    await sql.begin(async (tx) => {
+    const done = await sql.begin(async (tx) => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
+      // Erased, recorded and confirmed once, by the pass that holds the chat (the address held: two never check at once).
+      const [held] = await tx`SELECT 1 FROM channel_threads WHERE id = ${ctx.t.id} AND lease_token = ${ctx.t.lease_token}`;
+      if (!held) return false;
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).
@@ -1485,8 +1488,10 @@ export class ChannelService {
         deletedChannelThreads: threads.length,
         by: "person",
       });
+      return true;
     });
     ctx.erased = true;
+    if (!done) return;
     await this.pace(ctx);
     const r = await ctx.adapter
       .send(ctx.conn, { address: ctx.t.address, text: plainForMarkup(t.erased, ctx.markup) }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
@@ -1560,16 +1565,21 @@ export class ChannelService {
    */
   private async askToWriteAgain(ctx: Ctx): Promise<void> {
     if (!ctx.reopen || ctx.t.opted_out_at || !ctx.t.last_in_at || this.windowOpen(ctx) || this.silentTooLong(ctx)) return;
+    if (!(await this.replyKept(ctx))) return;
     const { sql } = this.s;
-    const [worth] = await sql`
-      SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'kept' AND kind IN ('answer', 'reply', 'offer', 'handoff') LIMIT 1`;
-    if (!worth) return;
     const name = String(ctx.conn.settings.reopenTemplate ?? "").trim();
     await sql`
       INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text)
       VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${ctx.conv?.id ?? null}, ${`reopen:${ctx.t.last_in_at.getTime()}`}, 'reopen', ${name || "template"})
       ON CONFLICT (thread_id, source) DO NOTHING`;
     await this.sendReopen(ctx);
+  }
+
+  /** Whether a reply the person waits for is kept for their next message: what a request to write again is for. */
+  private async replyKept(ctx: Ctx): Promise<boolean> {
+    const [r] = await this.s.sql`
+      SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'kept' AND kind IN ('answer', 'reply', 'offer', 'handoff') LIMIT 1`;
+    return Boolean(r);
   }
 
   /** Silent longer than a kept text waits (CHANNEL_KEPT_DAYS; 0: no limit): not asked to write again, a paid message (1.0.55). */
@@ -1579,16 +1589,19 @@ export class ChannelService {
   }
 
   /**
-   * The waiting request to write again: sent, tried again when it failed for now, or withdrawn once the person wrote (or
-   * has been silent too long by the time it can go, after a suspension).
+   * The waiting request to write again: sent, tried again when it failed for now, or withdrawn once the person wrote, or
+   * when by the time it can go (after a suspension, say) they have been silent too long or no reply is kept any more.
    */
   private async sendReopen(ctx: Ctx): Promise<void> {
     const { sql } = this.s;
     const rows = await sql<OutboundRow[]>`SELECT * FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting' AND kind = 'reopen' ORDER BY seq`;
+    // Its source goes with it: a reply kept later in the same closed window asks with a request of its own.
+    const withdraw = (id: string) => sql`UPDATE channel_outbound SET state = 'cancelled', source = source || ':' || id WHERE id = ${id} AND state = 'waiting'`;
     for (const row of rows) {
       if (this.abort.signal.aborted) return;
+      if (!(await this.renew(ctx))) return;
       if (this.windowOpen(ctx) || this.silentTooLong(ctx)) {
-        await sql`UPDATE channel_outbound SET state = 'cancelled' WHERE id = ${row.id} AND state = 'waiting'`;
+        await withdraw(row.id);
         continue;
       }
       if (ctx.t.opted_out_at || !ctx.reopen) {
@@ -1600,10 +1613,12 @@ export class ChannelService {
         this.wake(ctx.t.id, due + 20);
         continue;
       }
-      if (!(await this.renew(ctx))) return;
       await this.pace(ctx);
-      // As for a text (send): nothing goes out in a suspended organization's name; it waits for the reactivation.
-      if (!(await this.tenantActive(ctx))) return;
+      if (!(await this.mayGo(ctx))) return;
+      if (!(await this.replyKept(ctx))) {
+        await withdraw(row.id);
+        continue;
+      }
       const result: SendResult = await ctx.adapter
         .reopen!(ctx.conn, ctx.t.address, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
         .catch((): SendResult => ({ ok: false, retry: true, unanswered: true, error: "the send failed unexpectedly" }));
@@ -1614,16 +1629,21 @@ export class ChannelService {
         continue;
       }
       await noteConnection(sql, ctx.widget.id, { error: result.error });
-      if (result.optedOut) await this.saveThread(ctx, { opted_out_at: new Date() });
+      if (result.optedOut) {
+        if (!(await this.renew(ctx))) return;
+        await this.saveThread(ctx, { opted_out_at: new Date() });
+      }
       const attempts = row.attempts + 1;
       // Tried again only when the provider answered that it could not take it now: with no answer (a timeout) it may
       // have sent it, and each one is billed.
       if (result.retry && !result.unanswered && attempts < this.timing.maxAttempts) {
         const wait = Math.max(retryDelayMs(this.timing, attempts), result.retryAfterMs ?? 0);
-        if (await this.tryLater(row.id, attempts, result.error, wait)) this.wake(ctx.t.id, wait + 20);
+        if (!(await this.tryLater(row.id, attempts, result.error, wait))) return;
+        this.wake(ctx.t.id, wait + 20);
         continue;
       }
-      if (await this.giveUp(row.id, attempts, result.error)) this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id }, "a channel's request to write again could not be sent");
+      if (!(await this.giveUp(row.id, attempts, result.error))) return;
+      this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id }, "a channel's request to write again could not be sent");
     }
   }
 
@@ -1933,11 +1953,20 @@ export class ChannelService {
 
   // ------------------------------------------------------------------ sending
 
-  private async tenantActive(ctx: Ctx): Promise<boolean> {
-    const [r] = await this.s.sql`SELECT 1 FROM tenants WHERE id = ${ctx.t.tenant_id} AND status = 'active'`;
+  /**
+   * After the wait for its turn, in one step: this pass still holds the chat (the wait can outlive the lease, and the
+   * pass that takes the chat over sends what waits), and the organization is active: nothing goes out in the name of a
+   * suspended one, what waits is sent after the reactivation. The lease then covers the send.
+   */
+  private async mayGo(ctx: Ctx): Promise<boolean> {
+    const [r] = await this.s.sql`
+      UPDATE channel_threads th SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000})
+      WHERE th.id = ${ctx.t.id} AND th.lease_token = ${ctx.t.lease_token}
+        AND EXISTS (SELECT 1 FROM tenants tn WHERE tn.id = th.tenant_id AND tn.status = 'active') RETURNING th.id`;
     return Boolean(r);
   }
 
+  /** The lease, for longer. False when another pass took the chat: what this one read of it is old, and it stops. */
   private async renew(ctx: Ctx): Promise<boolean> {
     const [r] = await this.s.sql`
       UPDATE channel_threads SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000})
@@ -1957,7 +1986,8 @@ export class ChannelService {
   }
 
   // What a try that failed writes, only on a text still waiting: a pass that outlived its lease may be answered after
-  // the pass that took the thread over has sent the text, and what was sent stays sent. False when nothing changed.
+  // the pass that took the chat over has sent the text, and what was sent stays sent. False when nothing changed: the
+  // chat is another pass's, and this one stops.
 
   /** Tried again after `waitMs`. */
   private async tryLater(id: string, attempts: number, error: string, waitMs: number): Promise<boolean> {
@@ -1981,6 +2011,7 @@ export class ChannelService {
       SELECT * FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state IN ('waiting', 'kept') AND kind <> 'reopen' ORDER BY seq`;
     for (const row of rows) {
       if (this.abort.signal.aborted) return;
+      if (!(await this.renew(ctx))) return;
       // A text kept for the person's next message holds back the ones after it: they go together, in order.
       if (row.state === "kept") {
         await sql`UPDATE channel_outbound SET state = 'kept' WHERE thread_id = ${ctx.t.id} AND state = 'waiting' AND kind <> 'reopen' AND seq > ${row.seq}`;
@@ -2002,11 +2033,8 @@ export class ChannelService {
         await this.askToWriteAgain(ctx);
         return;
       }
-      if (!(await this.renew(ctx))) return;
       await this.pace(ctx);
-      // Suspended meanwhile (also during the pacing wait): nothing more goes out in its name; what waits is sent after
-      // the reactivation.
-      if (!(await this.tenantActive(ctx))) return;
+      if (!(await this.mayGo(ctx))) return;
       const choices = row.choices && this.asButtons(ctx, row.choices) ? row.choices.map((c) => ({ id: c.id, label: c.label })) : undefined;
       const menu = choices ? (await this.texts(ctx)).channel.more.menu : undefined;
       const result: SendResult = await ctx.adapter
@@ -2020,6 +2048,8 @@ export class ChannelService {
         continue;
       }
       await noteConnection(sql, ctx.widget.id, { error: result.error });
+      // These two are about the whole chat, not this text alone.
+      if ((result.windowClosed || result.optedOut) && !(await this.renew(ctx))) return;
       if (result.windowClosed) {
         await sql`UPDATE channel_outbound SET state = 'kept', error = ${result.error} WHERE thread_id = ${ctx.t.id} AND state = 'waiting' AND kind <> 'reopen'`;
         await this.askToWriteAgain(ctx);
@@ -2027,19 +2057,19 @@ export class ChannelService {
       }
       if (result.optedOut) {
         await this.saveThread(ctx, { opted_out_at: new Date() });
-        await this.giveUp(row.id, row.attempts + 1, result.error);
+        if (!(await this.giveUp(row.id, row.attempts + 1, result.error))) return;
         continue;
       }
       const attempts = row.attempts + 1;
       if (result.retry && attempts < this.timing.maxAttempts) {
         // The provider's own wait (Telegram's retry_after, a Retry-After header) when it is longer than the backoff.
         const wait = Math.max(retryDelayMs(this.timing, attempts), result.retryAfterMs ?? 0);
-        // No longer waiting: another pass has the thread, and renew() ends this one at the next text.
-        if (!(await this.tryLater(row.id, attempts, result.error, wait))) continue;
+        if (!(await this.tryLater(row.id, attempts, result.error, wait))) return;
         this.wake(ctx.t.id, wait + 20);
         return;
       }
-      if (await this.giveUp(row.id, attempts, result.error)) this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: row.kind }, "a channel text could not be sent");
+      if (!(await this.giveUp(row.id, attempts, result.error))) return;
+      this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: row.kind }, "a channel text could not be sent");
     }
   }
 
