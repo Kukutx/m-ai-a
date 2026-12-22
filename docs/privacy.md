@@ -257,7 +257,9 @@ A conversation stays on the device as the widget's storage says (above). What a 
   tab is open. **No** then deletes nothing: the conversation goes on in the tab, where the reply comes. So it does when
   the request was left in another tab of the same conversation (a duplicated tab), also while the card is on screen: the
   tab that asks for a person tells the others at once, through the `BroadcastChannel` named above, with only the
-  conversation id. Closing the tab or
+  conversation id. It tells them too when that request failed (the same id and that it failed): then, or 15 seconds after
+  a request of which nothing more was heard (that tab was closed), the tab asks the server, and with no request there
+  **No** deletes the conversation again. Closing the tab or
   the browser asks nothing, and the widget adds no "leave this page?" box: then the storage setting decides, so with tab
   storage a conversation not kept is gone. With `ask` as well, a visitor who closed without choosing is asked again at
   the next opening, so `new` goes better with it. Like keeping itself, it is for widgets whose visitors use their own

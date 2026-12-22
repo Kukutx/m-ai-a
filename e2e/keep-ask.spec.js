@@ -400,8 +400,8 @@ for (const choice of ["No", "Sì, conserva"])
     }
   });
 
-for (const told of [true, false])
-  test(`two tabs: a request left in the duplicate while the first asks at its close; «No» there${told ? "" : ", before the server's word of it,"} leaves the reply its way (1.0.56)`, async ({ page, context, request }) => {
+for (const how of ["told", "cut", "failed"])
+  test(`two tabs: a request ${how === "failed" ? "that fails" : "left"} in the duplicate while the first asks at its close; «No» there${{ told: " leaves the reply its way", cut: ", before the server's word of it, leaves the reply its way", failed: " deletes the conversation" }[how]} (1.0.56)`, async ({ page, context, request }) => {
     const w = await handoffWidget(request);
     const wid = w.widget.id;
     noDialogs(page);
@@ -411,7 +411,7 @@ for (const told of [true, false])
       const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
       await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
       // The server's word of the request does not come to this tab (its events are cut): the tab that asks says so itself.
-      if (!told) {
+      if (how === "cut") {
         allowConsoleError(page, /ERR_FAILED \S+\/v1\/conversations\/\w+\/events$/);
         await page.route("**/v1/conversations/*/events", (r) => r.abort());
       }
@@ -428,13 +428,32 @@ for (const told of [true, false])
         for (const [k, v] of Object.entries(entries)) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
       }, copy);
       const panel2 = await openChat(twin, wid);
+      const stays = card(panel).getByText("La richiesta resta attiva in ogni caso.");
+      if (how === "failed") {
+        allowConsoleError(twin, /503|401/); // refused here, then the identity ended by the other tab
+        let refuse;
+        const held = new Promise((r) => (refuse = r));
+        await twin.route("**/v1/conversations/*/handoff", async (r) => {
+          await held;
+          await r.fulfill({ status: 503, json: { error: { code: "internal_error", message: "no" } } });
+        });
+        await panel2.locator('button[aria-label^="Parla con un operatore"]').click();
+        await panel2.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
+        // On its way: the card says so. Refused: no more, and the conversation ends as asked.
+        await expect(stays).toBeVisible();
+        refuse();
+        await expect(stays).toHaveCount(0);
+        await card(panel).getByRole("button", { name: "No", exact: true }).click();
+        await expect(panel).not.toHaveClass(/ga-open/);
+        await expect.poll(() => conversation(page, wid)).toBeNull();
+        return;
+      }
       await panel2.locator('button[aria-label^="Parla con un operatore"]').click();
       await panel2.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
       await expect(panel2.locator(".ga-wait")).toContainText("Richiesta lasciata al team");
 
-      const stays = card(panel).getByText("La richiesta resta attiva in ogni caso.");
-      if (told) await expect(stays).toBeVisible();
-      else await expect(stays).toHaveCount(0);
+      // Also before the server's word: the tab that asks said so.
+      await expect(stays).toBeVisible();
       await card(panel).getByRole("button", { name: "No", exact: true }).click();
       await expect(panel).not.toHaveClass(/ga-open/);
       // It ends in neither tab.
