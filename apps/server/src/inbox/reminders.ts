@@ -19,7 +19,7 @@ import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { INBOX_WAITING, operatorHoursOf } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
-import { trySend, type Mailer } from "../lib/mail.js";
+import { sendFailure, sendOrError, type Mailer } from "../lib/mail.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { hoursStatus } from "../runs/hours.js";
 import { alertedOf, alertRecipients } from "./alerts.js";
@@ -40,14 +40,19 @@ const ENDING_SOON_SECONDS = 60;
  * take the places of newer ones.
  */
 const ROUND_LIMIT = 200;
-/** Refused e-mails in a row after which a round stops (the mail server is likely down). */
+/** E-mails not sent in a row after which a round stops (likely the mail server, whatever it says). */
 const MAX_REFUSALS = 3;
 /**
- * A person whose reminder the mail server refused is left out (their requests too, unless someone else can be reminded
- * of them) for 2 minutes, doubled with each refusal in a row up to an hour, so an address refused every time is tried
- * now and then and holds up nobody. A reminder sent clears it. On operator_reminders `r`.
+ * A person whose e-mail was not sent is left out (their requests too, unless someone else can be reminded of them) for
+ * a while, so nobody's failure holds up the others: 2 minutes, doubled with each failure in a row (`refusals`), up to an
+ * hour when the mail server refused their address for good (tried now and then) and up to 15 minutes for a failure that
+ * may pass (a 4xx, the message refused without naming them); 2 minutes, not counted, when the mail server failed (an
+ * outage delays nobody by more after it ends). A reminder sent clears it. The hold is HOLD(refusals) from `refused_at`,
+ * which is set so that what is left of it is the one wanted. On operator_reminders `r`.
  */
-const NOT_HELD_BACK = `(r.refused_at IS NULL OR r.refused_at <= now() - LEAST(interval '1 hour', interval '2 minutes' * power(2, LEAST(r.refusals, 10) - 1)))`;
+const holdOf = (refusals: string) => `LEAST(interval '1 hour', interval '2 minutes' * power(2, GREATEST(LEAST(${refusals}, 10) - 1, 0)))`;
+const HOLD = holdOf("r.refusals");
+const NOT_HELD_BACK = `(r.refused_at IS NULL OR r.refused_at <= now() - ${HOLD})`;
 
 export const reminderLanguage = (lang: string | null | undefined): MailLanguage => (lang === "it" || lang === "zh" ? lang : "en");
 
@@ -80,6 +85,8 @@ export interface DueRequest {
 
 interface Person {
   email: string;
+  /** Their last e-mail was not sent (now no longer held back): tried after those whose was. */
+  failed: boolean;
   language: MailLanguage;
   organisation: string;
   requests: DueRequest[];
@@ -87,9 +94,9 @@ interface Person {
 
 /**
  * One round: finds the requests due, the people to remind of each, claims each (request, person) once, and sends one
- * e-mail per person. A person's e-mail that the mail server refuses gives back its claims, so the next round tries
- * again after a while (NOT_HELD_BACK), and the round goes on with the next person until MAX_REFUSALS in a row, when the
- * mail server is likely down. Organizations take turns in the round's places (each one's oldest request first), so a
+ * e-mail per person. An e-mail not sent gives back its claims and holds its person back for a while (HOLD); the round
+ * goes on with the next person until MAX_REFUSALS in a row, and stops at once when the mail server failed (sendFailure
+ * "server"). Organizations take turns in the round's places (each one's oldest request first), so a
  * backlog in one delays no other. Returns how many e-mails were sent.
  */
 export async function sendReminders(deps: ReminderDeps): Promise<number> {
@@ -141,7 +148,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     const eligible = await alertRecipients(sql, req);
     if (!eligible.length) continue;
     for (const p of await unreadBy(sql, req, eligible)) {
-      const person = people.get(p.id) ?? { email: p.email, language: reminderLanguage(p.language), organisation: req.organisation, requests: [] };
+      const person = people.get(p.id) ?? { email: p.email, failed: p.failed, language: reminderLanguage(p.language), organisation: req.organisation, requests: [] };
       person.requests.push(req);
       people.set(p.id, person);
     }
@@ -150,7 +157,9 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
   let sent = 0;
   let refused = 0;
   const zones = new Map<string, string>();
-  for (const [userId, person] of people) {
+  // Those with no recent failure first, so people whose e-mail keeps failing never stop a round before them (and an
+  // outage is noticed at the first of them).
+  for (const [userId, person] of [...people].sort(([, a], [, b]) => Number(a.failed) - Number(b.failed))) {
     const stamp = new Date();
     const claimed: DueRequest[] = [];
     for (const req of person.requests) if (await claimReminder(sql, userId, req, stamp)) claimed.push(req);
@@ -168,26 +177,36 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
       },
       person.language,
     );
-    if (await trySend(deps.mailer, deps.log, "reminder", { to: person.email, ...text })) {
+    const failed = await sendOrError(deps.mailer, deps.log, "reminder", { to: person.email, ...text });
+    if (failed === null) {
       sent++;
       refused = 0;
-      await sql`UPDATE operator_reminders SET refused_at = NULL, refusals = 0 WHERE user_id = ${userId} AND refusals > 0`;
+      await sql`UPDATE operator_reminders SET refused_at = NULL, refusals = 0 WHERE user_id = ${userId} AND refused_at IS NOT NULL`;
       continue;
     }
-    // Not sent: claimed again once the person is no longer held back.
+    // Not sent: claimed again by a later round.
     await sql`
       UPDATE operator_reads SET reminded_at = NULL
       WHERE user_id = ${userId} AND conversation_id = ANY(${claimed.map((r) => r.id)}) AND reminded_at = ${stamp}`;
-    await sql`UPDATE operator_reminders SET refused_at = now(), refusals = refusals + 1 WHERE user_id = ${userId}`;
-    if (++refused >= MAX_REFUSALS) break;
+    const why = sendFailure(failed, person.email);
+    if (why === "address") await sql`UPDATE operator_reminders SET refused_at = now(), refusals = refusals + 1 WHERE user_id = ${userId}`;
+    // A failure that may pass: counted, at most 15 minutes from now.
+    else if (why === "other")
+      await sql`
+        UPDATE operator_reminders r SET refusals = r.refusals + 1,
+          refused_at = now() - ${sql.unsafe(holdOf("r.refusals + 1"))} + LEAST(interval '15 minutes', ${sql.unsafe(holdOf("r.refusals + 1"))})
+        WHERE r.user_id = ${userId}`;
+    // The mail server failed: 2 minutes from now, whatever the count (which stays).
+    else await sql`UPDATE operator_reminders r SET refused_at = now() - ${sql.unsafe(HOLD)} + interval '2 minutes' WHERE r.user_id = ${userId}`;
+    if (why === "server" || ++refused >= MAX_REFUSALS) break;
   }
   return sent;
 }
 
 /** Of these people, the ones with the reminder on since before the request waited, who have not opened it nor been reminded of it since. */
-async function unreadBy(sql: Tx, req: DueRequest, users: string[]): Promise<{ id: string; email: string; language: string }[]> {
-  return sql<{ id: string; email: string; language: string }[]>`
-    SELECT u.id, u.email, r.language FROM console_users u
+async function unreadBy(sql: Tx, req: DueRequest, users: string[]): Promise<{ id: string; email: string; language: string; failed: boolean }[]> {
+  return sql<{ id: string; email: string; language: string; failed: boolean }[]>`
+    SELECT u.id, u.email, r.language, r.refused_at IS NOT NULL AS failed FROM console_users u
     JOIN operator_reminders r ON r.user_id = u.id AND r.tenant_id = u.tenant_id
     LEFT JOIN operator_reads o ON o.user_id = u.id AND o.conversation_id = ${req.id}
     WHERE u.tenant_id = ${req.tenant_id} AND u.id = ANY(${users}) AND NOT u.disabled
