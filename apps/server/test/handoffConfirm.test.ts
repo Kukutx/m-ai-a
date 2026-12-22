@@ -517,6 +517,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         const result = (answer.calls.at(-1)!.messages.at(-1) as { results: { content: string }[] }).results[0]!.content;
         expect(result).toMatch(/nobody from the team is available right now/);
         expect(result).toMatch(/do not offer a person yourself/);
+        // This organization is general (1.0.55, sector): the card shows the organization's contacts, in the result too.
+        expect(result).toMatch(/with the organization's contacts and a button/);
         const yes = await handoff(token, conv, { proposalId: messageId });
         expect(yes).toMatchObject({ recorded: true, available: false, opensAt: null, lang: "it" });
         expect(yes.message).toMatch(/^Ho inoltrato la richiesta al team\. Al momento non c'è nessuno disponibile/);
