@@ -37,14 +37,15 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
 
   const H = "Admin: console help";
   route(app, {
-      method: "get", path: "/v1/admin/help/search", tag: H, summary: "Search the user guide",
+      method: "post", path: "/v1/admin/help/search", tag: H, summary: "Search the user guide",
       description:
         "The parts of the user guide shipped with this version that best fit `q`, best first (a keyword search, no model). " +
         "`lang`: the console's language (the guide in it, else in English); `page`: the title of the console page open, " +
-        "whose words count a little. Any signed-in console user or admin key.",
-      auth: "admin", query: HelpSearchQuery, response: { status: 200, schema: HelpSearchResult },
+        "whose words count a little. A POST, so the question is in no address a proxy's log keeps; it changes nothing and " +
+        "is not recorded in the audit log. Any signed-in console user or admin key.",
+      auth: "admin", body: HelpSearchQuery, response: { status: 200, schema: HelpSearchResult },
     },
-    async (c, { query }) => {
+    async (c, { body: query }) => {
       await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
       const hits = searchGuide(theGuide(), query.q, query.lang, { page: query.page ?? null, limit: 6 });
       return c.json({ parts: hits.map((h) => h.section) } satisfies HelpSearchResult);

@@ -255,6 +255,21 @@ describe("the prompt and the connection's context window", () => {
     expect(call.messages[0]!.content).not.toContain("[6] Guida");
   });
 
+  it("counts a question in another script (Chinese) a token a character, so it fits the window too", async () => {
+    const guide = longGuide();
+    const { view, own } = reg(4096);
+    // A long question typed in Chinese, with the guide's words in it (the search finds the parts by them).
+    const zh = { ...q, question: `Come collego un modello? ${"请详细说明每一个步骤".repeat(90)}` };
+    expect(zh.question.length).toBeGreaterThan(900);
+    await answerHelp(guide, view, zh, { timeoutMs: 5000 });
+    const call = own.calls[0]!;
+    const text = call.system + call.messages.map((m) => ("content" in m ? String(m.content) : "")).join("");
+    // Each character outside ASCII a token, the rest at 3 characters a token: still inside the window.
+    const nonAscii = [...text].filter((ch) => ch.charCodeAt(0) >= 128).length;
+    expect(Math.ceil((text.length - nonAscii) / 3) + nonAscii + call.maxOutputTokens!).toBeLessThanOrEqual(4096);
+    expect(call.messages[0]!.content).toContain("[1] Guida › Collegare un modello");
+  });
+
   it("gives the smallest window a part cut to fit and a shorter answer; without a window set, the usual sizes", async () => {
     const guide = longGuide();
     const small = reg(1024);

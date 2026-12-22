@@ -94,8 +94,9 @@ async function show(out, question, run) {
   const waiting = h("div", { class: "loading help-waiting", role: "status" }, h("span", { class: "spinner" }), tx("Looking in the guide…"));
   out.replaceChildren(head, waiting);
   const page = pageTitle();
-  // The guide's parts come at once; the written answer, when a model writes one, after them.
-  const search = api("GET", `/help/search?${new URLSearchParams({ q: question, lang: LANG, ...(page ? { page } : {}) })}`).catch(() => null);
+  // The guide's parts come at once; the written answer, when a model writes one, after them. Both in the body, never in
+  // the address: proxies keep addresses in their logs.
+  const search = api("POST", "/help/search", { q: question.slice(0, 500), lang: LANG, page }).catch(() => null);
   const ask = api("POST", "/help/ask", { question, lang: LANG, page });
   const early = await search;
   if (run !== asked) return;

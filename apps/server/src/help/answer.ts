@@ -18,11 +18,12 @@ const OUTPUT_TOKENS = 900;
 const MIN_OUTPUT_TOKENS = 256;
 /**
  * Characters per token when fitting the prompt into a connection's window: fewer than the usual 4, as Italian and
- * Markdown take more tokens, so an estimate errs on the side of fitting.
+ * Markdown take more tokens, so an estimate errs on the side of fitting. Other scripts (Chinese, Arabic…) count a token
+ * a character (tokensOf).
  */
 const CHARS_PER_TOKEN = 3;
-/** The prompt's own words around the parts and the question. */
-const PROMPT_FRAME = 64;
+/** The prompt's own words around the parts and the question, and the parts' headings' marks, in tokens. */
+const PROMPT_FRAME_TOKENS = 64;
 /** The least of a part worth sending: a window that cannot hold that much beside the instructions gets no call. */
 const MIN_PART_CHARS = 400;
 
@@ -55,8 +56,19 @@ export function helpSystem(lang: string, page: string | null): string {
 export function helpBudget(contextTokens: number | null, system: string, question: string): { maxOutputTokens: number; partChars: number } {
   if (!contextTokens) return { maxOutputTokens: OUTPUT_TOKENS, partChars: MAX_CHARS };
   const maxOutputTokens = Math.min(OUTPUT_TOKENS, Math.max(MIN_OUTPUT_TOKENS, Math.floor(contextTokens / 4)));
-  const room = (contextTokens - maxOutputTokens) * CHARS_PER_TOKEN - system.length - question.length - PROMPT_FRAME;
+  const room = (contextTokens - maxOutputTokens - tokensOf(system) - tokensOf(question) - PROMPT_FRAME_TOKENS) * CHARS_PER_TOKEN;
   return { maxOutputTokens, partChars: Math.max(0, Math.min(MAX_CHARS, room)) };
+}
+
+/** A text's tokens, estimated on the safe side: ASCII at CHARS_PER_TOKEN characters a token, any other character one. */
+export function tokensOf(text: string): number {
+  let ascii = 0;
+  let other = 0;
+  for (const ch of text) {
+    if (ch.charCodeAt(0) < 128) ascii++;
+    else other++;
+  }
+  return Math.ceil(ascii / CHARS_PER_TOKEN) + other;
 }
 
 /**

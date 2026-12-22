@@ -12,6 +12,8 @@ type Pending = { url: string; body: unknown; answer: (status: number, json?: unk
 let help: any;
 let session: any;
 let sent: Pending[] = [];
+/** Every request the page sent, answered at once or not: its method, address and body. */
+let requests: { method: string; url: string; body: unknown }[] = [];
 /** Requests answered at once, by path; the others wait for the test. */
 let auto: Record<string, unknown> = {};
 let phone = false;
@@ -30,6 +32,7 @@ beforeAll(async () => {
     new Promise((resolve, reject) => {
       init.signal?.addEventListener("abort", () => reject(new DOMException("cancelled", "AbortError")));
       const path = String(url).replace(/^\/v1\/admin/, "").split("?")[0]!;
+      requests.push({ method: String(init.method ?? "GET"), url: String(url), body: init.body ? JSON.parse(String(init.body)) : undefined });
       const answer = (status: number, json?: unknown) => resolve({ ok: status < 300, status, headers: new Headers(), json: async () => json });
       if (path in auto) return answer(auto[path] === null ? 204 : 200, auto[path]);
       sent.push({ url: String(url), body: init.body ? JSON.parse(String(init.body)) : undefined, answer });
@@ -64,6 +67,7 @@ function drawShell() {
 
 beforeEach(() => {
   sent = [];
+  requests = [];
   phone = false;
   auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] } };
   document.body.replaceChildren();
@@ -96,6 +100,10 @@ describe("the Help panel and whoever signs in next", () => {
     expect($(".help-panel")!.hidden).toBe(false);
     expect($(".help-panel")!.textContent).toContain("Mario Rossi");
     expect($(".help-panel .help-answer")!.textContent).toContain("Conversations");
+    // The question went in the bodies of the search and the question, never in an address (proxies log addresses).
+    const search = requests.find((r) => r.url.startsWith("/v1/admin/help/search"))!;
+    expect(search).toMatchObject({ method: "POST", url: "/v1/admin/help/search", body: { q: "How do I delete Mario Rossi's conversation?", lang: "en", page: "Widgets" } });
+    for (const r of requests) for (const piece of ["Mario", "Rossi", encodeURIComponent("Mario Rossi")]) expect(r.url).not.toContain(piece);
 
     // Sign out, Switch organization or another person's session: changeIdentity() (lib/auth.js, lib/ui.js).
     session.changeIdentity();
