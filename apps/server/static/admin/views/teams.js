@@ -242,11 +242,11 @@ function teamForm(t, list, onSaved) {
         }),
     },
     field(tx("Name"), name, tx("As people who write see it.")),
-    field(tx("What it handles (optional)"), description, tx("One sentence, e.g. local taxes and payments. The assistant uses it to suggest the right one; people who write do not see it.")),
+    field(tx("What it handles (optional)"), description, tx("One sentence, e.g. local taxes and payments. It puts the likelier ones at the top of the list; for requests to arrive by themselves, add topics. People who write do not see it.")),
     field(
       tx("Topics (optional)"),
       topics,
-      tx("One per line. The more precise, the safer: “change of residence” rather than “residence”."),
+      tx("One per line. The more precise, the safer: “change of residence” rather than “residence”. “Visit”, “refund” or “certificates” alone are too general: better “guided visit”, “waste tax refund”, “birth certificate”."),
       tx("When the choice is automatic, a request that names one of them comes here. When the person who writes chooses, they help the assistant suggest the right one. People who write do not see them."),
     ),
     members,
