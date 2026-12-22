@@ -80,6 +80,31 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     expect(await w.tick(["ingest_source"])).toBe(false);
   });
 
+  it.each(["operator_alert", "operator_escalation"] as const)("tries an alert to the team (%s) again after 30 s, then after a minute, and no more", async (type) => {
+    let runs = 0;
+    const w = new JobWorker(sql, log, {
+      [type]: async () => {
+        runs++;
+        throw new Error("connection refused");
+      },
+    });
+    const id = await enqueueJob(sql, tenantId, type, { conversationId: "conv_alert" });
+    const wait = async () => (await sql<{ s: number }[]>`SELECT extract(epoch FROM run_after - updated_at)::int AS s FROM jobs WHERE id = ${id}`)[0]!.s;
+    for (const [attempt, seconds] of [[1, 30], [2, 60]] as const) {
+      expect(await w.tick()).toBe(true);
+      expect(await state(id)).toEqual({ status: "queued", attempts: attempt });
+      expect(await wait()).toBe(seconds);
+      // Not before its time.
+      expect(await w.tick()).toBe(false);
+      await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    }
+    expect(await w.tick()).toBe(true);
+    expect(await state(id)).toEqual({ status: "failed", attempts: 3 });
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    expect(await w.tick()).toBe(false);
+    expect(runs).toBe(3);
+  });
+
   it("fails a job found stale at its last attempt, and has its work ended; one with attempts left is set back as before", async () => {
     const ended: [string, string][] = [];
     const w = new JobWorker(sql, log, { check_suggestions: handler, deliver_webhook: async () => {} }, 1000, undefined, {

@@ -14,8 +14,11 @@ export interface JobRow {
   attempts: number;
 }
 
-/** Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times; an alert to the team once (a late one helps nobody). */
-const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 1, operator_escalation: 1 };
+/**
+ * Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times; an alert to the team twice more, 30 s
+ * and a minute later (safe to run again: inbox/alerts.ts tells each computer once, and drops an alert too old to help).
+ */
+const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 3, operator_escalation: 3 };
 const STALE_AFTER = "15 minutes";
 /** What a job found stale at its last attempt fails with: no attempt ended it. */
 export const STOPPED_ERROR = "stopped without finishing: its worker stopped, or it ran longer than JOB_MAX_RUN_MS";
