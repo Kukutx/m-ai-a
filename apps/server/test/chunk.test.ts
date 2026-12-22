@@ -207,6 +207,20 @@ describe("chunkText on cards whose heading has its section heading's level", () 
     ]);
   });
 
+  it("reads a row of cards, and a card with a label above its heading, as the section's cards", () => {
+    const read = (html: string) => {
+      const page = extractPage(`<html><body><main><h1>T</h1>${html}</main></body></html>`, "https://www.example.com/t");
+      return chunkText(page.text, page.title).map((c) => c.heading);
+    };
+    // Two cards in one row: the second opens its card though the first card comes before it in the row.
+    expect(read('<div><h5>Allegati</h5><div class="row"><div class="card"><h5>Programma</h5><p>Programma della festa.</p></div><div class="card"><h5>Mappa</h5><p>Mappa del centro.</p></div></div></div>')).toEqual([
+      "T › Allegati › Programma",
+      "T › Allegati › Mappa",
+    ]);
+    // A short label above the card's heading (a category) does not make it a section of its own.
+    expect(read('<div><h3>Notizie</h3><div class="card"><span>Evento</span><h3>Concerto</h3><p>Il 5 maggio in piazza.</p></div></div>')).toEqual(["T › Notizie › Concerto"]);
+  });
+
   it("keeps a card's own sub-headings under the card, so each office's hours and phone name the office", () => {
     const html = `<html><head><title>Uffici del Comune</title></head><body><main><h1>Uffici del Comune</h1><div><h4>Sedi</h4>
       ${card("<h4>Ufficio Anagrafe</h4><h5>Orari</h5><p>Lunedì-venerdì 9:00-12:30</p><h5>Telefono</h5><p>035 111111</p>")}
