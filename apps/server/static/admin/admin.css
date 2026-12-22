@@ -922,6 +922,8 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   /* A long address in a card breaks after its punctuation, else anywhere, never past the card's edge (1.0.55). */
   table.stacked .addr wbr{display:inline}
   table.stacked .addr{overflow-wrap:anywhere}
+  /* So does a code name (a tool's, an action's, a model's) in a card; in a table it stays whole (td code above). */
+  table.stacked td code{overflow-wrap:anywhere}
   /* So does a long badge (a key's scope at a large text size): it wraps inside the card. */
   table.stacked td .badge{white-space:normal;max-width:100%}
 }
@@ -1050,7 +1052,9 @@ select.hours-time{width:calc(5ch + 48px);flex:none}
    list is wide enough; one column on a phone. The list is their container: its own width decides. */
 .hours-exceptions{container-type:inline-size}
 .hours-special{grid-template-columns:minmax(7rem,11rem) minmax(0,24rem) auto minmax(0,1fr);grid-template-areas:"date hours hours hours" "yearly note remove ."}
-.hours-special>input[type=date]{grid-area:date;width:auto;max-width:100%;justify-self:start}
+.hours-special>.hours-date{grid-area:date}
+.hours-special>.hours-date,.hours-special>.hours-note{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
+.hours-date>input[type=date]{width:auto;max-width:100%;justify-self:start}
 .hours-special>.hours-yearly{grid-area:yearly}
 .hours-special>.hours-ranges{grid-area:hours}
 .hours-special>.hours-note{grid-area:note}
@@ -1210,6 +1214,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
 @media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
+/* Actions in a card narrower than a laptop's: a long code name wraps instead of passing under the row's pinned buttons. */
+@container (max-width:50rem){table.act-list td code{overflow-wrap:anywhere}}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
 .row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;overflow-wrap:anywhere}

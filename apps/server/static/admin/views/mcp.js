@@ -58,7 +58,7 @@ export async function mcpServers(main) {
                 h(
                   "tr",
                   {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name, style: "overflow-wrap:anywhere" })), h("div", { class: "small muted mono" }, address(x.url))),
+                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",
                     { class: "small", "data-label": tx("Tools") },
@@ -69,7 +69,7 @@ export async function mcpServers(main) {
                           return h(
                             "div",
                             { class: off ? "muted" : "" },
-                            h("code", { text: t.name, style: "overflow-wrap:anywhere" }),
+                            h("code", { text: t.name }),
                             waiting ? h("span", { class: "badge warn", text: TOOL_STATE()[t.approval][1] }) : null,
                             // Only for a tool in use: whether a call asks the visitor, as the server works it out.
                             t.confirm === true ? h("span", { class: "badge", text: tx("asks first") }) : null,
